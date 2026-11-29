@@ -22,6 +22,9 @@ import "./ui/bootLoader.js";
 
 // ── 4. Application modules ────────────────────────────────────────────────────
 import "./features/userAgentSpoofing.js";
+import "./features/webosRelaunch.js";
+import "./features/webosCastBlock.js";
+import "./features/webosScreensaverFix.js";
 // Before the client reads window.environment, so the memory-saving switch lands.
 import "./features/lowMemoryMode.js";
 // Before the player reads the container size and codec support.

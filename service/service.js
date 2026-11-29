@@ -64,7 +64,7 @@ function buildYouTubeAppControl(launchData) {
   if (!hasTizen()) return null;
   try {
     return new tizen.ApplicationControl("http://tizen.org/appcontrol/operation/view", null, null, null, [new tizen.ApplicationControlData("module", [JSON.stringify({
-      moduleName: "@foxreis/tizentube",
+      moduleName: "axotube",
       moduleType: "npm",
       args: launchData
     })])]);
@@ -84,6 +84,15 @@ app.use(express.json({
 }));
 var PORT = 8090;
 var STORE_DIR = function () {
+  var shared = global.axotubeDataDir;
+  if (shared) {
+    try {
+      fs.accessSync(shared, fs.W_OK); // fs.constants is missing on Node 4
+      return shared;
+    } catch (err) {
+      // Fall through to __dirname and os.tmpdir().
+    }
+  }
   try {
     fs.accessSync(__dirname, fs.W_OK); // fs.constants is missing on Node 4
     return __dirname;

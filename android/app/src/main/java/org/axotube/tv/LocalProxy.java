@@ -55,6 +55,7 @@ final class LocalProxy {
     // given to /api/stats/ requests, which cannot carry one themselves.
     private static final Set<String> ACCOUNT_CORS_HOSTS = new HashSet<>(Arrays.asList("www.youtube.com", "youtube.com", "s.youtube.com"));
     private static volatile String lastYoutubeAuthorization = null;
+    private static volatile String lastYoutubeAuthUser = null;
     private static final Set<String> DROP_REQUEST = new HashSet<>(Arrays.asList(
             "host", "connection", "proxy-connection", "content-length", "transfer-encoding",
             "accept-encoding", "upgrade"));
@@ -437,7 +438,7 @@ final class LocalProxy {
     }
 
     // Maintain the WGT's YouTube TV URL patches for video, images, and telemetry.
-    private static String rewriteTrustedText(String text) {
+    static String rewriteTrustedText(String text) {
         String proxy = ORIGIN + "/cors-bypass/";
         // YouTube also embeds video URLs as JSON-escaped strings. Match both
         // escaped variants before plain URLs, preserving the original slashes.
@@ -462,6 +463,10 @@ final class LocalProxy {
                 "yt3.googleusercontent.com")) {
             text = text.replace("https://" + host, proxy + "https://" + host);
         }
+        // JSON-escaped and protocol-relative s.youtube.com URLs (watch-history / ptracking).
+        text = text.replace("https:\\/\\/s.youtube.com",
+                "http:\\/\\/localhost:" + PORT + "\\/cors-bypass\\/https:\\/\\/s.youtube.com");
+        text = text.replace("\"//s.youtube.com", "\"" + proxy + "https://s.youtube.com");
         // TV lounge pairing (see proxy.js): route www.youtube.com/api/lounge through cors-bypass.
         text = replace(text, "(?<![/:.A-Za-z0-9])(?:https?:)?//www\\.youtube\\.com/api/lounge",
                 Matcher.quoteReplacement(proxy + "https://www.youtube.com/api/lounge"));
@@ -482,7 +487,25 @@ final class LocalProxy {
                         + "\", \"https://www.youtube.com\");")
                 .replace("=document.location.href", "=document.location.href.replace(\"" + ORIGIN
                         + "\", \"https://www.youtube.com\")");
+        // Collapse any doubled proxy prefix from repeated passes (matching service/proxy.js).
+        String doubled = proxy + proxy;
+        while (text.contains(doubled)) {
+            text = text.replace(doubled, proxy);
+        }
+        String escapedSingle = "http:\\/\\/localhost:" + PORT + "\\/cors-bypass\\/";
+        String escapedDoubled = escapedSingle + escapedSingle;
+        while (text.contains(escapedDoubled)) {
+            text = text.replace(escapedDoubled, escapedSingle);
+        }
         return text;
+    }
+
+    static boolean isAccountStatsPath(String upstreamPath) {
+        if (upstreamPath == null) return false;
+        return upstreamPath.startsWith("/api/stats/")
+                || "/ptracking".equals(upstreamPath)
+                || upstreamPath.startsWith("/ptracking/")
+                || upstreamPath.startsWith("/ptracking?");
     }
 
     private void proxy(Request req, URL upstream, OutputStream output, boolean cors, String path) throws Exception {
@@ -499,8 +522,14 @@ final class LocalProxy {
         String upstreamPath = upstream.getPath() == null ? "" : upstream.getPath();
         boolean accountHost = ACCOUNT_CORS_HOSTS.contains(upstreamHost);
         String pageAuthorization = req.headers.get("authorization");
-        if (accountHost && pageAuthorization != null && upstreamPath.startsWith("/youtubei/")) {
-            lastYoutubeAuthorization = pageAuthorization;
+        String pageAuthUser = req.headers.get("x-goog-authuser");
+        if (accountHost && upstreamPath.startsWith("/youtubei/")) {
+            if (pageAuthorization != null && !pageAuthorization.isEmpty()) {
+                lastYoutubeAuthorization = pageAuthorization;
+            }
+            if (pageAuthUser != null && !pageAuthUser.isEmpty()) {
+                lastYoutubeAuthUser = pageAuthUser;
+            }
         }
         for (Map.Entry<String, String> entry : req.headers.entrySet()) {
             String key = entry.getKey();
@@ -516,9 +545,13 @@ final class LocalProxy {
             }
             conn.setRequestProperty(key, value);
         }
-        if (accountHost && upstreamPath.startsWith("/api/stats/") && lastYoutubeAuthorization != null
-                && (cors || pageAuthorization == null)) {
-            conn.setRequestProperty("authorization", lastYoutubeAuthorization);
+        if (accountHost && isAccountStatsPath(upstreamPath)) {
+            if (lastYoutubeAuthorization != null && (cors || pageAuthorization == null)) {
+                conn.setRequestProperty("authorization", lastYoutubeAuthorization);
+            }
+            if (lastYoutubeAuthUser != null && (pageAuthUser == null || pageAuthUser.isEmpty())) {
+                conn.setRequestProperty("x-goog-authuser", lastYoutubeAuthUser);
+            }
         }
         if (req.body.length > 0 && !"GET".equals(req.method) && !"HEAD".equals(req.method)) {
             conn.setDoOutput(true);

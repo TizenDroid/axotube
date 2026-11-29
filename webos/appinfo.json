@@ -1,0 +1,39 @@
+{
+  "id": "org.axotube.tv",
+  "version": "1.53.0",
+  "vendor": "AxoTube",
+  "type": "web",
+  "main": "index.html",
+  "title": "AxoTube",
+  "icon": "icon.png",
+  "largeIcon": "largeIcon.png",
+  "bgImage": "splash.png",
+  "splashBackground": "splash.png",
+  "iconColor": "#0f0f0f",
+  "support360Content": true,
+  "checkUpdateOnLaunch": false,
+  "accessibility": {
+    "supportsAudioGuidance": true
+  },
+  "volumeRatioOnTTS": 50,
+  "vendorExtension": {
+    "userAgent": "$browserName$/$browserVersion$ ($platformName$-$platformVersion$), _TV_O18/$firmwareVersion$ (LG, $modelName$, $networkMode$)",
+    "allowCrossDomain": true,
+    "reloadAtLanguageChanged": true,
+    "backgroundColor": "0xFF212121",
+    "enableMouse": true,
+    "mouseMoveForMouseOff": false,
+    "enableKeyboard": false
+  },
+  "deeplinkingParams": "{\"contentTarget\":\"https://www.youtube.com/tv?v=$CONTENTID\"}",
+  "inAppSearchParams": "{\"target\":\"q=$SEARCH_KEYWORD\"}",
+  "inAppVoiceIntent": "{\"target\":{\"intent\":\"$INTENT\",\"intentParam\":\"$INTENT_PARAM\",\"languageCode\":\"$LANG_CODE\"}}",
+  "supportQueryRouting": "{\"amazonAlexa\":true,\"googleAssistant\":true}",
+  "enablePigScreenSaver": false,
+  "trustLevel": "netcast",
+  "privilegedJail": true,
+  "supportQuickStart": true,
+  "dialAppName": "YouTube",
+  "disableBackHistoryAPI": true,
+  "supportGIP": true
+}

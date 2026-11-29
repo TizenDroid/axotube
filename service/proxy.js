@@ -23,8 +23,11 @@ var diagnosticsPage = require('./diagnosticsPage.js').diagnosticsPage;
 // in a writable folder and preferred once they are newer than the shipped ones.
 // The built bundle lives in standalone/service/dist, so the shipped folder is two
 // levels up. Run from source (service/), it is standalone/userscript. Whichever exists.
+var DATA_DIR = global.axotubeDataDir || __dirname;
 var BUNDLED_DIR = (function () {
     var candidates = [
+        path.join(DATA_DIR, '..', '..', 'userscript'),
+        path.join(DATA_DIR, '..', 'standalone', 'userscript'),
         path.join(__dirname, '..', '..', 'userscript'),
         path.join(__dirname, '..', 'standalone', 'userscript')
     ];
@@ -35,11 +38,12 @@ var BUNDLED_DIR = (function () {
 })();
 function mkdirp(dir) {
     if (fs.existsSync(dir)) return;
-    mkdirp(path.dirname(dir));
+    var parent = path.dirname(dir);
+    if (parent !== dir) mkdirp(parent);
     fs.mkdirSync(dir);
 }
 var BUNDLE_CACHE_DIR = (function () {
-    var preferred = path.join(__dirname, 'bundle-cache');
+    var preferred = path.join(DATA_DIR, 'bundle-cache');
     try {
         mkdirp(preferred);
         fs.accessSync(preferred, fs.W_OK); // fs.constants is missing on Node 4
@@ -232,11 +236,19 @@ app.use(function (req, res, next) {
 // The splash compares this version with the WGT's own version and warns when they
 // differ. The file is written by scripts/build-standalone.js next to core.js.
 var SERVICE_VERSION = (function () {
-    try {
-        return JSON.parse(fs.readFileSync(path.join(__dirname, 'version.json'), 'utf8')).version || 'unknown';
-    } catch (e) {
-        return 'unknown';
+    if (typeof global.axotubeServiceVersion === 'string' && global.axotubeServiceVersion) {
+        return global.axotubeServiceVersion;
     }
+    var files = [path.join(DATA_DIR, 'version.json'), path.join(__dirname, 'version.json')];
+    for (var i = 0; i < files.length; i++) {
+        try {
+            var v = JSON.parse(fs.readFileSync(files[i], 'utf8')).version;
+            if (v) return v;
+        } catch (e) {
+            // Try the next location.
+        }
+    }
+    return 'unknown';
 })();
 diagnostics.setServiceVersion(SERVICE_VERSION);
 diagnostics.setBundle(bundleUpdater.status());
@@ -285,31 +297,90 @@ app.get('/axotube/early.js', function (req, res) {
     serveScript(bundleUpdater.filePath('early.js'), req, res);
 });
 
+function getServiceUpdateStatus() {
+    if (global.axotubeServiceUpdater && typeof global.axotubeServiceUpdater.status === 'function') {
+        return global.axotubeServiceUpdater.status();
+    }
+    return null;
+}
+
+function serviceErrorStatus(err) {
+    var current = getServiceUpdateStatus();
+    return {
+        state: 'error',
+        current: current && current.current ? current.current : null,
+        latest: current && current.latest ? current.latest : null,
+        error: String((err && err.message) || err),
+        checkedAt: Date.now()
+    };
+}
+
+function checkServiceUpdate() {
+    if (global.axotubeServiceUpdater && typeof global.axotubeServiceUpdater.check === 'function') {
+        try {
+            return Promise.resolve(global.axotubeServiceUpdater.check()).catch(serviceErrorStatus);
+        } catch (err) {
+            return Promise.resolve(serviceErrorStatus(err));
+        }
+    }
+    return Promise.resolve(null);
+}
+
+function withServiceStatus(bundleStatus, serviceStatus) {
+    var out = {};
+    if (bundleStatus && typeof bundleStatus === 'object') {
+        var keys = Object.keys(bundleStatus);
+        for (var i = 0; i < keys.length; i++) {
+            out[keys[i]] = bundleStatus[keys[i]];
+        }
+    }
+    out.service = serviceStatus;
+    return out;
+}
+
 // Update status for the page's popup, and an apply that re-checks and reports
 // back. The page reloads itself after apply, which picks up the new bundles.
 app.get('/axotube/update', function (req, res) {
-    res.json(bundleUpdater.status());
+    res.json(withServiceStatus(bundleUpdater.status(), getServiceUpdateStatus()));
 });
 
 app.post('/axotube/update/apply', function (req, res) {
-    bundleUpdater.apply().then(function () {
+    Promise.all([
+        Promise.resolve().then(function () { return bundleUpdater.apply(); }).catch(function () { return null; }),
+        checkServiceUpdate()
+    ]).then(function (results) {
         bundlesChanged();
         var status = bundleUpdater.status();
+        var serviceStatus = results[1] || getServiceUpdateStatus();
         diagnostics.setBundle(status);
+        if (serviceStatus) diagnostics.setServiceUpdate(serviceStatus);
         diagnostics.record(status.error ? 'error' : 'info', 'update apply: ' + (status.error || 'bundle ' + status.current));
-        res.json(status);
+        res.json(withServiceStatus(status, serviceStatus));
+    }).catch(function (err) {
+        var msg = String((err && err.message) || err);
+        diagnostics.record('error', 'update apply: ' + msg);
+        res.status(500).json(withServiceStatus({ current: null, latest: null, available: false, error: msg }, getServiceUpdateStatus()));
     });
 });
 
 // Runs a fresh CDN check. GET /axotube/update only reports the last cached result,
 // so "Check for updates" needs this to learn about a release published since boot.
 app.post('/axotube/update/check', function (req, res) {
-    bundleUpdater.check().then(function () {
+    Promise.all([
+        Promise.resolve().then(function () { return bundleUpdater.check(); }).catch(function () { return null; }),
+        checkServiceUpdate()
+    ]).then(function (results) {
         bundlesChanged();
         var status = bundleUpdater.status();
+        var serviceStatus = results[1] || getServiceUpdateStatus();
         diagnostics.setBundle(status);
+        if (serviceStatus) diagnostics.setServiceUpdate(serviceStatus);
         diagnostics.record(status.error ? 'error' : 'info', 'update check: ' + (status.error || (status.available ? 'bundle ' + status.latest + ' available' : 'up to date')));
-        res.json(status);
+        res.json(withServiceStatus(status, serviceStatus));
+    }).catch(function (err) {
+        var msg = String((err && err.message) || err);
+        diagnostics.record('error', 'update check: ' + msg);
+        res.status(500).json(withServiceStatus({ current: null, latest: null, available: false, error: msg }, getServiceUpdateStatus()));
     });
 });
 
@@ -321,6 +392,8 @@ app.get('/axotube/diagnostics', function (req, res) {
 
 app.get('/axotube/diagnostics.json', function (req, res) {
     diagnostics.setBundle(bundleUpdater.status());
+    var serviceStatus = getServiceUpdateStatus();
+    if (serviceStatus) diagnostics.setServiceUpdate(serviceStatus);
     var summary = diagnostics.summary();
     // The phone-readable report and its QR code. Null when the TV has no LAN address.
     summary.exportUrl = diagnostics.exportUrl();
@@ -330,6 +403,8 @@ app.get('/axotube/diagnostics.json', function (req, res) {
 // The same report as plain text, for the page's copy button (same origin as the page).
 app.get('/axotube/diagnostics.txt', function (req, res) {
     diagnostics.setBundle(bundleUpdater.status());
+    var serviceStatus = getServiceUpdateStatus();
+    if (serviceStatus) diagnostics.setServiceUpdate(serviceStatus);
     res.type('text/plain; charset=utf-8').send(diagnostics.exportText(diagnostics.lanAddress()));
 });
 
@@ -355,13 +430,18 @@ var COOKIE_CORS_HOSTS = { 'www.youtube.com': true, 'youtube.com': true, 's.youtu
 // Authorization header is still dropped on cors-bypass.
 var ACCOUNT_CORS_HOSTS = { 'www.youtube.com': true, 'youtube.com': true, 's.youtube.com': true };
 var lastYoutubeAuthorization = null;
+var lastYoutubeAuthUser = null;
 
 function rememberYoutubeAuthorization(req, parsedTarget) {
-    var auth = req.headers && req.headers.authorization;
-    if (!auth || !parsedTarget || !parsedTarget.pathname) return;
+    if (!req || !req.headers || !parsedTarget || !parsedTarget.pathname) return;
     var host = String(parsedTarget.hostname || '').toLowerCase();
     if (!ACCOUNT_CORS_HOSTS[host] || parsedTarget.pathname.indexOf('/youtubei/') !== 0) return;
-    lastYoutubeAuthorization = String(auth);
+    var auth = req.headers.authorization;
+    if (auth) lastYoutubeAuthorization = String(auth);
+    var authUser = req.headers['x-goog-authuser'];
+    if (authUser !== undefined && authUser !== null && String(authUser) !== '') {
+        lastYoutubeAuthUser = String(authUser);
+    }
 }
 
 function buildUpstreamHeaders(req, parsedTarget, isCorsBypass) {
@@ -399,9 +479,18 @@ function buildUpstreamHeaders(req, parsedTarget, isCorsBypass) {
     headers.host = parsedTarget.host;
     // A watch-history report names the account only through this header (see above).
     var statsPath = String(parsedTarget.pathname || '');
-    if (!headers.authorization && statsPath.indexOf('/api/stats/') === 0 &&
-        ACCOUNT_CORS_HOSTS[String(parsedTarget.hostname || '').toLowerCase()] && lastYoutubeAuthorization) {
-        headers.authorization = lastYoutubeAuthorization;
+    var isAccountStats = (statsPath.indexOf('/api/stats/') === 0 ||
+        statsPath === '/ptracking' ||
+        statsPath.indexOf('/ptracking/') === 0 ||
+        statsPath.indexOf('/ptracking?') === 0) &&
+        ACCOUNT_CORS_HOSTS[String(parsedTarget.hostname || '').toLowerCase()];
+    if (isAccountStats) {
+        if (!headers.authorization && lastYoutubeAuthorization) {
+            headers.authorization = lastYoutubeAuthorization;
+        }
+        if (!headers['x-goog-authuser'] && lastYoutubeAuthUser !== null) {
+            headers['x-goog-authuser'] = lastYoutubeAuthUser;
+        }
     }
     headers.origin = 'https://www.youtube.com';
     if (headers.referer) headers.referer = 'https://www.youtube.com/tv';
@@ -438,6 +527,8 @@ function rewriteTrustedText(text) {
     // than cut at its inner comma, which used to produce invalid JavaScript.
     text = text.replace(/euri:(?:[^,(){}]+|[\w$.]+\(\)),/g, 'euri:document.location.toString().replace("http://localhost:' + PORT + '", "https://www.youtube.com"),');
     text = text.replace(/https:\/\/s\.youtube\.com/g, proxyPrefix + 'https://s.youtube.com');
+    text = text.replace(/https:\\\/\\\/s\.youtube\.com/g, 'http:\\\/\\\/localhost:' + PORT + '\\\/cors-bypass\\\/https:\\\/\\\/s.youtube.com');
+    text = text.replace(/"\/\/s\.youtube\.com/g, '"' + proxyPrefix + 'https://s.youtube.com');
     // A bare hostname only: skip one already preceded by a URL character. The
     // googlevideo rules above have already prefixed "https://redirector...", and
     // matching it again produced a double proxy prefix. No lookbehind, so this
@@ -456,6 +547,9 @@ function rewriteTrustedText(text) {
     var doubled = 'http://localhost:' + PORT + '/cors-bypass/http://localhost:' + PORT + '/cors-bypass/';
     var single = 'http://localhost:' + PORT + '/cors-bypass/';
     while (text.indexOf(doubled) !== -1) text = text.split(doubled).join(single);
+    var escapedDoubled = 'http:\\/\\/localhost:' + PORT + '\\/cors-bypass\\/http:\\/\\/localhost:' + PORT + '\\/cors-bypass\\/';
+    var escapedSingle = 'http:\\/\\/localhost:' + PORT + '\\/cors-bypass\\/';
+    while (text.indexOf(escapedDoubled) !== -1) text = text.split(escapedDoubled).join(escapedSingle);
     return text;
 }
 

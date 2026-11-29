@@ -78,6 +78,7 @@ function harness(initial = {}, pairing = null, status = { checked: true, service
     QrCodeRenderer: (qr) => ({ qr: qr.link }),
     window: hostWindow,
     nativeHost: () => hostWindow.h5vcc.tizentube,
+    isWebOS: () => false,
     console,
   });
   let src = SOURCE.replace(BLANK_IMPORT, blank)

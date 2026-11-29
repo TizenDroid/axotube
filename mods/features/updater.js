@@ -7,9 +7,11 @@ import { debugLogsOn } from "../shared/debugLog.js";
 import { t } from "../translations/t.js";
 import { buttonItem, showModal, showToast, overlayPanelItemListRenderer } from "../ui/ytUI.js";
 import { configRead } from "../config.js";
+import { isWebOS } from "../shared/webos.js";
 
 const REMIND_LATER_S = 86400;
 const BOOT_CHECK_DELAY_MS = 3000;
+let serviceReadyToastShown = false;
 
 function proxyUrl(path) {
   // The CDP launch path runs this page on youtube.com, so the launcher names the proxy.
@@ -69,10 +71,25 @@ function checkForUpdates(showNoUpdateToast) {
       return response.json();
     })
     .then((status) => {
+      if (status.error && !showNoUpdateToast && status.service && status.service.state === "ready" && !serviceReadyToastShown) {
+        serviceReadyToastShown = true;
+        showToast(t("app.name"), t("toasts.serviceUpdateReady", { version: status.service.latest }), null);
+      }
       // A failed check must not look like "up to date".
       if (status.error) throw new Error(status.error);
       if (status.available) {
         showUpdatePopup(status);
+        return;
+      }
+      if (status.service && status.service.state === "ready") {
+        if (showNoUpdateToast || !serviceReadyToastShown) {
+          serviceReadyToastShown = true;
+          showToast(t("app.name"), t("toasts.serviceUpdateReady", { version: status.service.latest }), null);
+        }
+        return;
+      }
+      if (status.service && status.service.state === "error" && showNoUpdateToast) {
+        showToast(t("app.name"), t("toasts.serviceUpdateFailed"), null);
         return;
       }
       if (showNoUpdateToast) {
@@ -116,6 +133,10 @@ function applyUpdate() {
     })
     .then((status) => {
       if (status.error) throw new Error(status.error);
+      if (status.service && status.service.state === "ready") {
+        serviceReadyToastShown = true;
+        showToast(t("app.name"), t("toasts.serviceUpdateReady", { version: status.service.latest }), null);
+      }
       reloadWhenIdle();
     })
     .catch((error) => {
@@ -126,7 +147,7 @@ function applyUpdate() {
 
 // Automatic check shortly after load, unless the user chose "remind later".
 try {
-  if (configRead("enableUpdater") && configRead("dontCheckUpdateUntil") <= Math.floor(Date.now() / 1000)) {
+  if (!isWebOS() && configRead("enableUpdater") && configRead("dontCheckUpdateUntil") <= Math.floor(Date.now() / 1000)) {
     setTimeout(() => checkForUpdates(false), BOOT_CHECK_DELAY_MS);
   }
 } catch (err) {

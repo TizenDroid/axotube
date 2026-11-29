@@ -1,6 +1,9 @@
 package org.axotube.tv;
 
 import android.app.Activity;
+import android.content.Context;
+import android.net.wifi.WifiManager;
+import android.os.Build;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
@@ -27,8 +30,8 @@ import android.util.Log;
 /** Android TV WebView shell; local service lives only while this app is running. */
 public final class MainActivity extends Activity {
     private static final String TAG = "AxoTube";
-    // The 8090 control server (pairing, settings sync, phone commands) runs here
-    // too. DIAL casting is still WGT-only: see ControlServer's header.
+    // The 8090 control server (pairing, settings sync, phone commands, and DIAL casting)
+    // runs here alongside DialServer's SSDP responder.
     private static final String URL = "http://localhost:8081/tv";
     private static final String TV_USER_AGENT =
             "Mozilla/5.0 (SMART-TV; LINUX; Tizen 4.0) AppleWebKit/537.3 "
@@ -39,6 +42,9 @@ public final class MainActivity extends Activity {
                     + "(KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36 CrKey/1.56.500000";
     private LocalProxy server;
     private ControlServer control;
+    private volatile DialServer dial;
+    private volatile WifiManager.MulticastLock multicastLock;
+    private volatile boolean destroyed;
     private ConfigStore store;
     private WebView webview;
 
@@ -82,11 +88,59 @@ public final class MainActivity extends Activity {
             String page = readAsset("bundles/webConfigPage.html");
             control = new ControlServer("0.0.0.0", ControlServer.DEFAULT_PORT, store, page);
             control.setOnConfigSaved(() -> applyUserAgentFromSave());
+            startDialServer(control);
             control.start();
         } catch (Exception e) {
             Log.w(TAG, "Control server not started; phone settings sync is unavailable", e);
             control = null;
             store = null;
+        }
+    }
+
+
+    private void startDialServer(ControlServer ctrl) {
+        final String token = store != null ? store.authToken() : null;
+        final String uuid = (token != null && token.length() >= 32) ? token.substring(0, 32) : null;
+        final String model = Build.MODEL != null && !Build.MODEL.trim().isEmpty()
+                ? "AxoTube (" + Build.MODEL.trim() + ")"
+                : "AxoTube";
+        ctrl.setOnDialLaunch(launchData -> Log.i(TAG, "DIAL launch received: " + launchData));
+        Thread starter = new Thread(() -> {
+            if (destroyed) return;
+            WifiManager.MulticastLock lock = null;
+            DialServer dial = null;
+            try {
+                WifiManager wifi = (WifiManager) getApplicationContext().getSystemService(Context.WIFI_SERVICE);
+                if (wifi != null) {
+                    lock = wifi.createMulticastLock("axotube-dial");
+                    lock.setReferenceCounted(false);
+                    lock.acquire();
+                    multicastLock = lock;
+                }
+                dial = new DialServer(ControlServer.DEFAULT_PORT, uuid, model);
+                dial.start();
+                if (destroyed) {
+                    dial.stop();
+                    releaseMulticastLock(lock);
+                    return;
+                }
+                this.dial = dial;
+                ctrl.setDialServer(dial);
+            } catch (Exception e) {
+                Log.w(TAG, "DIAL discovery not started; casting unavailable", e);
+                if (dial != null) dial.stop();
+                releaseMulticastLock(lock);
+                this.dial = null;
+                ctrl.setDialServer(null);
+            }
+        }, "axotube-dial-start");
+        starter.setDaemon(true);
+        starter.start();
+    }
+
+    private static void releaseMulticastLock(WifiManager.MulticastLock lock) {
+        if (lock != null && lock.isHeld()) {
+            try { lock.release(); } catch (Exception ignored) { }
         }
     }
 
@@ -251,10 +305,23 @@ public final class MainActivity extends Activity {
     }
 
     @Override protected void onDestroy() {
+        destroyed = true;
         if (webview != null) {
             webview.loadUrl("about:blank");
             webview.destroy();
             webview = null;
+        }
+        final DialServer dial = this.dial;
+        final WifiManager.MulticastLock lockToRelease = this.multicastLock;
+        this.dial = null;
+        this.multicastLock = null;
+        if (dial != null || lockToRelease != null) {
+            Thread stopper = new Thread(() -> {
+                if (dial != null) dial.stop();
+                releaseMulticastLock(lockToRelease);
+            }, "axotube-dial-stop");
+            stopper.setDaemon(true);
+            stopper.start();
         }
         if (server != null) server.stop();
         if (control != null) control.stop();

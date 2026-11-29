@@ -6,6 +6,9 @@ import { debugLogsOn } from "../shared/debugLog.js";
 //   sends a fixed phone agent (experimental: YouTube's TV layout may not suit it).
 //   On Android the app sets the agent natively; "samsung" is the TV agent, and "auto" and
 //   "android" are the WebView's own agent with "; wv" removed.
+//   On LG webOS, appinfo.json's vendorExtension.userAgent sets the LG TV agent natively
+//   before navigation; "auto" accepts the native LG TV agent with zero reload, and "samsung"
+//   is checked against TV_USER_AGENT without reloading.
 //
 // The standalone splash page applies the TV agent first, before anything navigates to
 // YouTube. This module checks the page itself. It never trusts a partial match: the
@@ -36,13 +39,28 @@ const TRIED_SESSION_KEY = "axotube-user-agent-tried";
 // On Tizen, the profile's agent is set here (tizen.websetting). On Android the app sets it
 // natively (MainActivity.resolveUserAgent), and this module only checks what the page reports:
 // "auto" is the Android TV agent, "samsung" the Tizen TV agent, and "android" the WebView's own
-// agent with "; wv" removed.
+// agent with "; wv" removed. On LG webOS, appinfo.json's vendorExtension.userAgent sets the TV
+// agent natively, so "auto" reports "applied" with zero reload.
 function onTizen() {
   return !!window.tizen;
 }
 
+// Self-contained detection (no external import) so tests evaluating this file with
+// blankSyntax + new Function continue to work without unresolved bindings.
+function onWebOS() {
+  return !!(
+    window.webOSSystem ||
+    window.PalmSystem ||
+    (navigator && typeof navigator.userAgent === "string" && /Web0S|webOS\.TV/i.test(navigator.userAgent))
+  );
+}
+
 function agentFor(profile) {
   if (profile === "samsung") return TV_USER_AGENT;
+  if (onWebOS()) {
+    if (profile === "android") return PHONE_USER_AGENT;
+    return String(navigator.userAgent);
+  }
   if (!onTizen()) {
     if (profile === "android") return String(navigator.userAgent).replace("; wv", "");
     return ANDROID_TV_USER_AGENT;
@@ -92,7 +110,7 @@ function applyUserAgentProfile() {
     return;
   }
   if (!onTizen()) {
-    // Android: the app sets the agent before the page loads. Nothing to set here, no reload.
+    // Android / webOS: the platform sets the agent before the page loads. Nothing to set here, no reload.
     record(wanted, "not-applied");
     return;
   }

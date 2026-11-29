@@ -70,10 +70,48 @@ public final class ControlServerTest {
         call(port, "POST", "/api/nowplaying", "{\"title\":\"Song\"}", null);
         check("now playing round-trips", call(port, "GET", "/api/nowplaying", null, null).body.contains("\"title\":\"Song\""));
 
-        // Cast restart is not supported on Android
+        // Cast restart reports unsupported when no DialServer is attached
         Resp cast = call(port, "POST", "/api/cast/restart", "{\"reason\":\"manual\"}", null);
-        check("cast restart reports unsupported", cast.status == 200 && cast.body.contains("\"restarted\":false")
+        check("cast restart reports unsupported without DialServer", cast.status == 200 && cast.body.contains("\"restarted\":false")
                 && cast.body.contains("\"reason\":\"unsupported\""));
+
+        // DIAL endpoints
+        final String[] capturedDial = new String[] { null };
+        server.setOnDialLaunch(new ControlServer.DialLaunchListener() {
+            @Override public void onDialLaunch(String launchData) {
+                capturedDial[0] = launchData;
+            }
+        });
+        Resp desc = call(port, "GET", "/dial/ssdp/device-desc.xml", null, null);
+        check("DIAL device-desc returns 200 XML", desc.status == 200 && desc.body.contains("urn:dial-multiscreen-org:device:dial:1"));
+        check("DIAL device-desc sets Application-URL header", desc.appUrl != null && desc.appUrl.endsWith("/dial/apps/"));
+
+        Resp ytStatus = call(port, "GET", "/dial/apps/YouTube", null, null);
+        check("DIAL GET YouTube returns running XML", ytStatus.status == 200 && ytStatus.body.contains("<state>running</state>"));
+
+        Resp ytLaunch = call(port, "POST", "/dial/apps/YouTube", "v=dQw4w9WgXcQ&list=PLtest123", null);
+        check("DIAL POST YouTube returns 201 with Location", ytLaunch.status == 201 && ytLaunch.location != null && ytLaunch.location.endsWith("/dial/apps/YouTube/run"));
+        check("DIAL POST forwards launchData to listener", "v=dQw4w9WgXcQ&list=PLtest123".equals(capturedDial[0]));
+        Resp dialCmd = call(port, "GET", "/api/command", null, null);
+        check("DIAL POST enqueues play command", dialCmd.status == 200 && dialCmd.body.contains("\"videoId\":\"dQw4w9WgXcQ\"") && dialCmd.body.contains("\"playlistId\":\"PLtest123\""));
+
+        Resp ytStop = call(port, "DELETE", "/dial/apps/YouTube", null, null);
+        check("DIAL DELETE YouTube returns 200", ytStop.status == 200);
+        Resp ytStopped = call(port, "GET", "/dial/apps/YouTube", null, null);
+        check("DIAL GET YouTube reports stopped after DELETE", ytStopped.status == 200 && ytStopped.body.contains("<state>stopped</state>"));
+
+        // DialServer SSDP packet helpers
+        check("DialServer matches DIAL ST", DialServer.matchesSearchTarget(DialServer.ST_DIAL, "test-uuid"));
+        check("DialServer matches rootdevice ST", DialServer.matchesSearchTarget(DialServer.ST_ROOT, "test-uuid"));
+        check("DialServer matches ssdp:all", DialServer.matchesSearchTarget(DialServer.ST_ALL, "test-uuid"));
+        check("DialServer rejects unrelated ST", !DialServer.matchesSearchTarget("urn:other:service:1", "test-uuid"));
+        String ssdpResp = DialServer.buildSearchResponse(DialServer.ST_DIAL, "test-uuid", "http://192.168.1.10:8090/dial/ssdp/device-desc.xml");
+        check("SSDP response includes LOCATION and USN", ssdpResp.contains("LOCATION: http://192.168.1.10:8090/dial/ssdp/device-desc.xml")
+                && ssdpResp.contains("USN: uuid:test-uuid::urn:dial-multiscreen-org:service:dial:1"));
+        String alivePkt = DialServer.buildNotifyPacket("ssdp:alive", DialServer.ST_DIAL, "test-uuid", "http://192.168.1.10:8090/dial/ssdp/device-desc.xml");
+        check("SSDP alive packet includes NTS and LOCATION", alivePkt.contains("NTS: ssdp:alive") && alivePkt.contains("LOCATION:"));
+        String byePkt = DialServer.buildNotifyPacket("ssdp:byebye", DialServer.ST_DIAL, "test-uuid", "http://192.168.1.10:8090/dial/ssdp/device-desc.xml");
+        check("SSDP byebye packet includes NTS", byePkt.contains("NTS: ssdp:byebye"));
 
         // Page and unknown routes
         Resp page = call(port, "GET", "/", null, null);
@@ -113,9 +151,13 @@ public final class ControlServerTest {
     private static final class Resp {
         final int status;
         final String body;
-        Resp(int status, String body) {
+        final String appUrl;
+        final String location;
+        Resp(int status, String body, String appUrl, String location) {
             this.status = status;
             this.body = body;
+            this.appUrl = appUrl;
+            this.location = location;
         }
     }
 
@@ -143,7 +185,7 @@ public final class ControlServerTest {
             text = new String(bytes.toByteArray(), StandardCharsets.UTF_8);
         }
         c.disconnect();
-        return new Resp(status, text);
+        return new Resp(status, text, c.getHeaderField("Application-URL"), c.getHeaderField("Location"));
     }
 
     private static String readText(String path) throws Exception {

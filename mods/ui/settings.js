@@ -1,4 +1,5 @@
 import { nativeHost } from "../shared/nativeHost.js";
+import { isWebOS } from "../shared/webos.js";
 import AXOTUBE_VERSION from "../version.js";
 import { t } from "../translations/t.js";
 import configSchema from "../../config-schema.json";
@@ -232,8 +233,9 @@ function launchLine(status) {
 
 // About panel: which parts are running, then the project links as QR codes.
 function aboutLines() {
-  const status = getServiceStatus();
   const lines = [t("settings.about.userscript", { version: AXOTUBE_VERSION })];
+  if (isWebOS()) return lines;
+  const status = getServiceStatus();
   if (!status.checked) {
     lines.push(t("settings.status.checking"));
     return lines;
@@ -290,6 +292,7 @@ function frameRateSupported() {
 }
 
 export function buildSettingsTree() {
+  const webos = isWebOS();
   const settings = [
     submenu(
       t("settings.playback.title"),
@@ -786,18 +789,20 @@ export function buildSettingsTree() {
       t("settings.axotube.title"),
       "SPARK",
       [
-      withHint(
-        livePanel(
-          t("settings.webConfig.title"),
-          "PHONELINK",
-          t("settings.webConfig.title"),
-          t("settings.webConfig.subtitle"),
-          webConfigLines,
-          refreshStatus,
-          [phoneQrPanel()],
-        ),
-        t("settings.webConfig.rowHint"),
-      ),
+      webos
+        ? null
+        : withHint(
+            livePanel(
+              t("settings.webConfig.title"),
+              "PHONELINK",
+              t("settings.webConfig.title"),
+              t("settings.webConfig.subtitle"),
+              webConfigLines,
+              refreshStatus,
+              [phoneQrPanel()],
+            ),
+            t("settings.webConfig.rowHint"),
+          ),
         submenu(
           t("settings.system.whosWatching.title"),
           "ACCOUNT_CIRCLE",
@@ -813,23 +818,25 @@ export function buildSettingsTree() {
         ),
         toggle(t("settings.system.signInReminder"), "enableSigninReminder", "SIGN_IN"),
         toggle(t("settings.system.welcome"), "showWelcomeToast", "SPARKLE"),
-        submenu(
-          t("settings.system.updates.title"),
-          "SYSTEM_UPDATE",
-          [
-            {
-              name: t("settings.system.updates.checkNow"),
-              icon: "SYSTEM_UPDATE",
-              action: "CHECK_FOR_UPDATES",
-            },
-            toggle(t("settings.system.updates.onStartup"), "enableUpdater", "SYSTEM_UPDATE"),
-          ],
-          heading(
-            t("settings.system.updates.title"),
-            t("settings.system.updates.subtitle", { version: AXOTUBE_VERSION }),
-          ),
-        ),
-        { name: t("settings.system.restartCast"), icon: "CAST_ICON", action: "AXO_CAST_RESTART" },
+        webos
+          ? null
+          : submenu(
+              t("settings.system.updates.title"),
+              "SYSTEM_UPDATE",
+              [
+                {
+                  name: t("settings.system.updates.checkNow"),
+                  icon: "SYSTEM_UPDATE",
+                  action: "CHECK_FOR_UPDATES",
+                },
+                toggle(t("settings.system.updates.onStartup"), "enableUpdater", "SYSTEM_UPDATE"),
+              ],
+              heading(
+                t("settings.system.updates.title"),
+                t("settings.system.updates.subtitle", { version: AXOTUBE_VERSION }),
+              ),
+            ),
+        webos ? null : { name: t("settings.system.restartCast"), icon: "CAST_ICON", action: "AXO_CAST_RESTART" },
         { name: t("settings.system.reload"), icon: "REPLAY", action: "AXO_RELOAD_PAGE" },
       ],
       heading(t("settings.axotube.title"), t("settings.axotube.subtitle")),
@@ -838,11 +845,13 @@ export function buildSettingsTree() {
       t("settings.advanced.title"),
       "SETTINGS",
       [
-        {
-          name: t("settings.advanced.diagnostics.title"),
-          icon: "BUG_REPORT",
-          action: "SETTINGS_OPEN_DIAGNOSTICS",
-        },
+        webos
+          ? null
+          : {
+              name: t("settings.advanced.diagnostics.title"),
+              icon: "BUG_REPORT",
+              action: "SETTINGS_OPEN_DIAGNOSTICS",
+            },
         submenu(
           t("settings.advanced.userAgent.title"),
           "LANGUAGE",
@@ -859,16 +868,18 @@ export function buildSettingsTree() {
         toggle(t("settings.advanced.lowMemory"), "enableLowMemoryMode", "HEALTH_AND_SAFETY"),
         toggle(t("settings.advanced.reducedMotion"), "enableReducedMotion", "HEALTH_AND_SAFETY"),
         toggle(t("settings.advanced.stripTracking"), "stripTrackingParams", "HEALTH_AND_SAFETY"),
-        submenu(
-          t("settings.advanced.launch.title"),
-          "CAST_MOBILE",
-          [
-            launchChoice(t("settings.advanced.launch.proxy"), "TV", false),
-            launchChoice(t("settings.advanced.launch.debugger"), "SETTINGS_REMOTE", true),
-          ],
-          heading(t("settings.advanced.launch.title"), t("settings.advanced.launch.subtitle")),
-          refreshStatus,
-        ),
+        webos
+          ? null
+          : submenu(
+              t("settings.advanced.launch.title"),
+              "CAST_MOBILE",
+              [
+                launchChoice(t("settings.advanced.launch.proxy"), "TV", false),
+                launchChoice(t("settings.advanced.launch.debugger"), "SETTINGS_REMOTE", true),
+              ],
+              heading(t("settings.advanced.launch.title"), t("settings.advanced.launch.subtitle")),
+              refreshStatus,
+            ),
         submenu(
           t("settings.playback.experimental.title"),
           "VIDEO_QUALITY_4K",
@@ -901,7 +912,7 @@ export function buildSettingsTree() {
       refreshStatus,
       [socialsPanel()],
     ),
-    { text: t("settings.moreOnWeb.text") },
+    webos ? null : { text: t("settings.moreOnWeb.text") },
   ];
 
   return settings;

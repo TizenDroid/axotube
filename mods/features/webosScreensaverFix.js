@@ -1,0 +1,329 @@
+import { debugLogsOn } from "../shared/debugLog.js";
+import { isWebOS } from "../shared/webos.js";
+
+// Keeps the LG webOS TV screensaver from activating during playback and recovers
+// from hardware decoder stalls after a video screensaver ran while paused.
+// Ported from youtube-webos (src/features/screensaver-fix/*), kept lightweight
+// and ES5 / Chrome 38-47 safe.
+
+const WATCH_PAGE_CLASS = "WEB_PAGE_TYPE_WATCH";
+const SHORTS_PAGE_CLASS = "WEB_PAGE_TYPE_SHORTS";
+const PLAYER_ID = "ytlr-player__player-container-player";
+const PLAYER_CONTAINER = "ytlr-player__player-container";
+const PLAYER_STATE_PLAYING = 1;
+
+const YELLOW_KEY_CODE = 405;
+const YELLOW_ALT_CODE = 170;
+const SHORTS_KEEP_ALIVE_MS = 30000;
+const SHORTS_ALT_DELAY_MS = 250;
+
+const LONG_PAUSE_MS = 30000;
+const FROZEN_CHECK_MS = 2000;
+
+export const SYNTHETIC_KEY_FLAG = "__axoSynthetic";
+
+function isNodeConnected(node) {
+  if (!node) return false;
+  if (typeof node.isConnected === "boolean") return node.isConnected;
+  return !!(
+    typeof document !== "undefined" &&
+    document.documentElement &&
+    document.documentElement.contains(node)
+  );
+}
+
+function isVideoElement(node) {
+  if (!node || typeof node !== "object") return false;
+  if (typeof HTMLVideoElement !== "undefined" && node instanceof HTMLVideoElement) return true;
+  return String(node.tagName || "").toUpperCase() === "VIDEO";
+}
+
+function isPlayerHidden(video) {
+  if (!video || !video.style) return false;
+  if (video.style.display === "none") return true;
+  return !!(video.style.top && video.style.top.indexOf("-") === 0);
+}
+
+function createKeyEvent(type, key, code, charCode) {
+  let evt;
+  try {
+    evt = new KeyboardEvent(type, {
+      bubbles: true,
+      cancelable: false,
+      view: typeof window !== "undefined" ? window : undefined,
+      key: key,
+      code: key,
+      keyCode: code,
+      which: code,
+      charCode: charCode || 0,
+    });
+  } catch (e) {
+    evt = document.createEvent("KeyboardEvent");
+    if (evt.initKeyboardEvent) {
+      evt.initKeyboardEvent(type, true, false, window, key, 0, "", false);
+    } else {
+      evt.initEvent(type, true, true);
+    }
+  }
+  evt[SYNTHETIC_KEY_FLAG] = true;
+  const codeDesc = { get: function () { return code; }, configurable: true };
+  const charDesc = { get: function () { return charCode || 0; }, configurable: true };
+  try {
+    Object.defineProperties(evt, { keyCode: codeDesc, which: codeDesc, charCode: charDesc });
+  } catch (e) {
+    // Ignore on engines that disallow redefining event props.
+  }
+  return evt;
+}
+
+function dispatchSyntheticKey(code, charCode, target) {
+  if (!target || typeof target.dispatchEvent !== "function") return;
+  target.dispatchEvent(createKeyEvent("keydown", "Yellow", code, charCode));
+  target.dispatchEvent(createKeyEvent("keyup", "Yellow", code, charCode));
+}
+
+function classifyPage() {
+  if (typeof document === "undefined" || !document.body || !document.body.classList) {
+    return "OTHER";
+  }
+  const cl = document.body.classList;
+  if (cl.contains(WATCH_PAGE_CLASS)) return "WATCH";
+  if (cl.contains(SHORTS_PAGE_CLASS)) return "SHORTS";
+  return "OTHER";
+}
+
+function isShortsPlaying() {
+  const player = document.getElementById(PLAYER_ID);
+  if (player && typeof player.getPlayerState === "function") {
+    return player.getPlayerState() === PLAYER_STATE_PLAYING;
+  }
+  const video = document.querySelector("video");
+  return !!(video && !video.paused && !video.ended);
+}
+
+let initialized = false;
+
+export function initWebOSScreensaverFix() {
+  if (initialized || typeof window === "undefined" || typeof document === "undefined") {
+    return false;
+  }
+  initialized = true;
+
+  // ── 1. Watch-page full-screen <video> style enforcement ────────────────────
+  const screenSize = { w: "", h: "" };
+  function readScreenSize() {
+    screenSize.w = String(window.innerWidth || 0) + "px";
+    screenSize.h = String(window.innerHeight || 0) + "px";
+  }
+  readScreenSize();
+  window.addEventListener("resize", readScreenSize);
+
+  let lastPageType = null;
+  let currentVideo = null;
+  let rafPending = false;
+  let rafTargetVideo = null;
+  let videoMountObs = null;
+
+  const scheduleStyleFix = function (video) {
+    rafTargetVideo = video;
+    if (rafPending) return;
+    rafPending = true;
+    const raf =
+      typeof window.requestAnimationFrame === "function"
+        ? function (cb) { return window.requestAnimationFrame(cb); }
+        : function (cb) { return setTimeout(cb, 16); };
+    raf(function () {
+      rafPending = false;
+      const v = rafTargetVideo;
+      rafTargetVideo = null;
+      if (!v || !isNodeConnected(v) || lastPageType !== "WATCH") return;
+      if (isPlayerHidden(v)) return;
+      if (screenSize.w === "0px" || screenSize.h === "0px") {
+        readScreenSize();
+        if (screenSize.w === "0px" || screenSize.h === "0px") return;
+      }
+      const style = v.style;
+      try {
+        if (style.width !== screenSize.w) style.width = screenSize.w;
+        if (style.height !== screenSize.h) style.height = screenSize.h;
+        if (style.left !== "0px") style.left = "0px";
+        if (style.top !== "0px") style.top = "0px";
+      } catch (e) {
+        if (debugLogsOn()) console.warn("[AxoTube:screensaver] style update failed:", e);
+        if (videoStyleObs) videoStyleObs.disconnect();
+      }
+    });
+  };
+
+  const videoStyleObs =
+    typeof MutationObserver === "function"
+      ? new MutationObserver(function (mutations) {
+          if (lastPageType !== "WATCH") {
+            videoStyleObs.disconnect();
+            return;
+          }
+          const video = mutations && mutations[0] ? mutations[0].target : null;
+          if (!isVideoElement(video) || !isNodeConnected(video)) {
+            videoStyleObs.disconnect();
+            currentVideo = null;
+            setTimeout(updateState, 0);
+            return;
+          }
+          scheduleStyleFix(video);
+        })
+      : null;
+
+  function stopVideoMountWait() {
+    if (videoMountObs) {
+      videoMountObs.disconnect();
+      videoMountObs = null;
+    }
+  }
+
+  function unbindVideo() {
+    if (videoStyleObs) videoStyleObs.disconnect();
+    stopVideoMountWait();
+    currentVideo = null;
+  }
+
+  function attachVideo(video) {
+    if (!video || lastPageType !== "WATCH" || video === currentVideo) return;
+    if (videoStyleObs) videoStyleObs.disconnect();
+    currentVideo = video;
+    if (videoStyleObs && isNodeConnected(video)) {
+      videoStyleObs.observe(video, { attributes: true, attributeFilter: ["style"] });
+      scheduleStyleFix(video);
+    }
+  }
+
+  function bindWatchVideo() {
+    const existing = document.querySelector("video");
+    if (existing) {
+      attachVideo(existing);
+      return;
+    }
+    if (typeof MutationObserver !== "function") return;
+    stopVideoMountWait();
+    const searchRoot = document.getElementById(PLAYER_CONTAINER) || document.body;
+    if (!searchRoot) return;
+    videoMountObs = new MutationObserver(function () {
+      const found = document.querySelector("video");
+      if (found) {
+        stopVideoMountWait();
+        attachVideo(found);
+      }
+    });
+    videoMountObs.observe(searchRoot, { childList: true, subtree: true });
+  }
+
+  // ── 2. Shorts keep-alive (synthetic Yellow key every 30s while playing) ────
+  let shortsKeepAliveTimer = null;
+  let shortsAltTimer = null;
+
+  function setShortsKeepAlive(enable) {
+    if (enable) {
+      if (shortsKeepAliveTimer) return;
+      shortsKeepAliveTimer = window.setInterval(function () {
+        if (!isShortsPlaying()) return;
+        const target = document.activeElement || document.body;
+        dispatchSyntheticKey(YELLOW_KEY_CODE, 0, target);
+        if (shortsAltTimer) clearTimeout(shortsAltTimer);
+        shortsAltTimer = window.setTimeout(function () {
+          dispatchSyntheticKey(YELLOW_ALT_CODE, YELLOW_ALT_CODE, target);
+          shortsAltTimer = null;
+        }, SHORTS_ALT_DELAY_MS);
+      }, SHORTS_KEEP_ALIVE_MS);
+    } else {
+      if (shortsKeepAliveTimer) {
+        clearInterval(shortsKeepAliveTimer);
+        shortsKeepAliveTimer = null;
+      }
+      if (shortsAltTimer) {
+        clearTimeout(shortsAltTimer);
+        shortsAltTimer = null;
+      }
+    }
+  }
+
+  function updateState() {
+    const pageType = classifyPage();
+    if (pageType === lastPageType) {
+      if (pageType !== "WATCH") return;
+      if (currentVideo ? isNodeConnected(currentVideo) : !!videoMountObs) return;
+      unbindVideo();
+    }
+    lastPageType = pageType;
+    stopVideoMountWait();
+    setShortsKeepAlive(pageType === "SHORTS");
+    if (pageType === "WATCH") bindWatchVideo();
+    else unbindVideo();
+  }
+
+  function startPageObservers() {
+    if (typeof MutationObserver === "function" && document.body) {
+      const pageObs = new MutationObserver(updateState);
+      pageObs.observe(document.body, { attributes: true, attributeFilter: ["class"] });
+    }
+    updateState();
+  }
+
+  window.addEventListener("hashchange", updateState);
+  if (document.body) {
+    startPageObservers();
+  } else {
+    document.addEventListener("DOMContentLoaded", startPageObservers);
+  }
+
+  // ── 3. Decoder-stall recovery after a long pause ───────────────────────────
+  const pausedAt = typeof WeakMap === "function" ? new WeakMap() : null;
+  let pendingCheck = null;
+
+  function cancelPendingCheck() {
+    if (!pendingCheck) return;
+    clearTimeout(pendingCheck.timer);
+    pendingCheck = null;
+  }
+
+  function onPause(evt) {
+    const video = evt && evt.target;
+    if (!isVideoElement(video)) return;
+    cancelPendingCheck();
+    if (pausedAt) pausedAt.set(video, Date.now());
+    else video.__axoPausedAt = Date.now();
+  }
+
+  function onPlaying(evt) {
+    const video = evt && evt.target;
+    if (!isVideoElement(video)) return;
+    cancelPendingCheck();
+    const since = pausedAt ? pausedAt.get(video) : video.__axoPausedAt;
+    if (pausedAt) pausedAt.delete(video);
+    else delete video.__axoPausedAt;
+    if (!since || Date.now() - since < LONG_PAUSE_MS) return;
+
+    const startTime = video.currentTime;
+    const check = { video: video, timer: 0 };
+    check.timer = setTimeout(function () {
+      if (pendingCheck !== check) return;
+      pendingCheck = null;
+      if (!isNodeConnected(video) || video.paused || video.seeking || video.readyState < 3) return;
+      if (video.currentTime !== startTime) return;
+      if (debugLogsOn()) {
+        console.log("[AxoTube:screensaver] decoder stall after long pause; seeking in place at", startTime);
+      }
+      video.currentTime = startTime;
+    }, FROZEN_CHECK_MS);
+    pendingCheck = check;
+  }
+
+  document.addEventListener("pause", onPause, true);
+  document.addEventListener("playing", onPlaying, true);
+  return true;
+}
+
+if (isWebOS()) {
+  if (debugLogsOn()) {
+    console.log("[AxoTube:screensaver] enabling LG webOS screensaver fix");
+  }
+  initWebOSScreensaverFix();
+}

@@ -142,12 +142,22 @@
 
   function render(d) {
     var s = d.service || {};
+    var su = s.update || {};
     var b = d.bundle || {};
     var l = d.launch || {};
 
+    var serviceText = s.version || "?";
+    if (su.state === "ready" && su.latest) {
+      serviceText += " (update " + su.latest + " ready — restart)";
+    } else if (su.state === "rejected" && su.latest) {
+      serviceText += " (update " + su.latest + " rejected)";
+    } else if (su.state === "error") {
+      serviceText += " (update check failed" + (su.error ? ": " + su.error : "") + ")";
+    }
+
     kv($("versions"), [
       ["App", wgt || "?"],
-      ["Service", s.version || "?"],
+      ["Service", serviceText],
       ["Bundle", (b.current || "?") + (b.available ? " (update " + b.latest + " ready)" : "")]
     ]);
     var warn = wgt && s.version && isOlder(s.version, wgt);
@@ -160,9 +170,21 @@
     ]);
     $("launchReason").textContent = l.reason || "";
 
+    var updateText = su.state || "idle";
+    if (su.state === "ready" && su.latest) {
+      updateText = "update " + su.latest + " ready — restart";
+    } else if (su.state === "rejected" && su.latest) {
+      updateText = "update " + su.latest + " rejected";
+    } else if (su.state === "error") {
+      updateText = "error" + (su.error ? ": " + su.error : "");
+    } else if (su.state === "current") {
+      updateText = "up to date";
+    }
+
     kv($("service"), [
       ["Uptime", (s.uptimeSeconds || 0) + " s"],
-      ["Node", s.node || "?"]
+      ["Node", s.node || "?"],
+      ["Update", updateText]
     ]);
 
     var events = (d.events || []).slice().reverse();

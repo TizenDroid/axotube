@@ -1,0 +1,61 @@
+name: Publish webOS Homebrew Repo
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: webos-repo-pages
+  cancel-in-progress: false
+
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: mods/package-lock.json
+
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v5
+
+      - name: Build LG webOS package
+        run: |
+          npm ci --prefix mods
+          npm run build:webos
+          version="$(node -p "require('./package.json').version")"
+          python3 scripts/package-ipk.py \
+            --output "release/AxoTube-webOS-${version}.ipk" \
+            --manifest release/org.axotube.tv.manifest.json \
+            --ipk-url "AxoTube-webOS-${version}.ipk"
+          node scripts/build-webos-repo.js \
+            --ipk "release/AxoTube-webOS-${version}.ipk" \
+            --manifest release/org.axotube.tv.manifest.json \
+            --out-dir webos-repo \
+            --repo "${{ github.repository }}" \
+            --tag "v${version}"
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: webos-repo
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

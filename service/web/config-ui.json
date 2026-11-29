@@ -80,15 +80,17 @@
       ]
     },
     "blockViewStatsTelemetry": {
-      "label": "Pause watch history",
-      "description": "Block watch-time, playback and quality pings. Keep off so YouTube records your watch history and resume position.",
+      "label": "Block quality & attestation telemetry",
+      "description": "Block playback quality and attestation pings (/api/stats/qoe, /api/stats/atr). Watch history and resume position stay working.",
       "section": "ads",
       "group": "Ads",
       "order": 103,
       "control": "switch",
       "searchAliases": [
         "statistics",
-        "watchtime",
+        "qoe",
+        "atr",
+        "attestation",
         "telemetry"
       ]
     },
@@ -717,7 +719,11 @@
       "group": "Performance",
       "order": 8,
       "control": "switch",
-      "searchAliases": ["tracking", "parse", "performance"]
+      "searchAliases": [
+        "tracking",
+        "parse",
+        "performance"
+      ]
     },
     "blockEventLogging": {
       "label": "Block event logging",
@@ -726,7 +732,11 @@
       "group": "Performance",
       "order": 9,
       "control": "switch",
-      "searchAliases": ["log", "analytics", "recommendations"]
+      "searchAliases": [
+        "log",
+        "analytics",
+        "recommendations"
+      ]
     },
     "prefetchContinuations": {
       "label": "Prefetch the next rows",
@@ -735,7 +745,12 @@
       "group": "Performance",
       "order": 10,
       "control": "switch",
-      "searchAliases": ["prefetch", "scroll", "continuation", "network"]
+      "searchAliases": [
+        "prefetch",
+        "scroll",
+        "continuation",
+        "network"
+      ]
     },
     "useCustomBackground": {
       "label": "Custom background image",
@@ -744,7 +759,11 @@
       "group": "Theme",
       "order": 1,
       "control": "switch",
-      "searchAliases": ["background", "wallpaper", "image"]
+      "searchAliases": [
+        "background",
+        "wallpaper",
+        "image"
+      ]
     },
     "enableHqThumbnails": {
       "label": "High-quality thumbnails",

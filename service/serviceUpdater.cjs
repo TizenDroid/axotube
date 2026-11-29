@@ -66,6 +66,7 @@ function parseManifest(text, version) {
 function createServiceUpdater(options) {
   var cacheDir = options.cacheDir || null;
   var shippedVersion = options.shippedVersion || "0.0.0";
+  var runningVersion = options.runningVersion || shippedVersion;
   var fetchText = options.fetchText;
   var fetchBytes = options.fetchBytes;
   var isRejected = options.isRejected || function () {
@@ -73,13 +74,28 @@ function createServiceUpdater(options) {
   };
   var notify = options.notify || function () {};
   var log = options.log || function () {};
+  var onStatus = typeof options.onStatus === "function" ? options.onStatus : function () {};
   var base = options.cdn || CDN;
   var packageName = options.packageName || PACKAGE;
 
   var inFlight = null;
   var timers = [];
   var announced = null;
-  var status = { state: cacheDir ? "idle" : "disabled", latest: null, error: null, checkedAt: null };
+  var status = {
+    state: cacheDir ? "idle" : "disabled",
+    current: runningVersion,
+    latest: null,
+    error: null,
+    checkedAt: null
+  };
+
+  function emitStatus() {
+    try {
+      onStatus(status);
+    } catch (err) {
+      // Best effort: status observers must not break checks.
+    }
+  }
 
   function cachedVersion() {
     var meta = readJson(path.join(cacheDir, META_FILE));
@@ -137,7 +153,10 @@ function createServiceUpdater(options) {
     return fetchText(base + packageName + "@latest/package.json").then(function (text) {
       var remote = parseRemoteVersion(text);
       status.latest = remote;
-      if (bundleUpdates.compareSemver(remote, shippedVersion) <= 0) {
+      if (
+        bundleUpdates.compareSemver(remote, runningVersion) <= 0 ||
+        bundleUpdates.compareSemver(remote, shippedVersion) <= 0
+      ) {
         status.state = "current";
         return status;
       }
@@ -169,6 +188,7 @@ function createServiceUpdater(options) {
     inFlight = run().then(
       function (result) {
         inFlight = null;
+        emitStatus();
         return result;
       },
       function (err) {
@@ -176,6 +196,7 @@ function createServiceUpdater(options) {
         status.state = "error";
         status.error = String((err && err.message) || err);
         log("update check failed: " + status.error);
+        emitStatus();
         return status;
       }
     );
@@ -206,7 +227,7 @@ function createServiceUpdater(options) {
     stop: stop,
     status: function () {
       return status;
-    },
+    }
   };
 }
 

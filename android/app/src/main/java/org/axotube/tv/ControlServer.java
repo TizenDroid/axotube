@@ -8,6 +8,7 @@ import java.io.OutputStream;
 import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
+import java.net.URLDecoder;
 import java.nio.charset.Charset;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -22,9 +23,8 @@ import java.util.concurrent.Executors;
  * Android port of the 8090 control server in service/service.js: pairing,
  * settings sync, phone commands, now-playing, and the phone web page.
  *
- * Not ported: DIAL casting (SSDP discovery and /dial). The Android app cannot
- * advertise itself to phones yet, so cast restart reports "unsupported" and does
- * not pretend to work.
+ * Also serves DIAL casting endpoints (/dial/ssdp/device-desc.xml and
+ * /dial/apps/YouTube) paired with DialServer's SSDP discovery responder.
  */
 final class ControlServer {
     static final int DEFAULT_PORT = 8090;
@@ -44,10 +44,33 @@ final class ControlServer {
     private long nextCommandId = 1;
     private volatile Runnable onConfigSaved;
 
+    /** Called when a DIAL client POSTs launch data to /dial/apps/YouTube. */
+    interface DialLaunchListener {
+        void onDialLaunch(String launchData);
+    }
+
+    private volatile DialServer dialServer;
+    private volatile DialLaunchListener onDialLaunch;
+    private volatile boolean dialRunning = true;
+    private volatile String lastDialLaunchData = "";
+
     /** Called on a worker thread after a config save that changed something. */
     void setOnConfigSaved(Runnable callback) {
         this.onConfigSaved = callback;
     }
+
+    void setDialServer(DialServer dialServer) {
+        this.dialServer = dialServer;
+    }
+
+    void setOnDialLaunch(DialLaunchListener listener) {
+        this.onDialLaunch = listener;
+    }
+
+    String lastDialLaunchData() {
+        return lastDialLaunchData;
+    }
+
     private Object nowPlaying = Json.NULL;
 
     /** A parsed request. */
@@ -63,11 +86,16 @@ final class ControlServer {
     private static final class Reply {
         final int status;
         final String body;
-        final boolean html;
+        final String contentType;
+        final Map<String, String> extraHeaders;
         Reply(int status, String body, boolean html) {
+            this(status, body, html ? "text/html; charset=utf-8" : "application/json; charset=utf-8", null);
+        }
+        Reply(int status, String body, String contentType, Map<String, String> extraHeaders) {
             this.status = status;
             this.body = body;
-            this.html = html;
+            this.contentType = contentType;
+            this.extraHeaders = extraHeaders;
         }
     }
 
@@ -173,6 +201,10 @@ final class ControlServer {
             return json(200, Json.write(obj("ok", Boolean.TRUE, "token", store.authToken())));
         }
 
+        if (path.startsWith("/dial/")) {
+            return routeDial(req);
+        }
+
         if (path.startsWith("/api/") && !loopback && !tokenMatches(req)) {
             return json(401, "{\"ok\":false,\"error\":\"Pairing required\"}");
         }
@@ -213,9 +245,129 @@ final class ControlServer {
         }
         if ("/api/cast/restart".equals(path) && "POST".equals(req.method)) {
             if (!loopback) return json(403, "{\"ok\":false,\"error\":\"Loopback only\"}");
-            return json(200, "{\"ok\":true,\"restarted\":false,\"reason\":\"unsupported\"}");
+            DialServer dial = this.dialServer;
+            if (dial == null) {
+                return json(200, "{\"ok\":true,\"restarted\":false,\"reason\":\"unsupported\"}");
+            }
+            try {
+                dial.restart();
+                return json(200, "{\"ok\":true,\"restarted\":true}");
+            } catch (Exception e) {
+                return json(500, Json.write(obj("ok", Boolean.FALSE, "restarted", Boolean.FALSE,
+                        "error", String.valueOf(e.getMessage()))));
+            }
         }
         return json(404, "{\"ok\":false,\"error\":\"Not found\"}");
+    }
+
+
+    private String dialHostPort(Request req) {
+        String hostHeader = req.headers.get("host");
+        if (hostHeader != null && !hostHeader.trim().isEmpty()
+                && !hostHeader.contains("\r") && !hostHeader.contains("\n")) {
+            return hostHeader.trim();
+        }
+        return DialServer.findLanIp() + ":" + port();
+    }
+
+    private Reply routeDial(Request req) {
+        String path = req.path;
+        String hostPort = dialHostPort(req);
+        if ("/dial/ssdp/device-desc.xml".equals(path) && "GET".equals(req.method)) {
+            DialServer dial = this.dialServer;
+            String uuid = dial != null ? dial.deviceUuid() : "axotube-android-dial";
+            String name = escapeXml(dial != null ? dial.friendlyName() : "AxoTube");
+            String xml = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+                    + "<root xmlns=\"urn:schemas-upnp-org:device-1-0\">\n"
+                    + "  <specVersion><major>1</major><minor>0</minor></specVersion>\n"
+                    + "  <device>\n"
+                    + "    <deviceType>urn:dial-multiscreen-org:device:dial:1</deviceType>\n"
+                    + "    <friendlyName>" + name + "</friendlyName>\n"
+                    + "    <manufacturer>AxoTube</manufacturer>\n"
+                    + "    <modelName>AxoTube</modelName>\n"
+                    + "    <UDN>uuid:" + escapeXml(uuid) + "</UDN>\n"
+                    + "  </device>\n"
+                    + "</root>\n";
+            Map<String, String> extra = new LinkedHashMap<String, String>();
+            extra.put("Application-URL", "http://" + hostPort + "/dial/apps/");
+            return new Reply(200, xml, "application/xml; charset=utf-8", extra);
+        }
+        if (("/dial/apps/YouTube".equals(path) || "/dial/apps/YouTube/".equals(path))
+                && "GET".equals(req.method)) {
+            String state = dialRunning ? "running" : "stopped";
+            String link = dialRunning ? "  <link rel=\"run\" href=\"run\"/>\n" : "";
+            String xml = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+                    + "<service xmlns=\"urn:dial-multiscreen-org:schemas:dial\" dialVer=\"1.7\">\n"
+                    + "  <name>YouTube</name>\n"
+                    + "  <options allowStop=\"true\"/>\n"
+                    + "  <state>" + state + "</state>\n"
+                    + link
+                    + "</service>\n";
+            return new Reply(200, xml, "application/xml; charset=utf-8", null);
+        }
+        if (("/dial/apps/YouTube".equals(path) || "/dial/apps/YouTube/".equals(path))
+                && "POST".equals(req.method)) {
+            dialRunning = true;
+            String launchData = req.body == null ? "" : req.body;
+            lastDialLaunchData = launchData;
+            Map<String, String> params = parseFormEncoded(launchData);
+            String videoId = params.get("v");
+            if (videoId != null && !videoId.trim().isEmpty()) {
+                Map<String, Object> cmd = obj("action", "play", "videoId", videoId.trim());
+                String listId = params.get("list");
+                if (listId != null && !listId.trim().isEmpty()) {
+                    cmd.put("playlistId", listId.trim());
+                }
+                synchronized (commandQueue) {
+                    if (commandQueue.size() < MAX_COMMAND_QUEUE) {
+                        commandQueue.add(obj("id", Long.valueOf(nextCommandId++), "command", cmd));
+                    }
+                }
+            }
+            DialLaunchListener listener = this.onDialLaunch;
+            if (listener != null) {
+                try {
+                    listener.onDialLaunch(launchData);
+                } catch (Exception ignored) {
+                }
+            }
+            Map<String, String> extra = new LinkedHashMap<String, String>();
+            extra.put("Location", "http://" + hostPort + "/dial/apps/YouTube/run");
+            return new Reply(201, "", "text/plain; charset=utf-8", extra);
+        }
+        if (("/dial/apps/YouTube".equals(path) || "/dial/apps/YouTube/".equals(path)
+                || "/dial/apps/YouTube/run".equals(path)) && "DELETE".equals(req.method)) {
+            dialRunning = false;
+            return new Reply(200, "", "text/plain; charset=utf-8", null);
+        }
+        return json(404, "{\"ok\":false,\"error\":\"Not found\"}");
+    }
+
+    static Map<String, String> parseFormEncoded(String raw) {
+        Map<String, String> out = new LinkedHashMap<String, String>();
+        if (raw == null || raw.isEmpty()) return out;
+        String[] parts = raw.split("&");
+        for (String part : parts) {
+            if (part.isEmpty()) continue;
+            int eq = part.indexOf('=');
+            String rawKey = eq >= 0 ? part.substring(0, eq) : part;
+            String rawVal = eq >= 0 ? part.substring(eq + 1) : "";
+            try {
+                out.put(URLDecoder.decode(rawKey, "UTF-8"), URLDecoder.decode(rawVal, "UTF-8"));
+            } catch (Exception e) {
+                out.put(rawKey, rawVal);
+            }
+        }
+        return out;
+    }
+
+    private static String escapeXml(String s) {
+        if (s == null) return "";
+        return s.replace("&", "&amp;")
+                .replace("<", "&lt;")
+                .replace(">", "&gt;")
+                .replace("\"", "&quot;")
+                .replace("'", "&apos;");
     }
 
     private Reply saveConfig(Object body, boolean push) {
@@ -437,11 +589,18 @@ final class ControlServer {
 
     private static void write(OutputStream out, Reply reply) throws IOException {
         byte[] bytes = reply.body.getBytes(UTF8);
-        String type = reply.html ? "text/html; charset=utf-8" : "application/json; charset=utf-8";
+        String type = reply.contentType != null ? reply.contentType : "application/json; charset=utf-8";
         StringBuilder head = new StringBuilder();
         head.append("HTTP/1.1 ").append(reply.status).append(' ').append(reason(reply.status)).append("\r\n");
         head.append("Content-Type: ").append(type).append("\r\n");
         head.append("Content-Length: ").append(bytes.length).append("\r\n");
+        if (reply.extraHeaders != null) {
+            for (Map.Entry<String, String> e : reply.extraHeaders.entrySet()) {
+                if (e.getKey() != null && e.getValue() != null) {
+                    head.append(e.getKey()).append(": ").append(e.getValue()).append("\r\n");
+                }
+            }
+        }
         head.append("Cache-Control: no-store\r\n");
         head.append("Access-Control-Allow-Origin: *\r\n");
         head.append("Access-Control-Allow-Methods: GET,HEAD,PUT,PATCH,POST,DELETE\r\n");
@@ -455,6 +614,7 @@ final class ControlServer {
     private static String reason(int status) {
         switch (status) {
             case 200: return "OK";
+            case 201: return "Created";
             case 204: return "No Content";
             case 400: return "Bad Request";
             case 401: return "Unauthorized";
@@ -462,6 +622,7 @@ final class ControlServer {
             case 404: return "Not Found";
             case 409: return "Conflict";
             case 429: return "Too Many Requests";
+            case 500: return "Internal Server Error";
             case 503: return "Service Unavailable";
             default: return "Error";
         }

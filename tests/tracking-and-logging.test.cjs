@@ -86,9 +86,13 @@ test("event logging is blocked only when its setting is on", () => {
   assert.equal(shouldBlockRequestUrl(LOG, { eventLogging: true }), true);
 });
 
-test("event logging never blocks watch-history reports", () => {
-  assert.equal(shouldBlockRequestUrl(WATCHTIME, { eventLogging: true, viewStats: false }), false);
-  assert.equal(shouldBlockRequestUrl(WATCHTIME, { eventLogging: true, viewStats: true }), true);
+test("watch-history reports are never blocked even with all telemetry toggles on", () => {
+  const allOn = { ads: true, eventLogging: true, viewStats: true };
+  assert.equal(shouldBlockRequestUrl(WATCHTIME, allOn), false);
+  assert.equal(shouldBlockRequestUrl("https://s.youtube.com/api/stats/playback?ver=2", allOn), false);
+  assert.equal(shouldBlockRequestUrl("https://www.youtube.com/ptracking?html5=1", allOn), false);
+  assert.equal(shouldBlockRequestUrl("https://s.youtube.com/api/stats/qoe?ver=2", allOn), true);
+  assert.equal(shouldBlockRequestUrl("https://s.youtube.com/api/stats/atr?ver=2", allOn), true);
 });
 
 test("a player response (it carries playbackTracking, the watch-history report URLs) is not touched", () => {

@@ -12,6 +12,7 @@ const JAVA_DIR = path.join(ROOT, "android/app/src/main/java/org/axotube/tv");
 const SOURCES = [
   path.join(JAVA_DIR, "Json.java"),
   path.join(JAVA_DIR, "ConfigStore.java"),
+  path.join(JAVA_DIR, "DialServer.java"),
   path.join(JAVA_DIR, "ControlServer.java"),
   path.join(ROOT, "tests/android/ControlServerTest.java"),
 ];

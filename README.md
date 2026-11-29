@@ -11,201 +11,96 @@
 </p>
 
 <p align="center">
-  YouTube TV for Samsung Tizen TVs, with ad filtering, SponsorBlock, DeArrow, and a settings menu that feels native.
+  A cleaner, ad-free YouTube TV client for Samsung Tizen, LG webOS (Homebrew), and Android TV.
 </p>
 
-AxoTube is a standalone Tizen web app for Samsung TVs. It wraps the YouTube TV
-interface, filters responses before the page renders them, and adds the playback
-and browsing controls the built-in app never gives you. It targets Tizen 4 and
-later, including the 2018 models YouTube still treats as low-memory devices.
-
-A TizenBrew module is included for people already running TizenBrew. The WGT,
-installed with Apps2Samsung, is the recommended path and the one this README
-covers first.
-
-An experimental **Android TV APK** is also available alongside the Samsung WGT
-in each new [versioned release](https://github.com/TizenDroid/axotube/releases).
+AxoTube wraps the official YouTube TV interface, strips ads before the page renders, and adds the playback, browsing, and appearance controls the stock app leaves out. It's built to stay fast even on older low-memory TVs (Tizen 4 / Chromium 47 and webOS 3+).
 
 > [!NOTE]
-> AxoTube is a client for YouTube TV, not a replacement service. You still sign
-> in with your own account, and YouTube still serves the video.
+> AxoTube is a client for YouTube TV, not a separate video service. You sign in with your own Google account, and YouTube still serves your videos and watch history.
 
-## What you get
+## Features
 
-### Watching
-
-- **Ad filtering.** Removes ad slots, promo shelves, paid-promotion overlays, and
-  end screen cards from the response data before YouTube TV draws them.
-- **SponsorBlock.** Each category can skip automatically, show a skip button, or
-  stay off. There is a highlight button for `poi_highlight` segments, and Back
-  undoes a skip while the toast is still on screen.
-- **DeArrow.** Community titles and thumbnails replace the clickbait versions.
-  Long-press a tile to peek at the other title and thumbnail.
-- **Quality and codecs.** Pick a preferred quality and codec, or unlock 1440p and
-  2160p on a 1080p panel with the experimental resolution setting.
-- **Playback controls.** Speed steps, frame-rate matching, automatic captions,
-  picture-in-picture, a one-press remote mode, remaining time, and pause-on-blur.
-- **Browsing.** High-quality thumbnails, inline previews with sound, watched-video
-  hiding, a Shorts toggle, long-press queueing, sidebar cleanup, and a startup page.
-
-### Around the app
-
-- **A real settings menu.** Themes, text colours, screen dimming, an overlay clock,
-  and panel shrink are all driven through YouTube's own modal renderer.
-- **Performance mode.** One switch turns off animations, inline previews, and eager
-  thumbnail upgrades for slower TVs.
-- **Phone sync, no typing.** Open AxoTube's settings and choose **Phone sync**. The
-  panel shows a QR code with the pairing code built in: scan it with the phone and
-  it pairs by itself. The six-digit code and the address are shown beside it for
-  phones that cannot scan.
-- **Updates without reinstalling.** The WGT updates itself through jsDelivr. Newer
-  page bundles are offered as an update you apply yourself, except on first run, when
-  the newest bundle is used at once. A newer service is downloaded, checked
-  against its published checksum, and started on the next service start. If a new
-  service fails to load, crashes, or never answers, it is rolled back to the one in
-  the WGT. The Android build uses the GitHub-backed jsDelivr channel for its scripts.
-
-## How it works
-
-The WGT starts a small Node service on the TV. That service proxies YouTube TV
-on port 8081, rewrites the URLs the page expects, and injects two scripts: an
-early bundle before YouTube's own scripts, and the main bundle at the end. A
-second listener on port 8090 handles DIAL casting and the phone configuration
-page. The proxy talks to YouTube, and the optional features talk to the services
-they need: SponsorBlock, DeArrow, and jsDelivr for bundle updates.
-
-The browser bundle is built for Chromium 47, the engine inside Tizen 4. The test
-suite parses the shipped output as ES5 for that reason.
+- **Clean ad blocking** — Strips video ads, home banners, promo shelves, paid-promotion overlays, and end-screen cards directly from YouTube's responses before they render.
+- **SponsorBlock** — Auto-skip or manually skip sponsors, intros, outros, self-promo, and more, jump straight to `poi_highlight` moments, and hit Back to undo a skip while the toast is up.
+- **DeArrow** — Replaces clickbait titles and thumbnails with community-submitted ones; long-press any video tile to peek at the original.
+- **Quality & codec control** — Lock a preferred resolution and codec (`VP9`, `AV1`, `H.264`), or unlock experimental 1440p/4K streams on 1080p panels.
+- **Native-feel settings & themes** — Everything lives inside YouTube's own modal menus, with custom theme presets, text colors, and optional backgrounds.
+- **Phone sync with QR pairing** — Scan a QR code in AxoTube's settings (or enter the 6-digit code at `http://<tv-ip>:8090`) to tweak settings, search, or send videos from your phone without typing on a TV remote.
+- **Self-updating without reinstalling** — On Samsung Tizen, both the page scripts and the background service update themselves through jsDelivr with checksum verification and automatic rollback if a new build ever fails to boot.
+- **Watch history that stays working** — Even when ad and QoE telemetry blocking is on, YouTube's watch-history and resume-position pings stay intact.
+- **Playback extras** — Custom playback speed steps, automatic frame-rate matching, auto-subtitles by language, picture-in-picture, one-press remote mode, remaining-time display, and pause-on-blur.
+- **Browsing & comfort tweaks** — High-quality thumbnails, inline previews with optional sound, watched-video hiding, a Shorts toggle, long-press video queueing, sidebar cleanup, custom startup page, overlay clock, screen dimming, panel shrink, and a one-switch Performance Mode for slower TVs.
 
 ## Install
 
-### Apps2Samsung (recommended)
+Grab the installer for your TV from [GitHub Releases](https://github.com/TizenDroid/axotube/releases/latest) and follow its guide:
 
-[Apps2Samsung](https://apps2samsung.com/) is a free, open-source installer for
-Windows, macOS, Linux, Android, and iPhone (beta). It finds the TV, creates the
-signing certificate, and installs the WGT. No Tizen Studio, no command line.
+| Platform | File | Recommended method | Full guide |
+| --- | --- | --- | --- |
+| **Samsung TV (Tizen 4+)** | `AxoTube-<version>.wgt` | [Apps2Samsung](https://apps2samsung.com/) (also supports Tizen Studio CLI & TizenBrew) | [docs/samsung.md](docs/samsung.md) |
+| **LG TV (webOS Homebrew)** | `AxoTube-webOS-<version>.ipk` | [webOS Dev Manager](https://github.com/webosbrew/dev-manager-desktop) (also supports Homebrew Channel & `ares-install`) | [docs/lgtv.md](docs/lgtv.md) |
+| **Android TV / Google TV** *(experimental)* | `AxoTube-Android-<version>.apk` | Sideload via Downloader / Send Files to TV (also supports `adb install`) | [docs/android.md](docs/android.md) |
 
-1. Download `AxoTube-<version>.wgt` from the [latest release](https://github.com/TizenDroid/axotube/releases/latest).
-2. On the TV, open **Apps**, enter `12345`, and set **Host PC IP** to the address
-   of the computer or phone running Apps2Samsung. Power-cycle the TV if it asks.
-3. Install Apps2Samsung from [apps2samsung.com](https://apps2samsung.com/) or its
-   [GitHub releases](https://github.com/Apps2Samsung/Apps2Samsung/releases). Keep
-   it on the same network as the TV.
-4. Open Apps2Samsung and let it scan. Select your TV from the list.
-5. Choose **Custom WGT**, pick `AxoTube-<version>.wgt`, and install. The first install asks
-   you to sign in to Samsung to create a signing certificate; later installs reuse
-   it.
-6. Launch **axotube** from the Apps screen.
-
-### Tizen Studio
-
-If you already have Tizen Studio and a signing profile, the CLI is quicker:
-
-1. Download `AxoTube-<version>.wgt` from the [latest release](https://github.com/TizenDroid/axotube/releases/latest).
-2. Put the TV in developer mode: open **Apps**, enter `12345`, and set the host
-   PC address to the machine running Tizen Studio.
-3. WGT files from automated releases are unsigned. Repackage the WGT with your
-   Tizen Studio signing profile (or run `npm run package:wgt` from source), then
-   install the signed WGT over the network:
-
-   ```sh
-   tizen install -n AxoTube-<version>.wgt -t <tv-name>
-   ```
-
-4. Launch **axotube** from the Apps screen.
-
-The first launch starts the local service and opens YouTube TV. If the splash
-stays on "Starting axotube service", give it a minute, then restart the app.
-
-### TizenBrew
-
-Add `axotube` as an npm module in the TizenBrew module manager. The npm package
-can lag behind the GitHub source; the WGT is built from the same tree.
-
-### Android TV (experimental)
-
-Download `AxoTube-Android-<version>.apk` from [GitHub Releases](https://github.com/TizenDroid/axotube/releases)
-and sideload it on your Android TV, for example with `adb install`. The
-[TV installers workflow](https://github.com/TizenDroid/axotube/actions/workflows/android-apk.yml)
-builds both the Android APK and Samsung `AxoTube-<version>.wgt` on every push to `main`,
-on `vX.Y.Z` tags, and when run manually. Both files appear together in the
-same prerelease for `main` builds or the same stable release for version tags.
-Both are also available from workflow artifacts.
-
-The automated WGT is **unsigned** and intended for Apps2Samsung, which signs
-it for the selected TV during installation. Installing it directly with Tizen
-Studio requires signing with a compatible certificate profile first.
-
-The Android app starts a loopback proxy on port 8081 and checks for script updates
-through jsDelivr's GitHub CDN. It pins both downloaded scripts to the same Git
-commit and caches them locally; compiled scripts are included inside the APK for
-offline startup. YouTube video playback still requires internet access.
-
-Without Android signing secrets, CI publishes a debug-signed APK. The signing key
-may differ between builds, so an upgrade can require uninstalling the older APK
-and losing its local app data. The workflow supports stable release signing with
-`ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, and
-`ANDROID_KEY_PASSWORD` repository secrets. See [Android build instructions](android/README.md).
-
-Android's WebView, device codecs, DRM and sign-in have not been verified on every
-TV model. The Android APK does not yet provide the WGT's port 8090 DIAL casting
-and phone configuration service.
+All three installers (plus `org.axotube.tv.manifest.json` for webOS Homebrew Channel) are built automatically by the [CI workflow](https://github.com/TizenDroid/axotube/actions/workflows/ci.yml) on every push to `main` and every version tag.
 
 ## Settings
 
-Open YouTube's settings and choose **AxoTube Settings**, or press the settings
-key on the remote. The menu uses YouTube's own panels, so Back and focus behave
-the way they do everywhere else. Everything is also available from the phone
-page at `http://<tv-ip>:8090` after pairing.
+Open YouTube's **Settings** menu and choose **AxoTube Settings**, or press the settings button on your remote. On Samsung Tizen and Android TV, you can also configure everything from your phone at `http://<tv-ip>:8090` after pairing.
+
+## How it works
+
+- **Samsung Tizen (`.wgt`) & Android TV (`.apk`):** A lightweight local service proxies YouTube TV on `127.0.0.1:8081` and injects AxoTube's `early.js` and `userScript.js` bundles, while a control server on port `8090` handles phone pairing/config sync and DIAL casting.
+- **LG webOS (`.ipk`):** Uses webOS's native `webOSUserScripts/userScript.js` injection, LG `vendorExtension.userAgent`, and `webOSRelaunch` handling directly on `youtube.com/tv`—no local proxy needed.
+- **Legacy TV compatibility:** Browser bundles are compiled and verified as ES5 for Chromium 38–47, and the Tizen service is tested against Node 4.
 
 ## Build from source
 
-You need Node.js 24. Packaging the WGT also needs Tizen Studio and a signing
-profile named `axotube`.
+Requires Node.js 18+ (CI uses Node 24) and Python 3 (for unsigned `.wgt` and `.ipk` packaging). Signing a Samsung `.wgt` locally also needs Tizen Studio with a signing profile named `axotube`.
 
 ```sh
-npm install
-npm test
-npm run build              # dist/userScript.js, dist/early.js, dist/service.js
-npm run build:standalone   # standalone/service/dist/index.js
-npm run package:wgt        # runs tests, rebuilds, signs the WGT
-python scripts/package-wgt-unsigned.py   # unsigned WGT for Apps2Samsung
+npm ci --prefix mods && npm ci --prefix service
+npm run build                    # dist/userScript.js, dist/early.js, dist/service.js
+npm run build:standalone         # Samsung WGT service + page bundles
+npm run build:webos              # LG webOS Homebrew app (webos/dist/)
+npm run package:ipk              # LG webOS .ipk + Homebrew manifest
+python3 scripts/package-wgt-unsigned.py --output release/axotube.wgt
+npm run package:wgt              # Signed WGT (Tizen Studio)
+npm test                         # Full regression suite
 ```
-
-`package:wgt` writes `standalone/release/axotube.wgt`. It runs the tests first
-on purpose: a widget that installs but cannot boot is worse than a failed build.
 
 ## Project layout
 
 | Path | What lives there |
 | --- | --- |
-| `mods/` | Browser bundle: response filters, player patches, settings UI |
-| `service/` | Node service: content proxy, DIAL, pairing, config store |
-| `standalone/` | WGT shell, splash page, service entry, signing metadata |
-| `android/` | Experimental Android TV WebView app, local proxy, and bundle cache |
-| `shared/configPolicy.js` | One validation policy used by the browser and the service |
-| `tests/` | Regression suite, including ES5 output and runtime fixtures |
+| `mods/` | Browser bundles: adblock, SponsorBlock, DeArrow, playback tweaks, settings UI |
+| `service/` | Node 4 service: content proxy, DIAL casting, phone pairing, self-updater |
+| `standalone/` | Samsung Tizen WGT shell, splash page, and service loader |
+| `webos/` | LG webOS Homebrew app (`appinfo.json`, launch wrapper, icons) |
+| `android/` | Experimental Android TV WebView app, local proxy, and control server |
+| `docs/` | Platform install guides (`samsung.md`, `lgtv.md`, `android.md`) & architecture docs |
+| `shared/configPolicy.js` | Shared settings schema and validation used by browser and service |
+| `tests/` | Regression suite, including ES5 output, proxy parity, and webOS IPK tests |
 
 ## Limitations
 
-- The WGT targets Samsung Tizen TVs only. The experimental Android TV APK is a
-  separate client; webOS and other platforms are not supported.
-- SponsorBlock and DeArrow need their public APIs. If those are down, the
-  features are simply absent for that session.
-- Experimental 1440p and 2160p can stutter on a 1080p panel. The TV may accept
-  the stream and still lack the decoder for it.
-- The test suite uses simulated YouTube and Tizen interfaces. A firmware bug
-  still needs a real TV to reproduce.
+- SponsorBlock and DeArrow rely on their public APIs—if either is down, playback still works normally without them.
+- Experimental 1440p/2160p on a 1080p panel can stutter if your TV's hardware decoder can't keep up.
+- Android TV is still experimental; codec/DRM behavior varies by device.
 
 ## Credits
 
-- **Aayu5h** built and maintains AxoTube.
-- **Ticklect** contributed fixes and features.
-- **Reis Can (reisxd)** created TizenTube, the module AxoTube grew out of.
+- **Aayu5h** - creator and maintainer of AxoTube.
+- **Peter Amir** ([peteramir](https://github.com/peteramir/)) - testing, feedback, and feature suggestions. His [TizenTube fork](https://github.com/peteramir/TizenTubeVancedIcon_-Pause-Play-ButtonsWorkOnTizen-4.0) is a reference for the app.
+- **Ticklect** - built the Android TV version.
+- **Reis Can (reisxd)** - created [TizenTube](https://github.com/reisxd/TizenTube), which AxoTube originally grew out of.
 
-The design borrows ideas from [VacuumTube](https://github.com/shy1132/VacuumTube)
-and [SmartTube](https://github.com/yuliskov/SmartTube), both worth a look if you
-watch YouTube on a different box.
+Also referencing [youtube-webos](https://github.com/NicholasBly/youtube-webos).
+
+Two more projects, each owned by its author, are worth a look if you watch YouTube on a different box:
+
+- [VacuumTube](https://github.com/shy1132/VacuumTube) by shy1132
+- [SmartTube](https://github.com/yuliskov/SmartTube) by Yurii Lyskov
 
 ## License
 

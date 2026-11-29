@@ -12,6 +12,7 @@ require("./service.js");
 // core, which is what provides the cache folder; a bare run has no cache to update.
 var nodeFetch = require("node-fetch");
 var serviceUpdater = require("./serviceUpdater.cjs");
+var diagnostics = require("./diagnostics.js");
 
 function fetchOk(url) {
   return nodeFetch(url, { timeout: 15000 }).then(function (res) {
@@ -23,6 +24,7 @@ function fetchOk(url) {
 var updater = serviceUpdater.createServiceUpdater({
   cacheDir: global.axotubeServiceCacheDir || null,
   shippedVersion: global.axotubeServiceShippedVersion,
+  runningVersion: global.axotubeServiceVersion || global.axotubeServiceShippedVersion,
   isRejected: function (version) {
     return typeof global.axotubeServiceIsRejected === "function" && global.axotubeServiceIsRejected(version);
   },
@@ -42,6 +44,20 @@ var updater = serviceUpdater.createServiceUpdater({
   log: function (message) {
     console.log("[AxoTube:service-update] " + message);
   },
+  onStatus: function (status) {
+    diagnostics.setServiceUpdate(status);
+    if (!status) return;
+    if (status.state === "error") {
+      diagnostics.record("error", "service update check failed: " + (status.error || "unknown error"));
+    } else if (status.state === "ready") {
+      diagnostics.record("info", "service update ready: " + status.latest + " (restart to apply)");
+    } else if (status.state === "rejected") {
+      diagnostics.record("warn", "service update rejected: " + status.latest);
+    } else if (status.state === "current") {
+      diagnostics.record("info", "service update check: up to date (" + (status.current || status.latest || "?") + ")");
+    }
+  }
 });
+diagnostics.setServiceUpdate(updater.status());
 updater.start();
 global.axotubeServiceUpdater = updater;

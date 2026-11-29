@@ -1,6 +1,6 @@
 name: CI
 
-# One workflow for tests, the generated bundles, the Samsung WGT and the Android APK,
+# One workflow for tests, the generated bundles, the Samsung WGT, Android APK, and LG webOS IPK,
 # and the npm bundle package. Order matters: build before test, so the tests run
 # against the source that is being shipped and never against a stale dist/.
 
@@ -49,13 +49,19 @@ jobs:
           npm ci --prefix mods
           npm ci --prefix service
 
+      - name: Check version sync across manifests
+        run: node scripts/sync-version.cjs --check
+
       - name: Build bundles and service from source
         run: npm run build
 
-      # The shipped-bundle tests read the standalone copies, so they must exist
+      # The shipped-bundle tests read the standalone and webOS copies, so they must exist
       # before the suite runs.
       - name: Build standalone page bundles
         run: node scripts/build-standalone.js
+
+      - name: Build LG webOS Homebrew staging directory
+        run: node scripts/build-webos.js
 
       - name: Run regression tests (against the fresh build)
         run: npm test
@@ -145,14 +151,18 @@ jobs:
           npm ci --prefix service
           npm run build
           node scripts/build-standalone.js
+          node scripts/build-webos.js
 
       - name: Stage bundles, schema and phone page for the APK
         run: node android/copy-bundles.cjs
 
-      # Packaged under a working name; "Name installers" renames it to the versioned
-      # asset name, like the APK.
+      # Packaged under working names; "Name installers" renames them to versioned
+      # asset names, like the APK.
       - name: Package Samsung TV WGT for Apps2Samsung
         run: python3 scripts/package-wgt-unsigned.py --output release/axotube.wgt
+
+      - name: Package LG webOS Homebrew IPK and manifest
+        run: python3 scripts/package-ipk.py --output release/axotube.ipk --manifest release/org.axotube.tv.manifest.json
 
       - name: Set up Java 17
         uses: actions/setup-java@v4
@@ -198,10 +208,24 @@ jobs:
           fi
           mkdir -p release
           cp "$ANDROID_APK_PATH" "release/AxoTube-Android-${version}.apk"
-          # One installer naming scheme for both platforms: the version is in the file
+          # One installer naming scheme across platforms: the version is in the file
           # name, so two downloads can sit side by side and the installed one is obvious.
           test -s release/axotube.wgt
           mv release/axotube.wgt "release/AxoTube-${version}.wgt"
+          test -s release/axotube.ipk
+          mv release/axotube.ipk "release/AxoTube-webOS-${version}.ipk"
+          VERSION="$version" python3 - << 'PY'
+          import hashlib, json, os
+          from pathlib import Path
+          version = os.environ["VERSION"]
+          ipk_name = f"AxoTube-webOS-{version}.ipk"
+          ipk_path = Path("release") / ipk_name
+          manifest_path = Path("release/org.axotube.tv.manifest.json")
+          manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+          manifest["ipkUrl"] = ipk_name
+          manifest["ipkHash"] = {"sha256": hashlib.sha256(ipk_path.read_bytes()).hexdigest()}
+          manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+          PY
           echo "version=${version}" >> "$GITHUB_OUTPUT"
 
       - name: Upload installers
@@ -211,6 +235,8 @@ jobs:
           path: |
             release/*.wgt
             release/*.apk
+            release/*.ipk
+            release/*.manifest.json
           if-no-files-found: error
           retention-days: 30
 
@@ -226,12 +252,15 @@ jobs:
           files: |
             release/*.wgt
             release/*.apk
+            release/*.ipk
+            release/*.manifest.json
           fail_on_unmatched_files: true
           body: |
-            Automated build from `${{ github.sha }}` for both Samsung Tizen and Android TV.
+            Automated build from `${{ github.sha }}` for Samsung Tizen, Android TV, and LG webOS Homebrew.
 
             - `AxoTube-${{ steps.names.outputs.version }}.wgt`: unsigned Samsung TV package. Install with Apps2Samsung, which signs it for your TV, or sign it yourself with Tizen Studio.
             - `AxoTube-Android-${{ steps.names.outputs.version }}.apk`: Android TV package. Signing mode: `${{ env.ANDROID_SIGNING_MODE }}`.
+            - `AxoTube-webOS-${{ steps.names.outputs.version }}.ipk` + `org.axotube.tv.manifest.json`: LG webOS Homebrew package. Install via webOS Dev Manager or the webOS Homebrew Channel.
 
       - name: Publish version release
         if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
@@ -243,6 +272,8 @@ jobs:
           files: |
             release/*.wgt
             release/*.apk
+            release/*.ipk
+            release/*.manifest.json
           fail_on_unmatched_files: true
           generate_release_notes: true
 

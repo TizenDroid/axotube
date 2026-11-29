@@ -11,6 +11,7 @@ var MAX_TEXT = 300;
 var events = [];
 var launchStatus = { state: "idle", reason: "" };
 var bundle = { current: null, latest: null, available: false, error: null };
+var serviceUpdate = { state: "idle", current: null, latest: null, error: null, checkedAt: null };
 var serviceVersion = "unknown";
 var startedAt = Date.now();
 
@@ -48,6 +49,20 @@ function setBundle(status) {
   };
 }
 
+function setServiceUpdate(status) {
+  if (!status || typeof status !== "object") {
+    serviceUpdate = { state: "idle", current: null, latest: null, error: null, checkedAt: null };
+    return;
+  }
+  serviceUpdate = {
+    state: status.state || "idle",
+    current: status.current || null,
+    latest: status.latest || null,
+    error: status.error || null,
+    checkedAt: typeof status.checkedAt === "number" ? status.checkedAt : null,
+  };
+}
+
 function setServiceVersion(version) {
   serviceVersion = version || "unknown";
 }
@@ -60,6 +75,7 @@ function summary() {
       version: serviceVersion,
       node: process.version,
       uptimeSeconds: uptimeSeconds(),
+      update: serviceUpdate,
     },
     bundle: bundle,
     launch: {
@@ -76,10 +92,14 @@ function summary() {
 // Built only from fixed sentences and the events, so it holds nothing secret.
 function exportText(lanAddress) {
   var data = summary();
+  var su = data.service.update || {};
   var lines = [];
   lines.push("axotube diagnostics report");
   lines.push("generated: " + new Date().toISOString());
   lines.push("service: " + data.service.version + " (node " + data.service.node + ", up " + data.service.uptimeSeconds + " s)");
+  lines.push("service update: state " + (su.state || "idle") +
+    (su.latest ? ", latest " + su.latest : "") +
+    (su.error ? ", error " + su.error : ""));
   lines.push("bundle: current " + (data.bundle.current || "?") + ", latest " + (data.bundle.latest || "?") +
     (data.bundle.error ? ", error " + data.bundle.error : ""));
   lines.push("launch: mode " + (data.launch.debugger ? "debugger" : "proxy") + ", state " + data.launch.state +
@@ -139,6 +159,7 @@ module.exports = {
   getLaunchStatus: getLaunchStatus,
   uptimeSeconds: uptimeSeconds,
   setBundle: setBundle,
+  setServiceUpdate: setServiceUpdate,
   setServiceVersion: setServiceVersion,
   summary: summary,
 };

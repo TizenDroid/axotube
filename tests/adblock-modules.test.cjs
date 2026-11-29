@@ -166,15 +166,20 @@ test("large response: fallback runs after known paths and keeps recommendations"
   assert.ok(window.__axotubeAdblockStats.bannerRemoved >= 1);
 });
 
-test("telemetry rules: ad tracking on by default, view stats off, log_event never blocked", () => {
+test("telemetry rules: ad tracking on by default, view stats blocks qoe/atr only, watch-history never blocked", () => {
   const { ctx } = loadBundle(BASE);
   const on = { ads: true, viewStats: false };
+  const allOn = { ads: true, viewStats: true, eventLogging: true };
   assert.equal(ctx.shouldBlockRequestUrl("https://x/pagead/conversion", on), true);
-  assert.equal(ctx.shouldBlockRequestUrl("https://x/ptracking?a=1", on), true);
   assert.equal(ctx.shouldBlockRequestUrl("https://x/eligibility_check", on), true);
+  assert.equal(ctx.shouldBlockRequestUrl("https://x/ptracking?a=1", allOn), false);
+  assert.equal(ctx.shouldBlockRequestUrl("https://x/api/stats/watchtime", allOn), false);
+  assert.equal(ctx.shouldBlockRequestUrl("https://x/api/stats/playback", allOn), false);
   assert.equal(ctx.shouldBlockRequestUrl("https://x/api/stats/qoe", on), false);
+  assert.equal(ctx.shouldBlockRequestUrl("https://x/api/stats/qoe", allOn), true);
+  assert.equal(ctx.shouldBlockRequestUrl("https://x/api/stats/atr", allOn), true);
   assert.equal(ctx.shouldBlockRequestUrl("https://x/youtubei/v1/log_event", { ads: true, viewStats: true }), false);
-  assert.equal(ctx.shouldBlockRequestUrl("https://x/api/stats/watchtime", { ads: true, viewStats: true }), true);
+  assert.equal(ctx.shouldBlockRequestUrl("https://x/youtubei/v1/log_event", allOn), true);
   assert.equal(ctx.shouldBlockRequestUrl("https://x/pagead/x", { ads: false, viewStats: true }), false);
 });
 
@@ -222,6 +227,7 @@ test("telemetry hooks: XHR rewritten to a blank JSON document, fetch and beacon 
 
   new win.XMLHttpRequest().open("POST", "https://x/pagead/y", true);
   new win.XMLHttpRequest().open("POST", "https://x/youtubei/v1/log_event", true);
+  win.fetch("https://x/eligibility_check?q");
   win.fetch("https://x/ptracking?q");
   win.fetch("https://x/youtubei/v1/next");
   assert.equal(win.navigator.sendBeacon("https://x/pagead/z"), true);
@@ -229,8 +235,9 @@ test("telemetry hooks: XHR rewritten to a blank JSON document, fetch and beacon 
   assert.deepEqual(calls[0], ["xhr", "GET", "data:application/json,{}"]);
   assert.deepEqual(calls[1], ["xhr", "POST", "https://x/youtubei/v1/log_event"]);
   assert.deepEqual(calls[2], ["fetch", "data:application/json,{}"]);
-  assert.deepEqual(calls[3], ["fetch", "https://x/youtubei/v1/next"]);
-  assert.equal(calls.length, 4, "beacon to a blocked URL is not sent");
+  assert.deepEqual(calls[3], ["fetch", "https://x/ptracking?q"]);
+  assert.deepEqual(calls[4], ["fetch", "https://x/youtubei/v1/next"]);
+  assert.equal(calls.length, 5, "beacon to a blocked URL is not sent");
 });
 
 test("circuit breaker: a filter section is disabled after 5 errors, with one warning", () => {
