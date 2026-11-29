@@ -1,9 +1,13 @@
 name: Publish webOS Homebrew Repo
 
+# GitHub's default `github-pages` environment allows branches but not tags, so
+# a tag-triggered deploy is rejected before its first step. Deploy from main
+# instead; the app version (and the release URL the manifest points at) comes
+# from package.json, so a push after tagging publishes that release.
 on:
   push:
-    tags:
-      - 'v*'
+    branches:
+      - main
   workflow_dispatch:
 
 permissions:
@@ -18,6 +22,9 @@ concurrency:
 jobs:
   build-and-deploy:
     runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - name: Check out source
         uses: actions/checkout@v4
