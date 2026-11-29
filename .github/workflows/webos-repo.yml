@@ -62,6 +62,15 @@ jobs:
         with:
           path: webos-repo
 
+      - name: Wait for the Pages artifact to be indexed
+        run: sleep 10
+
       - name: Deploy to GitHub Pages
         id: deployment
+        uses: actions/deploy-pages@v4
+        continue-on-error: true
+
+      - name: Retry Pages deploy once if the artifact was not visible yet
+        if: steps.deployment.outcome == 'failure'
+        id: deployment-retry
         uses: actions/deploy-pages@v4
