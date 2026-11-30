@@ -67,7 +67,7 @@ async function waitFor(check, label, timeoutMs) {
     }
     await sleep(250);
   }
-  fail(label + " did not happen in time" + (last ? " (" + last.message + ")" : ""));
+  throw new Error(label + " did not happen in time" + (last ? " (" + last.message + ")" : ""));
 }
 
 // Fetches Node 4.4.4 from the npm registry and returns the path to its binary.
@@ -108,7 +108,7 @@ function assembleLayout() {
     "    getAppsContext: function (cb) { cb([]); }",
     "  }",
     "};",
-    "require(" + JSON.stringify(path.join(dist, "index.js")) + ");",
+    "require(" + JSON.stringify(path.join(dist, "index.js")) + ").start();",
   ].join("\n");
   fs.writeFileSync(path.join(layout, "run-tizen.js"), shim);
   return layout;
@@ -146,10 +146,14 @@ async function main() {
   };
 
   try {
-    await waitFor(async function () {
-      const res = await request("127.0.0.1", "GET", PROXY_PORT, "/axotube/health");
-      return res.status === 200;
-    }, "the content proxy health check (" + PROXY_PORT + ")", 20000);
+    try {
+      await waitFor(async function () {
+        const res = await request("127.0.0.1", "GET", PROXY_PORT, "/axotube/health");
+        return res.status === 200;
+      }, "the content proxy health check (" + PROXY_PORT + ")", 20000);
+    } catch (err) {
+      fail(err.message + "\n--- service output ---\n" + output);
+    }
     if (!/is answering/.test(output)) fail("loader did not report the service answering:\n" + output);
     console.log("node4-smoke: health answers 200 and the loader reports the service");
 

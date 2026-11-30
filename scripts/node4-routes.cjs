@@ -104,7 +104,8 @@ function assembleLayout(coreDir) {
     "  }",
     "};",
     "process.on('SIGTERM', function () { process.exit(0); });",
-    "require(" + JSON.stringify(path.join(dist, "index.js")) + ");",
+    "var service = require(" + JSON.stringify(path.join(dist, "index.js")) + ");",
+    "service.start();",
   ].join("\n");
   fs.writeFileSync(path.join(layout, "run-tizen.js"), shim);
   return layout;
