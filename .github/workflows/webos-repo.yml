@@ -1,14 +1,12 @@
 name: Publish webOS Homebrew Repo
 
-# No `environment:` here on purpose: the default `github-pages` environment
-# allows branches but not tags, so tag-triggered deploys would be rejected
-# before their first step. deploy-pages only needs pages:write + the OIDC token.
+# Emit the feed from the artifacts the release actually published. Building the
+# IPK here produced a different binary (zip timestamps differ per build), so the
+# feed's ipkHash never matched the downloadable IPK and webOS installs failed
+# verification. `release: published` also removes the race with the release job.
 on:
-  push:
-    branches:
-      - main
-    tags:
-      - 'v*'
+  release:
+    types: [published]
   workflow_dispatch:
 
 permissions:
@@ -27,31 +25,44 @@ jobs:
       - name: Check out source
         uses: actions/checkout@v4
 
-      - name: Set up Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: npm
-          cache-dependency-path: mods/package-lock.json
-
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v5
 
-      - name: Build LG webOS package
+      - name: Download the released webOS package
+        id: assets
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          npm ci --prefix mods
-          npm run build:webos
-          version="$(node -p "require('./package.json').version")"
-          python3 scripts/package-ipk.py \
-            --output "release/AxoTube-webOS-${version}.ipk" \
-            --manifest release/org.axotube.tv.manifest.json \
-            --ipk-url "AxoTube-webOS-${version}.ipk"
+          set -euo pipefail
+          if [ "${{ github.event_name }}" = "release" ]; then
+            tag="${{ github.event.release.tag_name }}"
+          else
+            tag="$(gh api "repos/${GITHUB_REPOSITORY}/releases/latest" --jq .tag_name)"
+          fi
+          version="${tag#v}"
+          mkdir -p release
+          gh release download "$tag" \
+            --repo "$GITHUB_REPOSITORY" \
+            --pattern "AxoTube-webOS-${version}.ipk" \
+            --pattern "org.axotube.tv.manifest.json" \
+            --dir release \
+            --clobber
+          test -s "release/AxoTube-webOS-${version}.ipk"
+          test -s "release/org.axotube.tv.manifest.json"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+      - name: Build the Homebrew repository
+        env:
+          VERSION: ${{ steps.assets.outputs.version }}
+          TAG: ${{ steps.assets.outputs.tag }}
+        run: |
           node scripts/build-webos-repo.js \
-            --ipk "release/AxoTube-webOS-${version}.ipk" \
+            --ipk "release/AxoTube-webOS-${VERSION}.ipk" \
             --manifest release/org.axotube.tv.manifest.json \
             --out-dir webos-repo \
             --repo "${{ github.repository }}" \
-            --tag "v${version}"
+            --tag "$TAG"
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3

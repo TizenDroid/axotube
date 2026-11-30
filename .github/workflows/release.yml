@@ -216,3 +216,19 @@ jobs:
             release/AxoTube-Android-${{ steps.package.outputs.version }}.apk
             release/AxoTube-bundle-${{ steps.package.outputs.version }}.tgz
             release/SHA256SUMS.txt
+
+      # CI used to upload its own build to the same tag, so the published
+      # binaries were not the ones SHA256SUMS described. That is gone; this
+      # step proves the bytes users download match the checksums.
+      - name: Verify the published assets match SHA256SUMS
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p verify
+          gh release download "$GITHUB_REF_NAME" \
+            --repo "$GITHUB_REPOSITORY" \
+            --dir verify \
+            --clobber
+          (cd verify && sha256sum -c SHA256SUMS.txt)

@@ -279,21 +279,6 @@ jobs:
             - `AxoTube-Android-${{ steps.names.outputs.version }}.apk`: Android TV package. Signing mode: `${{ env.ANDROID_SIGNING_MODE }}`.
             - `AxoTube-webOS-${{ steps.names.outputs.version }}.ipk` + `org.axotube.tv.manifest.json`: LG webOS Homebrew package. Install via webOS Dev Manager or the webOS Homebrew Channel.
 
-      - name: Publish version release
-        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ github.ref_name }}
-          name: AxoTube ${{ github.ref_name }}
-          prerelease: false
-          files: |
-            release/*.wgt
-            release/*.apk
-            release/*.ipk
-            release/*.manifest.json
-          fail_on_unmatched_files: true
-          generate_release_notes: true
-
   npm-bundle:
     # Publishes the page bundles the WGT and APK read through jsDelivr. Only a new
     # version is published; re-running for an existing version does nothing.
