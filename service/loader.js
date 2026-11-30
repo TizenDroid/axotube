@@ -298,7 +298,11 @@ function decide(shippedVersion, cacheDir, state) {
   return { version: cached.version, file: cached.file, cached: true };
 }
 
+var loaderStarted = false;
+
 function start() {
+  if (loaderStarted) return;
+  loaderStarted = true;
   var shippedMeta = readJson(SHIPPED_META);
   var shippedVersion = shippedMeta && isVersion(shippedMeta.version) ? shippedMeta.version : "0.0.0";
   var safeMode = isSafeModeFlagSet(process.argv, process.env);
@@ -407,14 +411,22 @@ function start() {
   }
 }
 
-if (require.main === module) {
-  start();
-}
+var skipAutostart =
+  (typeof process !== "undefined" && process.env && process.env.AXOTUBE_LOADER_NO_AUTOSTART === "1") ||
+  (typeof global !== "undefined" && global.__AXOTUBE_LOADER_NO_AUTOSTART__ === true);
 
 module.exports = {
   selectUserScriptBundle: selectUserScriptBundle,
   hasSafeModeQuery: hasSafeModeQuery,
   isSafeModeFlagSet: isSafeModeFlagSet,
   getWatchdogStatus: getWatchdogStatus,
-  start: start
+  start: start,
+  onStart: start
 };
+
+// Samsung Tizen's web service host loads service/dist/index.js via require(),
+// so require.main !== module on real TVs. Always auto-start unless a unit test
+// explicitly opts out via AXOTUBE_LOADER_NO_AUTOSTART.
+if (!skipAutostart) {
+  start();
+}

@@ -350,7 +350,15 @@ test("Boot Watchdog trips Safe Mode on 3rd rapid failure within 10s, resets on m
 
 // ── 9. service/loader.js safe mode propagation & watchdog helpers ───────────────
 test("service/loader.js detects safe-mode flags/query and returns watchdog status", () => {
-  const loader = require(path.join(ROOT, "service/loader.js"));
+  const loaderPath = path.join(ROOT, "service/loader.js");
+  delete require.cache[require.resolve(loaderPath)];
+  global.__AXOTUBE_LOADER_NO_AUTOSTART__ = true;
+  let loader;
+  try {
+    loader = require(loaderPath);
+  } finally {
+    delete global.__AXOTUBE_LOADER_NO_AUTOSTART__;
+  }
   assert.equal(loader.hasSafeModeQuery("/tv?axotube_safe_mode=1"), true);
   assert.equal(loader.hasSafeModeQuery("/tv?v=123"), false);
   assert.equal(loader.isSafeModeFlagSet(["node", "index.js", "--safe-mode"], {}), true);
@@ -418,4 +426,12 @@ except ImportError:
   ]) {
     assert.ok(wf.includes(required), `release.yml missing required step/reference: ${required}`);
   }
+});
+
+test("service/loader.js auto-starts when required by Tizen host (require.main !== module)", () => {
+  const src = fs.readFileSync(path.join(ROOT, "service/loader.js"), "utf8");
+  assert.ok(!/if\s*\(\s*require\.main\s*===\s*module\s*\)/.test(src),
+    "loader.js must NOT gate start() behind require.main === module (Tizen loads it via require())");
+  assert.ok(/if\s*\(\s*!skipAutostart\s*\)\s*\{\s*start\(\);\s*\}/.test(src));
+  assert.ok(/onStart:\s*start/.test(src));
 });
