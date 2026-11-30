@@ -4,6 +4,28 @@ var fs = require("fs");
 var path = require("path");
 var os = require("os");
 
+// Ask Tizen to run axotubeapp.PreviewService so Samsung's Smart Hub row is
+// published promptly (the system also does this on its own schedule).
+function triggerPreviewService() {
+  if (typeof tizen === "undefined" || !tizen || !tizen.application || typeof tizen.application.launchAppControl !== "function") {
+    return;
+  }
+  try {
+    var appId = tizen.application.getCurrentApplication().appInfo.id || "";
+    var pkgId = appId.split(".")[0] || "axotubeapp";
+    tizen.application.launchAppControl(
+      new tizen.ApplicationControl(
+        "http://tizen.org/appcontrol/operation/service",
+        null, null, null,
+        [new tizen.ApplicationControlData("caller", ["ForegroundApp"])]
+      ),
+      pkgId + ".PreviewService",
+      function () {},
+      function () {}
+    );
+  } catch (e) {}
+}
+
 var MAX_PREVIEW_SECTIONS = 20;
 var MAX_PREVIEW_TILES_TOTAL = 100;
 

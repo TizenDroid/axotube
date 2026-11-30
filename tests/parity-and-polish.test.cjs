@@ -179,7 +179,7 @@ test("scripts/build-webos-repo.js generates valid packages.json, index.json, and
   assert.ok(fs.existsSync(path.join(outDir, "icon.png")));
 
   const workflow = read(".github/workflows/webos-repo.yml");
-  assert.match(workflow, /tags:\s*\n\s*-\s*'v\*'/);
+  assert.match(workflow, /release:\s*\n\s*types:\s*\[published\]/);
   assert.match(workflow, /workflow_dispatch:/);
   assert.match(workflow, /deploy-pages@v4/);
 
