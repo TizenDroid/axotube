@@ -279,6 +279,18 @@
                     serviceId,
                     function () {
                         setStatus("Service launched. Waiting for it to respond…");
+                try {
+                    tizen.application.launchAppControl(
+                        new tizen.ApplicationControl(
+                            "http://tizen.org/appcontrol/operation/service",
+                            null, null, null,
+                            [new tizen.ApplicationControlData("caller", ["ForegroundApp"])]
+                        ),
+                        pkgId + ".PreviewService",
+                        function () {},
+                        function () {}
+                    );
+                } catch (e) {}
                         openYouTube();
                     },
                     function (e) {

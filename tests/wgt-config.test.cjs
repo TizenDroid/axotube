@@ -28,7 +28,7 @@ const TIZEN_ELEMENTS = new Set([
   "name",
   "privilege",
   "profile",
-  "service",
+  "service", "category",
   "setting",
 ]);
 

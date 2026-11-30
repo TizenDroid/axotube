@@ -20,11 +20,14 @@ FILES = (
     "icon.png",
     "icon_16b9.png",
     "index.html",
+    "preview/preview.js",
     "service/dist/index.js",
     "service/dist/core.js",
     "service/dist/version.json",
     "userscript/early.js",
     "userscript/userScript.js",
+    "userscript/userScript.legacy.js",
+    "userscript/userScript.modern.js",
     "userscript/version.json",
 )
 

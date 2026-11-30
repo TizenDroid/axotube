@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <widget xmlns:tizen="http://tizen.org/ns/widgets" xmlns="http://www.w3.org/ns/widgets"
-    id="https://axotube.github.io" version="1.54.2" viewmodes="maximized">
+    id="https://axotube.github.io" version="1.54.3" viewmodes="maximized">
     <access origin="*" subdomains="true"></access>
     <tizen:allow-navigation>localhost 127.0.0.1 youtube.com *.youtube.com google.com *.google.com accounts.google.com</tizen:allow-navigation>
     <tizen:content-security-policy>default-src * 'unsafe-inline' 'unsafe-eval' data: blob:; script-src * 'unsafe-inline' 'unsafe-eval' data: blob:</tizen:content-security-policy>
@@ -57,6 +57,10 @@
     <tizen:privilege
         name="http://tizen.org/privilege/application.info" />
     <tizen:app-control>
+        <tizen:src name="index.html" reload="disable" />
+        <tizen:operation name="http://samsung.com/appcontrol/operation/eden_resume" />
+    </tizen:app-control>
+    <tizen:app-control>
         <tizen:src name="index.html" />
         <tizen:operation name="http://tizen.org/appcontrol/operation/view" />
     </tizen:app-control>
@@ -66,6 +70,13 @@
         <tizen:content src="service/dist/index.js" />
         <tizen:name>StandaloneService</tizen:name>
         <tizen:description>StandaloneService</tizen:description>
+    </tizen:service>
+    <tizen:service
+        id="axotubeapp.PreviewService">
+        <tizen:content src="preview/preview.js" />
+        <tizen:name>PreviewService</tizen:name>
+        <tizen:description>Smart Hub Preview</tizen:description>
+        <tizen:category name="http://tizen.org/category/service" />
     </tizen:service>
     <tizen:setting
         screen-orientation="landscape" context-menu="enable" background-support="enable"

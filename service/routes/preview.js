@@ -89,6 +89,10 @@ function createPreviewStore(storeDir) {
 
 function mountPreviewRoutes(app, previewStore, requireApiAuth) {
   // Samsung Smart Hub Preview suggestions cache (served to Tizen preview background service).
+  app.post("/axotube/preview/event", function (req, res) {
+    res.json({ ok: true });
+  });
+
   app.get("/axotube/preview.json", function (req, res) {
     res.json(previewStore.get());
   });
