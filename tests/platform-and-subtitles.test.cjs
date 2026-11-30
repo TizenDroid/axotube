@@ -583,3 +583,11 @@ test("webosRelaunch, webosCastBlock, and webosScreensaverFix do NOT auto-execute
   assert.doesNotMatch(castSrc, /^if\s*\(isWebOS\(\)/m, "webosCastBlock must not auto-execute on import");
   assert.doesNotMatch(ssSrc, /^if\s*\(isWebOS\(\)\)/m, "webosScreensaverFix must not auto-execute on import");
 });
+
+test("Tizen platform detects Samsung TV on localhost:8081 proxy origin even without window.tizen or Tizen UA", async () => {
+  const { registry } = await loadPlatforms();
+  assert.equal(registry.detectPlatform({ location: { port: "8081" } }, { userAgent: "Mozilla/5.0 Cobalt/22" }).id, "tizen");
+  assert.equal(registry.detectPlatform({}, { userAgent: "Mozilla/5.0 (SMART-TV; LINUX; Tizen 6.0)" }).id, "tizen");
+  assert.equal(registry.detectPlatform({ location: { port: "8081" } }, { userAgent: "Mozilla/5.0 Android TV" }).id, "android");
+  assert.equal(registry.detectPlatform({}, { userAgent: "Mozilla/5.0 (X11; Linux x86_64) Chrome/120" }).id, "browser");
+});

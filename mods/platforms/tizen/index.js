@@ -37,9 +37,24 @@ export var capabilities = {
   supportsHomeChannel: false,
 };
 
-export function detect(win) {
+export function detect(win, nav) {
   var w = win !== undefined ? win : typeof window !== "undefined" ? window : null;
-  return !!(w && w.tizen);
+  var n = nav !== undefined ? nav : typeof navigator !== "undefined" ? navigator : null;
+  if (w && (w.tizen || w.webapis)) return true;
+  var ua = n && typeof n.userAgent === "string" ? n.userAgent : "";
+  if (/Tizen/i.test(ua)) return true;
+  // On Samsung Tizen TVs running AxoTubeStandalone in proxy mode (http://localhost:8081/tv),
+  // window.tizen is only exposed on file:// (index.html), not on the HTTP localhost:8081 origin,
+  // and userAgentSpoofing may replace "Tizen" in navigator.userAgent.
+  if (w && w.location && String(w.location.port || "") === "8081") {
+    if (!/Android|Web0S|webOS/i.test(ua) && !w.webOSSystem && !w.AndroidBridge) {
+      return true;
+    }
+  }
+  if (win === undefined && typeof __AXOTUBE_PLATFORM__ !== "undefined" && __AXOTUBE_PLATFORM__ === "tizen") {
+    return true;
+  }
+  return false;
 }
 
 export function setUserAgent(ua, win) {

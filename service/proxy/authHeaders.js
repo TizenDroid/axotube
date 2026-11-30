@@ -108,6 +108,7 @@ function corsOriginFor(origin) {
 function applyCors(req, res) {
   var origin = corsOriginFor(req && typeof req.get === "function" ? req.get("Origin") : "");
   res.setHeader("Access-Control-Allow-Origin", origin || "*");
+  res.setHeader("Access-Control-Expose-Headers", "Content-Length, Content-Range, Accept-Ranges, Content-Type");
   if (origin) {
     res.setHeader("Access-Control-Allow-Credentials", "true");
     res.setHeader("Vary", "Origin");
