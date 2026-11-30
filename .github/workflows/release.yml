@@ -85,6 +85,9 @@ jobs:
       - name: Build LG webOS staging directory
         run: node scripts/build-webos.js
 
+      - name: Stage Android fallback bundles
+        run: node android/copy-bundles.cjs
+
       - name: Assemble CDN bundle package
         run: node scripts/make-bundle-package.js
 
