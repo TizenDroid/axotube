@@ -9,9 +9,20 @@ const vm = require("node:vm");
 const chrome47 = require("./support/chrome47.cjs");
 
 const ROOT = path.resolve(__dirname, "..");
-const SOURCE = fs
-  .readFileSync(path.join(ROOT, "mods/features/sponsorblock.js"), "utf8")
-  .replace(BLANK_IMPORT, blank);
+const stripMod = (rel) =>
+  fs
+    .readFileSync(path.join(ROOT, rel), "utf8")
+    .replace(BLANK_IMPORT, blank)
+    .replace(BLANK_EXPORT_LIST, blank)
+    .replace(BLANK_EXPORT, blank);
+const SOURCE = [
+  stripMod("mods/shared/ytSelectors.js"),
+  stripMod("mods/features/sponsorblock/fetcher.js"),
+  stripMod("mods/features/sponsorblock/skipper.js"),
+  stripMod("mods/features/sponsorblock/hud.js"),
+  stripMod("mods/features/sponsorblock/controller.js"),
+  stripMod("mods/features/sponsorblock.js"),
+].join("\n");
 
 class Events {
   constructor() {

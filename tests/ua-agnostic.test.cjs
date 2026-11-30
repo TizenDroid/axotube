@@ -27,7 +27,7 @@ function assertMarkerBeforeEarly(src, label) {
 }
 
 test("node proxy marks served pages with the service URL before early.js", () => {
-  assertMarkerBeforeEarly(read("service/proxy.js"), "proxy.js");
+  assertMarkerBeforeEarly(read("service/proxy/rewrite.js"), "rewrite.js");
 });
 
 test("Java proxy marks served pages with the service URL before early.js", () => {

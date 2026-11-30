@@ -21,8 +21,25 @@ function block(text, name) {
 
 const quoted = (text, re) => new Set([...text.matchAll(re)].map((m) => m[1]));
 
+const PROXY_SOURCES = [
+  "service/proxy.js",
+  "service/proxy/authHeaders.js",
+  "service/proxy/bundleServe.js",
+  "service/routes/updates.js",
+  "service/routes/diagnostics.js",
+];
+
+const CONTROL_SOURCES = [
+  "service/service.js",
+  "service/routes/auth.js",
+  "service/routes/config.js",
+  "service/routes/diagnostics.js",
+  "service/routes/preview.js",
+];
+
 test("upstream host allowlist matches between proxy.js and LocalProxy.java", () => {
-  const js = quoted(block(read("service/proxy.js"), "CORS_HOSTS"), /'([a-z0-9.-]+)'\s*:/g);
+  const authSrc = read("service/proxy/authHeaders.js");
+  const js = quoted(block(authSrc, "EXACT_CORS_HOSTS"), /["']([a-z0-9.-]+)["']\s*:/g);
   const java = quoted(block(read(JAVA + "/LocalProxy.java"), "CORS_HOSTS"), /"([a-z0-9.-]+)"/g);
   assert.ok(js.size >= 5, "JS host list parsed");
   assert.deepEqual([...java].sort(), [...js].sort());
@@ -34,15 +51,15 @@ test("upstream host allowlist matches between proxy.js and LocalProxy.java", () 
 const TIZEN_ONLY_PROXY_ROUTES = [
   "/axotube/launch/next",
   "/axotube/launch/reset",
-  "/axotube/diagnostics",
-  "/axotube/diagnostics.json",
   "/axotube/diagnostics.txt",
   "/axotube/diagnostics/qr",
+  "/axotube/diagnostics/apis",
 ];
 const TIZEN_ONLY_CONTROL_ROUTES = ["/api/launch", "/api/diagnostics", "/api/diagnostics/export", "/api/diagnostics/qr"];
 
 test("proxy routes match between proxy.js and LocalProxy.java", () => {
-  const js = quoted(read("service/proxy.js"), /'(\/axotube\/[a-zA-Z0-9/.]+)'/g);
+  const proxyCombined = PROXY_SOURCES.map(read).join("\n");
+  const js = quoted(proxyCombined, /app\.(?:get|post)\(["'](\/axotube\/[a-zA-Z0-9/.]+)["']/g);
   // The launch routes are mounted by the launcher, in its own file.
   for (const route of quoted(read("service/cdp/launcher.js"), /"(\/axotube\/[a-zA-Z0-9/.]+)"/g)) js.add(route);
   const java = quoted(read(JAVA + "/LocalProxy.java"), /"(\/axotube\/[a-zA-Z0-9/.]+)"/g);
@@ -53,7 +70,8 @@ test("proxy routes match between proxy.js and LocalProxy.java", () => {
 });
 
 test("control server routes match between service.js and ControlServer.java", () => {
-  const js = quoted(read("service/service.js"), /app\.(?:get|post)\("(\/api\/[a-z/-]+)"/g);
+  const controlCombined = CONTROL_SOURCES.map(read).join("\n");
+  const js = quoted(controlCombined, /app\.(?:get|post)\(["'](\/api\/[a-z/-]+)["']/g);
   const java = quoted(read(JAVA + "/ControlServer.java"), /"(\/api\/[a-z\/-]+)"/g);
   assert.ok(js.has("/api/pairing-code"), "JS control routes parsed");
   for (const route of TIZEN_ONLY_CONTROL_ROUTES) assert.ok(js.has(route), route + " is in the Tizen service");

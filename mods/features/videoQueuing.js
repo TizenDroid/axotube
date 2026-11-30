@@ -27,6 +27,26 @@ function playQueueIndex(index) {
   return true;
 }
 
+window.queuedVideos.playNext = function () {
+  const queue = window.queuedVideos;
+  if (!queue || !Array.isArray(queue.videos) || queue.videos.length === 0) return false;
+  const nextIndex = queue.currentIndex + 1;
+  if (nextIndex >= 0 && nextIndex < queue.videos.length) {
+    return playQueueIndex(nextIndex);
+  }
+  return false;
+};
+
+window.queuedVideos.playPrev = function () {
+  const queue = window.queuedVideos;
+  if (!queue || !Array.isArray(queue.videos) || queue.videos.length === 0) return false;
+  const prevIndex = queue.currentIndex - 1;
+  if (prevIndex >= 0 && prevIndex < queue.videos.length) {
+    return playQueueIndex(prevIndex);
+  }
+  return false;
+};
+
 function clearQueue() {
   window.queuedVideos.currentIndex = -1;
   window.queuedVideos.lastVideoId = null;

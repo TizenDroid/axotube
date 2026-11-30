@@ -17,7 +17,7 @@ const rootManifest = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"),
 const NAME = rootManifest.bundlePackage;
 if (!NAME) throw new Error("Root package.json has no bundlePackage field");
 
-const files = ["userScript.js", "early.js"];
+const files = ["userScript.js", "userScript.legacy.js", "userScript.modern.js", "early.js"];
 for (const f of files) {
   if (!fs.existsSync(path.join(DIST, f))) {
     throw new Error("Missing dist/" + f + ". Run npm run build first.");

@@ -52,7 +52,7 @@ export function processShelves(shelves, opts) {
       continue;
     }
 
-    const list = sr.content && sr.content.horizontalListRenderer;
+    const list = sr.content && (sr.content.horizontalListRenderer || sr.content.gridRenderer);
     if (!list || !list.items) continue;
 
     if (o.removeShorts && sr.tvhtml5ShelfRendererType === SHORTS_SHELF_TYPE) {

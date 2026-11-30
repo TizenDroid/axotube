@@ -173,10 +173,10 @@ test("mods/shared/webos.js: isWebOS, getWebOSVersion, hasLaunchTarget, buildYouT
   assert.equal(u4.href, "https://www.youtube.com/tv?v=abc123");
 });
 
-test("mods/features/webosRelaunch.js is a no-op off webOS and ignores plain relaunches on webOS", async () => {
+test("mods/platforms/webos/relaunch.js is a no-op off webOS and ignores plain relaunches on webOS", async () => {
   const webos = await import(pathToFileURL(path.join(ROOT, "mods", "shared", "webos.js")).href);
   const source = blankSyntax(
-    fs.readFileSync(path.join(ROOT, "mods", "features", "webosRelaunch.js"), "utf8"),
+    fs.readFileSync(path.join(ROOT, "mods", "platforms", "webos", "relaunch.js"), "utf8"),
   );
 
   function mountRelaunch({ onWebOS }) {
@@ -185,14 +185,14 @@ test("mods/features/webosRelaunch.js is a no-op off webOS and ignores plain rela
     const doc = {
       addEventListener: (type, fn, capture) => listeners.push({ type, fn, capture }),
     };
-    new Function(
+    const initWebOSRelaunch = new Function(
       "debugLogsOn",
       "isWebOS",
       "hasLaunchTarget",
       "handleWebOSLaunch",
       "document",
       "console",
-      source,
+      source + "\nreturn initWebOSRelaunch;",
     )(
       () => false,
       () => onWebOS,
@@ -201,6 +201,8 @@ test("mods/features/webosRelaunch.js is a no-op off webOS and ignores plain rela
       doc,
       console,
     );
+    assert.equal(listeners.length, 0, "must not auto-register on import");
+    initWebOSRelaunch();
     return { listeners, navCalls };
   }
 

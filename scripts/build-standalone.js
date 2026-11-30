@@ -1,14 +1,16 @@
-// Assembles the standalone WGT's page bundles and service from one root build.
+// Assembles the standalone WGT's page bundles and service.
 //
-//   standalone/userscript/        page bundles (userScript.js, early.js, version.json)
+//   standalone/userscript/        Tizen-only tree-shaken page bundles (userScript.js, userScript.legacy.js, userScript.modern.js, early.js, version.json)
 //   standalone/service/dist/      index.js            loader: chooses the service to run
 //                                 core.js             the standalone service itself
 //                                 version.json        the version shipped in this WGT
 //                                 service-core.json   checksum manifest for the CDN copy
 //
-// Expects a fresh root build (`npm run build`), which also builds core.js.
+// Supports --platform=<tizen|all> (default: tizen) so standalone WGT ships
+// Tizen-only tree-shaken bundles without webOS or Android platform modules.
 "use strict";
 
+const { execFileSync } = require("child_process");
 const crypto = require("crypto");
 const fs = require("fs");
 const path = require("path");
@@ -19,41 +21,78 @@ const SERVICE_DIST = path.join(STANDALONE, "service", "dist");
 const VERSION = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8")).version;
 const MIN_CORE_BYTES = 200 * 1000;
 
+function parsePlatformArg(argv, defaultPlatform) {
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i];
+    if (arg.indexOf("--platform=") === 0) return arg.slice("--platform=".length).trim();
+    if (arg === "--platform" && argv[i + 1]) return String(argv[i + 1]).trim();
+  }
+  return defaultPlatform;
+}
+
+const TARGET_PLATFORM = parsePlatformArg(process.argv.slice(2), "tizen");
+
 function fail(message) {
   throw new Error(message);
 }
 
 // Everything that runs on the TV's Node 4 runtime or Chromium 47 must be ES5.
 // acorn comes from mods/, which the build already installs.
-function assertEs5(file) {
+function assertEcma(file, ecmaVersion) {
   const acorn = require(path.join(ROOT, "mods", "node_modules", "acorn"));
   try {
-    acorn.parse(fs.readFileSync(file, "utf8"), { ecmaVersion: 5 });
+    acorn.parse(fs.readFileSync(file, "utf8"), { ecmaVersion: ecmaVersion });
   } catch (err) {
-    fail(path.relative(ROOT, file) + " is not ES5: " + err.message);
+    fail(path.relative(ROOT, file) + " is not ES" + ecmaVersion + ": " + err.message);
   }
+}
+
+function assertEs5(file) {
+  assertEcma(file, 5);
 }
 
 function sha256(bytes) {
   return crypto.createHash("sha256").update(bytes).digest("hex");
 }
 
-// 1. Page bundles, as before.
-const builtUserScript = path.join(ROOT, "dist", "userScript.js");
-const builtEarly = path.join(ROOT, "dist", "early.js");
+function resolveModsDir(platform) {
+  if (platform === "all") return path.join(ROOT, "dist");
+  const outDir = path.join(ROOT, "dist", "platforms", platform);
+  const npmCmd = process.platform === "win32" ? "npm.cmd" : "npm";
+  execFileSync(npmCmd, ["run", "build", "--prefix", "mods"], {
+    cwd: ROOT,
+    stdio: "inherit",
+    // Node 20+ refuses to launch .cmd files without a shell on Windows.
+    shell: process.platform === "win32",
+    env: Object.assign({}, process.env, {
+      AXOTUBE_PLATFORM: platform,
+      AXOTUBE_OUT_DIR: outDir,
+    }),
+  });
+  return outDir;
+}
+
+// 1. Page bundles (legacy ES5 + modern ES2020 + compat userScript.js + early.js).
+const modsOutDir = resolveModsDir(TARGET_PLATFORM);
+const builtUserScript = path.join(modsOutDir, "userScript.js");
+const builtUserScriptLegacy = path.join(modsOutDir, "userScript.legacy.js");
+const builtUserScriptModern = path.join(modsOutDir, "userScript.modern.js");
+const builtEarly = path.join(modsOutDir, "early.js");
 const builtService = path.join(ROOT, "dist", "service.js");
-for (const file of [builtUserScript, builtEarly, builtService]) {
-  if (!fs.existsSync(file)) fail("Root build did not produce " + path.relative(ROOT, file));
+for (const file of [builtUserScript, builtUserScriptLegacy, builtUserScriptModern, builtEarly, builtService]) {
+  if (!fs.existsSync(file)) fail("Build did not produce " + path.relative(ROOT, file));
 }
 
 fs.mkdirSync(path.join(STANDALONE, "userscript"), { recursive: true });
 fs.copyFileSync(builtUserScript, path.join(STANDALONE, "userscript", "userScript.js"));
+fs.copyFileSync(builtUserScriptLegacy, path.join(STANDALONE, "userscript", "userScript.legacy.js"));
+fs.copyFileSync(builtUserScriptModern, path.join(STANDALONE, "userscript", "userScript.modern.js"));
 fs.copyFileSync(builtEarly, path.join(STANDALONE, "userscript", "early.js"));
 fs.writeFileSync(
   path.join(STANDALONE, "userscript", "version.json"),
-  JSON.stringify({ version: VERSION }, null, 2) + "\n",
+  JSON.stringify({ version: VERSION, platform: TARGET_PLATFORM }, null, 2) + "\n",
 );
-console.log("copied page bundles " + VERSION + " -> standalone/userscript/");
+console.log("copied " + TARGET_PLATFORM + " page bundles " + VERSION + " -> standalone/userscript/");
 
 // 2. The core: the whole standalone service, built by the root build.
 const core = path.join(SERVICE_DIST, "core.js");
@@ -61,8 +100,6 @@ if (!fs.existsSync(core)) fail("Root build did not produce standalone/service/di
 const coreBytes = fs.readFileSync(core);
 if (coreBytes.length < MIN_CORE_BYTES) fail("core.js is too small to be the full service");
 const coreText = coreBytes.toString("utf8");
-// A missing service/node_modules leaves node-fetch external, and the packaged WGT
-// cannot resolve it. Fail the build rather than ship that.
 if (/require\(["']node-fetch["']\)/.test(coreText)) {
   fail("core.js still requires node-fetch; run: npm ci --prefix service");
 }
@@ -81,8 +118,7 @@ fs.writeFileSync(
   JSON.stringify({ version: VERSION }, null, 2) + "\n",
 );
 
-// 5. The checksum manifest published beside service-core.js. The checksum covers
-// the exact bytes of core.js, which the packager publishes unchanged.
+// 5. The checksum manifest published beside service-core.js.
 const manifest = {
   version: VERSION,
   file: "service-core.js",
@@ -94,10 +130,12 @@ fs.writeFileSync(path.join(SERVICE_DIST, "service-core.json"), JSON.stringify(ma
 for (const file of [
   path.join(STANDALONE, "userscript", "early.js"),
   path.join(STANDALONE, "userscript", "userScript.js"),
+  path.join(STANDALONE, "userscript", "userScript.legacy.js"),
 ]) {
   assertEs5(file);
 }
+assertEcma(path.join(STANDALONE, "userscript", "userScript.modern.js"), 2020);
 
 console.log("loader: standalone/service/dist/index.js");
 console.log("core: standalone/service/dist/core.js (" + coreBytes.length + " bytes, sha256 " + manifest.sha256.slice(0, 12) + ")");
-console.log("standalone build " + VERSION + " is current");
+console.log("standalone build " + VERSION + " (" + TARGET_PLATFORM + ") is current");

@@ -8,7 +8,7 @@ const ROOT = path.resolve(__dirname, "..");
 const read = (f) => fs.readFileSync(path.join(ROOT, f), "utf8");
 
 test("SponsorBlock runs from media events and owns no timers: the bar is refreshed from timeupdate", () => {
-  const src = read("mods/features/sponsorblock.js");
+  const src = read("mods/features/sponsorblock/controller.js") + "\n" + read("mods/features/sponsorblock.js");
   assert.ok(!src.includes("setInterval"), "no setInterval");
   assert.ok(src.includes("refreshBar()"), "bar refreshed from timeupdate, not a timer");
   assert.ok(src.includes("this.done["), "skips are tracked per segment");
@@ -30,11 +30,11 @@ test("early-bundle features install once and reload only when the change matters
 });
 
 test("standalone proxy injects the early bundle right after <head>, before the main bundle", () => {
-  const src = read("service/proxy.js");
+  const src = read("service/proxy/rewrite.js") + "\n" + read("service/proxy/bundleServe.js");
   assert.ok(src.includes("/<head(\\s[^>]*)?>/i"), "head regex is a real whitespace match");
-  assert.ok(src.includes("'/axotube/early.js'"), "early bundle is served");
+  assert.ok(src.includes('"/axotube/early.js"'), "early bundle is served");
   const earlyAt = src.indexOf("var earlyTag");
-  const mainAt = src.indexOf("text += '<script src=\"http://localhost:' + PORT + '/axotube/userScript.js\"></script>';");
+  const mainAt = src.indexOf('out += \'<script src="http://localhost:\' + port + "/axotube/" + selectedBundle + \'"></script>\';');
   assert.ok(earlyAt !== -1 && mainAt !== -1 && earlyAt < mainAt, "early tag is built before the main tag");
 });
 
@@ -47,10 +47,10 @@ test("rollup builds the main bundle and the early bundle, and the build copies e
 });
 
 test("proxy reuses upstream connections and revalidates scripts with ETag/304", () => {
-  const src = read("service/proxy.js");
+  const src = read("service/proxy.js") + "\n" + read("service/proxy/bundleServe.js");
   assert.ok(src.includes("new https.Agent({ keepAlive: true"), "keep-alive agent");
   assert.ok(src.includes("agent: upstreamAgent"), "agent is used for upstream fetches");
-  assert.ok(src.includes("req.headers['if-none-match'] === etag"), "conditional request");
+  assert.ok(src.includes('req.headers["if-none-match"] === etag'), "conditional request");
   assert.ok(src.includes("res.status(304)"), "304 response");
 });
 

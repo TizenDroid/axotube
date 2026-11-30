@@ -10,9 +10,14 @@ const path = require("node:path");
 const ROOT = path.resolve(__dirname, "..");
 const acorn = require(path.join(ROOT, "mods", "node_modules", "acorn"));
 
-for (const file of ["dist/userScript.js", "dist/service.js"]) {
+for (const file of ["dist/userScript.js", "dist/userScript.legacy.js", "dist/service.js"]) {
   test(`${file} parses as ES5`, () => {
     const src = fs.readFileSync(path.join(ROOT, file), "utf8");
     assert.doesNotThrow(() => acorn.parse(src, { ecmaVersion: 5 }));
   });
 }
+
+test("dist/userScript.modern.js parses as ES2020", () => {
+  const src = fs.readFileSync(path.join(ROOT, "dist/userScript.modern.js"), "utf8");
+  assert.doesNotThrow(() => acorn.parse(src, { ecmaVersion: 2020 }));
+});

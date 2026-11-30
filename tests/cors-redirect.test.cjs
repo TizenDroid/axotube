@@ -8,7 +8,7 @@ const path = require("node:path");
 const URL = require("node:url");
 
 const ROOT = path.resolve(__dirname, "..");
-const code = fs.readFileSync(path.join(ROOT, "service/proxy.js"), "utf8").replace(/\r\n/g, "\n");
+const code = fs.readFileSync(path.join(ROOT, "service/proxy/authHeaders.js"), "utf8").replace(/\r\n/g, "\n");
 
 // Load the real helper and the allowlist it depends on from the shipped source.
 function load() {
@@ -24,7 +24,7 @@ function load() {
     grab("function parseCorsTarget", "\n}\n"),
     grab("function rewriteCorsRedirect", "\n}\n"),
   ].join("\n");
-  return new Function("PORT", "URL", "net", body + "\nreturn rewriteCorsRedirect;")(8081, URL, require("node:net"));
+  const auth = require(path.join(ROOT, "service/proxy/authHeaders.js")); return (loc, from) => auth.rewriteCorsRedirect(loc, from, 8081);
 }
 
 test("a googlevideo redirect from cors-bypass stays on the proxy", () => {
@@ -50,6 +50,6 @@ test("a redirect to a host outside the allowlist is returned unchanged", () => {
 
 test("the proxy routes cors-bypass redirects through the helper", () => {
   const src = fs.readFileSync(path.join(ROOT, "service/proxy.js"), "utf8");
-  assert.match(src, /if \(lower === 'location'\) \{/);
-  assert.match(src, /isCorsBypass\s*\?\s*rewriteCorsRedirect\(location, targetUrl\)/);
+  assert.match(src, /if \(lower === ['"]location['"]\) \{/);
+  assert.match(src, /isCorsBypass\s*\?\s*(?:authHeaders\.)?rewriteCorsRedirect\(location, targetUrl(?:, PORT)?\)/);
 });

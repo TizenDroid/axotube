@@ -4,6 +4,7 @@
 // to that class would turn this off, and nothing else.
 import { t } from "../translations/t.js";
 import { showToast } from "../ui/ytUI.js";
+import { PlayerController } from "../shared/playerLifecycle.js";
 
 const KEY_BLUE = 406;
 const CHECK_DELAY_MS = 500;
@@ -11,6 +12,10 @@ const ERROR_SELECTOR = ".ytp-error";
 
 let retryArmed = false;
 let checkTimer = null;
+let startTimer = null;
+let destroyed = false;
+let bodyObserver = null;
+let unsubVideoChange = null;
 
 function currentSeconds() {
   const video = document.querySelector("video");
@@ -63,7 +68,6 @@ function scheduleCheck() {
 }
 
 // The error overlay exists only on the watch page, so the whole-page observer runs only there.
-let bodyObserver = null;
 function syncBodyObserver() {
   if (!document.body) return;
   const onWatch = /#\/watch/.test(location.hash || "");
@@ -80,25 +84,73 @@ function syncBodyObserver() {
   }
 }
 
-function start() {
-  if (!document.body) {
-    setTimeout(start, 200);
-    return;
-  }
-  syncBodyObserver();
-  window.addEventListener("hashchange", syncBodyObserver);
+function onErrorEvent(event) {
+  if (event.target && event.target.tagName === "VIDEO") arm();
 }
 
-// A media error on the video element is the same failure from the other side.
-document.addEventListener("error", (event) => {
-  if (event.target && event.target.tagName === "VIDEO") arm();
-}, true);
-
-window.addEventListener("keydown", (event) => {
+function onKeyDownEvent(event) {
   if (event.keyCode === KEY_BLUE && retryArmed) {
     event.stopPropagation();
     retry();
   }
-}, true);
+}
+
+function start() {
+  startTimer = null;
+  if (destroyed) return;
+  if (!document.body) {
+    startTimer = setTimeout(start, 200);
+    return;
+  }
+  syncBodyObserver();
+  window.addEventListener("hashchange", syncBodyObserver);
+  if (
+    !unsubVideoChange &&
+    typeof PlayerController !== "undefined" &&
+    PlayerController &&
+    typeof PlayerController.on === "function"
+  ) {
+    unsubVideoChange = PlayerController.on("videoChange", function () {
+      retryArmed = false;
+      syncBodyObserver();
+    });
+  }
+}
+
+export function destroyPlaybackRecovery() {
+  destroyed = true;
+  retryArmed = false;
+  if (startTimer !== null) {
+    clearTimeout(startTimer);
+    startTimer = null;
+  }
+  if (checkTimer !== null) {
+    clearTimeout(checkTimer);
+    checkTimer = null;
+  }
+  if (bodyObserver) {
+    bodyObserver.disconnect();
+    bodyObserver = null;
+  }
+  if (typeof unsubVideoChange === "function") {
+    try {
+      unsubVideoChange();
+    } catch (e) {}
+    unsubVideoChange = null;
+  }
+  if (typeof window !== "undefined" && window && typeof window.removeEventListener === "function") {
+    window.removeEventListener("hashchange", syncBodyObserver);
+    window.removeEventListener("keydown", onKeyDownEvent, true);
+  }
+  if (typeof document !== "undefined" && document && typeof document.removeEventListener === "function") {
+    document.removeEventListener("error", onErrorEvent, true);
+  }
+}
+
+export const destroy = destroyPlaybackRecovery;
+
+// A media error on the video element is the same failure from the other side.
+document.addEventListener("error", onErrorEvent, true);
+window.addEventListener("keydown", onKeyDownEvent, true);
 
 start();

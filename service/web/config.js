@@ -376,6 +376,101 @@
     refreshAll();
   }
 
+  // ---- export / import JSON ------------------------------------------------
+
+  function validateImportedConfig(raw) {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+      return { ok: false, error: "File must contain a JSON object" };
+    }
+    var src = (raw.config && typeof raw.config === "object" && !Array.isArray(raw.config))
+      ? raw.config
+      : raw;
+    var keys = Object.keys(DEFAULTS);
+    var matched = 0;
+    var out = {};
+    for (var i = 0; i < keys.length; i++) {
+      var key = keys[i];
+      if (!Object.prototype.hasOwnProperty.call(src, key)) continue;
+      matched++;
+      var val = src[key];
+      var def = DEFAULTS[key];
+      if (typeof def === "boolean") {
+        if (typeof val !== "boolean") return { ok: false, error: key + " must be a boolean" };
+      } else if (typeof def === "number") {
+        if (typeof val !== "number" || !isFinite(val)) return { ok: false, error: key + " must be a number" };
+        if (RANGES[key] && (val < RANGES[key][0] || val > RANGES[key][1])) {
+          return { ok: false, error: key + " is out of range (" + RANGES[key][0] + " to " + RANGES[key][1] + ")" };
+        }
+      } else if (Array.isArray(def)) {
+        if (!Array.isArray(val)) return { ok: false, error: key + " must be an array" };
+        for (var j = 0; j < val.length; j++) {
+          if (typeof val[j] !== "string") return { ok: false, error: key + " must contain only strings" };
+        }
+      } else if (ENUMS[key]) {
+        if (ENUMS[key].indexOf(val) === -1) return { ok: false, error: key + " has invalid value: " + String(val) };
+      } else if (def === null) {
+        if (val !== null && typeof val !== "string") return { ok: false, error: key + " must be a string or null" };
+      } else if (typeof def === "string") {
+        if (typeof val !== "string") return { ok: false, error: key + " must be a string" };
+        if (key === "routeColor" && !HEX.test(val)) return { ok: false, error: "routeColor must be a #rrggbb hex color" };
+        if (key === "routeBackgroundUrl" && val && !isHttpUrl(val)) return { ok: false, error: "routeBackgroundUrl must start with http:// or https://" };
+      }
+      out[key] = clone(val);
+    }
+    if (!matched) {
+      return { ok: false, error: "No recognized AxoTube settings found in JSON" };
+    }
+    return { ok: true, config: fullConfig(out), matched: matched };
+  }
+
+  function exportConfigJson() {
+    var current = draft || base;
+    if (!current) { flash("No settings loaded to export"); return; }
+    var text = JSON.stringify(fullConfig(current), null, 2) + "\n";
+    var blob = new Blob([text], { type: "application/json" });
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement("a");
+    a.href = url;
+    a.download = "axotube-settings.json";
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+    flash("Exported axotube-settings.json");
+  }
+
+  function applyImportedJsonText(text) {
+    var parsed;
+    try {
+      parsed = JSON.parse(text);
+    } catch (e) {
+      flash("Import failed: invalid JSON");
+      return;
+    }
+    var checked = validateImportedConfig(parsed);
+    if (!checked.ok) {
+      flash("Import failed: " + checked.error);
+      return;
+    }
+    if (!base || saving) return;
+    draft = checked.config;
+    conflicts = null;
+    fieldErrors = {};
+    refreshAll();
+    if (!dirtyKeys().length) {
+      flash("Imported settings already match the TV");
+      return;
+    }
+    save();
+  }
+
+  function triggerImportConfig() {
+    var input = $("importConfigFile");
+    if (!input) return;
+    input.value = "";
+    input.click();
+  }
+
   // ---- launch mode and diagnostics (their own endpoints and save state) -----
 
   function loadLaunch() {
@@ -1158,6 +1253,19 @@
     defCard.appendChild(defActions);
     cards.appendChild(defCard);
 
+    var backupCard = el("section", "card");
+    backupCard.appendChild(el("h2", null, "Backup & restore"));
+    backupCard.appendChild(el("p", null, "Download your current settings as axotube-settings.json, or import a saved JSON file to apply it to the TV."));
+    var backupActions = el("div", "card-actions");
+    var exportBtn = button("Export JSON", "btn", exportConfigJson);
+    exportBtn.id = "exportConfigBtn";
+    var importBtn = button("Import JSON", "btn", triggerImportConfig);
+    importBtn.id = "importConfigBtn";
+    backupActions.appendChild(exportBtn);
+    backupActions.appendChild(importBtn);
+    backupCard.appendChild(backupActions);
+    cards.appendChild(backupCard);
+
     wrap.appendChild(cards);
     return wrap;
   }
@@ -1260,6 +1368,22 @@
     discardBtn.addEventListener("click", discardChanges);
     $("restartBtn").addEventListener("click", restartYouTube);
     $("restartDismiss").addEventListener("click", function () { restartBar.hidden = true; });
+    var importInput = $("importConfigFile");
+    if (importInput) {
+      importInput.addEventListener("change", function () {
+        var file = importInput.files && importInput.files[0];
+        importInput.value = "";
+        if (!file) return;
+        var reader = new FileReader();
+        reader.onload = function () {
+          applyImportedJsonText(String(reader.result || ""));
+        };
+        reader.onerror = function () {
+          flash("Could not read the selected file");
+        };
+        reader.readAsText(file);
+      });
+    }
     search.addEventListener("input", function () {
       query = search.value.trim().toLowerCase();
       refreshAll();
@@ -1298,7 +1422,7 @@
   }
 
   // Test hook: the merge rule and config normalisation are checked directly.
-  window.axotubeConfigInternals = { mergeConfigs: mergeConfigs, fullConfig: fullConfig };
+  window.axotubeConfigInternals = { mergeConfigs: mergeConfigs, fullConfig: fullConfig, validateImportedConfig: validateImportedConfig, exportConfigJson: exportConfigJson };
 
   boot();
 })();

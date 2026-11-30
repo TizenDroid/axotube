@@ -9,11 +9,29 @@ var launchSettings = require("./launchSettings.js");
 var MAX_EVENTS = 100;
 var MAX_TEXT = 300;
 var events = [];
-var launchStatus = { state: "idle", reason: "" };
+var launchStatus = { state: "idle", reason: "", telemetry: null };
 var bundle = { current: null, latest: null, available: false, error: null };
 var serviceUpdate = { state: "idle", current: null, latest: null, error: null, checkedAt: null };
 var serviceVersion = "unknown";
 var startedAt = Date.now();
+var KNOWN_APIS = ["sponsorblock", "dearrow", "ryd"];
+var bootMetrics = null;
+
+function emptyApiEntry() {
+  return {
+    ok: 0,
+    fail: 0,
+    lastLatencyMs: null,
+    lastStatus: null,
+    lastCheckedAt: null,
+  };
+}
+
+var apiStats = {
+  sponsorblock: emptyApiEntry(),
+  dearrow: emptyApiEntry(),
+  ryd: emptyApiEntry(),
+};
 
 function record(level, message) {
   events.push({
@@ -29,11 +47,19 @@ function snapshot() {
 }
 
 function setLaunchStatus(status) {
-  launchStatus = { state: status.state, reason: status.reason || "" };
+  launchStatus = {
+    state: status.state,
+    reason: status.reason || "",
+    telemetry: status.telemetry || null,
+  };
 }
 
 function getLaunchStatus() {
-  return { state: launchStatus.state, reason: launchStatus.reason };
+  return {
+    state: launchStatus.state,
+    reason: launchStatus.reason,
+    telemetry: launchStatus.telemetry || null,
+  };
 }
 
 function uptimeSeconds() {
@@ -67,6 +93,94 @@ function setServiceVersion(version) {
   serviceVersion = version || "unknown";
 }
 
+function sanitizeApiEntry(raw) {
+  if (!raw || typeof raw !== "object") return null;
+  var ok = typeof raw.ok === "number" && isFinite(raw.ok) && raw.ok >= 0 ? Math.floor(raw.ok) : 0;
+  var fail = typeof raw.fail === "number" && isFinite(raw.fail) && raw.fail >= 0 ? Math.floor(raw.fail) : 0;
+  var lastLatencyMs =
+    typeof raw.lastLatencyMs === "number" && isFinite(raw.lastLatencyMs) && raw.lastLatencyMs >= 0
+      ? Math.round(raw.lastLatencyMs)
+      : null;
+  var lastStatus =
+    typeof raw.lastStatus === "number" && isFinite(raw.lastStatus) ? Math.floor(raw.lastStatus) : null;
+  var lastCheckedAt =
+    typeof raw.lastCheckedAt === "number" && isFinite(raw.lastCheckedAt) ? Math.floor(raw.lastCheckedAt) : null;
+  return {
+    ok: ok,
+    fail: fail,
+    lastLatencyMs: lastLatencyMs,
+    lastStatus: lastStatus,
+    lastCheckedAt: lastCheckedAt,
+  };
+}
+
+function setApiStats(stats) {
+  if (!stats || typeof stats !== "object") return;
+  for (var i = 0; i < KNOWN_APIS.length; i++) {
+    var key = KNOWN_APIS[i];
+    if (stats[key] && typeof stats[key] === "object") {
+      var sanitized = sanitizeApiEntry(stats[key]);
+      if (sanitized) apiStats[key] = sanitized;
+    }
+  }
+}
+
+function setBootMetrics(list) {
+  if (!Array.isArray(list)) {
+    bootMetrics = null;
+    return;
+  }
+  var sanitized = [];
+  for (var i = 0; i < list.length && sanitized.length < 100; i++) {
+    var item = list[i];
+    if (!item || typeof item !== "object" || typeof item.id !== "string") continue;
+    sanitized.push({
+      id: String(item.id).slice(0, 64),
+      stage: String(item.stage || "boot").slice(0, 16),
+      status: String(item.status || "ok").slice(0, 16),
+      durationMs: typeof item.durationMs === "number" && isFinite(item.durationMs) ? Math.round(item.durationMs * 100) / 100 : 0,
+      error: item.error ? String(item.error).slice(0, MAX_TEXT) : null,
+    });
+  }
+  bootMetrics = sanitized;
+}
+
+function getBootMetrics() {
+  return bootMetrics ? bootMetrics.slice() : null;
+}
+
+function getApiStats() {
+  var out = {};
+  for (var i = 0; i < KNOWN_APIS.length; i++) {
+    var key = KNOWN_APIS[i];
+    var e = apiStats[key] || emptyApiEntry();
+    out[key] = {
+      ok: e.ok,
+      fail: e.fail,
+      lastLatencyMs: e.lastLatencyMs,
+      lastStatus: e.lastStatus,
+      lastCheckedAt: e.lastCheckedAt,
+    };
+  }
+  return out;
+}
+
+function getWatchdogStatus() {
+  if (typeof global.axotubeGetWatchdogStatus === "function") {
+    try {
+      return global.axotubeGetWatchdogStatus();
+    } catch (err) {
+      // Fall back to minimal status below.
+    }
+  }
+  return {
+    safeMode: !!global.axotubeSafeMode,
+    pending: null,
+    attempts: 0,
+    crashCount: 0
+  };
+}
+
 // Everything the diagnostics page shows, as one object.
 function summary() {
   var settings = launchSettings.read();
@@ -82,9 +196,22 @@ function summary() {
       debugger: settings.debugger,
       state: launchStatus.state,
       reason: launchStatus.reason,
+      telemetry: launchStatus.telemetry || null,
     },
+    watchdog: getWatchdogStatus(),
+    apis: getApiStats(),
+    bootMetrics: getBootMetrics(),
     events: snapshot(),
   };
+}
+
+function formatApiLine(label, entry) {
+  if (!entry || (entry.ok === 0 && entry.fail === 0 && entry.lastLatencyMs === null)) {
+    return "  " + label + ": idle";
+  }
+  var latency = entry.lastLatencyMs !== null ? entry.lastLatencyMs + " ms" : "n/a";
+  var status = entry.lastStatus !== null ? "HTTP " + entry.lastStatus : "n/a";
+  return "  " + label + ": " + latency + " (" + status + ", ok=" + entry.ok + ", fail=" + entry.fail + ")";
 }
 
 // The same facts as summary(), as plain text for copying or a phone: versions,
@@ -93,6 +220,7 @@ function summary() {
 function exportText(lanAddress) {
   var data = summary();
   var su = data.service.update || {};
+  var apis = data.apis || {};
   var lines = [];
   lines.push("axotube diagnostics report");
   lines.push("generated: " + new Date().toISOString());
@@ -104,6 +232,12 @@ function exportText(lanAddress) {
     (data.bundle.error ? ", error " + data.bundle.error : ""));
   lines.push("launch: mode " + (data.launch.debugger ? "debugger" : "proxy") + ", state " + data.launch.state +
     (data.launch.reason ? ", reason " + data.launch.reason : ""));
+  var wd = data.watchdog || {};
+  lines.push("watchdog: safeMode=" + (wd.safeMode ? "true" : "false") + ", attempts=" + (wd.attempts || 0) + ", crashes=" + (wd.crashCount || 0));
+  lines.push("apis:");
+  lines.push(formatApiLine("sponsorblock", apis.sponsorblock));
+  lines.push(formatApiLine("dearrow", apis.dearrow));
+  lines.push(formatApiLine("ryd", apis.ryd));
   lines.push("export address: " + (lanAddress || "unknown (no LAN address found)"));
   lines.push("");
   lines.push("events (oldest first):");
@@ -161,5 +295,10 @@ module.exports = {
   setBundle: setBundle,
   setServiceUpdate: setServiceUpdate,
   setServiceVersion: setServiceVersion,
+  setApiStats: setApiStats,
+  getApiStats: getApiStats,
+  setBootMetrics: setBootMetrics,
+  getBootMetrics: getBootMetrics,
+  getWatchdogStatus: getWatchdogStatus,
   summary: summary,
 };

@@ -56,7 +56,10 @@
         "music_offtopic": "Off-topic music"
       },
       "highlightButton": "Show highlight button",
-      "notices": "Show SponsorBlock notices"
+      "notices": "Show SponsorBlock notices",
+      "progressBar": "Show SponsorBlock bar segments",
+      "undoSkip": "Undo SponsorBlock skip (5s Left/Back)",
+      "fullBadge": "Show full-video sponsor badge"
     },
     "playback": {
       "title": "Playback",
@@ -94,7 +97,8 @@
         },
         "allowAuto": "Allow auto-generated captions",
         "myLanguage": "Show captions in my language",
-        "otherLanguages": "Show other languages"
+        "otherLanguages": "Show other languages",
+        "forceEnglishAuto": "Force English auto-generated subtitles"
       },
       "languages": {
         "en": "English",
@@ -124,6 +128,24 @@
           "title": "Video size",
           "subtitle": "How large the video stays while a panel is open."
         }
+      },
+      "returnDislike": "Show dislike counts (RYD)",
+      "autoResumeOnMenuClose": "Auto-resume when menu or panel closes",
+      "androidSystemPip": "Android TV system Picture-in-Picture",
+      "audioMode": {
+        "title": "OLED Audio-Only Mode",
+        "subtitle": "Black out the screen for OLED panels while audio keeps playing.",
+        "enable": "Enable OLED Audio-Only Mode",
+        "showClock": "Show anti-burn-in drifting clock HUD",
+        "dropQuality": "Drop video quality while screen is off"
+      },
+      "live": {
+        "title": "Live streams & chat",
+        "subtitle": "Live edge drift indicator and compact live chat tweaks.",
+        "edgeSync": "Live edge sync indicator",
+        "compactChat": "Compact live chat",
+        "hideSuperChats": "Hide live SuperChats",
+        "hidePolls": "Hide live chat polls"
       }
     },
     "playerControls": {
@@ -306,7 +328,8 @@
         "subtitle": "Choose a profile when the app starts.",
         "on": "Show who's watching menu",
         "always": "Always show it",
-        "onExit": "Show when leaving the app"
+        "onExit": "Show when leaving the app",
+        "autoSelectOnLaunch": "Auto-select profile on cast / deep-link"
       },
       "signInReminder": "Sign-in reminder for guests",
       "welcome": "Welcome message",
@@ -317,7 +340,10 @@
         "onStartup": "Check for updates on startup"
       },
       "reload": "Reload AxoTube",
-      "restartCast": "Restart cast receiver"
+      "restartCast": "Restart cast receiver",
+      "tizenScreenWake": "Keep TV screen awake during playback",
+      "tizenSmartHubPreview": "Samsung Smart Hub preview suggestions",
+      "androidHomeChannel": "Android TV Home Screen Channel & Watch Next"
     },
     "about": {
       "title": "About AxoTube",
@@ -387,6 +413,59 @@
     "axotube": {
       "title": "AxoTube",
       "subtitle": "Web config, updates, who’s watching and startup behaviour of AxoTube"
+    },
+    "remoteShortcuts": {
+      "title": "Remote shortcuts",
+      "subtitle": "Choose what color and TV remote shortcut buttons do",
+      "red": "Red button",
+      "green": "Green button",
+      "yellow": "Yellow button",
+      "blue": "Blue button",
+      "info": "Info button",
+      "channelUp": "Channel Up",
+      "channelDown": "Channel Down",
+      "chooseAction": "Select an action for this button",
+      "actions": {
+        "none": "None",
+        "toggleSponsorBlock": "Toggle SponsorBlock",
+        "toggle2xSpeed": "Toggle 2x speed",
+        "openVideoDetails": "Open Video Details",
+        "toggleForceEnglishSubtitles": "Toggle force English subtitles",
+        "toggleSubtitles": "Toggle subtitles",
+        "queueNext": "Next queued video",
+        "queuePrev": "Previous queued video",
+        "toggleAudioMode": "OLED Audio-Only Mode",
+        "jumpToHighlight": "Jump to SponsorBlock highlight",
+        "undoSponsorSkip": "Undo last SponsorBlock skip",
+        "jumpToLiveEdge": "Jump to live edge"
+      }
+    },
+    "platformPacks": {
+      "tizenScreenWake": "Keep TV screen awake during playback",
+      "androidSystemPip": "Android TV system Picture-in-Picture",
+      "webosWheelAction": {
+        "title": "Magic Remote wheel action",
+        "subtitle": "Choose what the scroll wheel does during video playback.",
+        "seek": "Seek (+/-10s)",
+        "volume": "Volume (+/-5%)",
+        "off": "Off"
+      },
+      "webosPointerAutoHide": "Auto-hide Magic Remote pointer",
+      "webosNativeToasts": "Show native LG webOS toasts",
+      "tizenSmartHubPreview": "Samsung Smart Hub preview suggestions"
+    },
+    "webos": {
+      "title": "LG Magic Remote & webOS",
+      "subtitle": "Magic Remote wheel, pointer, and native webOS notifications",
+      "wheelAction": "Magic Remote wheel action",
+      "wheelActionSubtitle": "What scrolling the wheel does on the watch page",
+      "wheelOptions": {
+        "seek": "Seek (+/-10s)",
+        "volume": "Volume (+/-5%)",
+        "off": "Off"
+      },
+      "pointerAutoHide": "Auto-hide Magic Remote pointer",
+      "nativeToasts": "Show native LG webOS toasts"
     }
   },
   "welcomeMsg": {
@@ -410,7 +489,17 @@
       "notSkipping": "Not skipping {{segment}} (was skipped {{count}} times)",
       "skip": "Skip {{segment}}",
       "skipToHighlight": "Skip to highlight",
-      "undone": "Skip undone: {{segment}}"
+      "undone": "Skip undone: {{segment}}",
+      "skippingUndo": "Skipping {{segment}} — Press Left to Undo",
+      "jumpedToHighlight": "Jumped to highlight",
+      "noHighlight": "No highlight found for this video",
+      "upvoted": "Upvoted last skipped segment",
+      "downvoted": "Downvoted last skipped segment",
+      "noSkipToVote": "No recent SponsorBlock skip to vote on",
+      "voteFailed": "Could not submit SponsorBlock vote"
+    },
+    "badges": {
+      "fullSponsor": "Sponsored Video"
     }
   },
   "app": {
@@ -420,7 +509,14 @@
     "play": "Play",
     "saveWatchLater": "Save to Watch Later",
     "saveToPlaylist": "Save to Playlist",
-    "addToQueue": "Add to Queue"
+    "addToQueue": "Add to Queue",
+    "videoDetails": "Video Details",
+    "audioOnlyMode": "OLED Audio-Only Mode",
+    "sbJumpHighlight": "Jump to Highlight",
+    "sbUndoSkip": "Undo Last Skip",
+    "sbUpvote": "Upvote Last Skip",
+    "sbDownvote": "Downvote Last Skip",
+    "jumpToLiveEdge": "Jump to Live Edge"
   },
   "player": {
     "miniPlayer": "Mini Player",
@@ -466,5 +562,38 @@
     "remindLaterSubtitle": "Check for updates later.",
     "modalBodyNew": "Version {{latest}} is available. You are on {{current}}. Update now and the page will reload.",
     "applying": "Updating…"
+  },
+  "videoDetails": {
+    "title": "Video Details",
+    "originalTitle": "Original title",
+    "deArrowTitle": "DeArrow title",
+    "channel": "Channel",
+    "duration": "Duration",
+    "ratings": "Ratings (RYD)",
+    "ratingsLoading": "Loading ratings…",
+    "ratingsUnavailable": "Unavailable",
+    "sponsorBlock": "SponsorBlock",
+    "sponsorBlockLoading": "Loading segments…",
+    "sponsorBlockNone": "No segments reported",
+    "close": "Close"
+  },
+  "shortcuts": {
+    "sponsorBlockEnabled": "SponsorBlock enabled",
+    "sponsorBlockDisabled": "SponsorBlock disabled",
+    "videoDetailsUnavailable": "No active video for details",
+    "forceEnglishOn": "Force English subtitles enabled",
+    "forceEnglishOff": "Force English subtitles disabled",
+    "subtitlesUnavailable": "No subtitles available",
+    "subtitlesOn": "Subtitles on",
+    "subtitlesOff": "Subtitles off",
+    "queueNext": "Playing next video",
+    "queuePrev": "Playing previous video",
+    "queueEmpty": "No queued video available",
+    "audioModeDisabled": "OLED Audio-Only Mode is disabled",
+    "noSkipToUndo": "No recent skip to undo"
+  },
+  "live": {
+    "jumpedToEdge": "Jumped to live edge",
+    "notLive": "Not watching a live stream"
   }
 }

@@ -22,18 +22,7 @@ function loadFn(file, startMarker, endMarker, extra) {
 }
 
 function loadParseCorsTarget() {
-  const code = read("service/proxy.js");
-  const urlStart = code.indexOf("var URL = require('url');");
-  const body = [
-    "var net = require(\"net\");",
-    code.slice(urlStart, urlStart + "var URL = require('url');".length),
-    loadFn("service/proxy.js", "var EXACT_CORS_HOSTS", "};", ""),
-    loadFn("service/proxy.js", "function isPrivateHostname", "\n}\n", "\n"),
-    loadFn("service/proxy.js", "function isAllowedCorsTarget", "\n}\n", "\n"),
-    loadFn("service/proxy.js", "function parseCorsTarget", "\n}\n", "\n"),
-    "return parseCorsTarget;",
-  ].join("\n");
-  return new Function("require", body)(require);
+  return require(path.join(ROOT, "service/proxy/authHeaders.js")).parseCorsTarget;
 }
 
 test("the malformed https://http// prefix resolves to the real host", () => {
@@ -60,10 +49,8 @@ test("an ordinary target is unchanged, and a disallowed host is still refused", 
 });
 
 test("rewriting already-rewritten text does not stack the prefix", () => {
-  const code = read("service/proxy.js");
-  const start = code.indexOf("function rewriteTrustedText(text)");
-  const end = code.indexOf("\n}\n", start) + 3;
-  const rewrite = new Function("PORT", code.slice(start, end) + "\nreturn rewriteTrustedText;")(8081);
+  const rw = require(path.join(ROOT, "service/proxy/rewrite.js"));
+  const rewrite = (text) => rw.rewriteTrustedText(text, 8081);
   const once = rewrite('var a="https://www.gstatic.com/x.png";');
   const twice = rewrite(once);
   assert.equal(twice, once);

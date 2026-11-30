@@ -2,24 +2,21 @@
 
 // Starts YouTube under the TV's debugger instead of through the localhost proxy.
 // The page then runs at https://www.youtube.com, so the proxy's CORS, redirect and
-// header rewrites are not needed for it. The bundles go in once per page load with
-// Page.addScriptToEvaluateOnNewDocument, before YouTube's own scripts. The
-// TizenTube standalone (3f28fc3) re-fetched the userscript on every execution
-// context. This sends it once.
+// header rewrites are not needed for it.
 //
-// Flow. The WGT (index.html) and this service are separate apps, so the service
-// drives the restart:
-//   1. index.html calls GET /axotube/launch/next. The first call gets "exit". The
-//      WGT then exits.
-//   2. The service waits for the WGT to stop, then runs SDB "debug" to start it
-//      under the debugger. SDB reports the debug port.
-//   3. The service attaches over CDP, registers the scripts, and navigates the
-//      WGT to YouTube. Meanwhile index.html gets "wait", then "attached".
-//   4. Any failure leads to "proxy" for that WGT start. The next start tries the
-//      debugger again, at most MAX_FAILED_ATTEMPTS failures in a row. After that the
-//      proxy stays until the setting changes or the diagnostics page asks to retry.
-//      A success clears the count.
-//   A later launch after the WGT closed (the CDP socket closes) starts again at 1.
+// Hardened dual-stage injection pipeline:
+//   - Binary SDB (port 26101) with automatic fallback & Tizen 3-9 port parsing.
+//   - Target discovery polling with backoff (/json/list + /json fallback).
+//   - UA/Chromium-version-aware bundle selection (userScript.modern.js for
+//     Chromium >= 88, userScript.legacy.js for Chromium < 88, fallback userScript.js).
+//   - Page.addScriptToEvaluateOnNewDocument with automatic fallback to
+//     Page.addScriptToEvaluateOnLoad on Chromium 47-56 (Tizen 3/4/5).
+//   - Idempotent guard (window.__AXOTUBE_INJECTED__ + window.__axotubeCdp) +
+//     post-navigation event watchers (Page.frameNavigated / Runtime.executionContextCreated)
+//     so SPA reloads or context swaps never lose injection and never double-inject.
+//   - Structured injection telemetry exposed via status() and diagnostics.record().
+//
+// Strictly Node 4 ES5.
 
 var sdb = require("./sdb.js");
 var cdp = require("./cdp.js");
@@ -41,6 +38,7 @@ var EXIT_WAIT_MS = 6000;
 var EXIT_POLL_MS = 100;
 var ATTACH_DEADLINE_MS = 15000;
 var ATTACH_RETRY_MS = 250;
+var ATTACH_RETRY_MAX_MS = 1000;
 
 var ACTIONS = {
   checking: "wait",
@@ -62,10 +60,36 @@ function developerModeMessage(err, info) {
     return "Could not read developer mode (" + err.message + "). Check that the TV's Developer mode is on.";
   }
   var devIp = info && info.developerIP;
-  if (devIp && devIp !== "127.0.0.1" && devIp !== "1.0.0.127") {
+  var tvIp = info && info.ip;
+  if (devIp && devIp !== "127.0.0.1" && devIp !== "1.0.0.127" && (!tvIp || devIp !== tvIp)) {
     return "Developer IP is " + devIp + ". Set it to 127.0.0.1 in the TV's Developer mode settings, then restart the app.";
   }
   return "Developer mode is off. Turn it on in the TV's Developer mode settings with developer IP 127.0.0.1.";
+}
+
+function classifyFailure(err, info) {
+  if (info && !info.ok) {
+    var devIp = info.developerIP;
+    var tvIp = info.ip;
+    if (devIp && devIp !== "127.0.0.1" && devIp !== "1.0.0.127" && (!tvIp || devIp !== tvIp)) {
+      return "DEV_IP_MISMATCH";
+    }
+    return "DEV_MODE_OFF";
+  }
+  if (!err) return null;
+  if (err.code === "SDB_AUTH_REQUIRED") return "SDB_AUTH_REQUIRED";
+  if (err.code === "ECONNREFUSED") return "SDB_UNREACHABLE";
+  if (err.code === "SDB_TIMEOUT") return "SDB_TIMEOUT";
+  if (err.code === "SDB_REFUSED") return "SDB_REFUSED";
+  var msg = String(err.message || err).toLowerCase();
+  if (msg.indexOf("rsa authentication") !== -1 || msg.indexOf("auth") !== -1) return "SDB_AUTH_REQUIRED";
+  if (msg.indexOf("developer mode is off") !== -1) return "DEV_MODE_OFF";
+  if (msg.indexOf("developer ip is") !== -1) return "DEV_IP_MISMATCH";
+  if (msg.indexOf("did not exit") !== -1) return "EXIT_TIMEOUT";
+  if (msg.indexOf("bundles unreadable") !== -1) return "BUNDLE_UNREADABLE";
+  if (msg.indexOf("attach on port") !== -1) return "CDP_ATTACH_TIMEOUT";
+  if (msg.indexOf("debug launch") !== -1) return "SDB_REFUSED";
+  return "CDP_PROTOCOL_ERROR";
 }
 
 // Same rule as the standalone page: only plain key=value pairs with safe keys.
@@ -101,10 +125,13 @@ function literal(text) {
 // The script that runs in the main frame, before the page's own scripts. The early
 // bundle runs first, as an indirect eval, so its globals match a script tag. The
 // main bundle waits for DOMContentLoaded, as the end-of-body script tag does.
+// Protected by dual idempotency flags (__AXOTUBE_INJECTED__ and __axotubeCdp) so
+// late-attach Runtime.evaluate or frameNavigated watchers can never double-inject.
 function buildInjectedSource(early, main) {
   return "(function () {\n" +
-    "  if (window.top !== window || window.__axotubeCdp) return;\n" +
+    "  if (window.top !== window || window.__axotubeCdp || window.__AXOTUBE_INJECTED__) return;\n" +
     "  window.__axotubeCdp = true;\n" +
+    "  window.__AXOTUBE_INJECTED__ = true;\n" +
     "  window.__axotubeServiceUrl = " + literal(SERVICE_URL) + ";\n" +
     "  window.__axotubeProxyUrl = " + literal(PROXY_URL) + ";\n" +
     "  var early = " + literal(early) + ";\n" +
@@ -120,6 +147,25 @@ function buildInjectedSource(early, main) {
     "  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', runMain);\n" +
     "  else runMain();\n" +
     "})();\n";
+}
+
+// Selects userScript.modern.js (Chromium >= 88) or userScript.legacy.js (Chromium < 88)
+// when browserVersion is known and the variant bundle is readable; otherwise falls back
+// to userScript.js.
+function readUserScriptBundle(readBundle, chromiumMajor) {
+  var chosenName = "userScript.js";
+  if (typeof chromiumMajor === "number" && chromiumMajor > 0) {
+    var preferred = chromiumMajor >= 88 ? "userScript.modern.js" : "userScript.legacy.js";
+    try {
+      var text = readBundle(preferred);
+      if (typeof text === "string" && text.length > 0) {
+        return { name: preferred, text: text };
+      }
+    } catch (e) {
+      // Variant not present; fall back to userScript.js.
+    }
+  }
+  return { name: chosenName, text: readBundle("userScript.js") };
 }
 
 // Test-only seam: lets a test point the page at a local page instead of YouTube.
@@ -138,12 +184,48 @@ function youtubeUrl(args) {
   return base + "?additionalDataUrl=" + DIAL_URL + (args ? "&" + args : "");
 }
 
+function emptyTelemetry() {
+  return {
+    sdbLatencyMs: null,
+    sdbProtocol: null,
+    debugPort: null,
+    chromiumVersion: null,
+    chromiumMajor: null,
+    bundle: null,
+    method: null,
+    immediateInjected: false,
+    verified: false,
+    reinjectionCount: 0,
+    retries: 0,
+    failureClass: null,
+    failureReason: "",
+  };
+}
+
+function cloneTelemetry(t) {
+  return {
+    sdbLatencyMs: t.sdbLatencyMs,
+    sdbProtocol: t.sdbProtocol,
+    debugPort: t.debugPort,
+    chromiumVersion: t.chromiumVersion,
+    chromiumMajor: t.chromiumMajor,
+    bundle: t.bundle,
+    method: t.method,
+    immediateInjected: t.immediateInjected,
+    verified: t.verified,
+    reinjectionCount: t.reinjectionCount,
+    retries: t.retries,
+    failureClass: t.failureClass,
+    failureReason: t.failureReason,
+  };
+}
+
 // deps (injected so the state machine can run without a TV):
 //   supported()                  true on the TV
 //   appId()                      this package's WGT app id
 //   appRunning(appId, cb)        cb(err, running)
-//   debugLaunch(appId, cb)       cb(err, port)
-//   checkDeveloperMode(cb)       cb(err, { ok, ip })
+//   debugLaunch(appId, cb)       cb(err, port, meta)
+//   checkDeveloperMode(cb)       cb(err, { ok, ip, developerIP, developerMode })
 //   attach({ host, port }, cb)   cb(err, session)
 //   launchNormal(appId)          starts the WGT without the debugger
 //   readBundle(name)             returns the bundle text
@@ -153,14 +235,18 @@ function createLauncher(deps) {
   var args = "";
   var reason = "";
   var deviceIp = null;
+  var developerIp = null;
   var pendingSession = null;
   var attachedSession = null;
   var scriptId = null;
+  var scriptMethod = "Page.addScriptToEvaluateOnNewDocument";
+  var lastSource = null;
   var seenRevision = null;
+  var telemetry = emptyTelemetry();
+  var stopped = false;
+  var scheduledTimers = [];
   // Debugger launches that failed in a row. A failed launch keeps the proxy for that
   // WGT start only; the next start tries the debugger again, up to this many times.
-  // A soft reset of the TV can fail one attempt for a reason that is gone a moment
-  // later, so one failure must not pin the proxy until the service restarts.
   var MAX_FAILED_ATTEMPTS = 3;
   var failedAttempts = 0;
   // The WGT start right after a failed launch (the normal relaunch) gets the proxy, so
@@ -168,10 +254,40 @@ function createLauncher(deps) {
   var serveProxyOnce = false;
 
   function publish() {
-    diagnostics.setLaunchStatus({ state: state, reason: reason });
+    diagnostics.setLaunchStatus({ state: state, reason: reason, telemetry: cloneTelemetry(telemetry) });
   }
 
-  function fail(message) {
+  function scheduleNext(fn, ms) {
+    if (stopped) return;
+    var handle = deps.schedule(function () {
+      if (stopped) return;
+      fn();
+    }, ms);
+    if (handle !== undefined && handle !== null) {
+      scheduledTimers.push(handle);
+    }
+  }
+
+  function stop() {
+    stopped = true;
+    for (var i = 0; i < scheduledTimers.length; i += 1) {
+      try { clearTimeout(scheduledTimers[i]); } catch (e) {}
+    }
+    scheduledTimers = [];
+    if (pendingSession) {
+      try { pendingSession.close(); } catch (e) {}
+      pendingSession = null;
+    }
+    if (attachedSession) {
+      try { attachedSession.close(); } catch (e) {}
+      attachedSession = null;
+    }
+  }
+
+  function fail(message, err, info) {
+    var failureClass = classifyFailure(err || new Error(message), info);
+    telemetry.failureClass = failureClass;
+    telemetry.failureReason = message;
     log("using the proxy path: " + message);
     state = "failed";
     failedAttempts += 1;
@@ -191,7 +307,7 @@ function createLauncher(deps) {
       deps.appRunning(deps.appId(), function (err, running) {
         if (err || !running) return launchDebug();
         if (deps.now() - started >= EXIT_WAIT_MS) return fail("the app did not exit");
-        deps.schedule(poll, EXIT_POLL_MS);
+        scheduleNext(poll, EXIT_POLL_MS);
       });
     })();
   }
@@ -200,40 +316,103 @@ function createLauncher(deps) {
     state = "launching";
     publish();
     var appId = deps.appId();
-    deps.debugLaunch(appId, function (err, port) {
+    var sdbStarted = deps.now();
+    deps.debugLaunch(appId, function (err, port, meta) {
+      telemetry.sdbLatencyMs = (meta && typeof meta.latencyMs === "number")
+        ? meta.latencyMs
+        : (deps.now() - sdbStarted);
+      telemetry.sdbProtocol = (meta && meta.protocol) || null;
       if (err) {
         deps.launchNormal(appId);
-        return fail("debug launch: " + err.message);
+        return fail("debug launch: " + err.message, err);
       }
+      telemetry.debugPort = port;
       state = "attaching";
       publish();
       attachUntil(port, deps.now() + ATTACH_DEADLINE_MS, 0);
     });
   }
 
-  // Tries 127.0.0.1 first, then the device IP, until the deadline.
+  // Tries 127.0.0.1 first, then the device IP, with bounded backoff until the deadline.
   function attachUntil(port, until, attempt) {
     var hosts = ["127.0.0.1"];
     if (deviceIp && deviceIp !== "127.0.0.1") hosts.push(deviceIp);
     var host = hosts[attempt % hosts.length];
     deps.attach({ host: host, port: port }, function (err, session) {
-      if (!err) return setUpSession(session, port);
-      if (deps.now() >= until) return fail("attach on port " + port + " failed: " + err.message);
-      deps.schedule(function () { attachUntil(port, until, attempt + 1); }, ATTACH_RETRY_MS);
+      if (!err) {
+        telemetry.retries = attempt;
+        return setUpSession(session, port);
+      }
+      if (deps.now() >= until) {
+        telemetry.retries = attempt;
+        return fail("attach on port " + port + " failed: " + err.message, err);
+      }
+      var delay = Math.min(ATTACH_RETRY_MS + Math.floor(attempt / 2) * 50, ATTACH_RETRY_MAX_MS);
+      scheduleNext(function () { attachUntil(port, until, attempt + 1); }, delay);
     });
   }
 
-  // done(err, stepName). stepName says which step failed.
-  function runSteps(session, steps, i, done) {
-    if (i >= steps.length) return done(null);
-    session.send(steps[i][0], steps[i][1], function (err, result) {
-      if (!err && result && result.errorText) err = new Error(result.errorText);
-      if (err) return done(new Error(steps[i][0] + ": " + err.message), steps[i][0]);
-      if (steps[i][0] === "Page.addScriptToEvaluateOnNewDocument" && result && result.identifier) {
-        scriptId = result.identifier;
+  function buildSourceForSession(session) {
+    var major = session && session.browserVersion ? session.browserVersion.chromiumMajor : 0;
+    var early = deps.readBundle("early.js");
+    var picked = readUserScriptBundle(deps.readBundle, major);
+    telemetry.bundle = picked.name;
+    return buildInjectedSource(early, picked.text);
+  }
+
+  // Installs post-navigation watchers on real CDP sessions (those exposing onEvent /
+  // addEventListener) so SPA reloads or execution context swaps automatically re-inject
+  // without double-injecting.
+  function installReinjectionWatchers(session) {
+    var listen = typeof session.addEventListener === "function"
+      ? session.addEventListener
+      : (typeof session.onEvent === "function" ? session.onEvent : null);
+    if (!listen) return;
+
+    var reinjecting = false;
+    function verifyOrInject() {
+      if (session.closed || reinjecting || !lastSource) return;
+      reinjecting = true;
+      cdp.probeInjectionState(session, function (probeErr, info) {
+        if (probeErr) {
+          reinjecting = false;
+          return;
+        }
+        if (info && info.injected) {
+          telemetry.verified = true;
+          reinjecting = false;
+          return;
+        }
+        session.send("Runtime.evaluate", { expression: lastSource, returnByValue: false }, function (evalErr) {
+          reinjecting = false;
+          if (!evalErr) {
+            telemetry.reinjectionCount += 1;
+            telemetry.immediateInjected = true;
+            cdp.probeInjectionState(session, function (vErr, vInfo) {
+              if (!vErr && vInfo && vInfo.injected) telemetry.verified = true;
+            });
+          }
+        });
+      });
+    }
+
+    listen(function (method, params) {
+      if (session.closed) return;
+      if (method === "Page.frameNavigated") {
+        if (params && params.frame && params.frame.parentId) return;
+        verifyOrInject();
+      } else if (method === "Runtime.executionContextCreated") {
+        var ctx = params && params.context;
+        var aux = ctx && ctx.auxData;
+        if (aux && aux.isDefault === false) return;
+        verifyOrInject();
+      } else if (method === "Target.attachedToTarget") {
+        verifyOrInject();
       }
-      runSteps(session, steps, i + 1, done);
     });
+
+    // Enable Runtime domain best-effort so executionContextCreated events flow.
+    session.send("Runtime.enable", {}, function () {});
   }
 
   // Called when the proxy's bundles change (an update applied, or a newer bundle
@@ -243,19 +422,30 @@ function createLauncher(deps) {
     if (!session || session.closed) return;
     var source;
     try {
-      source = buildInjectedSource(deps.readBundle("early.js"), deps.readBundle("userScript.js"));
+      source = buildSourceForSession(session);
     } catch (err) {
       return log("bundles not refreshed: " + err.message);
     }
+    lastSource = source;
+    var addMethod = scriptMethod === "Page.addScriptToEvaluateOnLoad"
+      ? "Page.addScriptToEvaluateOnLoad"
+      : "Page.addScriptToEvaluateOnNewDocument";
+    var removeMethod = scriptMethod === "Page.addScriptToEvaluateOnLoad"
+      ? "Page.removeScriptToEvaluateOnLoad"
+      : "Page.removeScriptToEvaluateOnNewDocument";
+    var addParams = addMethod === "Page.addScriptToEvaluateOnLoad"
+      ? { scriptSource: source }
+      : { source: source };
+
     function add() {
-      session.send("Page.addScriptToEvaluateOnNewDocument", { source: source }, function (err, result) {
+      session.send(addMethod, addParams, function (err, result) {
         if (err) return log("bundles not refreshed: " + err.message);
         scriptId = (result && result.identifier) || null;
         log("bundles refreshed for the next page load");
       });
     }
     if (!scriptId) return add();
-    session.send("Page.removeScriptToEvaluateOnNewDocument", { identifier: scriptId }, function () {
+    session.send(removeMethod, { identifier: scriptId }, function () {
       scriptId = null;
       add();
     });
@@ -263,46 +453,70 @@ function createLauncher(deps) {
 
   function setUpSession(session, port) {
     pendingSession = session;
+    if (session && session.browserVersion) {
+      telemetry.chromiumVersion = session.browserVersion.browser || null;
+      telemetry.chromiumMajor = session.browserVersion.chromiumMajor || null;
+    }
     var source;
     try {
-      source = buildInjectedSource(deps.readBundle("early.js"), deps.readBundle("userScript.js"));
+      source = buildSourceForSession(session);
     } catch (err) {
-      return fail("bundles unreadable: " + err.message);
+      return fail("bundles unreadable: " + err.message, err);
     }
-    var steps = [
-      ["Page.enable", {}],
+    lastSource = source;
+
+    session.send("Page.enable", {}, function (err) {
+      if (err) return fail("Page.enable: " + err.message, err);
       // The proxy strips YouTube's CSP. Without the bypass, the eval of the bundles
       // would be refused.
-      ["Page.setBypassCSP", { enabled: true }],
-      ["Page.addScriptToEvaluateOnNewDocument", { source: source }],
-      ["Page.navigate", { url: youtubeUrl(args) }],
-    ];
-    runSteps(session, steps, 0, function (err, stepName) {
-      if (err && stepName === "Page.navigate") {
-        // Chromium has shown its error page, and index.html is gone with it. Send the
-        // page to the proxy directly, so the WGT is not left on the error page.
-        return session.send("Page.navigate", { url: fallbackUrl(args) }, function () {
-          fail(err.message);
+      session.send("Page.setBypassCSP", { enabled: true }, function (cspErr) {
+        if (cspErr) return fail("Page.setBypassCSP: " + cspErr.message, cspErr);
+        cdp.registerPersistentScript(session, source, function (regErr, reg) {
+          if (regErr) {
+            return fail("Page.addScriptToEvaluateOnNewDocument: " + regErr.message, regErr);
+          }
+          scriptId = reg.identifier;
+          scriptMethod = reg.method;
+          telemetry.method = reg.method;
+
+          session.send("Page.navigate", { url: youtubeUrl(args) }, function (navErr, navResult) {
+            if (!navErr && navResult && navResult.errorText) {
+              navErr = new Error(navResult.errorText);
+            }
+            if (navErr) {
+              // Chromium has shown its error page, and index.html is gone with it. Send the
+              // page to the proxy directly, so the WGT is not left on the error page.
+              return session.send("Page.navigate", { url: fallbackUrl(args) }, function () {
+                fail("Page.navigate: " + navErr.message, navErr);
+              });
+            }
+            pendingSession = null;
+            attachedSession = session;
+            failedAttempts = 0;
+            telemetry.failureClass = null;
+            telemetry.failureReason = "";
+            state = "attached";
+            publish();
+            installReinjectionWatchers(session);
+            session.setOnClose(function () {
+              if (attachedSession !== session) return;
+              attachedSession = null;
+              if (state === "attached") state = "idle";
+              publish();
+              log("debugger connection closed; the next launch starts again");
+            });
+            log(
+              "attached on port " + port +
+              "; navigated to YouTube (method=" + scriptMethod +
+              ", bundle=" + (telemetry.bundle || "userScript.js") +
+              (telemetry.chromiumMajor ? ", chromium=" + telemetry.chromiumMajor : "") + ")"
+            );
+          });
         });
-      }
-      if (err) return fail(err.message);
-      pendingSession = null;
-      attachedSession = session;
-      failedAttempts = 0;
-      state = "attached";
-      publish();
-      session.setOnClose(function () {
-        if (attachedSession !== session) return;
-        attachedSession = null;
-        if (state === "attached") state = "idle";
-        publish();
-        log("debugger connection closed; the next launch starts again");
       });
-      log("attached on port " + port + "; navigated to YouTube");
     });
   }
 
-  // respond(body) is called once per request.
   // The user's choice on the config page. A new choice clears an earlier failure,
   // so turning the debugger on after a failed try starts a fresh attempt.
   function applySettings() {
@@ -312,6 +526,7 @@ function createLauncher(deps) {
       failedAttempts = 0;
       state = "idle";
       reason = "";
+      telemetry = emptyTelemetry();
       publish();
     }
     seenRevision = settings.revision;
@@ -327,13 +542,19 @@ function createLauncher(deps) {
       failedAttempts = 0;
       state = "idle";
       reason = "";
+      telemetry = emptyTelemetry();
       publish();
     }
     return true;
   }
 
   function status() {
-    return { state: state, reason: reason, deviceIp: deviceIp };
+    return {
+      state: state,
+      reason: reason,
+      deviceIp: deviceIp,
+      telemetry: cloneTelemetry(telemetry),
+    };
   }
 
   // respond(body) is called once per request. Off by default: the proxy path is
@@ -361,13 +582,15 @@ function createLauncher(deps) {
     }
     if (state === "idle") {
       state = "checking";
+      telemetry = emptyTelemetry();
       publish();
       deps.checkDeveloperMode(function (err, info) {
         if (err || !info || !info.ok) {
-          fail(developerModeMessage(err, info));
+          fail(developerModeMessage(err, info), err, info);
           return respond({ action: "proxy", mode: "debugger", state: state, reason: reason });
         }
         deviceIp = info.ip || null;
+        developerIp = info.developerIP || null;
         state = "exiting";
         publish();
         waitForExit();
@@ -382,9 +605,11 @@ function createLauncher(deps) {
   return {
     next: next,
     reset: reset,
+    stop: stop,
     status: status,
     refreshScripts: refreshScripts,
     getState: function () { return state; },
+    getTelemetry: function () { return cloneTelemetry(telemetry); },
   };
 }
 
@@ -398,6 +623,7 @@ function isTizen3() {
 }
 
 function defaultDeps(readBundle) {
+  var lastDevInfo = null;
   return {
     supported: function () {
       return CDP_ENABLED && typeof tizen !== "undefined";
@@ -419,10 +645,23 @@ function defaultDeps(readBundle) {
       }
     },
     debugLaunch: function (appId, cb) {
-      sdb.debugLaunch(appId, { tizen3: isTizen3() }, cb);
+      var sdbHost = "127.0.0.1";
+      if (lastDevInfo && lastDevInfo.ip && lastDevInfo.developerIP === lastDevInfo.ip) {
+        sdbHost = lastDevInfo.ip;
+      }
+      sdb.debugLaunch(appId, {
+        tizen3: isTizen3(),
+        host: sdbHost,
+        protocol: "auto",
+        retries: 1,
+        killIfRunning: true,
+      }, cb);
     },
     checkDeveloperMode: function (cb) {
-      sdb.checkDeveloperMode(cb);
+      sdb.checkDeveloperMode(function (err, info) {
+        lastDevInfo = info || null;
+        cb(err, info);
+      });
     },
     attach: function (options, cb) {
       cdp.attach(options, cb);
@@ -436,7 +675,11 @@ function defaultDeps(readBundle) {
     },
     readBundle: readBundle,
     readSettings: function () { return launchSettings.read(); },
-    schedule: function (fn, ms) { setTimeout(fn, ms); },
+    schedule: function (fn, ms) {
+      var t = setTimeout(fn, ms);
+      if (t && typeof t.unref === "function") t.unref();
+      return t;
+    },
     now: function () { return Date.now(); },
   };
 }
@@ -461,6 +704,8 @@ module.exports = {
   mountRoutes: mountRoutes,
   createLauncher: createLauncher,
   buildInjectedSource: buildInjectedSource,
+  readUserScriptBundle: readUserScriptBundle,
+  classifyFailure: classifyFailure,
   sanitizeArgs: sanitizeArgs,
   youtubeUrl: youtubeUrl,
   PROXY_URL: PROXY_URL,

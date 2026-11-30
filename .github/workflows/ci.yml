@@ -63,8 +63,25 @@ jobs:
       - name: Build LG webOS Homebrew staging directory
         run: node scripts/build-webos.js
 
+      - name: Stage Android fallback bundles
+        run: node android/copy-bundles.cjs
+
       - name: Run regression tests (against the fresh build)
         run: npm test
+
+      - name: Set up Android SDK (fast Java compile check)
+        uses: android-actions/setup-android@v3
+        with:
+          packages: 'platforms;android-36 build-tools;36.0.0'
+
+      - name: Stage bundles for Android Java compile check
+        run: node android/copy-bundles.cjs
+
+      - name: Fast Android Java compile check
+        working-directory: android
+        run: |
+          chmod +x ./gradlew
+          ./gradlew --no-daemon :app:compileDebugJavaWithJavac
 
       # The TV runs the standalone service on Node 4. This starts it on Node 4.4.4 and
       # checks startup, health, LAN pairing and a full settings save.

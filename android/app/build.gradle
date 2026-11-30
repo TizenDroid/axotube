@@ -52,8 +52,9 @@ android {
 tasks.register('copyWebBundles', Exec) {
     workingDir rootProject.projectDir
     commandLine 'node', 'copy-bundles.cjs'
-    inputs.files(file('../../dist/early.js'), file('../../dist/userScript.js'), file('../../package.json'),
-            file('../../config-schema.json'), file('../../service/webConfigPage.js'))
+    inputs.files(file('../../dist/early.js'), file('../../dist/userScript.js'),
+            file('../../dist/userScript.legacy.js'), file('../../dist/userScript.modern.js'),
+            file('../../package.json'), file('../../config-schema.json'), file('../../service/webConfigPage.js'))
     outputs.dir(file('src/main/assets/bundles'))
 }
 tasks.configureEach {

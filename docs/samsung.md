@@ -38,4 +38,25 @@ If you already use TizenBrew on your Samsung TV:
 1. Open the TizenBrew module manager.
 2. Add `axotube` as an npm module.
 
-Note that the standalone `.wgt` is the recommended setup—it includes the local proxy, phone sync/pairing page (`http://<tv-ip>:8090`), DIAL casting, and automatic self-updates for both the page scripts and the background service.
+Note that the standalone `.wgt` is the recommended setup—it includes the modular local proxy (`127.0.0.1:8081`), phone sync/pairing page (`http://<tv-ip>:8090`), DIAL casting, Smart Hub Preview integration, optional SDB/CDP direct injection, and automatic self-updates with rollback protection for both the page scripts and the background service.
+
+## Direct SDB/CDP Injection (Optional)
+
+By default, the standalone `.wgt` serves YouTube TV through the local proxy on `127.0.0.1:8081`. If you enable **Debugger / Direct Injection** on the phone config page (`http://<tv-ip>:8090`) and set your TV's Developer Mode **Host PC IP** to `127.0.0.1`, AxoTube launches YouTube TV directly at `https://www.youtube.com/tv` over the TV's binary SDB daemon (port `26101`) and injects the UA-matched bundle (`userScript.modern.js` on Chromium 88+ or `userScript.legacy.js` on older Tizen models) via Chrome DevTools Protocol:
+
+- Automatically handles Tizen 3–9 `sdbd` flow control, Chromium 47–56 `Page.addScriptToEvaluateOnLoad` fallback, and idempotent post-navigation re-injection.
+- If Developer Mode is off, the IP mismatches, or Tizen 7+ requires RSA authentication (`SDB_AUTH_REQUIRED`), AxoTube automatically falls back to the localhost proxy and records the exact failure class on the diagnostics page.
+- See [docs/sdb-injection.md](sdb-injection.md) for the full technical design and troubleshooting details.
+
+## Crash-Loop Safe Mode & Diagnostics
+
+- **Red key diagnostics:** Press the **Red** button on your Samsung remote to open `/axotube/diagnostics` (also accessible from your phone at `http://<tv-ip>:8090/api/diagnostics` or via QR export), showing service/bundle versions, SDB/CDP injection telemetry, third-party API latency, per-feature boot timings, and watchdog status.
+- **Automatic rollback & Safe Mode:** `service/loader.js` automatically rolls back any service update that crashes or fails its `127.0.0.1:8081` health check, while the client-side boot watchdog (`mods/ui/bootLoader.js`) enters **Crash-Loop Safe Mode** after repeated startup failures so settings and diagnostics remain accessible for recovery.
+
+## Samsung Smart Hub Preview Suggestions
+
+When installed via the standalone `.wgt`, AxoTube integrates with the Samsung Smart Hub preview bar (`http://samsung.com/tv/metadata/use.preview` and `previewsupport` in `standalone/config.xml`):
+
+- **Continue Watching & Recommended tiles** — As you browse or play videos, `mods/platforms/tizen/smartHubPreview.js` collects ad-free, non-Shorts video suggestions via the single-pass `responsePipeline.js` visitor and publishes them through `webapis.preview.setPreviewData` (respecting Samsung's 10-minute throttle) as well as the local control server (`POST /axotube/preview`, served at `GET /axotube/preview.json`).
+- **Direct deep-link playback** — Selecting any preview tile on the Samsung Smart Hub launches or resumes AxoTube directly into that video via Tizen `appcontrol` payloads or `webapis.preview.setActionDataEventListener`.
+- **Settings toggle** — Can be turned on or off anytime under **AxoTube Settings** (`enableTizenSmartHubPreview`).

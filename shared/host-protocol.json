@@ -1,0 +1,206 @@
+{
+  "protocolVersion": 1,
+  "ports": {
+    "control": 8090,
+    "proxy": 8081
+  },
+  "cookieCorsHosts": [
+    "www.youtube.com",
+    "youtube.com",
+    "s.youtube.com"
+  ],
+  "forwardedHeaders": [
+    "x-goog-authuser",
+    "cookie",
+    "authorization"
+  ],
+  "endpoints": {
+    "/axotube/config": {
+      "server": "control",
+      "aliases": [
+        "/api/config"
+      ],
+      "methods": [
+        "GET",
+        "POST"
+      ],
+      "statusCodes": [
+        200,
+        400,
+        401,
+        409
+      ],
+      "jsonKeys": [
+        "config",
+        "revision"
+      ],
+      "description": "Read or update persisted AxoTube configuration with revision-aware CAS."
+    },
+    "/axotube/diagnostics": {
+      "server": "proxy",
+      "aliases": [
+        "/axotube/diagnostics.json",
+        "/api/diagnostics"
+      ],
+      "methods": [
+        "GET"
+      ],
+      "statusCodes": [
+        200
+      ],
+      "jsonKeys": [
+        "service",
+        "bundle",
+        "launch",
+        "apis",
+        "events"
+      ],
+      "description": "Serve diagnostics HTML page or JSON snapshot including versions, API stats, and boot metrics."
+    },
+    "/axotube/update/status": {
+      "server": "proxy",
+      "aliases": [
+        "/axotube/update"
+      ],
+      "methods": [
+        "GET"
+      ],
+      "statusCodes": [
+        200
+      ],
+      "jsonKeys": [
+        "current",
+        "latest",
+        "available",
+        "error"
+      ],
+      "description": "Return cached bundle update status without triggering a network fetch."
+    },
+    "/axotube/update/check": {
+      "server": "proxy",
+      "methods": [
+        "POST"
+      ],
+      "statusCodes": [
+        200
+      ],
+      "jsonKeys": [
+        "current",
+        "latest",
+        "available",
+        "error"
+      ],
+      "description": "Run a fresh CDN check for newer page bundles."
+    },
+    "/axotube/update/apply": {
+      "server": "proxy",
+      "methods": [
+        "POST"
+      ],
+      "statusCodes": [
+        200
+      ],
+      "jsonKeys": [
+        "current",
+        "latest",
+        "available",
+        "error"
+      ],
+      "description": "Download, validate, and activate the latest page bundles."
+    },
+    "/axotube/bundle/status": {
+      "server": "proxy",
+      "aliases": [
+        "/axotube/update"
+      ],
+      "methods": [
+        "GET"
+      ],
+      "statusCodes": [
+        200
+      ],
+      "jsonKeys": [
+        "current",
+        "latest",
+        "available",
+        "error"
+      ],
+      "description": "Return active bundle version and update availability."
+    },
+    "/api/stats/watchtime": {
+      "server": "proxy",
+      "proxied": true,
+      "methods": [
+        "GET",
+        "POST"
+      ],
+      "statusCodes": [
+        200,
+        204
+      ],
+      "requiredHeaders": [
+        "x-goog-authuser",
+        "cookie",
+        "authorization"
+      ],
+      "description": "YouTube watch-time and resume-position telemetry forwarded with account credentials."
+    },
+    "/api/stats/playback": {
+      "server": "proxy",
+      "proxied": true,
+      "methods": [
+        "GET",
+        "POST"
+      ],
+      "statusCodes": [
+        200,
+        204
+      ],
+      "requiredHeaders": [
+        "x-goog-authuser",
+        "cookie",
+        "authorization"
+      ],
+      "description": "YouTube playback-start telemetry forwarded with account credentials."
+    },
+    "/ptracking": {
+      "server": "proxy",
+      "proxied": true,
+      "methods": [
+        "GET",
+        "POST"
+      ],
+      "statusCodes": [
+        200,
+        204
+      ],
+      "requiredHeaders": [
+        "x-goog-authuser",
+        "cookie",
+        "authorization"
+      ],
+      "description": "YouTube view-tracking endpoint forwarded with account credentials."
+    },
+    "/axotube/preview": {
+      "server": "control",
+      "aliases": [
+        "/axotube/preview.json"
+      ],
+      "methods": [
+        "GET",
+        "POST"
+      ],
+      "statusCodes": [
+        200,
+        400,
+        401
+      ],
+      "jsonKeys": [
+        "sections"
+      ],
+      "optional": true,
+      "platform": "tizen",
+      "description": "Read or update cached Samsung Smart Hub preview tile suggestions."
+    }
+  }
+}

@@ -17,7 +17,10 @@ const config = fs.readFileSync(path.join(ROOT, "standalone", "config.xml"), "utf
 const TIZEN_ELEMENTS = new Set([
   "access",
   "allow-navigation",
+  "app-control",
   "application",
+  "operation",
+  "src",
   "content",
   "content-security-policy",
   "description",

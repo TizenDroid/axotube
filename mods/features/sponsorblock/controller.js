@@ -1,0 +1,507 @@
+// SponsorBlock playback controller & progress-bar segment stylesheet renderer.
+// Owns SponsorBlockHandler lifecycle (loading, segment matching, seek retries,
+// settle window, undo exemption, and chapter-aware CSS progress-bar rendering).
+import { configRead } from "../../config.js";
+import { getCurrentVideo } from "../../shared/playerLifecycle.js";
+import { OVERLAY_ID, renderSponsorBlockOverlay, clearSponsorBlockOverlay } from "../sponsorBlockBar.js";
+import { segmentCache, colorOf, modeOf, normalize, requestSegments } from "./fetcher.js";
+import {
+  MIN_MOVE_S,
+  END_CLAMP_S,
+  REARM_MARGIN_S,
+  SEEK_RETRY_MARGINS_S,
+  KEYFRAME_SLACK_S,
+  LANDING_TOLERANCE_S,
+  LANDING_MAX_MS,
+  UNDO_WINDOW_S,
+  SEEK_STUCK_MS,
+  SETTLE_MS,
+  DURATION_TOLERANCE_S,
+  findDueSegmentIndex,
+  computeJumpTarget,
+  rearmSegments,
+  isNearNextSegment,
+  createLastSkippedRecord,
+  isWithinUndoWallWindow,
+} from "./skipper.js";
+import { showSkipToast, showUndoToast, syncFullSponsorBadge, unmountFullSponsorBadge } from "./hud.js";
+
+// While playing, the bar is checked from timeupdate at most this often (no timers).
+var BAR_REFRESH_MS = 1000;
+
+// Segments are drawn with CSS on the progress bar's slider, the same way
+// VacuumTube does it. The rules live in a <style> element in <head>, so a bar
+// that leanback re-renders keeps them.
+var STYLE_ID = "axotube-sponsorblock-segments";
+var SLIDER_SELECTOR = 'ytlr-progress-bar [idomkey="slider"]';
+var CHAPTER_PIECE_SELECTOR =
+  'ytlr-multi-markers-player-bar-renderer [idomkey="progress-bar"] > [idomkey^="chapter-"]';
+var CHAPTER_SELECTOR = 'ytlr-multi-markers-player-bar-renderer [idomkey^="chapter-"]';
+var BAR_BASE_RULE =
+  SLIDER_SELECTOR +
+  "::after, " +
+  CHAPTER_SELECTOR +
+  "::after { content: ''; position: absolute; top: 0; right: 0; bottom: 0; left: 0; pointer-events: none; opacity: 0.7; }";
+
+function setSegmentStyle(css) {
+  var style = document.getElementById(STYLE_ID);
+  if (!css) {
+    if (style) style.textContent = "";
+    return;
+  }
+  if (!style) {
+    style = document.createElement("style");
+    style.id = STYLE_ID;
+    (document.head || document.documentElement).appendChild(style);
+  }
+  if (style.textContent !== css) style.textContent = css;
+}
+
+function layersFor(items, from, to) {
+  var layers = [];
+  for (var i = 0; i < items.length; i++) {
+    var item = items[i];
+    if (item.end <= from || item.start >= to) continue;
+    var start = Math.max(0, ((item.start - from) / (to - from)) * 100);
+    var end = Math.min(100, ((item.end - from) / (to - from)) * 100);
+    layers.push(
+      "linear-gradient(to right, transparent " +
+        start +
+        "%, " +
+        item.color +
+        " " +
+        start +
+        "%, " +
+        item.color +
+        " " +
+        end +
+        "%, transparent " +
+        end +
+        "%)",
+    );
+  }
+  return layers.length ? layers.join(", ") : "none";
+}
+
+function getChapters(duration) {
+  var pieces = document.querySelectorAll(CHAPTER_PIECE_SELECTOR);
+  if (!pieces || pieces.length === 0 || !(duration > 0)) return null;
+
+  var total = 0;
+  for (var i = 0; i < pieces.length; i++) total += parseFloat(pieces[i].style.width);
+  if (!(total > 0)) return null;
+
+  var chapters = [];
+  var start = 0;
+  for (var j = 0; j < pieces.length; j++) {
+    var width = parseFloat(pieces[j].style.width);
+    chapters.push({
+      key: pieces[j].getAttribute("idomkey"),
+      from: (start / total) * duration,
+      to: ((start + width) / total) * duration,
+    });
+    start += width;
+  }
+  return chapters;
+}
+
+function buildSegmentCss(items, duration, chapters) {
+  if (!items || items.length === 0 || !(duration > 0)) return "";
+  var sorted = items.slice().sort(function (a, b) {
+    return a.end - a.start - (b.end - b.start);
+  });
+  var css = BAR_BASE_RULE + " " + SLIDER_SELECTOR + "::after { background: " + layersFor(sorted, 0, duration) + "; }";
+  if (chapters) {
+    for (var i = 0; i < chapters.length; i++) {
+      var key = String(chapters[i].key).replace(/["\\]/g, "\\$&");
+      css +=
+        ' ytlr-multi-markers-player-bar-renderer [idomkey="' +
+        key +
+        '"]::after { background: ' +
+        layersFor(sorted, chapters[i].from, chapters[i].to) +
+        "; }";
+    }
+  }
+  return css;
+}
+
+function chapterKey(chapters) {
+  if (!chapters) return "-";
+  var key = "";
+  for (var i = 0; i < chapters.length; i++) {
+    key += chapters[i].key + ":" + chapters[i].from + ":" + chapters[i].to + ";";
+  }
+  return key;
+}
+
+export class SponsorBlockHandler {
+  constructor(videoID) {
+    this.videoID = videoID;
+    this.destroyed = false;
+    this.segments = [];
+    this.active = [];
+    this.drawn = [];
+    this.drawnKey = "";
+    this.barKey = null;
+    this.barCss = "";
+    this.hasFullSponsor = false;
+    // key -> true once a segment has been skipped (or played through) in this pass.
+    this.done = {};
+    // uuid/key -> true once a segment was explicitly undone by the user in this video session.
+    this.exemptUuids = {};
+    // Structured record of the last skipped segment for Undo Skip & HUD.
+    this.lastSkippedSegment = null;
+    // Preserved after undo so TV Voting can still vote on the last skipped segment.
+    this.lastVotableSegment = null;
+    // Legacy alias kept for compatibility.
+    this.lastSkip = null;
+    this.pending = null;
+    this.settle = null;
+    this.lastT = 0;
+    this.videoDuration = 0;
+    this.video = null;
+    this.listeners = null;
+    this.request = null;
+    this.frameId = null;
+    this.seekIssuedAt = 0;
+    this.barAt = 0;
+
+    var self = this;
+    this.onTick = function () {
+      self.tick();
+    };
+    this.onSeeked = function () {
+      self.handleSeeked();
+    };
+    this.onDuration = function () {
+      self.redrawBar();
+      self.tick();
+    };
+    this.frame = function () {
+      self.frameId = null;
+      self.tick();
+    };
+
+    this.refresh();
+  }
+
+  load() {
+    var self = this;
+    var cached = segmentCache.get(this.videoID);
+    if (cached) {
+      this.apply(cached);
+      return;
+    }
+    var request = requestSegments(this.videoID);
+    this.request = request;
+    request.promise.then(
+      function (entries) {
+        if (self.request !== request) return;
+        self.request = null;
+        if (self.destroyed || !entries) return;
+        var segments = normalize(entries);
+        segmentCache.set(self.videoID, segments);
+        self.apply(segments);
+      },
+      function () {
+        if (self.request === request) self.request = null;
+      },
+    );
+  }
+
+  apply(segments) {
+    if (this.destroyed) return;
+    this.segments = segments;
+    this.videoDuration = segments.videoDuration || 0;
+    this.hasFullSponsor = !!segments.hasFullSponsor;
+    this.refresh();
+    this.tick();
+  }
+
+  refresh() {
+    var manual = configRead("sponsorBlockManualSkips");
+    var list = Array.isArray(manual) ? manual : [];
+    var active = [];
+    var drawn = [];
+    for (var i = 0; i < this.segments.length; i++) {
+      var seg = this.segments[i];
+      seg.mode = modeOf(seg.category, list);
+      if (seg.mode === "skip" || seg.mode === "show") active.push(seg);
+      if (seg.mode !== "off") drawn.push(seg);
+    }
+    this.active = active;
+    this.drawn = drawn;
+    this.drawnKey = drawn
+      .map(function (seg) {
+        return seg.key + ":" + seg.start + ":" + seg.end + ":" + seg.category;
+      })
+      .join(",");
+    syncFullSponsorBadge(this.hasFullSponsor);
+    this.redrawBar();
+  }
+
+  attach(video) {
+    if (this.destroyed || video === this.video) return;
+    this.detach();
+    if (!video) return;
+    this.video = video;
+    this.lastT = video.currentTime || 0;
+    this.listeners = [
+      ["timeupdate", this.onTick],
+      ["play", this.onTick],
+      ["playing", this.onTick],
+      ["ratechange", this.onTick],
+      ["seeked", this.onSeeked],
+      ["durationchange", this.onDuration],
+      ["loadedmetadata", this.onDuration],
+    ];
+    for (var i = 0; i < this.listeners.length; i++) {
+      video.addEventListener(this.listeners[i][0], this.listeners[i][1]);
+    }
+    this.redrawBar();
+    this.tick();
+  }
+
+  detach() {
+    if (this.video && this.listeners) {
+      for (var i = 0; i < this.listeners.length; i++) {
+        this.video.removeEventListener(this.listeners[i][0], this.listeners[i][1]);
+      }
+    }
+    this.listeners = null;
+    this.video = null;
+    if (this.frameId !== null) {
+      cancelAnimationFrame(this.frameId);
+      this.frameId = null;
+    }
+  }
+
+  tick() {
+    var video = this.video;
+    if (this.destroyed || !video) return;
+    this.refreshBar();
+    if (video.paused) return;
+    if (video.seeking && Date.now() - this.seekIssuedAt < SEEK_STUCK_MS) return;
+    const time = video.currentTime;
+    if (!(time >= 0)) return;
+    if (
+      this.videoDuration > 0 &&
+      isFinite(video.duration) &&
+      Math.abs(video.duration - this.videoDuration) > DURATION_TOLERANCE_S
+    ) {
+      return;
+    }
+    if (this.pending) {
+      if (Date.now() - this.pending.issuedAt < LANDING_MAX_MS) return;
+      this.pending = null;
+    }
+    if (time < this.lastT - REARM_MARGIN_S && !this.settling(time)) this.rearm(time);
+    this.lastT = time;
+
+    var index = findDueSegmentIndex(this.active, this.done, this.exemptUuids, time);
+    if (index !== -1) this.skipAt(index, time);
+
+    if (
+      this.video &&
+      this.frameId === null &&
+      isNearNextSegment(this.active, this.done, this.exemptUuids, this.video.currentTime)
+    ) {
+      this.frameId = requestAnimationFrame(this.frame);
+    }
+  }
+
+  skipAt(index, time) {
+    var seg = this.active[index];
+    var duration = this.video ? this.video.duration : NaN;
+    var jump = computeJumpTarget(this.active, index, time, duration);
+    for (var i = 0; i < jump.keys.length; i++) this.done[jump.keys[i]] = true;
+    if (jump.to <= time + MIN_MOVE_S) return;
+    this.startSeek({
+      kind: "skip",
+      to: jump.to,
+      from: seg.start,
+      names: jump.names,
+      keys: jump.keys,
+      uuids: jump.uuids,
+      uuid: jump.uuid,
+      category: jump.category,
+    });
+  }
+
+  startSeek(seek) {
+    seek.attempt = 0;
+    seek.lastTarget = seek.to;
+    seek.issuedAt = Date.now();
+    this.pending = seek;
+    this.seekTo(seek.to);
+  }
+
+  retrySeek(seek) {
+    if (seek.attempt >= SEEK_RETRY_MARGINS_S.length) return false;
+    seek.attempt += 1;
+    var target = seek.to + SEEK_RETRY_MARGINS_S[seek.attempt - 1];
+    var duration = this.video ? this.video.duration : NaN;
+    if (duration > 0 && target > duration - END_CLAMP_S) target = duration - END_CLAMP_S;
+    if (!(target > seek.lastTarget + MIN_MOVE_S)) return false;
+    seek.lastTarget = target;
+    seek.issuedAt = Date.now();
+    this.pending = seek;
+    this.seekTo(target);
+    return true;
+  }
+
+  landed(seek) {
+    if (seek.kind !== "skip") return;
+    var rec = createLastSkippedRecord(this.videoID, seek, Date.now());
+    this.lastSkippedSegment = rec;
+    this.lastVotableSegment = rec;
+    this.lastSkip = { from: seek.from, to: seek.to, names: seek.names };
+    this.settle = { from: seek.from, to: seek.to, until: Date.now() + SETTLE_MS };
+    showSkipToast(seek.names, true);
+  }
+
+  seekTo(target) {
+    this.seekIssuedAt = Date.now();
+    this.video.currentTime = target;
+  }
+
+  handleSeeked() {
+    var video = this.video;
+    if (this.destroyed || !video) return;
+    var time = video.currentTime;
+    var pending = this.pending;
+
+    if (pending) {
+      if (pending.kind === "undo") {
+        this.pending = null;
+      } else if (time >= pending.to - LANDING_TOLERANCE_S) {
+        this.pending = null;
+        this.landed(pending);
+      } else if (!this.retrySeek(pending)) {
+        this.pending = null;
+      }
+    } else if (this.settling(time)) {
+      var settle = this.settle;
+      this.settle = null;
+      this.startSeek({ kind: "settle", to: settle.to, from: settle.from, names: [] });
+    } else {
+      this.rearm(time);
+      this.lastSkip = null;
+      this.lastSkippedSegment = null;
+      this.settle = null;
+    }
+    this.lastT = time;
+    this.redrawBar();
+    this.tick();
+  }
+
+  settling(time) {
+    var settle = this.settle;
+    if (!settle || Date.now() > settle.until) return false;
+    return time >= settle.from - KEYFRAME_SLACK_S && time < settle.to - LANDING_TOLERANCE_S;
+  }
+
+  rearm(time) {
+    rearmSegments(this.active, this.done, this.exemptUuids, time);
+  }
+
+  // Undoes the last skip, seeks back to startTime, and exempts its UUID(s) for this video session.
+  tryUndoLastSkip(opts) {
+    if (configRead("enableSponsorBlockUndoSkip") === false) return false;
+    var rec = this.lastSkippedSegment;
+    if (this.destroyed || !this.video || !rec) return false;
+    var fromLeftKey = !!(opts && opts.fromLeftKey);
+    if (fromLeftKey) {
+      if (!isWithinUndoWallWindow(rec, Date.now())) return false;
+    } else {
+      var since = this.video.currentTime - rec.endTime;
+      if (since < 0 || since > UNDO_WINDOW_S) return false;
+    }
+
+    // Exempt the segment(s) so playback plays through without re-skipping.
+    if (rec.uuid) this.exemptUuids[rec.uuid] = true;
+    if (Array.isArray(rec.keys)) {
+      for (var i = 0; i < rec.keys.length; i++) {
+        this.exemptUuids[rec.keys[i]] = true;
+        this.done[rec.keys[i]] = true;
+      }
+    }
+    if (Array.isArray(rec.uuids)) {
+      for (var j = 0; j < rec.uuids.length; j++) {
+        this.exemptUuids[rec.uuids[j]] = true;
+      }
+    }
+
+    this.lastSkippedSegment = null;
+    this.lastSkip = null;
+    this.settle = null;
+    this.startSeek({ kind: "undo", to: rec.startTime, from: rec.startTime, names: [] });
+    showUndoToast(rec.names);
+    return true;
+  }
+
+  refreshBar() {
+    var now = Date.now();
+    if (now - this.barAt < BAR_REFRESH_MS) return;
+    this.barAt = now;
+    this.redrawBar();
+  }
+
+  redrawBar() {
+    if (this.destroyed) return;
+    if (configRead("enableSponsorBlockBar") === false) {
+      this.barKey = null;
+      this.barCss = "";
+      setSegmentStyle("");
+      if (typeof clearSponsorBlockOverlay === "function") clearSponsorBlockOverlay();
+      return;
+    }
+    var video = this.video || getCurrentVideo();
+    var duration = video ? video.duration : 0;
+    var chapters = getChapters(duration);
+    var key = this.drawnKey + "|" + duration + "|" + chapterKey(chapters);
+    if (key !== this.barKey) {
+      var items = [];
+      for (var i = 0; i < this.drawn.length; i++) {
+        var seg = this.drawn[i];
+        items.push({ start: seg.start, end: seg.end, color: colorOf(seg.category) });
+      }
+      this.barKey = key;
+      this.barCss = buildSegmentCss(items, duration, chapters);
+      if (typeof renderSponsorBlockOverlay === "function") {
+        renderSponsorBlockOverlay(this.drawn, duration);
+      }
+    } else if (
+      typeof renderSponsorBlockOverlay === "function" &&
+      this.drawn.length > 0 &&
+      isFinite(duration) &&
+      duration > 0 &&
+      typeof document !== "undefined" &&
+      typeof document.getElementById === "function" &&
+      !document.getElementById(OVERLAY_ID)
+    ) {
+      renderSponsorBlockOverlay(this.drawn, duration);
+    }
+    setSegmentStyle(this.barCss);
+  }
+
+  destroy() {
+    if (this.destroyed) return;
+    this.destroyed = true;
+    var request = this.request;
+    this.request = null;
+    if (request) request.abort();
+    this.detach();
+    setSegmentStyle("");
+    if (typeof clearSponsorBlockOverlay === "function") clearSponsorBlockOverlay();
+    unmountFullSponsorBadge();
+    this.done = {};
+    this.exemptUuids = {};
+    this.lastSkippedSegment = null;
+    this.lastVotableSegment = null;
+    this.lastSkip = null;
+    this.pending = null;
+    this.settle = null;
+    this.hasFullSponsor = false;
+  }
+}

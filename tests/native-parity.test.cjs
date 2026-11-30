@@ -13,14 +13,9 @@ const read = (p) => fs.readFileSync(path.join(ROOT, p), "utf8").replace(/\r\n/g,
 // The header builder and the account-header helper, cut from the shipped proxy.js.
 // Fresh scope per call, so the remembered account header never carries over between tests.
 function loadProxyHeaderModule() {
-  const code = read("service/proxy.js");
-  const mapStart = code.indexOf("var COOKIE_CORS_HOSTS");
-  assert.ok(mapStart >= 0, "COOKIE_CORS_HOSTS exists");
-  const fnStart = code.indexOf("function buildUpstreamHeaders(");
-  const fnEnd = code.indexOf("\n}\n", fnStart) + 3;
-  return new Function(
-    code.slice(mapStart, fnEnd) + "\nreturn { build: buildUpstreamHeaders, remember: rememberYoutubeAuthorization };",
-  )();
+  const authHeaders = require(path.join(ROOT, "service/proxy/authHeaders.js"));
+  const tracker = authHeaders.createAuthHeaderTracker();
+  return { build: tracker.buildUpstreamHeaders, remember: tracker.rememberYoutubeAuthorization };
 }
 
 function loadBuildUpstreamHeaders() {
@@ -28,11 +23,8 @@ function loadBuildUpstreamHeaders() {
 }
 
 function loadRewriteTrustedText() {
-  const code = read("service/proxy.js");
-  const start = code.indexOf("function rewriteTrustedText(text)");
-  assert.ok(start >= 0, "rewriteTrustedText exists");
-  const end = code.indexOf("\n}\n", start) + 3;
-  return new Function("PORT", code.slice(start, end) + "\nreturn rewriteTrustedText;")(8081);
+  const rw = require(path.join(ROOT, "service/proxy/rewrite.js"));
+  return (text) => rw.rewriteTrustedText(text, 8081);
 }
 
 const LOGIN = "__LocalSecure-3PSID=abc; __LocalHost-x=1; other=2";
@@ -130,7 +122,7 @@ test("a non-empty simple euri is still rewritten to the youtube.com origin", () 
 });
 
 test("the Java euri pattern is the same regex as the Node pattern", () => {
-  const proxy = read("service/proxy.js");
+  const proxy = read("service/proxy/rewrite.js");
   const node = /\/(euri:.*?)\/g/.exec(proxy);
   assert.ok(node, "Node euri regex found");
   const java = read("android/app/src/main/java/org/axotube/tv/LocalProxy.java");

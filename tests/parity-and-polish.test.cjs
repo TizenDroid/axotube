@@ -43,15 +43,15 @@ test("service/service.js uses moduleName 'axotube' instead of legacy '@foxreis/t
 });
 
 // ── 3. webOS settings hiding & updater boot skip ─────────────────────────────
-test("mods/ui/settings.js imports isWebOS and gates proxy/service-only items", () => {
-  const src = read("mods/ui/settings.js");
-  assert.match(src, /import\s+\{\s*isWebOS\s*\}\s+from\s+"\.\.\/shared\/webos\.js"/);
-  assert.match(src, /const webos = isWebOS\(\);/);
-  assert.match(src, /webos\s*\?\s*null\s*:\s*withHint\(/);
-  assert.match(src, /webos\s*\?\s*null\s*:\s*submenu\(\s*t\("settings\.system\.updates\.title"\)/);
-  assert.match(src, /webos\s*\?\s*null\s*:\s*\{\s*name:\s*t\("settings\.system\.restartCast"\)/);
-  assert.match(src, /webos\s*\?\s*null\s*:\s*\{\s*name:\s*t\("settings\.advanced\.diagnostics\.title"\)/);
-  assert.match(src, /webos\s*\?\s*null\s*:\s*submenu\(\s*t\("settings\.advanced\.launch\.title"\)/);
+test("mods/ui/settings.js imports getPlatformCapabilities and gates proxy/service-only items", () => {
+  const src = read("mods/ui/settings/treeBuilder.js") + "\n" + read("mods/ui/settings.js");
+  assert.match(src, /import\s+\{\s*getPlatformCapabilities\s*\}\s+from\s+"(?:\.\.\/)+platforms\/index\.js"/);
+  assert.match(src, /const caps = platformCaps\(\);/);
+  assert.match(src, /!caps\.hasControlServer\s*\?\s*null\s*:\s*withHint\(/);
+  assert.match(src, /!caps\.hasNativeUpdater\s*\?\s*null\s*:\s*submenu\(\s*t\("settings\.system\.updates\.title"\)/);
+  assert.match(src, /!caps\.hasControlServer\s*\?\s*null\s*:\s*\{\s*name:\s*t\("settings\.system\.restartCast"\)/);
+  assert.match(src, /!caps\.hasLocalProxy\s*\?\s*null\s*:\s*\{\s*name:\s*t\("settings\.advanced\.diagnostics\.title"\)/);
+  assert.match(src, /!caps\.hasControlServer\s*\?\s*null\s*:\s*submenu\(\s*t\("settings\.advanced\.launch\.title"\)/);
 });
 
 test("mods/features/updater.js skips boot update check on webOS while preserving proxyUrl", () => {
@@ -63,7 +63,7 @@ test("mods/features/updater.js skips boot update check on webOS while preserving
 
 // ── 4. webOS 25 cast block & screensaver fix ─────────────────────────────────
 test("webosCastBlock.js blocks /wake_cast_core, passes other URLs, and gates on webOS 25+ non-simulator", async () => {
-  const raw = read("mods/features/webosCastBlock.js")
+  const raw = read("mods/platforms/webos/castBlock.js")
     .replace(BLANK_IMPORT, blank)
     .replace(BLANK_EXPORT_LIST, blank)
     .replace(BLANK_EXPORT, blank);
@@ -104,13 +104,13 @@ test("webosCastBlock.js blocks /wake_cast_core, passes other URLs, and gates on 
   assert.equal(forwarded, "https://www.youtube.com/tv");
 
   const us = read("mods/userScript.js");
-  assert.match(us, /import "\.\/features\/webosCastBlock\.js";/);
-  assert.match(us, /import "\.\/features\/webosScreensaverFix\.js";/);
+  assert.match(us, /import \{ initActivePlatform \} from "\.\/platforms\/index\.js";/);
+  assert.match(us, /initActivePlatform\(\);/);
 });
 
 test("webosScreensaverFix.js is gated behind isWebOS and avoids unguarded modern-only APIs", () => {
-  const src = read("mods/features/webosScreensaverFix.js");
-  assert.match(src, /if\s*\(isWebOS\(\)\)/);
+  const src = read("mods/platforms/webos/screensaverFix.js");
+  assert.match(src, /!isWebOS\(\)/);
   assert.match(src, /WEB_PAGE_TYPE_WATCH/);
   assert.match(src, /WEB_PAGE_TYPE_SHORTS/);
   assert.match(src, /YELLOW_KEY_CODE = 405/);

@@ -2,8 +2,13 @@ import { nativeHost } from "./shared/nativeHost.js";
 import { t } from "./translations/t.js";
 import { configWrite, configRead } from "./config.js";
 import { enablePip, cleanupPipStyles } from "./features/pictureInPicture.js";
-import { pauseForOpenedOverlay } from "./features/pauseOnBlur.js";
+import { handleOverlayCommand } from "./features/pauseOnBlur.js";
 import { applyDeArrowPeek } from "./features/deArrowPeek.js";
+import { showVideoDetailsModal, dismissVideoDetailsModal, VIDEO_DETAILS_MODAL_ID } from "./features/videoDetailsModal.js";
+import { toggleAudioMode } from "./features/audioMode.js";
+import { jumpToHighlight, undoLastSkip, voteLastSkippedSegment } from "./features/sponsorblock.js";
+import { jumpToLiveEdge } from "./features/liveTweaks.js";
+import { clearSafeMode } from "./ui/bootLoader.js";
 import { restartCastReceiver } from "./features/castDiscovery.js";
 import modernUI, { handleSettingsAction } from "./ui/settings.js";
 import { writeClientSetting } from "./shared/clientSettings.js";
@@ -41,7 +46,14 @@ function patchNativeResolverInstance(instance) {
   const patchedResolve = function (cmd, _) {
     if (!cmd || typeof cmd !== "object") return ogResolve.call(this, cmd, _);
     applyDeArrowPeek(cmd);
-    pauseForOpenedOverlay(cmd);
+    handleOverlayCommand(cmd);
+    if (
+      cmd?.signalAction?.signal === "POPUP_BACK" ||
+      cmd?.watchEndpoint?.videoId ||
+      (cmd?.openPopupAction && cmd.openPopupAction.uniqueId !== VIDEO_DETAILS_MODAL_ID)
+    ) {
+      dismissVideoDetailsModal();
+    }
 
     if (cmd.setClientSettingEndpoint) {
       if (!Array.isArray(cmd.setClientSettingEndpoint.settingDatas)) {
@@ -138,6 +150,9 @@ function patchNativeResolverInstance(instance) {
     if (cmd.commandExecutorCommand && Array.isArray(cmd.commandExecutorCommand.commands)) {
       for (const command of cmd.commandExecutorCommand.commands) {
         if (!command || typeof command !== "object") continue;
+        if (command.signalAction?.signal === "POPUP_BACK") {
+          dismissVideoDetailsModal();
+        }
         if (command.customAction) {
           customAction(command.customAction.action, command.customAction.parameters);
         } else if (command.signalAction?.customAction) {
@@ -258,6 +273,30 @@ function customAction(action, parameters) {
     case "AXO_RELOAD_PAGE":
       // Reloads the page, so the proxy serves the HTML and both bundles fresh.
       window.location.reload();
+      break;
+    case "AXO_EXIT_SAFE_MODE":
+      clearSafeMode({ reload: true });
+      break;
+    case "AXO_VIDEO_DETAILS":
+      showVideoDetailsModal(parameters);
+      break;
+    case "AXO_TOGGLE_AUDIO_MODE":
+      toggleAudioMode();
+      break;
+    case "AXO_SB_JUMP_HIGHLIGHT":
+      jumpToHighlight();
+      break;
+    case "AXO_SB_UNDO_SKIP":
+      undoLastSkip();
+      break;
+    case "AXO_SB_UPVOTE":
+      voteLastSkippedSegment(1);
+      break;
+    case "AXO_SB_DOWNVOTE":
+      voteLastSkippedSegment(0);
+      break;
+    case "AXO_JUMP_TO_LIVE_EDGE":
+      jumpToLiveEdge();
       break;
   }
 }

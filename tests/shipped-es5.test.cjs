@@ -43,9 +43,11 @@ const BUILT_FILES = [
   "standalone/service/dist/core.js",
   "dist/early.js",
   "dist/userScript.js",
+  "dist/userScript.legacy.js",
   "dist/service.js",
   "standalone/userscript/early.js",
   "standalone/userscript/userScript.js",
+  "standalone/userscript/userScript.legacy.js",
 ];
 
 // Pages with inline scripts: the splash the TV opens first, and the two web pages.
@@ -123,3 +125,8 @@ for (const file of BROWSER_SOURCES) {
     }
   });
 }
+
+test("dist/userScript.modern.js (built) is valid ES2020", () => {
+  assert.ok(fs.existsSync(path.join(ROOT, "dist/userScript.modern.js")), "dist/userScript.modern.js is missing");
+  assert.doesNotThrow(() => acorn.parse(read("dist/userScript.modern.js"), { ecmaVersion: 2020 }));
+});

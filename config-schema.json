@@ -9,7 +9,11 @@
     "removeMostRelevant": false,
     "enableSponsorBlock": true,
     "enableSponsorBlockToasts": true,
-    "sponsorBlockManualSkips": ["intro", "outro", "filler"],
+    "sponsorBlockManualSkips": [
+      "intro",
+      "outro",
+      "filler"
+    ],
     "enableSponsorBlockSponsor": true,
     "enableSponsorBlockIntro": true,
     "enableSponsorBlockOutro": true,
@@ -57,6 +61,7 @@
     "previewLengthSeconds": 40,
     "enableRemainingTime": false,
     "enablePauseOnBlur": false,
+    "enableAutoResumeOnMenuClose": false,
     "enableLowMemoryMode": false,
     "enableHideWatchedVideos": false,
     "hideWatchedVideosThreshold": 80,
@@ -72,6 +77,7 @@
     "enableAutoSubtitles": true,
     "autoSubtitleLanguage": "en",
     "autoSubtitleAllowAuto": true,
+    "autoSubtitleForceEnglishAuto": false,
     "launchToOnStartup": null,
     "reloadHomeOnStartup": true,
     "disabledSidebarContents": [],
@@ -92,32 +98,262 @@
     "clockShowSeconds": false,
     "enableOnePressMode": false,
     "enableExperimentalResolution": false,
-    "experimentalMaxResolution": "1440p"
+    "experimentalMaxResolution": "1440p",
+    "enableSponsorBlockBar": true,
+    "enableReturnDislike": true,
+    "enableAutoSelectProfileOnLaunch": false,
+    "remoteKeyRed": "toggleSponsorBlock",
+    "remoteKeyGreen": "toggle2xSpeed",
+    "remoteKeyYellow": "openVideoDetails",
+    "remoteKeyBlue": "toggleForceEnglishSubtitles",
+    "remoteKeyInfo": "openVideoDetails",
+    "remoteKeyChannelUp": "queueNext",
+    "remoteKeyChannelDown": "queuePrev",
+    "enableTizenScreenWake": true,
+    "enableAndroidSystemPip": true,
+    "webosWheelAction": "seek",
+    "enableWebosPointerAutoHide": true,
+    "enableWebosNativeToasts": false,
+    "enableAudioOnlyMode": true,
+    "audioModeShowClock": true,
+    "audioModeDropVideoQuality": true,
+    "enableTizenSmartHubPreview": true,
+    "enableSponsorBlockUndoSkip": true,
+    "enableSponsorBlockFullBadge": true,
+    "enableLiveEdgeSync": true,
+    "enableCompactLiveChat": false,
+    "hideLiveSuperChats": false,
+    "hideLivePolls": false,
+    "enableAndroidHomeChannel": true
   },
   "ranges": {
-    "videoSpeed": [0.05, 5],
-    "hideWatchedVideosThreshold": [0, 100],
-    "dimmingTimeout": [1, 3600],
-    "dimmingOpacity": [0, 1],
-    "speedSettingsIncrement": [0.01, 1],
-    "autoFrameRatePauseVideoFor": [0, 10000],
-    "previewLengthSeconds": [5, 120],
-    "dontCheckUpdateUntil": [0, 9007199254740991]
+    "videoSpeed": [
+      0.05,
+      5
+    ],
+    "dontCheckUpdateUntil": [
+      0,
+      9007199254740991
+    ],
+    "previewLengthSeconds": [
+      5,
+      120
+    ],
+    "hideWatchedVideosThreshold": [
+      0,
+      100
+    ],
+    "dimmingTimeout": [
+      1,
+      3600
+    ],
+    "dimmingOpacity": [
+      0,
+      1
+    ],
+    "speedSettingsIncrement": [
+      0.01,
+      1
+    ],
+    "autoFrameRatePauseVideoFor": [
+      0,
+      10000
+    ]
   },
   "enums": {
-    "preferredVideoQuality": ["auto", "2160p", "1440p", "1080p", "720p", "480p", "360p", "240p", "144p"],
-    "videoPreferredCodec": ["any", "vp9", "av01", "avc1"],
-    "themePreset": ["default", "black", "darkGray", "charcoal", "navy", "darkRed", "darkGreen", "darkPurple"],
-    "textTheme": ["default", "white", "gray", "red", "blue", "green", "purple", "yellow"],
-    "userAgentProfile": ["auto", "samsung", "android"],
-    "experimentalMaxResolution": ["1440p", "2160p"],
-    "autoSubtitleLanguage": ["en", "hi", "es", "fr", "de", "pt", "ja", "ko", "ru"],
-    "panelShrinkPercent": ["50", "60", "70"],
-    "hqThumbnailQuality": ["max", "sd", "hq", "mq", "default"],
-    "previewMaxQuality": ["off", "480p", "720p"],
-    "clockMode": ["off", "always", "notPlaying"],
-    "clockFormat": ["24h", "12h", "12hNoAmPm"],
-    "clockPosition": ["topLeft", "topRight", "bottomLeft", "bottomRight"]
+    "preferredVideoQuality": [
+      "auto",
+      "2160p",
+      "1440p",
+      "1080p",
+      "720p",
+      "480p",
+      "360p",
+      "240p",
+      "144p"
+    ],
+    "themePreset": [
+      "default",
+      "black",
+      "darkGray",
+      "charcoal",
+      "navy",
+      "darkRed",
+      "darkGreen",
+      "darkPurple"
+    ],
+    "textTheme": [
+      "default",
+      "white",
+      "gray",
+      "red",
+      "blue",
+      "green",
+      "purple",
+      "yellow"
+    ],
+    "userAgentProfile": [
+      "auto",
+      "samsung",
+      "android"
+    ],
+    "hqThumbnailQuality": [
+      "max",
+      "sd",
+      "hq",
+      "mq",
+      "default"
+    ],
+    "previewMaxQuality": [
+      "off",
+      "480p",
+      "720p"
+    ],
+    "videoPreferredCodec": [
+      "any",
+      "vp9",
+      "av01",
+      "avc1"
+    ],
+    "autoSubtitleLanguage": [
+      "en",
+      "hi",
+      "es",
+      "fr",
+      "de",
+      "pt",
+      "ja",
+      "ko",
+      "ru"
+    ],
+    "panelShrinkPercent": [
+      "50",
+      "60",
+      "70"
+    ],
+    "clockMode": [
+      "off",
+      "always",
+      "notPlaying"
+    ],
+    "clockFormat": [
+      "24h",
+      "12h",
+      "12hNoAmPm"
+    ],
+    "clockPosition": [
+      "topLeft",
+      "topRight",
+      "bottomLeft",
+      "bottomRight"
+    ],
+    "experimentalMaxResolution": [
+      "1440p",
+      "2160p"
+    ],
+    "remoteKeyRed": [
+      "none",
+      "toggleSponsorBlock",
+      "toggle2xSpeed",
+      "openVideoDetails",
+      "toggleForceEnglishSubtitles",
+      "toggleSubtitles",
+      "queueNext",
+      "queuePrev",
+      "toggleAudioMode",
+      "jumpToHighlight",
+      "undoSponsorSkip",
+      "jumpToLiveEdge"
+    ],
+    "remoteKeyGreen": [
+      "none",
+      "toggleSponsorBlock",
+      "toggle2xSpeed",
+      "openVideoDetails",
+      "toggleForceEnglishSubtitles",
+      "toggleSubtitles",
+      "queueNext",
+      "queuePrev",
+      "toggleAudioMode",
+      "jumpToHighlight",
+      "undoSponsorSkip",
+      "jumpToLiveEdge"
+    ],
+    "remoteKeyYellow": [
+      "none",
+      "toggleSponsorBlock",
+      "toggle2xSpeed",
+      "openVideoDetails",
+      "toggleForceEnglishSubtitles",
+      "toggleSubtitles",
+      "queueNext",
+      "queuePrev",
+      "toggleAudioMode",
+      "jumpToHighlight",
+      "undoSponsorSkip",
+      "jumpToLiveEdge"
+    ],
+    "remoteKeyBlue": [
+      "none",
+      "toggleSponsorBlock",
+      "toggle2xSpeed",
+      "openVideoDetails",
+      "toggleForceEnglishSubtitles",
+      "toggleSubtitles",
+      "queueNext",
+      "queuePrev",
+      "toggleAudioMode",
+      "jumpToHighlight",
+      "undoSponsorSkip",
+      "jumpToLiveEdge"
+    ],
+    "remoteKeyInfo": [
+      "none",
+      "toggleSponsorBlock",
+      "toggle2xSpeed",
+      "openVideoDetails",
+      "toggleForceEnglishSubtitles",
+      "toggleSubtitles",
+      "queueNext",
+      "queuePrev",
+      "toggleAudioMode",
+      "jumpToHighlight",
+      "undoSponsorSkip",
+      "jumpToLiveEdge"
+    ],
+    "remoteKeyChannelUp": [
+      "none",
+      "toggleSponsorBlock",
+      "toggle2xSpeed",
+      "openVideoDetails",
+      "toggleForceEnglishSubtitles",
+      "toggleSubtitles",
+      "queueNext",
+      "queuePrev",
+      "toggleAudioMode",
+      "jumpToHighlight",
+      "undoSponsorSkip",
+      "jumpToLiveEdge"
+    ],
+    "remoteKeyChannelDown": [
+      "none",
+      "toggleSponsorBlock",
+      "toggle2xSpeed",
+      "openVideoDetails",
+      "toggleForceEnglishSubtitles",
+      "toggleSubtitles",
+      "queueNext",
+      "queuePrev",
+      "toggleAudioMode",
+      "jumpToHighlight",
+      "undoSponsorSkip",
+      "jumpToLiveEdge"
+    ],
+    "webosWheelAction": [
+      "seek",
+      "volume",
+      "off"
+    ]
   },
   "themePresetColors": {
     "default": "#0f0f0f",

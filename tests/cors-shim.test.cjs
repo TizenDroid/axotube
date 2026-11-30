@@ -127,9 +127,8 @@ test("a GET Request for a YouTube cookie host keeps the session cookies (same-or
 });
 
 test("the browser cookie hosts match the proxy's cookie hosts", () => {
-  const proxy = fs.readFileSync(path.join(ROOT, "service/proxy.js"), "utf8");
-  const block = /var COOKIE_CORS_HOSTS = \{([\s\S]*?)\};/.exec(proxy)[1];
-  const proxyHosts = Array.from(block.matchAll(/'([^']+)'\s*:\s*true/g), (m) => m[1]).sort();
+  const authHeaders = require(path.join(ROOT, "service/proxy/authHeaders.js"));
+  const proxyHosts = Object.keys(authHeaders.COOKIE_CORS_HOSTS).filter((k) => authHeaders.COOKIE_CORS_HOSTS[k]).sort();
   const shimBlock = /COOKIE_SHIM_HOSTS = \{([\s\S]*?)\};/.exec(src)[1];
   const shimHosts = Array.from(shimBlock.matchAll(/"([^"]+)"\s*:\s*true/g), (m) => m[1]).sort();
   assert.deepStrictEqual(shimHosts, proxyHosts);
@@ -179,9 +178,8 @@ test("installs once per window", () => {
 });
 
 test("host list matches the proxy allowlist", () => {
-  const proxy = fs.readFileSync(path.join(ROOT, "service/proxy.js"), "utf8");
-  const block = /EXACT_CORS_HOSTS = \{([\s\S]*?)\};/.exec(proxy)[1];
-  const proxyHosts = Array.from(block.matchAll(/'([^']+)'\s*:\s*true/g), (m) => m[1]).sort();
+  const authHeaders = require(path.join(ROOT, "service/proxy/authHeaders.js"));
+  const proxyHosts = Object.keys(authHeaders.EXACT_CORS_HOSTS).filter((k) => authHeaders.EXACT_CORS_HOSTS[k]).sort();
   const shimBlock = /SHIM_HOSTS = \{([\s\S]*?)\};/.exec(src)[1];
   const shimHosts = Array.from(shimBlock.matchAll(/"([^"]+)"\s*:\s*true/g), (m) => m[1]).sort();
   assert.deepStrictEqual(shimHosts, proxyHosts);

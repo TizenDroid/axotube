@@ -11,7 +11,12 @@ const vm = require("node:vm");
 const chrome47 = require("./support/chrome47.cjs");
 
 const ROOT = path.resolve(__dirname, "..");
-const SOURCE = fs.readFileSync(path.join(ROOT, "mods/ui/settings.js"), "utf8");
+const SOURCE = [
+  "mods/ui/settings/treeBuilder.js",
+  "mods/ui/settings/renderers.js",
+  "mods/ui/settings/actions.js",
+  "mods/ui/settings.js",
+].map((rel) => fs.readFileSync(path.join(ROOT, rel), "utf8")).join("\n");
 const SCHEMA = JSON.parse(fs.readFileSync(path.join(ROOT, "config-schema.json"), "utf8"));
 const EN = JSON.parse(
   fs.readFileSync(path.join(ROOT, "mods/translations/resources/en.json"), "utf8"),
@@ -79,6 +84,7 @@ function harness(initial = {}, pairing = null, status = { checked: true, service
     window: hostWindow,
     nativeHost: () => hostWindow.h5vcc.tizentube,
     isWebOS: () => false,
+    isSafeModeActive: () => false,
     console,
   });
   let src = SOURCE.replace(BLANK_IMPORT, blank)

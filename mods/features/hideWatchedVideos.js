@@ -1,5 +1,7 @@
 // Hide watched videos.
+// Registered on the single-pass responsePipeline visitor for tileRenderer nodes.
 import { configRead } from "../config.js";
+import { registerNodeVisitor, REMOVE_NODE } from "../shared/responsePipeline.js";
 
 function parseHashParams(hash) {
   const params = {};
@@ -20,29 +22,61 @@ function parseHashParams(hash) {
   return params;
 }
 
-export function hideVideo(items) {
-  if (!configRead("enableHideWatchedVideos")) return items;
+function getHideContext() {
+  if (!configRead("enableHideWatchedVideos")) return null;
   const pages = configRead("hideWatchedVideosPages");
-  if (!pages || !pages.length) return items;
+  if (!pages || !pages.length) return null;
   const threshold = configRead("hideWatchedVideosThreshold");
-  const hash = location.hash.substring(1);
+  const rawHash = typeof location !== "undefined" && location && location.hash ? location.hash : "";
+  const hash = rawHash.substring(1);
   const params = parseHashParams(hash);
   const browseId = params.browseId || params.browse_id || "";
   const pageName =
     hash === "/"
       ? "home"
-      : hash.startsWith("/search")
+      : hash.indexOf("/search") === 0
         ? "search"
         : browseId.replace("FE", "").replace("topics_", "");
-  if (!pages.includes(pageName)) return items;
+  if (pages.indexOf(pageName) === -1) return null;
+  return { threshold: threshold };
+}
+
+export function shouldHideTileRenderer(tileRenderer, threshold) {
+  if (!tileRenderer || typeof tileRenderer !== "object") return false;
+  const overlays = tileRenderer.header?.tileHeaderRenderer?.thumbnailOverlays;
+  if (!Array.isArray(overlays)) return false;
+  let progressBar = null;
+  for (let i = 0; i < overlays.length; i++) {
+    if (overlays[i] && overlays[i].thumbnailOverlayResumePlaybackRenderer) {
+      progressBar = overlays[i].thumbnailOverlayResumePlaybackRenderer;
+      break;
+    }
+  }
+  if (!progressBar) return false;
+  const percentWatched = progressBar.percentDurationWatched || 0;
+  return percentWatched > threshold;
+}
+
+export function hideVideo(items) {
+  const ctx = getHideContext();
+  if (!ctx) return items;
 
   return items.filter((item) => {
-    if (!item.tileRenderer) return true;
-    const progressBar = item.tileRenderer.header?.tileHeaderRenderer?.thumbnailOverlays?.find(
-      (overlay) => overlay.thumbnailOverlayResumePlaybackRenderer,
-    )?.thumbnailOverlayResumePlaybackRenderer;
-    if (!progressBar) return true;
-    const percentWatched = progressBar.percentDurationWatched || 0;
-    return percentWatched <= threshold;
+    if (!item || !item.tileRenderer) return true;
+    return !shouldHideTileRenderer(item.tileRenderer, ctx.threshold);
   });
+}
+
+if (typeof registerNodeVisitor === "function") {
+  registerNodeVisitor(
+    "tileRenderer",
+    function hideWatchedVideosVisitor(tileRenderer) {
+      const ctx = getHideContext();
+      if (!ctx) return;
+      if (shouldHideTileRenderer(tileRenderer, ctx.threshold)) {
+        return REMOVE_NODE;
+      }
+    },
+    { name: "hideWatchedVideos", priority: 15 },
+  );
 }

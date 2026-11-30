@@ -1,7 +1,11 @@
 // Picture in Picture Mode for axotube
 import { hasNativeResolver, tryDispatchNativeCommand } from "../shared/nativeCommand.js";
+import { getHostBridge } from "../shared/nativeHost.js";
+import { queryOne } from "../shared/ytSelectors.js";
+import { configRead } from "../config.js";
 
 window.isPipPlaying = false;
+window.isAndroidSystemPipActive = false;
 let PlayerService = null;
 let pipLoadTimer = null;
 let pipLoadAttempts = 0;
@@ -13,6 +17,45 @@ const originalClasses = {
   ytlrSearchVoice: { length: 0, classes: [] },
   ytlrSearchVoiceMicButton: { length: 0, classes: [] },
 };
+
+function findVideoEl() {
+  return typeof queryOne === "function" ? queryOne("video", document) : document.querySelector("video");
+}
+
+function findYtlrPlayerEl() {
+  return document.querySelector("ytlr-player") || (typeof queryOne === "function" ? queryOne("player", document) : null);
+}
+
+function findPlayerContainerEl() {
+  return typeof queryOne === "function"
+    ? queryOne("playerContainer", document)
+    : document.querySelector("ytlr-player-container");
+}
+
+// Track Android TV native System PiP state transitions from MainActivity.
+if (typeof window !== "undefined") {
+  window.__AXOTUBE_ANDROID_PIP_CHANGE__ = function (isInPip) {
+    window.isAndroidSystemPipActive = !!isInPip;
+  };
+}
+
+function tryAndroidSystemPip() {
+  try {
+    if (typeof configRead === "function" && configRead("enableAndroidSystemPip") === false) {
+      return false;
+    }
+    if (typeof getHostBridge !== "function") return false;
+    const bridge = getHostBridge();
+    if (!bridge || typeof bridge.enterPip !== "function") return false;
+    const caps = typeof bridge.getCapabilities === "function" ? bridge.getCapabilities() : null;
+    const hasAndroidBridge = typeof window !== "undefined" && window && !!window.AndroidBridge;
+    if (!((caps && caps.supportsSystemPip) || hasAndroidBridge)) return false;
+    return !!bridge.enterPip();
+  } catch (e) {
+    console.warn("[AxoTube:pictureInPicture] Android System PiP failed:", e);
+    return false;
+  }
+}
 
 function schedulePipLoad() {
   if (pipLoadTimer || pipLoadAttempts >= MAX_PIP_LOAD_ATTEMPTS) return;
@@ -183,20 +226,24 @@ function cleanupPipStyles() {
   }
   stopPipUiObserver();
 
-  const video = document.querySelector("video");
+  const video = findVideoEl();
   if (video) {
     ["width", "height", "top", "left", "inset"].forEach((p) => video.style.removeProperty(p));
   }
-  const player = document.querySelector("ytlr-player");
+  const player = findYtlrPlayerEl();
   if (player) {
     player.style.removeProperty("display");
     player.style.removeProperty("background-color");
   }
-  const container = document.querySelector("ytlr-player-container");
+  const container = findPlayerContainerEl();
   if (container) container.style.removeProperty("z-index");
 }
 
 function enablePip() {
+  if (tryAndroidSystemPip()) {
+    return;
+  }
+
   if (!PlayerService && !pipLoad()) {
     let attempts = 0;
     const retry = () => {
@@ -211,9 +258,9 @@ function enablePip() {
   try {
     if (!hasNativeResolver()) return;
 
-    const videoElement = document.querySelector("video");
-    const ytlrPlayer = document.querySelector("ytlr-player");
-    const ytlrPlayerContainer = document.querySelector("ytlr-player-container");
+    const videoElement = findVideoEl();
+    const ytlrPlayer = findYtlrPlayerEl();
+    const ytlrPlayerContainer = findPlayerContainerEl();
     if (!videoElement || !ytlrPlayer || !ytlrPlayerContainer) return;
 
     cleanupPipStyles();
@@ -224,7 +271,7 @@ function enablePip() {
         if (ytlrPlayer.classList.contains("ytLrPlayerEnabled")) continue;
 
         function setStyles() {
-          if (!ytlrPlayer.isConnected || !ytlrPlayerContainer.isConnected) return;
+          if (ytlrPlayer.isConnected === false || ytlrPlayerContainer.isConnected === false) return;
           ytlrPlayerContainer.style.zIndex = "10";
           ytlrPlayer.style.display = "block";
           ytlrPlayer.style.backgroundColor = "rgba(0,0,0,0)";
@@ -233,7 +280,7 @@ function enablePip() {
         rememberPipTimer(setStyles, 500);
 
         function onPipEnter() {
-          const video = document.querySelector("video");
+          const video = findVideoEl();
           if (!video) return;
           video.style.removeProperty("inset");
           video.style.width = `${window.innerWidth / 3.5}px`;
@@ -287,7 +334,7 @@ function enablePip() {
 function pipToFullscreen() {
   try {
     if (!PlayerService || !PlayerService.loadedPlaybackConfig) return;
-    const videoElement = document.querySelector("video");
+    const videoElement = findVideoEl();
     const { clickTrackingParams, commandMetadata, watchEndpoint } =
       PlayerService.loadedPlaybackConfig;
     const updatedWatchEndpoint =
@@ -311,4 +358,11 @@ function pipToFullscreen() {
   }
 }
 
-export { enablePip, pipToFullscreen, cleanupPipStyles, startPipUiObserver, stopPipUiObserver };
+export {
+  enablePip,
+  pipToFullscreen,
+  cleanupPipStyles,
+  startPipUiObserver,
+  stopPipUiObserver,
+  tryAndroidSystemPip,
+};

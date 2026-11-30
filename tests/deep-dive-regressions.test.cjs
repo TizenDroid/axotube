@@ -126,7 +126,7 @@ test("AdBlock stringify hook restores caller objects after serialization", () =>
 });
 
 test("old-Tizen correction layer fixes only behavior-probed broken shims", () => {
-  const entry = read("mods/userScript.js");
+  const entry = read("mods/entry.legacy.js");
   has(entry, 'import "./polyfillCorrections.js"');
   const src = read("mods/polyfillCorrections.js");
   has(src, "replaceAllBroken");
@@ -142,16 +142,16 @@ test("settings command patch fails open for unknown native command shapes", () =
 });
 
 test("pairing failures are rate-limited per client instead of globally", () => {
-  const src = read("service/service.js");
-  has(src, "pairAttemptsByAddress");
-  has(src, "allowPairAttempt(req)");
-  has(src, "resetPairAttempts(req)");
+  const src = read("service/routes/auth.js");
+  has(src, "attemptsByAddress");
+  has(src, "limiter.allow(req)");
+  has(src, "limiter.reset(req)");
 });
 
 test("TV exposes a usable Web Config address with the pairing code", () => {
-  const service = read("service/service.js");
+  const service = read("service/service.js") + "\n" + read("service/routes/auth.js");
   has(service, "getLanWebConfigUrls");
-  has(service, "urls: getLanWebConfigUrls()");
+  has(service, "urls: getLanWebConfigUrls(port)");
   const client = read("mods/features/webConfig.js");
   has(client, 't("toasts.pairingWithUrl"');
   const en = read("mods/translations/resources/en.json");

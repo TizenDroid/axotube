@@ -135,12 +135,12 @@ test("guide JSON patch fails open on mixed arrays", () => {
 test("config validates values and never clears unrelated storage", () => {
   const src = read("mods/config.js");
   has(src, "configPolicy.validateConfigValue");
-  has(src, "configSchema.defaults");
+  has(src, "settingsManifest.settings");
   has(src, "removeItem(CONFIG_KEY)");
   assert.ok(!src.includes("localStorage.clear("));
   const policy = read("shared/configPolicy.js");
   has(policy, "function validateConfigValue(key, value)");
-  has(read("service/service.js"), 'require("../shared/configPolicy.js")');
+  has(read("service/routes/config.js"), 'require("../../shared/configPolicy.js")');
 });
 
 test("launchToOnStartup stays string-or-null across TV and web", () => {
@@ -210,7 +210,7 @@ test("theme presets keep distinct colors and CSS inputs are sanitized", () => {
 });
 
 test("SponsorBlock initializes current route and skips only from media time", () => {
-  const src = read("mods/features/sponsorblock.js");
+  const src = read("mods/features/sponsorblock/controller.js") + "\n" + read("mods/features/sponsorblock.js");
   has(src, "syncSponsorBlockForCurrentRoute()");
   has(src, 'DOMContentLoaded", syncSponsorBlockForCurrentRoute');
   has(src, "video.paused");
@@ -262,10 +262,10 @@ test("custom player deep scans retain the old bounded retry budget", () => {
 });
 
 test("LAN API is paired while loopback and DIAL remain functional", () => {
-  const src = read("service/service.js");
+  const src = read("service/service.js") + "\n" + read("service/routes/auth.js");
   for (const text of [
     "function isLoopback",
-    "function requireApiAuth",
+    "function createAuthMiddleware",
     'app.post("/api/pair"',
     'app.use("/api", requireApiAuth)',
     'app.post("/api/command/ack"',
@@ -275,9 +275,9 @@ test("LAN API is paired while loopback and DIAL remain functional", () => {
 });
 
 test("successful pairing keeps the TV-displayed code valid for another phone", () => {
-  const src = read("service/service.js");
+  const src = read("service/routes/auth.js");
   const route = between(src, 'app.post("/api/pair"', 'app.use("/api", requireApiAuth)');
-  assert.match(route, /res\.json\(\{\s*ok: true,\s*token: authToken\s*\}\)/);
+  assert.match(route, /res\.json\(\{\s*ok: true,\s*token: (?:authToken|getAuthToken\(\))\s*\}\)/);
   assert.ok(
     !route.includes("pairingCode = newPairingCode()"),
     "pairing must not silently rotate a code the TV only displayed once",
@@ -285,12 +285,12 @@ test("successful pairing keeps the TV-displayed code valid for another phone", (
 });
 
 test("legacy persisted config migration keeps valid settings independently", () => {
-  const src = read("service/service.js");
+  const src = read("service/routes/config.js");
   const migration = between(src, "function migrateStoredConfig", "function loadStore()");
   has(migration, "launchToOnStartup");
   has(migration, "JSON.stringify");
   has(migration, "continue");
-  const loader = between(src, "function loadStore()", "var initialStore");
+  const loader = between(src, "function loadStore()", "var initial = loadStore()");
   has(loader, "migrateStoredConfig(parsed.config)");
   assert.ok(
     !loader.includes("sanitizeConfig(parsed.config) || {}"),
@@ -308,15 +308,15 @@ test("web config pairs and avoids innerHTML sinks", () => {
 });
 
 test("standalone proxy has trusted-host/private-host checks and strips credentials", () => {
-  const src = read("service/proxy.js");
+  const src = read("service/proxy.js") + "\n" + read("service/proxy/authHeaders.js");
   for (const text of [
     "function isAllowedCorsTarget",
     "function isPrivateHostname",
     "googlevideo.com",
     "127.",
     "blocked.cookie = true",
-    "app.listen(PORT, '127.0.0.1'",
-    "server.on('error'",
+    'app.listen(PORT, "127.0.0.1"',
+    'server.on("error"',
   ])
     has(src, text);
 });

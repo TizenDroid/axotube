@@ -12,10 +12,37 @@ const ROOT = path.resolve(__dirname, "..");
 const OLD = /(?<!\d)(8085|8099|19080|19081)(?!\d)/;
 // dist/ is generated and holds unrelated Unicode tables that contain these numbers.
 // This file lists the stale ports on purpose, so it is skipped too.
-const SKIP = /^(dist\/|tests\/ports\.test\.cjs$|.*\.lock$|package-lock\.json$)/;
+const SKIP = /^(dist\/|release\/|webos\/dist\/|standalone\/service\/dist\/|android\/app\/src\/main\/assets\/bundles\/|tests\/ports\.test\.cjs$|.*\.lock$|package-lock\.json$)/;
+const SKIP_DIRS = new Set([".git", "node_modules", "dist", "release"]);
+const BINARY_EXTS = new Set([".png", ".jpg", ".jpeg", ".gif", ".ico", ".webp", ".woff", ".woff2", ".ttf", ".zip", ".wgt", ".ipk", ".apk", ".jar", ".gz"]);
+
+function listSourceFiles() {
+  try {
+    return execSync("git ls-files", { cwd: ROOT, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] })
+      .split("\n")
+      .filter(Boolean);
+  } catch (e) {
+    // Fallback for source tarballs / exports without a .git directory.
+    const out = [];
+    function walk(dir, relPrefix) {
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        if (entry.isDirectory()) {
+          if (SKIP_DIRS.has(entry.name)) continue;
+          walk(path.join(dir, entry.name), relPrefix ? `${relPrefix}/${entry.name}` : entry.name);
+        } else if (entry.isFile()) {
+          const ext = path.extname(entry.name).toLowerCase();
+          if (BINARY_EXTS.has(ext)) continue;
+          out.push(relPrefix ? `${relPrefix}/${entry.name}` : entry.name);
+        }
+      }
+    }
+    walk(ROOT, "");
+    return out;
+  }
+}
 
 test("no old or experimental port appears in any tracked source file", () => {
-  const files = execSync("git ls-files", { cwd: ROOT, encoding: "utf8" }).split("\n").filter(Boolean);
+  const files = listSourceFiles();
   const hits = [];
   for (const file of files) {
     if (SKIP.test(file) || file.includes("node_modules")) continue;

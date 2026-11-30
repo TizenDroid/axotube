@@ -214,6 +214,7 @@ test("launcher with developer mode on answers exit, then restarts the WGT under 
   assert.equal(sent.debug, 1);
   assert.equal(sent.attachedTo, 9222, "the port SDB reported is the one attached");
   assert.deepEqual(sdbServer.commands, ["shell:0 debug " + APP_ID]);
+  l.stop();
   await closeAll([api, sdbServer]);
 });
 

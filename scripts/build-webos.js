@@ -1,13 +1,18 @@
 // Stages the LG webOS Homebrew app directory under webos/dist/:
-//   webos/dist/appinfo.json                  (version synced from root package.json)
+//   webos/dist/appinfo.json                         (version synced from root package.json)
 //   webos/dist/index.html
-//   webos/dist/index.js                      (verified strict ES5)
+//   webos/dist/index.js                             (verified strict ES5)
 //   webos/dist/icon.png
 //   webos/dist/largeIcon.png
 //   webos/dist/splash.png
-//   webos/dist/webOSUserScripts/userScript.js (copied from dist/userScript.js, verified strict ES5)
+//   webos/dist/webOSUserScripts/userScript.js        (webOS-only tree-shaken ES5)
+//   webos/dist/webOSUserScripts/userScript.legacy.js (webOS-only tree-shaken ES5)
+//   webos/dist/webOSUserScripts/userScript.modern.js (webOS-only tree-shaken ES2020)
+//
+// Supports --platform=<webos|all> (default: webos).
 "use strict";
 
+const { execFileSync } = require("child_process");
 const fs = require("fs");
 const path = require("path");
 
@@ -16,22 +21,57 @@ const WEBOS_SRC = path.join(ROOT, "webos");
 const WEBOS_DIST = path.join(WEBOS_SRC, "dist");
 const VERSION = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8")).version;
 
+function parsePlatformArg(argv, defaultPlatform) {
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i];
+    if (arg.indexOf("--platform=") === 0) return arg.slice("--platform=".length).trim();
+    if (arg === "--platform" && argv[i + 1]) return String(argv[i + 1]).trim();
+  }
+  return defaultPlatform;
+}
+
+const TARGET_PLATFORM = parsePlatformArg(process.argv.slice(2), "webos");
+
 function fail(message) {
   throw new Error(message);
 }
 
-function assertEs5(file) {
+function assertEcma(file, ecmaVersion) {
   const acorn = require(path.join(ROOT, "mods", "node_modules", "acorn"));
   try {
-    acorn.parse(fs.readFileSync(file, "utf8"), { ecmaVersion: 5 });
+    acorn.parse(fs.readFileSync(file, "utf8"), { ecmaVersion: ecmaVersion });
   } catch (err) {
-    fail(path.relative(ROOT, file) + " is not ES5: " + err.message);
+    fail(path.relative(ROOT, file) + " is not ES" + ecmaVersion + ": " + err.message);
   }
 }
 
-const builtUserScript = path.join(ROOT, "dist", "userScript.js");
+function assertEs5(file) {
+  assertEcma(file, 5);
+}
+
+function resolveModsDir(platform) {
+  if (platform === "all") return path.join(ROOT, "dist");
+  const outDir = path.join(ROOT, "dist", "platforms", platform);
+  const npmCmd = process.platform === "win32" ? "npm.cmd" : "npm";
+  execFileSync(npmCmd, ["run", "build", "--prefix", "mods"], {
+    cwd: ROOT,
+    stdio: "inherit",
+    // Node 20+ refuses to launch .cmd files without a shell on Windows.
+    shell: process.platform === "win32",
+    env: Object.assign({}, process.env, {
+      AXOTUBE_PLATFORM: platform,
+      AXOTUBE_OUT_DIR: outDir,
+    }),
+  });
+  return outDir;
+}
+
+const modsOutDir = resolveModsDir(TARGET_PLATFORM);
+const builtUserScript = path.join(modsOutDir, "userScript.js");
+const builtLegacy = path.join(modsOutDir, "userScript.legacy.js");
+const builtModern = path.join(modsOutDir, "userScript.modern.js");
 if (!fs.existsSync(builtUserScript)) {
-  fail("Root build did not produce dist/userScript.js; run `npm run build:mods` first");
+  fail("Build did not produce " + path.relative(ROOT, builtUserScript) + "; run `npm run build:mods` first");
 }
 
 const staticFiles = ["index.html", "index.js", "icon.png", "largeIcon.png", "splash.png"];
@@ -60,8 +100,21 @@ fs.writeFileSync(path.join(WEBOS_DIST, "appinfo.json"), JSON.stringify(appinfo, 
 
 const destUserScript = path.join(WEBOS_DIST, "webOSUserScripts", "userScript.js");
 fs.copyFileSync(builtUserScript, destUserScript);
-
-assertEs5(path.join(WEBOS_DIST, "index.js"));
 assertEs5(destUserScript);
 
-console.log("staged webOS Homebrew app " + appinfo.id + " " + VERSION + " -> webos/dist/");
+if (fs.existsSync(builtLegacy)) {
+  const destLegacy = path.join(WEBOS_DIST, "webOSUserScripts", "userScript.legacy.js");
+  fs.copyFileSync(builtLegacy, destLegacy);
+  assertEs5(destLegacy);
+}
+if (fs.existsSync(builtModern)) {
+  const destModern = path.join(WEBOS_DIST, "webOSUserScripts", "userScript.modern.js");
+  fs.copyFileSync(builtModern, destModern);
+  assertEcma(destModern, 2020);
+}
+
+assertEs5(path.join(WEBOS_DIST, "index.js"));
+
+console.log(
+  "staged webOS Homebrew app " + appinfo.id + " " + VERSION + " (" + TARGET_PLATFORM + ") -> webos/dist/",
+);

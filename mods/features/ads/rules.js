@@ -18,6 +18,16 @@ const AD_TEXT_MARKERS = [
   "attestation",
   "adBreak",
   "adClientParams",
+  "inFeedAd",
+  "displayAd",
+  "adBadge",
+  "BADGE_STYLE_TYPE_AD",
+  "sparkles",
+  "promotedVideo",
+  "compactPromoted",
+  "adInfo",
+  "adDetails",
+  "videoDisplayFullButtonedAd",
 ];
 
 // Top-level response keys the orchestrator cares about. A response with none
@@ -40,6 +50,30 @@ export const KNOWN_TOP_LEVEL_KEYS = [
   "adBreakHeartbeatParams",
   "playerResponse",
 ];
+
+const AD_ITEM_KEYS = [
+  "adSlotRenderer",
+  "tvMastheadRenderer",
+  "inFeedAdLayoutRenderer",
+  "displayAdRenderer",
+  "promotedVideoRenderer",
+  "promotedSparklesWebRenderer",
+  "compactPromotedItemRenderer",
+  "compactPromotedVideoRenderer",
+  "videoDisplayFullButtonedAdRenderer",
+];
+
+const TILE_AD_META_KEYS = [
+  "adBadgeRenderer",
+  "adInfoRenderer",
+  "adDetails",
+  "adBadgeViewModel",
+];
+
+const RE_RECOMMEND = /recommend/i;
+const RE_TOP_LIVE_GAMES = /top\s+live\s+games?/i;
+const RE_MOST_RELEVANT = /most\s+relevant/i;
+const RE_LIVE_NOW = /^live(\s+now)?$/i;
 
 export function hasOwn(obj, key) {
   return Object.prototype.hasOwnProperty.call(obj, key);
@@ -65,8 +99,52 @@ export function dropItemsWithKey(list, key) {
   return list.filter((el) => !(el && el[key]));
 }
 
+function hasAdBadgeOrMeta(node, depth) {
+  if (!node || typeof node !== "object" || depth > 6) return false;
+  if (Array.isArray(node)) {
+    for (let i = 0; i < node.length; i++) {
+      const el = node[i];
+      if (el && typeof el === "object" && hasAdBadgeOrMeta(el, depth + 1)) return true;
+    }
+    return false;
+  }
+  for (let i = 0; i < TILE_AD_META_KEYS.length; i++) {
+    if (node[TILE_AD_META_KEYS[i]]) return true;
+  }
+  if (
+    node.style === "BADGE_STYLE_TYPE_AD" ||
+    node.badgeStyle === "BADGE_STYLE_TYPE_AD"
+  ) {
+    return true;
+  }
+  if (
+    node.metadataBadgeRenderer &&
+    node.metadataBadgeRenderer.style === "BADGE_STYLE_TYPE_AD"
+  ) {
+    return true;
+  }
+  if (depth < 6) {
+    for (const key in node) {
+      if (!hasOwn(node, key)) continue;
+      const val = node[key];
+      if (val === "BADGE_STYLE_TYPE_AD") return true;
+      if (val && typeof val === "object" && hasAdBadgeOrMeta(val, depth + 1)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
 export function isAdItem(item) {
-  return !!(item && item.adSlotRenderer);
+  if (!item || typeof item !== "object") return false;
+  for (let i = 0; i < AD_ITEM_KEYS.length; i++) {
+    if (item[AD_ITEM_KEYS[i]]) return true;
+  }
+  if (item.tileRenderer && hasAdBadgeOrMeta(item.tileRenderer, 0)) {
+    return true;
+  }
+  return false;
 }
 
 export function isShortsItem(item) {
@@ -80,10 +158,9 @@ export function isShortsItem(item) {
 
 export function isAdShelf(shelve) {
   if (!shelve || typeof shelve !== "object") return false;
-  // promoShelfRenderer and similar promotional containers.
-  const keys = Object.keys(shelve);
-  for (let i = 0; i < keys.length; i++) {
-    if (keys[i].toLowerCase().indexOf("promo") !== -1) return true;
+  // promoShelfRenderer and similar promotional containers (avoid Object.keys allocation).
+  for (const key in shelve) {
+    if (hasOwn(shelve, key) && key.toLowerCase().indexOf("promo") !== -1) return true;
   }
   // Premium upsell shelves are flagged with hideLogo.
   return !!(shelve.shelfRenderer && shelve.shelfRenderer.tvhtml5Metadata &&
@@ -117,9 +194,9 @@ export function shelfTitle(shelfRenderer) {
  */
 export function optionalShelfKind(title) {
   if (!title) return null;
-  if (/recommend/i.test(title)) return null;
-  if (/top\s+live\s+games?/i.test(title)) return "topLiveGames";
-  if (/most\s+relevant/i.test(title)) return "mostRelevant";
-  if (/^live(\s+now)?$/i.test(title.trim())) return "live";
+  if (RE_RECOMMEND.test(title)) return null;
+  if (RE_TOP_LIVE_GAMES.test(title)) return "topLiveGames";
+  if (RE_MOST_RELEVANT.test(title)) return "mostRelevant";
+  if (RE_LIVE_NOW.test(title.trim())) return "live";
   return null;
 }

@@ -1,0 +1,347 @@
+// Shared remote shortcut dispatcher for TV platforms (Samsung Tizen, LG webOS).
+// ES5 / Chromium 38-47 safe.
+import { configRead, configWrite } from "../../config.js";
+import { showToast } from "../../ui/ytUI.js";
+import { showVideoDetailsModal } from "../../features/videoDetailsModal.js";
+import { toggleAudioMode } from "../../features/audioMode.js";
+import { jumpToHighlight, undoLastSkip } from "../../features/sponsorblock.js";
+import { jumpToLiveEdge } from "../../features/liveTweaks.js";
+import {
+  getCurrentPlayer,
+  getCurrentVideo,
+  getPlayerVideoId,
+} from "../../shared/playerLifecycle.js";
+import { t } from "../../translations/t.js";
+
+export var REMOTE_SHORTCUT_ACTIONS = [
+  "none",
+  "toggleSponsorBlock",
+  "toggle2xSpeed",
+  "openVideoDetails",
+  "toggleForceEnglishSubtitles",
+  "toggleSubtitles",
+  "queueNext",
+  "queuePrev",
+  "toggleAudioMode",
+  "jumpToHighlight",
+  "undoSponsorSkip",
+  "jumpToLiveEdge",
+];
+
+var previousNon2xSpeed = 1;
+
+function tr(translate, key, fallback) {
+  try {
+    var val = translate(key);
+    if (typeof val === "string" && val && val !== key) return val;
+  } catch (e) {}
+  return fallback;
+}
+
+export function isTextInputFocused(docOverride) {
+  var doc = docOverride !== undefined ? docOverride : typeof document !== "undefined" ? document : null;
+  if (!doc) return false;
+  var el = doc.activeElement;
+  if (!el) return false;
+  var tag = String(el.tagName || "").toUpperCase();
+  if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return true;
+  if (el.isContentEditable) return true;
+  return false;
+}
+
+function resolveVideoDetails(player, winOverride) {
+  var win = winOverride !== undefined ? winOverride : typeof window !== "undefined" ? window : null;
+  var videoId = null;
+  var title = "";
+  var channel = "";
+  if (player && typeof player.getVideoData === "function") {
+    try {
+      var data = player.getVideoData();
+      if (data) {
+        if (data.video_id) videoId = data.video_id;
+        if (data.title) title = data.title;
+        if (data.author) channel = data.author;
+      }
+    } catch (e) {}
+  }
+  if (!videoId && player) {
+    try {
+      videoId = getPlayerVideoId(player);
+    } catch (e) {}
+  }
+  if (!videoId && win && win.location && typeof win.location.hash === "string") {
+    var m = /[?&]v=([^&]+)/.exec(win.location.hash);
+    if (m && m[1]) videoId = m[1];
+  }
+  if (!videoId) return null;
+  return {
+    videoId: videoId,
+    title: title,
+    channel: channel,
+  };
+}
+
+function togglePlayerSubtitles(player, readCfg) {
+  if (!player || typeof player.getOption !== "function" || typeof player.setOption !== "function") {
+    return { ok: false, state: "unavailable" };
+  }
+  try {
+    if (typeof player.loadModule === "function") {
+      try {
+        player.loadModule("captions");
+      } catch (e) {}
+    }
+    var current = player.getOption("captions", "track");
+    if (current && current.languageCode) {
+      player.setOption("captions", "track", {});
+      return { ok: true, state: "off" };
+    }
+    var tracks = player.getOption("captions", "tracklist");
+    if (!Array.isArray(tracks) || tracks.length === 0) {
+      return { ok: false, state: "unavailable" };
+    }
+    var prefLang = String((readCfg && readCfg("autoSubtitleLanguage")) || "en").toLowerCase();
+    var chosen = null;
+    for (var i = 0; i < tracks.length; i++) {
+      var trItem = tracks[i];
+      if (trItem && trItem.languageCode && String(trItem.languageCode).toLowerCase().indexOf(prefLang) === 0) {
+        chosen = trItem;
+        break;
+      }
+    }
+    if (!chosen) chosen = tracks[0];
+    player.setOption("captions", "track", chosen);
+    return {
+      ok: true,
+      state: "on",
+      label: chosen.displayName || chosen.languageCode || "CC",
+    };
+  } catch (e) {
+    return { ok: false, state: "unavailable" };
+  }
+}
+
+export function dispatchShortcutAction(actionId, deps) {
+  if (!actionId || actionId === "none") return false;
+  var d = deps || {};
+  var readCfg = typeof d.configRead === "function" ? d.configRead : configRead;
+  var writeCfg = typeof d.configWrite === "function" ? d.configWrite : configWrite;
+  var toast = typeof d.showToast === "function" ? d.showToast : showToast;
+  var openDetails = typeof d.showVideoDetailsModal === "function" ? d.showVideoDetailsModal : showVideoDetailsModal;
+  var nextQueue =
+    typeof d.playNextInQueue === "function"
+      ? d.playNextInQueue
+      : function () {
+          return typeof window !== "undefined" &&
+            window.queuedVideos &&
+            typeof window.queuedVideos.playNext === "function"
+            ? window.queuedVideos.playNext()
+            : false;
+        };
+  var prevQueue =
+    typeof d.playPrevInQueue === "function"
+      ? d.playPrevInQueue
+      : function () {
+          return typeof window !== "undefined" &&
+            window.queuedVideos &&
+            typeof window.queuedVideos.playPrev === "function"
+            ? window.queuedVideos.playPrev()
+            : false;
+        };
+  var getPlayer = typeof d.getCurrentPlayer === "function" ? d.getCurrentPlayer : getCurrentPlayer;
+  var getVideo = typeof d.getCurrentVideo === "function" ? d.getCurrentVideo : getCurrentVideo;
+  var translate = typeof d.t === "function" ? d.t : t;
+  var toggleAudio =
+    typeof d.toggleAudioMode === "function"
+      ? d.toggleAudioMode
+      : typeof toggleAudioMode === "function"
+        ? toggleAudioMode
+        : function () {
+            return false;
+          };
+  var doJumpHighlight =
+    typeof d.jumpToHighlight === "function"
+      ? d.jumpToHighlight
+      : typeof jumpToHighlight === "function"
+        ? jumpToHighlight
+        : function () {
+            return false;
+          };
+  var doUndoSkip =
+    typeof d.undoLastSkip === "function"
+      ? d.undoLastSkip
+      : typeof undoLastSkip === "function"
+        ? undoLastSkip
+        : function () {
+            return false;
+          };
+  var doJumpLiveEdge =
+    typeof d.jumpToLiveEdge === "function"
+      ? d.jumpToLiveEdge
+      : typeof jumpToLiveEdge === "function"
+        ? jumpToLiveEdge
+        : function () {
+            return false;
+          };
+
+  if (actionId === "toggleSponsorBlock") {
+    var nextSb = !readCfg("enableSponsorBlock");
+    writeCfg("enableSponsorBlock", nextSb);
+    toast(
+      "SponsorBlock",
+      nextSb
+        ? tr(translate, "shortcuts.sponsorBlockEnabled", "SponsorBlock enabled")
+        : tr(translate, "shortcuts.sponsorBlockDisabled", "SponsorBlock disabled"),
+    );
+    return true;
+  }
+
+  if (actionId === "toggle2xSpeed") {
+    var video = getVideo();
+    var currentSpeed = Number(readCfg("videoSpeed")) || 1;
+    if (video && typeof video.playbackRate === "number" && video.playbackRate > 0) {
+      currentSpeed = video.playbackRate;
+    }
+    var nextSpeed;
+    if (Math.abs(currentSpeed - 2) < 0.05) {
+      nextSpeed = previousNon2xSpeed && Math.abs(previousNon2xSpeed - 2) >= 0.05 ? previousNon2xSpeed : 1;
+    } else {
+      previousNon2xSpeed = currentSpeed > 0 ? currentSpeed : 1;
+      nextSpeed = 2;
+    }
+    writeCfg("videoSpeed", nextSpeed);
+    if (video) {
+      try {
+        video.playbackRate = nextSpeed;
+      } catch (e) {}
+    }
+    toast("Playback Speed", nextSpeed + "x");
+    return true;
+  }
+
+  if (actionId === "openVideoDetails") {
+    var playerForDetails = getPlayer();
+    var details = resolveVideoDetails(playerForDetails, d.window);
+    if (!details) {
+      toast(
+        "Video Details",
+        tr(translate, "shortcuts.videoDetailsUnavailable", "No active video for details"),
+      );
+      return false;
+    }
+    openDetails(details);
+    toast("Video Details", details.title || details.videoId);
+    return true;
+  }
+
+  if (actionId === "toggleForceEnglishSubtitles") {
+    var nextForceEn = !readCfg("autoSubtitleForceEnglishAuto");
+    writeCfg("autoSubtitleForceEnglishAuto", nextForceEn);
+    toast(
+      "English Subtitles",
+      nextForceEn
+        ? tr(translate, "shortcuts.forceEnglishOn", "Force English subtitles enabled")
+        : tr(translate, "shortcuts.forceEnglishOff", "Force English subtitles disabled"),
+    );
+    return true;
+  }
+
+  if (actionId === "toggleSubtitles") {
+    var playerForSub = getPlayer();
+    var subResult = togglePlayerSubtitles(playerForSub, readCfg);
+    if (!subResult.ok) {
+      toast(
+        "Subtitles",
+        tr(translate, "shortcuts.subtitlesUnavailable", "No subtitles available"),
+      );
+      return false;
+    }
+    toast(
+      "Subtitles",
+      subResult.state === "on"
+        ? tr(translate, "shortcuts.subtitlesOn", "Subtitles on") +
+            (subResult.label ? " (" + subResult.label + ")" : "")
+        : tr(translate, "shortcuts.subtitlesOff", "Subtitles off"),
+    );
+    return true;
+  }
+
+  if (actionId === "queueNext") {
+    var advanced = false;
+    try {
+      advanced = !!nextQueue();
+    } catch (e) {}
+    if (!advanced) {
+      var playerForNext = getPlayer();
+      if (playerForNext && typeof playerForNext.nextVideo === "function") {
+        try {
+          playerForNext.nextVideo();
+          advanced = true;
+        } catch (e) {}
+      }
+    }
+    toast(
+      "Queue",
+      advanced
+        ? tr(translate, "shortcuts.queueNext", "Playing next video")
+        : tr(translate, "shortcuts.queueEmpty", "No queued video available"),
+    );
+    return advanced;
+  }
+
+  if (actionId === "queuePrev") {
+    var rewound = false;
+    try {
+      rewound = !!prevQueue();
+    } catch (e) {}
+    if (!rewound) {
+      var playerForPrev = getPlayer();
+      if (playerForPrev && typeof playerForPrev.previousVideo === "function") {
+        try {
+          playerForPrev.previousVideo();
+          rewound = true;
+        } catch (e) {}
+      }
+    }
+    toast(
+      "Queue",
+      rewound
+        ? tr(translate, "shortcuts.queuePrev", "Playing previous video")
+        : tr(translate, "shortcuts.queueEmpty", "No queued video available"),
+    );
+    return rewound;
+  }
+
+  if (actionId === "toggleAudioMode") {
+    if (readCfg("enableAudioOnlyMode") === false) {
+      toast(
+        "OLED Audio-Only Mode",
+        tr(translate, "shortcuts.audioModeDisabled", "OLED Audio-Only Mode is disabled"),
+      );
+      return false;
+    }
+    toggleAudio();
+    return true;
+  }
+
+  if (actionId === "jumpToHighlight") {
+    return !!doJumpHighlight();
+  }
+
+  if (actionId === "undoSponsorSkip") {
+    var undone = !!doUndoSkip();
+    if (!undone) {
+      toast(
+        "SponsorBlock",
+        tr(translate, "shortcuts.noSkipToUndo", "No recent skip to undo"),
+      );
+    }
+    return undone;
+  }
+
+  if (actionId === "jumpToLiveEdge") {
+    return !!doJumpLiveEdge();
+  }
+
+  return false;
+}

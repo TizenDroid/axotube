@@ -7,10 +7,10 @@ const { validateConfigValue } = require("../shared/configPolicy.js");
 test("browser and Node adapters use the same validation policy", () => {
   const root = path.resolve(__dirname, "..");
   const browser = fs.readFileSync(path.join(root, "mods/config.js"), "utf8");
-  const server = fs.readFileSync(path.join(root, "service/service.js"), "utf8");
+  const server = fs.readFileSync(path.join(root, "service/routes/config.js"), "utf8");
   assert.match(browser, /import configPolicy from "\.\.\/shared\/configPolicy\.js"/);
   assert.match(browser, /export const validateConfigValue = configPolicy\.validateConfigValue/);
-  assert.match(server, /require\("\.\.\/shared\/configPolicy\.js"\)/);
+  assert.match(server, /require\("\.\.(?:\/\.\.)?\/shared\/configPolicy\.js"\)/);
 });
 
 test("numeric limits reject invalid values without changing feature defaults", () => {

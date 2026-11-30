@@ -1,12 +1,14 @@
-import { debugLogsOn } from "../shared/debugLog.js";
-import { isWebOS, getWebOSVersion } from "../shared/webos.js";
+import { debugLogsOn } from "../../shared/debugLog.js";
+import { isWebOS, getWebOSVersion } from "../../shared/webos.js";
 
 // Blocks YouTube's /wake_cast_core request on LG webOS 25+ TVs.
 // Ported from youtube-webos (webosbrew/youtube-webos#343).
 // Wraps window.fetch directly with a single string check so it remains
 // lightweight and ES5/Chrome 38-47 safe.
+// Initialized explicitly by mods/platforms/webos/index.js.
 
 const CAST_PATH = "/wake_cast_core";
+let initialized = false;
 
 /**
  * Whether `url` ends its path with `/wake_cast_core` (followed by end of string, `?`, or `#`).
@@ -63,9 +65,17 @@ export function initBlockWebOSCast(win) {
   return true;
 }
 
-if (isWebOS() && getWebOSVersion() >= 25 && !isWebOSSimulator()) {
+/**
+ * Idempotent entrypoint invoked by the LG webOS platform module.
+ */
+export function initWebOSCastBlock(win) {
+  if (initialized && win === undefined) return false;
+  if (!isWebOS(win) || getWebOSVersion() < 25 || isWebOSSimulator(win)) {
+    return false;
+  }
+  if (win === undefined) initialized = true;
   if (debugLogsOn()) {
     console.log("[AxoTube:webosCastBlock] enabling webOS 25+ cast wake-up block");
   }
-  initBlockWebOSCast();
+  return initBlockWebOSCast(win);
 }

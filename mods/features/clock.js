@@ -7,6 +7,7 @@ import { formatClock } from "../shared/clockFormat.js";
 
 const CLOCK_ID = "axo-clock";
 const STYLE_ID = "axo-clock-style";
+const MEDIA_EVENTS = ["play", "playing", "pause", "ended", "emptied"];
 const POSITION_CLASS = {
   topLeft: "axo-clock-top-left",
   topRight: "axo-clock-top-right",
@@ -34,7 +35,9 @@ const CSS = `
 
 let node = null;
 let timer = null;
+let startTimerId = null;
 let timerSeconds = false;
+let initialized = false;
 
 function ensureStyle() {
   if (document.getElementById(STYLE_ID)) return;
@@ -42,6 +45,11 @@ function ensureStyle() {
   style.id = STYLE_ID;
   style.textContent = CSS;
   (document.head || document.documentElement).appendChild(style);
+}
+
+function removeStyle() {
+  const style = document.getElementById(STYLE_ID);
+  if (style && style.parentNode) style.parentNode.removeChild(style);
 }
 
 // Only the watch page counts as playback. A video preview on a browse page plays in a
@@ -68,6 +76,8 @@ function shouldShow() {
 function stopTimer() {
   if (timer !== null) clearTimeout(timer);
   timer = null;
+  if (startTimerId !== null) clearTimeout(startTimerId);
+  startTimerId = null;
 }
 
 function msToNextMinute() {
@@ -123,27 +133,62 @@ export function syncClock() {
   if (timer === null) startTimer(seconds);
 }
 
-// Playback state changes come as media events, which do not bubble, so listen
-// in the capture phase on the document.
-["play", "playing", "pause", "ended", "emptied"].forEach((type) => {
-  document.addEventListener(type, syncClock, true);
-});
+function onHashChange() {
+  syncClock();
+}
 
-// Leaving or entering the watch page changes the answer without a media event.
-window.addEventListener("hashchange", () => syncClock());
-
-configChangeEmitter.addEventListener("configChange", (event) => {
+function onConfigChange(event) {
   const key = event.detail && event.detail.key;
   if (key === "clockMode" || key === "clockFormat" || key === "clockPosition" || key === "clockShowSeconds") {
     syncClock();
   }
-});
+}
 
 function start() {
+  startTimerId = null;
+  if (!initialized) return;
   if (!document.body) {
-    setTimeout(start, 250);
+    startTimerId = setTimeout(start, 250);
     return;
   }
   syncClock();
 }
-start();
+
+export function initClock() {
+  if (initialized) {
+    syncClock();
+    return;
+  }
+  initialized = true;
+  // Playback state changes come as media events, which do not bubble, so listen
+  // in the capture phase on the document.
+  MEDIA_EVENTS.forEach((type) => {
+    document.addEventListener(type, syncClock, true);
+  });
+  // Leaving or entering the watch page changes the answer without a media event.
+  window.addEventListener("hashchange", onHashChange);
+  configChangeEmitter.addEventListener("configChange", onConfigChange);
+  start();
+}
+
+export function destroyClock() {
+  if (!initialized) {
+    removeNode();
+    removeStyle();
+    return;
+  }
+  initialized = false;
+  MEDIA_EVENTS.forEach((type) => {
+    document.removeEventListener(type, syncClock, true);
+  });
+  window.removeEventListener("hashchange", onHashChange);
+  configChangeEmitter.removeEventListener("configChange", onConfigChange);
+  removeNode();
+  removeStyle();
+}
+
+export const destroy = destroyClock;
+
+if (typeof window === "undefined" || !window.__AXOTUBE_REGISTRY_MANAGED__) {
+  initClock();
+}

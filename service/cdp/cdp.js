@@ -1,14 +1,21 @@
 "use strict";
 
-// Chromium DevTools Protocol client for one page target. It uses the same HTTP
-// discovery (/json/list) and WebSocket endpoint that chrome-remote-interface uses,
-// without the dependency. ES5, Node 4 compatible.
+// Chromium DevTools Protocol client for one page target.
+// Supports /json/list with /json fallback (older Tizen Chromium 47-56),
+// smart YouTube target filtering, /json/version Chromium major detection,
+// dual-stage zero-race script injection (addScriptToEvaluateOnNewDocument ->
+// addScriptToEvaluateOnLoad fallback + immediate Runtime.evaluate with
+// idempotency guard + frameNavigated/executionContextCreated re-injection),
+// and keep-alive WebSocket pings without timer leaks.
+//
+// Strictly Node 4 ES5.
 
 var http = require("http");
 var websocket = require("./websocket.js");
 
 var CALL_TIMEOUT_MS = 10000;
 var DISCOVERY_TIMEOUT_MS = 3000;
+var DEFAULT_KEEPALIVE_MS = 25000;
 
 function once(fn) {
   var called = false;
@@ -26,7 +33,11 @@ function getJson(host, port, path, callback) {
     res.setEncoding("utf8");
     res.on("data", function (chunk) { body += chunk; });
     res.on("end", function () {
-      if (res.statusCode !== 200) return done(new Error("HTTP " + res.statusCode + " for " + path));
+      if (res.statusCode !== 200) {
+        var httpErr = new Error("HTTP " + res.statusCode + " for " + path);
+        httpErr.statusCode = res.statusCode;
+        return done(httpErr);
+      }
       try {
         done(null, JSON.parse(body));
       } catch (err) {
@@ -41,13 +52,93 @@ function getJson(host, port, path, callback) {
   req.on("error", function (err) { done(err); });
 }
 
-// The first page target that has a debugger socket. The TV's WGT has one page.
-function pickPage(list) {
-  if (!list || !list.length) return null;
-  for (var i = 0; i < list.length; i += 1) {
-    if (list[i].type === "page" && list[i].webSocketDebuggerUrl) return list[i];
+// Queries /json/list first, falling back to /json for older Tizen Chromium builds
+// (Chromium 47-56) that expose /json instead of /json/list.
+function discoverTargets(host, port, callback) {
+  getJson(host, port, "/json/list", function (err, list) {
+    if (!err && Array.isArray(list)) {
+      return callback(null, list, "/json/list");
+    }
+    getJson(host, port, "/json", function (err2, list2) {
+      if (!err2 && Array.isArray(list2)) {
+        return callback(null, list2, "/json");
+      }
+      callback(err || err2 || new Error("no target list returned"), null, null);
+    });
+  });
+}
+
+// Parses Chromium major version from /json/version payload or a User-Agent/Browser string.
+function parseChromiumMajor(versionInfo) {
+  var text = "";
+  if (typeof versionInfo === "string") {
+    text = versionInfo;
+  } else if (versionInfo && typeof versionInfo === "object") {
+    text = String(versionInfo.Browser || "") + " " + String(versionInfo["User-Agent"] || "");
   }
-  return null;
+  var m = /(?:Chrom(?:e|ium)|HeadlessChrome)\/(\d+)/i.exec(text);
+  return m ? parseInt(m[1], 10) : 0;
+}
+
+// Best-effort /json/version probe. Never blocks attachment if unavailable.
+function getVersion(host, port, callback) {
+  getJson(host, port, "/json/version", function (err, info) {
+    if (err || !info || typeof info !== "object") {
+      return callback(err || new Error("no version info"), null);
+    }
+    callback(null, {
+      browser: info.Browser || null,
+      userAgent: info["User-Agent"] || null,
+      protocolVersion: info["Protocol-Version"] || null,
+      chromiumMajor: parseChromiumMajor(info),
+      raw: info,
+    });
+  });
+}
+
+function isYouTubeUrl(url) {
+  var u = String(url || "").toLowerCase();
+  return u.indexOf("youtube.com/tv") !== -1 || u.indexOf("youtube.com") !== -1;
+}
+
+function isBlankOrInternalUrl(url) {
+  var u = String(url || "").toLowerCase();
+  if (!u || u === "about:blank") return true;
+  if (u.indexOf("devtools://") === 0 || u.indexOf("chrome-extension://") === 0 || u.indexOf("chrome://") === 0) {
+    return true;
+  }
+  return false;
+}
+
+// Picks the best inspectable page target from /json/list or /json.
+// Filters out background_page, worker, service_worker, iframe, and other non-page targets.
+// Priority:
+//   1. page target whose url is youtube.com/tv (or youtube.com)
+//   2. page target whose url is not about:blank / devtools:// / chrome-extension://
+//   3. first page target with webSocketDebuggerUrl (unless options.requireYouTube / options.ignoreBlank)
+function pickPage(list, options) {
+  if (!list || !list.length) return null;
+  var opts = options || {};
+  var pages = [];
+  for (var i = 0; i < list.length; i += 1) {
+    var entry = list[i];
+    if (entry && entry.type === "page" && entry.webSocketDebuggerUrl) {
+      pages.push(entry);
+    }
+  }
+  if (!pages.length) return null;
+
+  for (var j = 0; j < pages.length; j += 1) {
+    if (isYouTubeUrl(pages[j].url)) return pages[j];
+  }
+  if (opts.requireYouTube) return null;
+
+  for (var k = 0; k < pages.length; k += 1) {
+    if (!isBlankOrInternalUrl(pages[k].url)) return pages[k];
+  }
+  if (opts.ignoreBlank) return null;
+
+  return pages[0];
 }
 
 // The path part of a ws:// URL. The host is replaced with the one we reached.
@@ -56,16 +147,37 @@ function pathOf(wsUrl) {
   return m ? m[1] : null;
 }
 
-// options: { host, port }. callback(err, session). The session has:
-//   send(method, params, cb)  cb(err, result)
-//   onEvent(fn)               fn(method, params)
-//   setOnClose(fn)            fn(err)
+function isMethodNotFoundError(err) {
+  if (!err) return false;
+  if (err.cdpCode === -32601) return true;
+  var msg = String(err.message || "").toLowerCase();
+  return msg.indexOf("wasn't found") !== -1 ||
+    msg.indexOf("not found") !== -1 ||
+    msg.indexOf("unknown method") !== -1 ||
+    msg.indexOf("method not found") !== -1;
+}
+
+// options: { host, port, requireYouTube, ignoreBlank, keepAliveMs, fetchVersion }.
+// callback(err, session). The session has:
+//   send(method, params, cb)    cb(err, result)
+//   onEvent(fn)                 fn(method, params)
+//   addEventListener(fn)        returns unsubscribe()
+//   setOnClose(fn)              fn(err)
 //   close()
+//   target, browserVersion, discoveryPath, closed
 function attach(options, callback) {
   var done = once(callback);
-  getJson(options.host, options.port, "/json/list", function (err, list) {
+  var opts = options || {};
+  var keepAliveMs = opts.keepAliveMs === false || opts.keepAliveMs === 0
+    ? 0
+    : (typeof opts.keepAliveMs === "number" ? opts.keepAliveMs : DEFAULT_KEEPALIVE_MS);
+
+  discoverTargets(opts.host, opts.port, function (err, list, discoveryPath) {
     if (err) return done(err);
-    var target = pickPage(list);
+    var target = pickPage(list, {
+      requireYouTube: !!opts.requireYouTube,
+      ignoreBlank: !!opts.ignoreBlank,
+    });
     if (!target) return done(new Error("no page target yet"));
     var path = pathOf(target.webSocketDebuggerUrl);
     if (!path) return done(new Error("page target has no socket path"));
@@ -73,81 +185,301 @@ function attach(options, callback) {
     var pending = {};
     var nextId = 1;
     var eventHandler = null;
+    var extraListeners = [];
     var closeHandler = null;
-    var session = { target: target, closed: false };
+    var keepAliveTimer = null;
+    var session = {
+      target: target,
+      discoveryPath: discoveryPath,
+      browserVersion: null,
+      closed: false,
+    };
 
-    function failPending(err) {
+    function clearKeepAlive() {
+      if (keepAliveTimer) {
+        clearInterval(keepAliveTimer);
+        keepAliveTimer = null;
+      }
+    }
+
+    function failPending(failErr) {
       var calls = pending;
       pending = {};
-      Object.keys(calls).forEach(function (id) { calls[id](err, null); });
+      Object.keys(calls).forEach(function (id) { calls[id](failErr, null); });
     }
 
     function dispatch(text) {
       var msg;
       try {
         msg = JSON.parse(text);
-      } catch (err) {
+      } catch (parseErr) {
         return;
       }
       if (typeof msg.id === "number" && pending[msg.id]) {
         var cb = pending[msg.id];
         delete pending[msg.id];
-        if (msg.error) cb(new Error(msg.error.message || "CDP error"), null);
-        else cb(null, msg.result || {});
-      } else if (msg.method && eventHandler) {
-        eventHandler(msg.method, msg.params || {});
+        if (msg.error) {
+          var cdpErr = new Error(msg.error.message || "CDP error");
+          if (typeof msg.error.code === "number") cdpErr.cdpCode = msg.error.code;
+          cb(cdpErr, null);
+        } else {
+          cb(null, msg.result || {});
+        }
+      } else if (msg.method) {
+        var params = msg.params || {};
+        if (eventHandler) {
+          try { eventHandler(msg.method, params); } catch (e) {}
+        }
+        if (extraListeners.length) {
+          var copy = extraListeners.slice();
+          for (var i = 0; i < copy.length; i += 1) {
+            try { copy[i](msg.method, params); } catch (e) {}
+          }
+        }
       }
     }
 
-    var socket = websocket.connect({ host: options.host, port: options.port, path: path }, {
-      onOpen: function () {
-        done(null, session);
-      },
-      onMessage: dispatch,
-      onClose: function (err) {
-        session.closed = true;
-        failPending(err || new Error("CDP socket closed"));
-        if (closeHandler) closeHandler(err || null);
-      },
-      onError: function (err) {
-        session.closed = true;
-        done(err);
-      },
-    });
+    function openSocket(versionInfo) {
+      session.browserVersion = versionInfo || null;
+      var socket = websocket.connect({
+        host: opts.host,
+        port: opts.port,
+        path: path,
+        handshakeTimeoutMs: opts.handshakeTimeoutMs,
+      }, {
+        onOpen: function () {
+          if (keepAliveMs > 0 && typeof socket.ping === "function") {
+            keepAliveTimer = setInterval(function () {
+              if (session.closed) return clearKeepAlive();
+              socket.ping("axotube");
+            }, keepAliveMs);
+            if (keepAliveTimer && typeof keepAliveTimer.unref === "function") {
+              keepAliveTimer.unref();
+            }
+          }
+          done(null, session);
+        },
+        onMessage: dispatch,
+        onClose: function (closeErr) {
+          session.closed = true;
+          clearKeepAlive();
+          failPending(closeErr || new Error("CDP socket closed"));
+          if (closeHandler) closeHandler(closeErr || null);
+        },
+        onError: function (sockErr) {
+          session.closed = true;
+          clearKeepAlive();
+          done(sockErr);
+        },
+      });
 
-    session.send = function (method, params, cb) {
-      if (session.closed) return cb(new Error("CDP session is closed"), null);
-      var id = nextId;
-      nextId += 1;
-      var timer = setTimeout(function () {
-        if (!pending[id]) return;
-        delete pending[id];
-        cb(new Error(method + " timed out"), null);
-      }, CALL_TIMEOUT_MS);
-      pending[id] = function (err, result) {
-        clearTimeout(timer);
-        cb(err, result);
+      session.send = function (method, params, cb) {
+        if (session.closed) return cb(new Error("CDP session is closed"), null);
+        var id = nextId;
+        nextId += 1;
+        var timer = setTimeout(function () {
+          if (!pending[id]) return;
+          delete pending[id];
+          cb(new Error(method + " timed out"), null);
+        }, typeof opts.callTimeoutMs === "number" ? opts.callTimeoutMs : CALL_TIMEOUT_MS);
+        pending[id] = function (callErr, result) {
+          clearTimeout(timer);
+          cb(callErr, result);
+        };
+        var sent = socket.send(JSON.stringify({ id: id, method: method, params: params || {} }));
+        if (!sent) {
+          clearTimeout(timer);
+          delete pending[id];
+          cb(new Error("could not send " + method), null);
+        }
       };
-      var sent = socket.send(JSON.stringify({ id: id, method: method, params: params || {} }));
-      if (!sent) {
-        clearTimeout(timer);
-        delete pending[id];
-        cb(new Error("could not send " + method), null);
+      session.onEvent = function (fn) { eventHandler = fn; };
+      session.addEventListener = function (fn) {
+        if (typeof fn !== "function") return function () {};
+        extraListeners.push(fn);
+        return function () {
+          var idx = extraListeners.indexOf(fn);
+          if (idx !== -1) extraListeners.splice(idx, 1);
+        };
+      };
+      session.setOnClose = function (fn) { closeHandler = fn; };
+      session.close = function () {
+        session.closed = true;
+        clearKeepAlive();
+        socket.close();
+        failPending(new Error("CDP session closed"));
+      };
+    }
+
+    if (opts.fetchVersion === false) {
+      openSocket(null);
+    } else {
+      getVersion(opts.host, opts.port, function (vErr, versionInfo) {
+        openSocket(vErr ? null : versionInfo);
+      });
+    }
+  });
+}
+
+// Registers a script for future documents using Page.addScriptToEvaluateOnNewDocument,
+// automatically falling back to Page.addScriptToEvaluateOnLoad ({ scriptSource }) on
+// Chromium 47-56 (Tizen 3/4/5) where addScriptToEvaluateOnNewDocument does not exist.
+// callback(err, { method, identifier })
+function registerPersistentScript(session, source, callback) {
+  session.send("Page.addScriptToEvaluateOnNewDocument", { source: source }, function (err, result) {
+    if (!err) {
+      return callback(null, {
+        method: "Page.addScriptToEvaluateOnNewDocument",
+        identifier: (result && result.identifier) || null,
+      });
+    }
+    if (!isMethodNotFoundError(err)) {
+      return callback(err, null);
+    }
+    session.send("Page.addScriptToEvaluateOnLoad", { scriptSource: source }, function (err2, result2) {
+      if (err2) return callback(err2, null);
+      callback(null, {
+        method: "Page.addScriptToEvaluateOnLoad",
+        identifier: (result2 && result2.identifier) || null,
+      });
+    });
+  });
+}
+
+// Evaluates a probe expression and returns { injected, readyState, bootMetrics }.
+function probeInjectionState(session, callback) {
+  var expr = "(function () {" +
+    " return {" +
+    "   injected: !!(window.__AXOTUBE_INJECTED__ || window.__axotubeCdp)," +
+    "   readyState: typeof document !== 'undefined' ? String(document.readyState || '') : ''," +
+    "   bootMetrics: typeof window.__AXOTUBE_BOOT_METRICS__ !== 'undefined' ? window.__AXOTUBE_BOOT_METRICS__ : null" +
+    " };" +
+    "})()";
+  session.send("Runtime.evaluate", { expression: expr, returnByValue: true }, function (err, res) {
+    if (err) return callback(err, null);
+    var val = res && res.result && res.result.value && typeof res.result.value === "object"
+      ? res.result.value
+      : { injected: false, readyState: "", bootMetrics: null };
+    callback(null, val);
+  });
+}
+
+// Dual-stage guaranteed injection (zero-race) for an already-attached page session:
+//   1. Enable Page, Runtime, Network domains + Page.setBypassCSP (best-effort on optional domains).
+//   2. Register persistent script (addScriptToEvaluateOnNewDocument -> addScriptToEvaluateOnLoad fallback).
+//   3. Inspect document.readyState & window.__AXOTUBE_INJECTED__; if already loaded and not injected,
+//      immediately inject via Runtime.evaluate and verify injection via probe.
+//   4. Watch Page.frameNavigated, Runtime.executionContextCreated, and Target.attachedToTarget
+//      to re-inject on SPA reloads / context swaps without ever double-injecting.
+function injectIntoSession(session, source, options, callback) {
+  var opts = options || {};
+  var done = once(callback);
+  var state = {
+    method: null,
+    scriptId: null,
+    immediateInjected: false,
+    verified: false,
+    readyState: null,
+    bootMetrics: null,
+    reinjectionCount: 0,
+    injectingNow: false,
+  };
+
+  function ensureInjected(isReinject, cb) {
+    if (session.closed || state.injectingNow) return cb && cb(null, false);
+    state.injectingNow = true;
+    probeInjectionState(session, function (probeErr, info) {
+      if (probeErr) {
+        state.injectingNow = false;
+        return cb && cb(probeErr, false);
       }
-    };
-    session.onEvent = function (fn) { eventHandler = fn; };
-    session.setOnClose = function (fn) { closeHandler = fn; };
-    session.close = function () {
-      session.closed = true;
-      socket.close();
-      failPending(new Error("CDP session closed"));
-    };
+      state.readyState = info.readyState;
+      if (info.injected) {
+        state.verified = true;
+        state.bootMetrics = info.bootMetrics;
+        state.injectingNow = false;
+        return cb && cb(null, false);
+      }
+      session.send("Runtime.evaluate", { expression: source, returnByValue: false }, function (evalErr) {
+        if (evalErr) {
+          state.injectingNow = false;
+          return cb && cb(evalErr, false);
+        }
+        if (isReinject) {
+          state.reinjectionCount += 1;
+        } else {
+          state.immediateInjected = true;
+        }
+        probeInjectionState(session, function (verifyErr, verifyInfo) {
+          state.injectingNow = false;
+          if (!verifyErr && verifyInfo) {
+            state.verified = !!verifyInfo.injected;
+            state.bootMetrics = verifyInfo.bootMetrics;
+          }
+          if (cb) cb(null, true);
+        });
+      });
+    });
+  }
+
+  function attachWatchers() {
+    var listen = typeof session.addEventListener === "function"
+      ? session.addEventListener
+      : (typeof session.onEvent === "function" ? session.onEvent : null);
+    if (!listen) return;
+    listen(function (method, params) {
+      if (session.closed) return;
+      if (method === "Page.frameNavigated") {
+        // Only main frame navigations (subframes have parentId).
+        if (params && params.frame && params.frame.parentId) return;
+        ensureInjected(true);
+      } else if (method === "Runtime.executionContextCreated") {
+        var ctx = params && params.context;
+        var aux = ctx && ctx.auxData;
+        if (aux && aux.isDefault === false) return;
+        ensureInjected(true);
+      } else if (method === "Target.attachedToTarget") {
+        ensureInjected(true);
+      }
+    });
+  }
+
+  session.send("Page.enable", {}, function (pageErr) {
+    if (pageErr) return done(pageErr, null);
+    // Enable Runtime, Network, and CSP bypass (best-effort if a domain is missing on older TVs).
+    session.send("Runtime.enable", {}, function () {
+      session.send("Network.enable", {}, function () {
+        session.send("Page.setBypassCSP", { enabled: true }, function (cspErr) {
+          if (cspErr && opts.strictBypassCSP) return done(cspErr, null);
+          registerPersistentScript(session, source, function (regErr, reg) {
+            if (regErr) return done(regErr, null);
+            state.method = reg.method;
+            state.scriptId = reg.identifier;
+            attachWatchers();
+            if (opts.skipImmediateEvaluate) {
+              return done(null, state);
+            }
+            ensureInjected(false, function (immErr) {
+              if (immErr && !state.method) return done(immErr, null);
+              done(null, state);
+            });
+          });
+        });
+      });
+    });
   });
 }
 
 module.exports = {
   attach: attach,
   getJson: getJson,
+  discoverTargets: discoverTargets,
+  getVersion: getVersion,
+  parseChromiumMajor: parseChromiumMajor,
   pickPage: pickPage,
   pathOf: pathOf,
+  isMethodNotFoundError: isMethodNotFoundError,
+  registerPersistentScript: registerPersistentScript,
+  probeInjectionState: probeInjectionState,
+  injectIntoSession: injectIntoSession,
 };

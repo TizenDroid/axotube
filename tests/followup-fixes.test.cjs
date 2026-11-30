@@ -21,8 +21,8 @@ test("ConfigStore does not use java.nio.file (minSdk 23 has no Files)", () => {
 });
 
 test("the Node proxy echoes requested CORS headers, and only plain header names", () => {
-  const src = read("service/proxy.js");
-  assert.match(src, /req\.get\('Access-Control-Request-Headers'\)/);
+  const src = read("service/proxy/authHeaders.js");
+  assert.match(src, /req\.get\(['"]Access-Control-Request-Headers['"]\)/);
   assert.match(src, /\/\^\[A-Za-z0-9,\\- \]\{1,512\}\$\//, "validates before echoing");
 });
 

@@ -216,9 +216,9 @@ test("proxy.js resolves DATA_DIR, BUNDLED_DIR, BUNDLE_CACHE_DIR, SERVICE_VERSION
 });
 
 test("proxy.js /axotube/update, /axotube/update/check, and /axotube/update/apply integrate axotubeServiceUpdater", async () => {
-  const src = fs.readFileSync(path.join(ROOT, "service", "proxy.js"), "utf8");
-  const start = src.indexOf("function getServiceUpdateStatus()");
-  const end = src.indexOf("// The diagnostics page the red key opens", start);
+  const src = fs.readFileSync(path.join(ROOT, "service", "routes", "updates.js"), "utf8");
+  const start = src.indexOf("function getServiceUpdateStatus");
+  const end = src.indexOf("module.exports =", start);
   assert.ok(start >= 0 && end > start, "update route block found");
 
   const routes = {};
@@ -284,7 +284,7 @@ test("proxy.js /axotube/update, /axotube/update/check, and /axotube/update/apply
     "bundleUpdater",
     "bundlesChanged",
     "diagnostics",
-    src.slice(start, end),
+    src.slice(start, end) + "\nmountUpdateRoutes(app, { bundleUpdater: bundleUpdater, bundlesChanged: bundlesChanged, diagnostics: diagnostics });",
   );
   mount(fakeGlobal, fakeApp, fakeBundleUpdater, function () {}, fakeDiagnostics);
 
@@ -337,8 +337,8 @@ test("service.js STORE_DIR prefers writable global.axotubeDataDir over __dirname
   fs.mkdirSync(cacheDir);
 
   const src = fs.readFileSync(path.join(ROOT, "service", "service.js"), "utf8");
-  const start = src.indexOf("var STORE_DIR =");
-  const end = src.indexOf("}();", start) + 4;
+  const start = src.indexOf("function resolveStoreDir()");
+  const end = src.indexOf("var STORE_DIR = resolveStoreDir();", start) + "var STORE_DIR = resolveStoreDir();".length;
   assert.ok(start >= 0 && end > start, "STORE_DIR block found");
 
   const evalStoreDir = new Function(
@@ -543,9 +543,9 @@ test("mods/features/updater.js handles status.service in checkForUpdates and app
 });
 
 test("proxy.js update routes handle a rejecting serviceUpdater.check cleanly without breaking bundle updates", async () => {
-  const src = fs.readFileSync(path.join(ROOT, "service", "proxy.js"), "utf8");
-  const start = src.indexOf("function getServiceUpdateStatus()");
-  const end = src.indexOf("// The diagnostics page the red key opens", start);
+  const src = fs.readFileSync(path.join(ROOT, "service", "routes", "updates.js"), "utf8");
+  const start = src.indexOf("function getServiceUpdateStatus");
+  const end = src.indexOf("module.exports =", start);
 
   const routes = {};
   const fakeApp = {
@@ -566,7 +566,7 @@ test("proxy.js update routes handle a rejecting serviceUpdater.check cleanly wit
   };
   const fakeDiagnostics = { setBundle: function () {}, setServiceUpdate: function () {}, record: function () {} };
 
-  const mount = new Function("global", "app", "bundleUpdater", "bundlesChanged", "diagnostics", src.slice(start, end));
+  const mount = new Function("global", "app", "bundleUpdater", "bundlesChanged", "diagnostics", src.slice(start, end) + "\nmountUpdateRoutes(app, { bundleUpdater: bundleUpdater, bundlesChanged: bundlesChanged, diagnostics: diagnostics });");
   mount(fakeGlobal, fakeApp, fakeBundleUpdater, function () {}, fakeDiagnostics);
 
   function invoke(key) {

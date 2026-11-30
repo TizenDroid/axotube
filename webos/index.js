@@ -168,6 +168,20 @@
     return base + (queryString ? "?" + queryString : "") + hash;
   }
 
+  function selectUserScriptBundle(userAgent) {
+    var ua = String(userAgent || "");
+    var match = /(?:Chrom(?:e|ium))\/(\d+)/i.exec(ua);
+    var major = match ? parseInt(match[1], 10) : 0;
+    return major >= 88 ? "userScript.modern.js" : "userScript.legacy.js";
+  }
+
+  if (win) {
+    win.__AXOTUBE_SELECT_BUNDLE__ = selectUserScriptBundle;
+    win.__AXOTUBE_PREFERRED_BUNDLE__ = selectUserScriptBundle(
+      win.navigator && win.navigator.userAgent ? win.navigator.userAgent : ""
+    );
+  }
+
   function main() {
     var url = buildLaunchUrl(extractLaunchParams());
     if (win && win.location) {

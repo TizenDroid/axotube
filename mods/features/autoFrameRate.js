@@ -1,4 +1,4 @@
-import { nativeHost } from "../shared/nativeHost.js";
+import { nativeHost, getHostBridge } from "../shared/nativeHost.js";
 import { configRead, configChangeEmitter } from "../config.js";
 import {
   getCurrentPlayer,
@@ -7,6 +7,7 @@ import {
   watchPlayer,
   watchVideo,
   watchVideoId,
+  PlayerController,
 } from "../shared/playerLifecycle.js";
 
 let attachedPlayer = null;
@@ -17,21 +18,57 @@ let pendingResume = null;
 // The video and rate already handled. Setting the display rate can restart playback, which
 // fires another playback start; without this, each restart paused and set the rate again.
 let handledFrameRate = null;
+let initialized = false;
+let unsubscribers = [];
+let onHashChange = null;
+let onConfigChange = null;
 
 function isWatchRoute() {
   return window.location.href.indexOf("watch") !== -1;
 }
 
 function getFrameRateApi() {
-  return nativeHost() && nativeHost().SetFrameRate;
+  const host = nativeHost();
+  if (host && typeof host.SetFrameRate === "function") {
+    return function (rate) {
+      host.SetFrameRate(rate);
+    };
+  }
+  if (typeof getHostBridge === "function") {
+    try {
+      const bridge = getHostBridge();
+      const caps = bridge && typeof bridge.getCapabilities === "function" ? bridge.getCapabilities() : null;
+      const hasAndroidBridge = typeof window !== "undefined" && window && !!window.AndroidBridge;
+      if (
+        bridge &&
+        typeof bridge.setPreferredRefreshRate === "function" &&
+        ((caps && caps.supportsFrameRateSwitch) || hasAndroidBridge)
+      ) {
+        return function (rate) {
+          bridge.setPreferredRefreshRate(rate);
+        };
+      }
+    } catch (e) {}
+  }
+  return null;
 }
 
 function resetFrameRate() {
   if (!frameRateForced) return;
-  const SetFrameRate = getFrameRateApi();
-  if (!SetFrameRate) return;
+  const SetFrameRate = nativeHost() && nativeHost().SetFrameRate;
+  if (SetFrameRate) {
+    try {
+      SetFrameRate.call(nativeHost(), 0);
+      frameRateForced = false;
+    } catch (e) {
+      console.warn("[AxoTube:autoFrameRate] Failed to reset auto frame rate:", e);
+    }
+    return;
+  }
+  const setFrameRate = getFrameRateApi();
+  if (!setFrameRate) return;
   try {
-    SetFrameRate.call(nativeHost(), 0);
+    setFrameRate(0);
     frameRateForced = false;
   } catch (e) {
     console.warn("[AxoTube:autoFrameRate] Failed to reset auto frame rate:", e);
@@ -42,7 +79,15 @@ function cancelPendingResume() {
   if (resumeTimer !== null) clearTimeout(resumeTimer);
   resumeTimer = null;
   if (pendingResume) {
-    pendingResume.video.removeEventListener("play", cancelPendingResume);
+    if (pendingResume.unsubPlay) {
+      try {
+        pendingResume.unsubPlay();
+      } catch (e) {}
+    } else if (pendingResume.video && typeof pendingResume.video.removeEventListener === "function") {
+      try {
+        pendingResume.video.removeEventListener("play", cancelPendingResume);
+      } catch (e) {}
+    }
     pendingResume = null;
   }
 }
@@ -91,7 +136,7 @@ function handlePlaybackStart() {
     const temporarilyPause = pauseFor > 0 && video && !video.paused && !pendingResume;
     if (temporarilyPause) video.pause();
     try {
-      setFrameRate.call(nativeHost(), rate);
+      setFrameRate(rate);
       frameRateForced = true;
     } finally {
       if (temporarilyPause && video.paused) {
@@ -109,8 +154,13 @@ function schedulePausedResume(video, player, delay) {
   const hash = window.location.hash;
   const videoId = getPlayerVideoId(player);
   const source = video.currentSrc || video.src;
-  pendingResume = { video, player, hash, videoId, source };
-  video.addEventListener("play", cancelPendingResume);
+  let unsubPlay = null;
+  if (typeof PlayerController !== "undefined" && PlayerController && typeof PlayerController.on === "function") {
+    unsubPlay = PlayerController.on("play", cancelPendingResume);
+  } else if (video && typeof video.addEventListener === "function") {
+    video.addEventListener("play", cancelPendingResume);
+  }
+  pendingResume = { video, player, hash, videoId, source, unsubPlay };
   resumeTimer = setTimeout(() => {
     const pending = pendingResume;
     const shouldResume =
@@ -143,6 +193,7 @@ function attachToVideoPlayer() {
     clearTimeout(attachTimer);
     attachTimer = null;
   }
+  if (!initialized) return;
 
   if (!configRead("autoFrameRate")) {
     detachFromVideoPlayer();
@@ -167,42 +218,94 @@ function attachToVideoPlayer() {
   attachedPlayer.addEventListener("onPlaybackStartExternal", handlePlaybackStart);
 }
 
-window.addEventListener("hashchange", () => {
-  cancelPendingResume();
-  if (!isWatchRoute()) resetFrameRate();
-  // YouTube can replace the player node during route changes.
-  setTimeout(attachToVideoPlayer, 0);
-});
+export function initAutoFrameRate() {
+  if (initialized) return;
+  initialized = true;
 
-// No mutation observer is needed: the shared watcher discovers replaced
-// player/media nodes, while the existing 500ms retry handles initial readiness.
-watchPlayer((player) => {
-  if (player !== attachedPlayer) attachToVideoPlayer();
-});
-watchVideo((video, oldVideo) => {
-  if (oldVideo && video !== oldVideo) cancelPendingResume();
-});
-watchVideoId((id, oldId) => {
-  if (oldId && id !== oldId) cancelPendingResume();
-});
-
-// A remote button or interaction during AFR's brief pause is a new user
-// intent. Err on the side of leaving playback paused.
-document.addEventListener("keydown", cancelPendingResume, true);
-document.addEventListener("mousedown", cancelPendingResume, true);
-document.addEventListener("touchstart", cancelPendingResume, true);
-
-configChangeEmitter.addEventListener("configChange", (event) => {
-  if (event.detail?.key === "autoFrameRate") {
-    if (event.detail.value) {
-      attachToVideoPlayer();
-    } else {
-      detachFromVideoPlayer();
-      resetFrameRate();
-    }
-  } else if (event.detail?.key === "autoFrameRatePauseVideoFor") {
+  onHashChange = () => {
     cancelPendingResume();
-  }
-});
+    if (!isWatchRoute()) resetFrameRate();
+    // YouTube can replace the player node during route changes.
+    setTimeout(attachToVideoPlayer, 0);
+  };
+  window.addEventListener("hashchange", onHashChange);
 
-attachToVideoPlayer();
+  if (typeof watchPlayer === "function") {
+    const u = watchPlayer((player) => {
+      if (player !== attachedPlayer) attachToVideoPlayer();
+    });
+    if (typeof u === "function") unsubscribers.push(u);
+  }
+  if (typeof watchVideo === "function") {
+    const u = watchVideo((video, oldVideo) => {
+      if (oldVideo && video !== oldVideo) cancelPendingResume();
+    });
+    if (typeof u === "function") unsubscribers.push(u);
+  }
+  if (typeof PlayerController !== "undefined" && PlayerController && typeof PlayerController.on === "function") {
+    unsubscribers.push(
+      PlayerController.on("videoChange", (evt) => {
+        if (evt && evt.previousVideoId && evt.videoId !== evt.previousVideoId) {
+          cancelPendingResume();
+        }
+      }),
+    );
+  } else if (typeof watchVideoId === "function") {
+    const u = watchVideoId((id, oldId) => {
+      if (oldId && id !== oldId) cancelPendingResume();
+    });
+    if (typeof u === "function") unsubscribers.push(u);
+  }
+
+  // A remote button or interaction during AFR's brief pause is a new user
+  // intent. Err on the side of leaving playback paused.
+  document.addEventListener("keydown", cancelPendingResume, true);
+  document.addEventListener("mousedown", cancelPendingResume, true);
+  document.addEventListener("touchstart", cancelPendingResume, true);
+
+  onConfigChange = (event) => {
+    if (event.detail && event.detail.key === "autoFrameRate") {
+      if (event.detail.value) {
+        attachToVideoPlayer();
+      } else {
+        detachFromVideoPlayer();
+        resetFrameRate();
+      }
+    } else if (event.detail && event.detail.key === "autoFrameRatePauseVideoFor") {
+      cancelPendingResume();
+    }
+  };
+  configChangeEmitter.addEventListener("configChange", onConfigChange);
+
+  attachToVideoPlayer();
+}
+
+export function destroyAutoFrameRate() {
+  if (!initialized) return;
+  initialized = false;
+  detachFromVideoPlayer();
+  resetFrameRate();
+  for (let i = 0; i < unsubscribers.length; i++) {
+    try {
+      unsubscribers[i]();
+    } catch (e) {}
+  }
+  unsubscribers = [];
+  if (onHashChange) {
+    window.removeEventListener("hashchange", onHashChange);
+    onHashChange = null;
+  }
+  document.removeEventListener("keydown", cancelPendingResume, true);
+  document.removeEventListener("mousedown", cancelPendingResume, true);
+  document.removeEventListener("touchstart", cancelPendingResume, true);
+  if (onConfigChange) {
+    configChangeEmitter.removeEventListener("configChange", onConfigChange);
+    onConfigChange = null;
+  }
+}
+
+export const destroy = destroyAutoFrameRate;
+
+if (typeof window === "undefined" || !window.__AXOTUBE_REGISTRY_MANAGED__) {
+  initAutoFrameRate();
+}

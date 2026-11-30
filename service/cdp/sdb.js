@@ -1,10 +1,13 @@
 "use strict";
 
-// SDB client for the one command the CDP launcher needs: "shell:0 debug <appId>",
-// which starts the app under the TV's debugger and reports the Chromium debug
-// port. Same command and reply handling as the TizenTube standalone (3f28fc3).
-// The shell is on 127.0.0.1:26101, and it only answers while developer mode is on
-// with the developer IP set to 127.0.0.1.
+// SDB client for Samsung Tizen TVs (Tizen 3-9) supporting BOTH:
+//   1. Binary sdbd wire protocol (port 26101 on retail TVs): 24-byte ADB-derived
+//      framing (A_CNXN, A_AUTH, A_OPEN, A_OKAY, A_WRTE, A_CLSE) with negotiated
+//      maxdata chunking, A_OKAY flow-control pacing, and RSA A_AUTH detection.
+//   2. Legacy ASCII hex4 host-daemon protocol (OKAY / FAIL framing) for host
+//      relays and existing test mocks.
+//
+// Strictly Node 4 ES5 (var, function expressions, Node 4.4-safe Buffer helpers).
 
 var net = require("net");
 var fetch = require("node-fetch");
@@ -12,11 +15,63 @@ var fetch = require("node-fetch");
 var SDB_HOST = "127.0.0.1";
 var SDB_PORT = 26101;
 // Test-only seam: the real values above are used unless a test overrides them.
-var endpoints = { sdbPort: SDB_PORT, apiPort: 8001 };
+var endpoints = { sdbPort: SDB_PORT, apiPort: 8001, sdbHost: SDB_HOST };
+
 var REPLY_TIMEOUT_MS = 20000;
 var STREAM_CLOSE_DELAY_MS = 1000;
 var PORT_MIN = 1024;
 var PORT_MAX = 65535;
+var DEFAULT_MAXDATA = 262144; // 256 KiB proposed; remote often clamps to 4096 on Tizen 3/4/5
+var MIN_MAXDATA = 256;
+var SDB_VERSION = 0x01000000;
+var HEADER_SIZE = 24;
+
+// Binary SDB command constants (little-endian ASCII)
+var A_CNXN = 0x4e584e43; // "CNXN"
+var A_AUTH = 0x48545541; // "AUTH"
+var A_OPEN = 0x4e45504f; // "OPEN"
+var A_OKAY = 0x59414b4f; // "OKAY"
+var A_CLSE = 0x45534c43; // "CLSE"
+var A_WRTE = 0x45545257; // "WRTE"
+
+var SDB_COMMANDS = {
+  A_CNXN: A_CNXN,
+  A_AUTH: A_AUTH,
+  A_OPEN: A_OPEN,
+  A_OKAY: A_OKAY,
+  A_CLSE: A_CLSE,
+  A_WRTE: A_WRTE,
+};
+
+// Node 4.4-safe Buffer helpers (Buffer.from("x") throws on Node 4.4.4).
+var HAS_BUFFER_FROM = (function () {
+  try {
+    return typeof Buffer.from === "function" && Buffer.from("a", "utf8").length === 1;
+  } catch (e) {
+    return false;
+  }
+})();
+
+var HAS_BUFFER_ALLOC = (function () {
+  try {
+    return typeof Buffer.alloc === "function" && Buffer.alloc(1).length === 1;
+  } catch (e) {
+    return false;
+  }
+})();
+
+function allocZero(size) {
+  if (HAS_BUFFER_ALLOC) return Buffer.alloc(size);
+  var buf = new Buffer(size);
+  buf.fill(0);
+  return buf;
+}
+
+function fromUtf8(text) {
+  var str = String(text);
+  if (HAS_BUFFER_FROM) return Buffer.from(str, "utf8");
+  return new Buffer(str, "utf8");
+}
 
 function hex4(n) {
   var s = n.toString(16);
@@ -24,15 +79,119 @@ function hex4(n) {
   return s;
 }
 
-// The reply names the debug port after the word "debug", as "...: 26101".
-// Only text after "debug" is read, so an earlier colon cannot be mistaken for it.
-function parseDebugPort(text) {
-  var at = text.indexOf("debug");
-  if (at === -1) return null;
-  var m = /[:\s]\s*(\d{4,5})\b/.exec(text.slice(at + "debug".length));
-  if (!m) return null;
-  var port = Number(m[1]);
+// Unsigned 32-bit byte sum checksum used by SDB/ADB packet headers.
+function payloadChecksum(buf) {
+  var sum = 0;
+  for (var i = 0; i < buf.length; i += 1) {
+    sum = (sum + buf[i]) >>> 0;
+  }
+  return sum;
+}
+
+function encodePacket(command, arg0, arg1, data) {
+  var payload;
+  if (!data) {
+    payload = allocZero(0);
+  } else if (Buffer.isBuffer(data)) {
+    payload = data;
+  } else {
+    payload = fromUtf8(data);
+  }
+  var header = allocZero(HEADER_SIZE);
+  header.writeUInt32LE(command >>> 0, 0);
+  header.writeUInt32LE((arg0 || 0) >>> 0, 4);
+  header.writeUInt32LE((arg1 || 0) >>> 0, 8);
+  header.writeUInt32LE(payload.length >>> 0, 12);
+  header.writeUInt32LE(payloadChecksum(payload), 16);
+  header.writeUInt32LE((command ^ 0xffffffff) >>> 0, 20);
+  return payload.length ? Buffer.concat([header, payload]) : header;
+}
+
+function isKnownBinaryCommand(cmd) {
+  return cmd === A_CNXN || cmd === A_AUTH || cmd === A_OPEN ||
+    cmd === A_OKAY || cmd === A_CLSE || cmd === A_WRTE;
+}
+
+// Parses all complete binary SDB packets from buf.
+// Returns { packets: [...], rest: Buffer, invalid: boolean }.
+function decodePackets(buf) {
+  var packets = [];
+  var pos = 0;
+  while (buf.length - pos >= HEADER_SIZE) {
+    var cmd = buf.readUInt32LE(pos);
+    var arg0 = buf.readUInt32LE(pos + 4);
+    var arg1 = buf.readUInt32LE(pos + 8);
+    var dataLen = buf.readUInt32LE(pos + 12);
+    var crc = buf.readUInt32LE(pos + 16);
+    var magic = buf.readUInt32LE(pos + 20);
+    if (((cmd ^ 0xffffffff) >>> 0) !== magic || !isKnownBinaryCommand(cmd)) {
+      return { packets: packets, rest: buf.slice(pos), invalid: true };
+    }
+    if (buf.length - pos < HEADER_SIZE + dataLen) break;
+    var data = buf.slice(pos + HEADER_SIZE, pos + HEADER_SIZE + dataLen);
+    packets.push({
+      command: cmd,
+      arg0: arg0,
+      arg1: arg1,
+      dataLength: dataLen,
+      checksum: crc,
+      data: data,
+    });
+    pos += HEADER_SIZE + dataLen;
+  }
+  return { packets: packets, rest: buf.slice(pos), invalid: false };
+}
+
+// Splits a Buffer or UTF-8 string into chunks of at most maxdata bytes.
+function chunkPayload(data, maxdata) {
+  var buf = Buffer.isBuffer(data) ? data : fromUtf8(data);
+  var limit = typeof maxdata === "number" && maxdata >= MIN_MAXDATA ? maxdata : 4096;
+  if (buf.length <= limit) return [buf];
+  var chunks = [];
+  var offset = 0;
+  while (offset < buf.length) {
+    chunks.push(buf.slice(offset, Math.min(offset + limit, buf.length)));
+    offset += limit;
+  }
+  return chunks;
+}
+
+function stripAnsi(text) {
+  return String(text || "").replace(/\x1b\[[0-9;]*[A-Za-z]/g, "");
+}
+
+function validPort(raw) {
+  var port = Number(raw);
   return port >= PORT_MIN && port <= PORT_MAX ? port : null;
+}
+
+// Extracts the Chromium remote-debugging port from all Tizen 3-9 SDB outputs:
+//   "successfully launched pid = 15900 with debug 1 port: 37846"
+//   "debug  :  26101\n"
+//   "debug : 9222"
+//   "debug mode\npid = 12915\nport: 37846"
+//   ANSI-colored / CRLF variants.
+function parseDebugPort(text) {
+  if (!text) return null;
+  var clean = stripAnsi(text).replace(/\r\n?/g, "\n");
+  // 1. Prefer explicit "port: <num>" / "port = <num>" so a PID is never mistaken for a port.
+  var portMatch = /\bport\s*[:=]\s*(\d{4,5})\b/i.exec(clean);
+  if (portMatch) {
+    var explicit = validPort(portMatch[1]);
+    if (explicit !== null) return explicit;
+  }
+  // 2. Fallback: number immediately following "debug" (with optional debug flag "1" and separator).
+  var at = clean.toLowerCase().indexOf("debug");
+  if (at === -1) return null;
+  var tail = clean.slice(at + "debug".length);
+  // Skip "pid = 12345" lines if present before matching a bare debug port.
+  var withoutPid = tail.replace(/\bpid\s*[:=]?\s*\d+\b/gi, "");
+  var m = /^\s*(?:\d\s+)?[:=\s]\s*(\d{4,5})\b/.exec(withoutPid);
+  if (!m) {
+    m = /[:\s]\s*(\d{4,5})\b/.exec(withoutPid);
+  }
+  if (!m) return null;
+  return validPort(m[1]);
 }
 
 // What SDB sent, shortened for a diagnostics line: control characters escaped,
@@ -48,34 +207,240 @@ function excerpt(text) {
 
 // An error that names the stage it failed at and what SDB sent, so the diagnostics
 // page says what happened rather than only that it did.
-function sdbError(message, stage, startedAt, reply) {
+function sdbError(message, stage, startedAt, reply, code) {
   var err = new Error(message + " (stage " + stage + ", " + (Date.now() - startedAt) + " ms; reply: " + excerpt(reply) + ")");
   err.stage = stage;
   err.reply = excerpt(reply);
+  if (code) err.code = code;
   return err;
 }
 
-// callback(err, port). Ends the SDB stream a second after the port is read, as
-// the upstream standalone does.
-function debugLaunch(appId, options, callback) {
-  var command = "shell:0 debug " + appId + (options && options.tizen3 ? " 0" : "");
-  var socket = net.connect(endpoints.sdbPort, SDB_HOST);
+function isAlreadyRunningReply(text) {
+  var lower = String(text || "").toLowerCase();
+  return lower.indexOf("already running") !== -1 || lower.indexOf("already launched") !== -1;
+}
+
+// Executes a single shell command over the binary sdbd wire protocol (A_CNXN -> A_OPEN -> A_WRTE/A_OKAY -> A_CLSE).
+// Supports optional stdinChunks (array of Buffers/strings) sent with strict maxdata chunking & A_OKAY pacing.
+// callback(err, result) where result = { output, banner, maxdata, protocol: "binary", latencyMs }.
+function runBinaryCommand(command, options, callback) {
+  var opts = options || {};
+  var host = opts.host || endpoints.sdbHost || SDB_HOST;
+  var port = opts.port || endpoints.sdbPort;
+  var timeoutMs = typeof opts.timeoutMs === "number" ? opts.timeoutMs : REPLY_TIMEOUT_MS;
+  var proposedMaxData = typeof opts.maxdata === "number" && opts.maxdata >= MIN_MAXDATA ? opts.maxdata : DEFAULT_MAXDATA;
+  var stopWhen = typeof opts.stopWhen === "function" ? opts.stopWhen : null;
+  var keepOpenMs = typeof opts.keepOpenMs === "number" ? opts.keepOpenMs : 0;
+
+  var socket = net.connect(port, host);
+  var buf = allocZero(0);
+  var output = "";
+  var banner = "";
+  var stage = "connect";
+  var finished = false;
+  var startedAt = Date.now();
+  var localId = 1;
+  var remoteId = 0;
+  var negotiatedMaxData = 4096;
+  var writeQueue = [];
+  var awaitingOkay = false;
+
+  var timer = setTimeout(function () {
+    finish(sdbError("SDB binary session timed out after " + (timeoutMs / 1000) + " s", stage, startedAt, output, "SDB_TIMEOUT"));
+  }, timeoutMs);
+
+  function finish(err, result) {
+    if (finished) return;
+    finished = true;
+    clearTimeout(timer);
+    if (err || !keepOpenMs) {
+      socket.destroy();
+    } else {
+      var closeTimer = setTimeout(function () {
+        if (!socket.destroyed) socket.destroy();
+      }, keepOpenMs);
+      if (closeTimer && typeof closeTimer.unref === "function") closeTimer.unref();
+    }
+    callback(err || null, result || null);
+  }
+
+  function safeWrite(packet) {
+    if (finished || socket.destroyed) return false;
+    try {
+      socket.write(packet);
+      return true;
+    } catch (err) {
+      finish(sdbError("SDB write failed: " + err.message, stage, startedAt, output, "SDB_WRITE_ERROR"));
+      return false;
+    }
+  }
+
+  function pumpWriteQueue() {
+    if (awaitingOkay || writeQueue.length === 0 || !remoteId) return;
+    var nextChunk = writeQueue.shift();
+    awaitingOkay = true;
+    safeWrite(encodePacket(A_WRTE, localId, remoteId, nextChunk));
+  }
+
+  function enqueueWrites(data) {
+    if (!data) return;
+    var pieces = chunkPayload(data, negotiatedMaxData);
+    for (var i = 0; i < pieces.length; i += 1) {
+      writeQueue.push(pieces[i]);
+    }
+    pumpWriteQueue();
+  }
+
+  socket.on("connect", function () {
+    stage = "cnxn";
+    safeWrite(encodePacket(A_CNXN, SDB_VERSION, proposedMaxData, "host::\0"));
+  });
+
+  socket.on("data", function (chunk) {
+    if (finished) return;
+    buf = buf.length ? Buffer.concat([buf, chunk]) : chunk;
+
+    // Detect if peer spoke ASCII host-daemon protocol instead of binary SDB.
+    if (stage === "cnxn" && buf.length >= 4) {
+      var head4 = buf.slice(0, 4).toString("ascii");
+      if (head4 === "OKAY" || head4 === "FAIL") {
+        return finish(sdbError("peer spoke ASCII SDB instead of binary", "cnxn", startedAt, head4, "SDB_ASCII_PEER"));
+      }
+    }
+
+    var parsed = decodePackets(buf);
+    buf = parsed.rest;
+
+    for (var i = 0; i < parsed.packets.length; i += 1) {
+      if (finished) return;
+      var pkt = parsed.packets[i];
+
+      if (pkt.command === A_AUTH) {
+        return finish(sdbError(
+          "SDB requires RSA authentication (Tizen 7+ secure_protocol); enable Developer Mode with matching Host PC IP or use proxy mode",
+          "auth",
+          startedAt,
+          "AUTH token (" + pkt.dataLength + " bytes)",
+          "SDB_AUTH_REQUIRED"
+        ));
+      }
+
+      if (pkt.command === A_CNXN) {
+        banner = pkt.data.toString("utf8").replace(/\0+$/, "");
+        if (pkt.arg1 >= MIN_MAXDATA) {
+          negotiatedMaxData = Math.min(proposedMaxData, pkt.arg1);
+        } else {
+          negotiatedMaxData = Math.min(proposedMaxData, 4096);
+        }
+        stage = "open";
+        safeWrite(encodePacket(A_OPEN, localId, 0, command + "\0"));
+        continue;
+      }
+
+      if (pkt.command === A_OKAY) {
+        if (stage === "open") {
+          remoteId = pkt.arg0;
+          stage = "data";
+          if (opts.stdin) enqueueWrites(opts.stdin);
+        } else if (awaitingOkay && pkt.arg1 === localId) {
+          awaitingOkay = false;
+          pumpWriteQueue();
+        }
+        continue;
+      }
+
+      if (pkt.command === A_WRTE) {
+        remoteId = pkt.arg0 || remoteId;
+        // Acknowledge every WRTE with OKAY so sdbd never stalls on flow control.
+        safeWrite(encodePacket(A_OKAY, localId, remoteId, null));
+        output += pkt.data.toString("utf8");
+        if (stopWhen && stopWhen(output)) {
+          return finish(null, {
+            output: output,
+            banner: banner,
+            maxdata: negotiatedMaxData,
+            protocol: "binary",
+            latencyMs: Date.now() - startedAt,
+          });
+        }
+        continue;
+      }
+
+      if (pkt.command === A_CLSE) {
+        if (stage === "open" && !output) {
+          return finish(sdbError("SDB closed stream before opening command", "open", startedAt, output, "SDB_REFUSED"));
+        }
+        return finish(null, {
+          output: output,
+          banner: banner,
+          maxdata: negotiatedMaxData,
+          protocol: "binary",
+          latencyMs: Date.now() - startedAt,
+        });
+      }
+    }
+
+    if (parsed.invalid) {
+      return finish(sdbError("SDB sent invalid binary frame", stage, startedAt, buf.slice(0, 32).toString("utf8"), "SDB_PROTOCOL_ERROR"));
+    }
+  });
+
+  socket.on("error", function (err) {
+    var code = err && err.code ? err.code : "error";
+    var hint = code === "ECONNREFUSED"
+      ? "nothing is listening on " + host + ":" + port + ", so the TV's shell is down or developer mode is off"
+      : String(err && err.message ? err.message : err);
+    finish(sdbError("cannot use SDB (" + code + "): " + hint, stage, startedAt, output, code));
+  });
+
+  socket.on("close", function () {
+    if (finished) return;
+    if (stage === "data" && output) {
+      return finish(null, {
+        output: output,
+        banner: banner,
+        maxdata: negotiatedMaxData,
+        protocol: "binary",
+        latencyMs: Date.now() - startedAt,
+      });
+    }
+    finish(sdbError("SDB closed without a debug port", stage, startedAt, output, "SDB_CLOSED"));
+  });
+}
+
+// Legacy ASCII hex4 host-daemon protocol (OKAY / FAIL framing).
+function runAsciiDebugLaunch(command, options, callback) {
+  var opts = options || {};
+  var host = opts.host || endpoints.sdbHost || SDB_HOST;
+  var port = opts.port || endpoints.sdbPort;
+  var timeoutMs = typeof opts.timeoutMs === "number" ? opts.timeoutMs : REPLY_TIMEOUT_MS;
+  var keepOpenMs = typeof opts.keepOpenMs === "number" ? opts.keepOpenMs : STREAM_CLOSE_DELAY_MS;
+
+  var socket = net.connect(port, host);
   var raw = "";
   var stage = "status";
   var finished = false;
   var startedAt = Date.now();
 
   var timer = setTimeout(function () {
-    finish(sdbError("SDB sent no debug port within " + REPLY_TIMEOUT_MS / 1000 + " s", stage, startedAt, raw));
-  }, REPLY_TIMEOUT_MS);
+    finish(sdbError("SDB sent no debug port within " + (timeoutMs / 1000) + " s", stage, startedAt, raw, "SDB_TIMEOUT"));
+  }, timeoutMs);
 
-  function finish(err, port) {
+  function finish(err, debugPort, meta) {
     if (finished) return;
     finished = true;
     clearTimeout(timer);
-    if (err) socket.destroy();
-    else setTimeout(function () { socket.destroy(); }, STREAM_CLOSE_DELAY_MS);
-    callback(err || null, port || null);
+    if (err) {
+      socket.destroy();
+    } else if (keepOpenMs > 0) {
+      var closeTimer = setTimeout(function () {
+        if (!socket.destroyed) socket.destroy();
+      }, keepOpenMs);
+      if (closeTimer && typeof closeTimer.unref === "function") closeTimer.unref();
+    } else {
+      socket.destroy();
+    }
+    callback(err || null, debugPort || null, meta || null);
   }
 
   socket.on("connect", function () {
@@ -83,6 +448,16 @@ function debugLaunch(appId, options, callback) {
   });
 
   socket.on("data", function (chunk) {
+    if (finished) return;
+    // Detect if peer responded with a 24-byte binary SDB header ("CNXN" / "AUTH" / "CLSE") with valid magic.
+    // Never match 4-byte ASCII "OKAY" as binary A_OKAY.
+    if (stage === "status" && raw.length === 0 && chunk.length >= HEADER_SIZE) {
+      var cmd = chunk.readUInt32LE(0);
+      var magic = chunk.readUInt32LE(20);
+      if ((cmd === A_CNXN || cmd === A_AUTH || cmd === A_CLSE) && (((cmd ^ 0xffffffff) >>> 0) === magic)) {
+        return finish(sdbError("peer spoke binary SDB instead of ASCII", "status", startedAt, chunk.slice(0, 4).toString("ascii"), "SDB_BINARY_PEER"));
+      }
+    }
     raw += chunk.toString("utf8");
     if (stage === "status") {
       if (raw.length < 4) return;
@@ -90,46 +465,173 @@ function debugLaunch(appId, options, callback) {
       if (status === "FAIL") {
         if (raw.length < 8) return;
         var len = parseInt(raw.slice(4, 8), 16);
-        if (isNaN(len)) return finish(sdbError("SDB sent a malformed failure", "status", startedAt, raw));
+        if (isNaN(len)) return finish(sdbError("SDB sent a malformed failure", "status", startedAt, raw, "SDB_PROTOCOL_ERROR"));
         if (raw.length < 8 + len) return;
-        return finish(sdbError("SDB refused the command: " + raw.slice(8, 8 + len), "status", startedAt, raw));
+        return finish(sdbError("SDB refused the command: " + raw.slice(8, 8 + len), "status", startedAt, raw, "SDB_REFUSED"));
       }
-      if (status !== "OKAY") return finish(sdbError("SDB sent an unexpected status " + excerpt(status), "status", startedAt, raw));
+      if (status !== "OKAY") {
+        return finish(sdbError("SDB sent an unexpected status " + excerpt(status), "status", startedAt, raw, "SDB_PROTOCOL_ERROR"));
+      }
       raw = raw.slice(4);
       stage = "data";
     }
-    var port = parseDebugPort(raw);
-    if (port) finish(null, port);
+    var debugPort = parseDebugPort(raw);
+    if (debugPort) {
+      finish(null, debugPort, {
+        protocol: "ascii",
+        latencyMs: Date.now() - startedAt,
+        raw: raw,
+      });
+    }
   });
 
   socket.on("error", function (err) {
     var code = err && err.code ? err.code : "error";
     var hint = code === "ECONNREFUSED"
-      ? "nothing is listening on " + SDB_HOST + ":" + endpoints.sdbPort + ", so the TV's shell is down or developer mode is off"
+      ? "nothing is listening on " + host + ":" + port + ", so the TV's shell is down or developer mode is off"
       : String(err && err.message ? err.message : err);
-    finish(sdbError("cannot use SDB (" + code + "): " + hint, stage, startedAt, raw));
+    finish(sdbError("cannot use SDB (" + code + "): " + hint, stage, startedAt, raw, code));
   });
+
   socket.on("close", function () {
-    // The stream ended without a port. The reply says in what form, which is the
-    // only evidence of a format this parser does not read.
-    finish(sdbError("SDB closed without a debug port", stage, startedAt, raw));
+    finish(sdbError("SDB closed without a debug port", stage, startedAt, raw, "SDB_CLOSED"));
   });
+}
+
+function runBinaryDebugLaunch(command, options, callback) {
+  var opts = options || {};
+  var keepOpenMs = typeof opts.keepOpenMs === "number" ? opts.keepOpenMs : STREAM_CLOSE_DELAY_MS;
+  var startedAt = Date.now();
+  runBinaryCommand(command, {
+    host: opts.host,
+    port: opts.port,
+    timeoutMs: opts.timeoutMs,
+    maxdata: opts.maxdata,
+    keepOpenMs: keepOpenMs,
+    stopWhen: function (out) { return parseDebugPort(out) !== null; },
+  }, function (err, res) {
+    if (err) return callback(err, null, null);
+    var debugPort = parseDebugPort(res.output);
+    if (!debugPort) {
+      var noPortErr = sdbError("SDB closed without a debug port", "data", startedAt, res.output, "SDB_NO_PORT");
+      noPortErr.alreadyRunning = isAlreadyRunningReply(res.output);
+      return callback(noPortErr, null, res);
+    }
+    callback(null, debugPort, {
+      protocol: "binary",
+      banner: res.banner,
+      maxdata: res.maxdata,
+      latencyMs: res.latencyMs,
+      raw: res.output,
+    });
+  });
+}
+
+// Kills a running app via SDB ("shell:0 was_kill <appId>"). Best-effort helper for
+// relaunching an app that is stuck in "already running" state.
+function killApp(appId, options, callback) {
+  var opts = options || {};
+  var command = "shell:0 was_kill " + appId;
+  runBinaryCommand(command, {
+    host: opts.host,
+    port: opts.port,
+    timeoutMs: typeof opts.timeoutMs === "number" ? opts.timeoutMs : 5000,
+    maxdata: opts.maxdata,
+  }, function (err, res) {
+    if (callback) callback(err || null, res || null);
+  });
+}
+
+function isRetryableError(err) {
+  if (!err) return false;
+  var code = err.code;
+  if (code === "ECONNREFUSED" || code === "SDB_AUTH_REQUIRED" || code === "SDB_REFUSED") {
+    return false;
+  }
+  return code === "ECONNRESET" || code === "ETIMEDOUT" || code === "EPIPE" ||
+    code === "SDB_TIMEOUT" || code === "SDB_CLOSED";
+}
+
+// callback(err, port, meta). Ends the SDB stream a second after the port is read, as
+// the upstream standalone does.
+// options:
+//   tizen3: boolean         append " 0" for Tizen 3.0
+//   protocol: "auto" | "binary" | "ascii"
+//   host: string            override SDB host (e.g. TV LAN IP)
+//   port: number            override SDB port
+//   timeoutMs: number       per-attempt timeout
+//   retries: number         transient retry count (default 0 for ASCII, 1 for binary)
+//   maxdata: number         proposed binary maxdata
+//   killIfRunning: boolean  run 0 was_kill <appId> and retry once if reply says already running
+function debugLaunch(appId, options, callback) {
+  var opts = options || {};
+  var command = "shell:0 debug " + appId + (opts.tizen3 ? " 0" : "");
+  var targetPort = opts.port || endpoints.sdbPort;
+  var mode = opts.protocol || "auto";
+  // Real Samsung TVs listen on port 26101 with the binary sdbd wire protocol.
+  // Non-26101 test endpoints default to ASCII first with automatic binary fallback.
+  var preferBinary = mode === "binary" || (mode === "auto" && targetPort === SDB_PORT);
+  var maxRetries = typeof opts.retries === "number" ? opts.retries : (mode === "binary" ? 1 : 0);
+
+  function executeOnce(useBinary, cb) {
+    if (useBinary) {
+      runBinaryDebugLaunch(command, opts, cb);
+    } else {
+      runAsciiDebugLaunch(command, opts, cb);
+    }
+  }
+
+  function attempt(useBinary, retriesLeft, triedAlternate, triedKill) {
+    executeOnce(useBinary, function (err, port, meta) {
+      if (!err) return callback(null, port, meta);
+
+      // Auto-protocol switch if peer clearly spoke the other protocol or dropped empty on handshake.
+      if (mode === "auto" && !triedAlternate) {
+        if (useBinary && err.code === "SDB_ASCII_PEER") {
+          return attempt(false, retriesLeft, true, triedKill);
+        }
+        if (!useBinary && (err.code === "SDB_BINARY_PEER" || (err.code === "SDB_CLOSED" && err.stage === "status" && err.reply === "(no reply)"))) {
+          return attempt(true, retriesLeft, true, triedKill);
+        }
+      }
+
+      // Optional kill + relaunch when app is reported already running.
+      if (opts.killIfRunning && !triedKill && err.alreadyRunning) {
+        return killApp(appId, opts, function () {
+          attempt(useBinary, retriesLeft, triedAlternate, true);
+        });
+      }
+
+      // Transient socket error retry with clean teardown.
+      if (retriesLeft > 0 && isRetryableError(err)) {
+        return setTimeout(function () {
+          attempt(useBinary, retriesLeft - 1, triedAlternate, triedKill);
+        }, typeof opts.retryDelayMs === "number" ? opts.retryDelayMs : 250);
+      }
+
+      callback(err, null, meta || null);
+    });
+  }
+
+  attempt(preferBinary, maxRetries, false, false);
 }
 
 // Reads the device API (the same source as the standalone's getState). The
 // debugger path needs developer mode on and the developer IP set to 127.0.0.1
-// (or the 1.0.0.127 spelling the TV uses for that setting).
-// callback(err, info) with info = { ok, ip }.
+// (or 1.0.0.127, or the TV's own LAN IP on Tizen 9/10).
+// callback(err, info) with info = { ok, ip, developerIP, developerMode }.
 function checkDeveloperMode(callback) {
   fetch("http://127.0.0.1:" + endpoints.apiPort + "/api/v2/", { timeout: 3000 })
     .then(function (res) { return res.json(); })
     .then(function (json) {
       var device = (json && json.device) || {};
-      var local = device.developerIP === "127.0.0.1" || device.developerIP === "1.0.0.127";
+      var devIp = device.developerIP || null;
+      var tvIp = device.ip || null;
+      var local = devIp === "127.0.0.1" || devIp === "1.0.0.127" || (!!tvIp && devIp === tvIp);
       callback(null, {
         ok: local && String(device.developerMode) === "1",
-        ip: device.ip || null,
-        developerIP: device.developerIP || null,
+        ip: tvIp,
+        developerIP: devIp,
         developerMode: String(device.developerMode),
       });
     })
@@ -140,13 +642,21 @@ function setEndpoints(overrides) {
   endpoints = {
     sdbPort: (overrides && overrides.sdbPort) || SDB_PORT,
     apiPort: (overrides && overrides.apiPort) || 8001,
+    sdbHost: (overrides && overrides.sdbHost) || SDB_HOST,
   };
 }
 
 module.exports = {
   setEndpoints: setEndpoints,
   debugLaunch: debugLaunch,
+  runBinaryCommand: runBinaryCommand,
+  killApp: killApp,
   checkDeveloperMode: checkDeveloperMode,
   parseDebugPort: parseDebugPort,
+  encodePacket: encodePacket,
+  decodePackets: decodePackets,
+  chunkPayload: chunkPayload,
+  payloadChecksum: payloadChecksum,
+  SDB_COMMANDS: SDB_COMMANDS,
   SDB_PORT: SDB_PORT,
 };

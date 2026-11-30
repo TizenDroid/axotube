@@ -9,6 +9,7 @@
  *   ads/player.js           player attestation / ad-break tracking
  *   ads/shelves.js          shelf and item processing, empty-shelf cleanup
  *   ads/fallback.js         bounded search for ad keys on large responses
+ *   ads/domFallback.js      cold-boot CSS + bounded DOM sweep for ad tiles
  *   ads/breaker.js          per-section error isolation
  *   ads/stats.js            counters and debug-only logging
  *   telemetry/endpoints.js  telemetry URL rules
@@ -20,19 +21,33 @@
  *   playbackContextStringify.js  JSON.stringify playback fix
  *
  * Guide filtering is registered alongside these filters in the response pipeline.
+ * Per-renderer tree walks (avatars, HQ thumbnails, DeArrow, hideWatchedVideos,
+ * and tile/shelf ad checks) execute in ONE single-pass AST visitor sweep.
  */
 import { configRead } from "../config.js";
 import { PatchSettings } from "../ui/customYTSettings.js";
 import { filterGuideItems } from "../ui/customGuideAction.js";
-import { filterAvatarQuality } from "./avatarQuality.js";
-import { installResponsePipeline } from "../shared/responsePipeline.js";
-import { hasKnownTopLevelKey, textMayHaveAds } from "./ads/rules.js";
+import "./avatarQuality.js";
+import {
+  installResponsePipeline,
+  registerNodeVisitor,
+  REMOVE_NODE,
+} from "../shared/responsePipeline.js";
+import {
+  hasKnownTopLevelKey,
+  textMayHaveAds,
+  isAdItem,
+  isShortsItem,
+  isAdShelf,
+  isBannerShelf,
+} from "./ads/rules.js";
 import { runGuarded } from "./ads/breaker.js";
 import { bump, debugLog } from "./ads/stats.js";
 import { applyTopLevelAdFields, removeBrowseAdSlots } from "./ads/responseAds.js";
 import { stripPlayerTracking } from "./ads/player.js";
 import { processShelves, decorateItems } from "./ads/shelves.js";
 import { boundedAdSearch, FALLBACK_MIN_TEXT_LENGTH } from "./ads/fallback.js";
+import { installDomAdFallback } from "./ads/domFallback.js";
 import { applyStreamFormatFilter } from "./streamFormats.js";
 import { applyPlayerNotices, applySigninPromptFilter } from "./playerNotices.js";
 import { applySponsorBlockActions } from "./sponsorBlockActions.js";
@@ -127,10 +142,19 @@ function filterYoutubeResponse(r, text) {
     );
   }
 
-  if (r?.continuationContents?.horizontalListContinuation?.items) {
+  if (Array.isArray(r?.continuationContents?.horizontalListContinuation?.items)) {
     runGuarded("horizontalContinuation", () => {
       const list = r.continuationContents.horizontalListContinuation;
-      list.items = decorateItems(list.items, false);
+      let items = list.items;
+      if (adsOn || !flags.shorts) {
+        const before = items.length;
+        items = items.filter(
+          (item) => !(adsOn && isAdItem(item)) && !(!flags.shorts && isShortsItem(item)),
+        );
+        const dropped = before - items.length;
+        if (dropped) bump("itemRemoved", dropped);
+      }
+      list.items = decorateItems(items, false);
     });
   }
 
@@ -183,6 +207,42 @@ function filterYoutubeResponse(r, text) {
   }
 }
 
+// Single-pass AST visitor for ad slots, banners, and ad-badged tiles/shelves.
+if (typeof registerNodeVisitor === "function") {
+  registerNodeVisitor(
+    ["adSlotRenderer", "tvMastheadRenderer", "tileRenderer", "shelfRenderer"],
+    function adblockNodeVisitor(node, ctx) {
+      if (!configRead("enableAdBlock")) return;
+      const key = ctx && ctx.key;
+      if (key === "adSlotRenderer" || key === "tvMastheadRenderer") {
+        bump(key === "tvMastheadRenderer" ? "bannerRemoved" : "itemRemoved");
+        return REMOVE_NODE;
+      }
+      if (key === "tileRenderer") {
+        if (isAdItem({ tileRenderer: node })) {
+          bump("itemRemoved");
+          return REMOVE_NODE;
+        }
+      } else if (key === "shelfRenderer") {
+        if (isAdShelf({ shelfRenderer: node }) || isBannerShelf({ shelfRenderer: node })) {
+          bump("shelfRemoved");
+          return REMOVE_NODE;
+        }
+      }
+    },
+    {
+      name: "adblock",
+      priority: 10,
+      shouldRun: function (_root, meta) {
+        if (!configRead("enableAdBlock")) return false;
+        if (meta && typeof meta.text === "string") return textMayHaveAds(meta.text);
+        return true;
+      },
+    },
+  );
+}
+
 installTelemetryHooks(typeof window !== "undefined" ? window : null);
-installResponsePipeline([filterYoutubeResponse, filterGuideItems, filterAvatarQuality]);
+installResponsePipeline([filterYoutubeResponse, filterGuideItems]);
 installPlaybackStringifyFix();
+if (typeof installDomAdFallback === "function") installDomAdFallback();

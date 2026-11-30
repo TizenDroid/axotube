@@ -1,23 +1,25 @@
 import { configRead } from "../config.js";
 import { getCurrentPlayer, getCurrentVideo } from "../shared/playerLifecycle.js";
+import { showToast } from "../ui/ytUI.js";
 
 // One-press remote mode. On the watch page, with the controls hidden:
-//   OK                  toggles play/pause (only while focus is on the player).
+//   OK tap (< 350ms)    toggles play/pause (only while focus is on the player).
+//   OK hold (>= 350ms)  plays at 2x speed while held (if playing), showing a
+//                       brief 2x indicator, and restores the prior rate on
+//                       keyup or window blur.
 //   Left / right tap    seeks. Presses that follow each other within the
 //                       streak window stack: 10s, then 30s, then 60s, and the
 //                       target keeps moving from where the last press aimed.
-//   Right, held         after HOLD_MS, plays at HOLD_RATE until release.
-//   Left, held          after HOLD_MS, rewinds REWIND_STEP_S every
-//                       REWIND_TICK_MS until release (a rate cannot rewind).
+//   Right, held         after HOLD_MS, plays at HOLD_RATE until release (or
+//                       progressively seeks forward if paused).
+//   Left, held          after HOLD_MS, rewinds with progressive seek
+//                       acceleration (5s -> 15s -> 30s -> 60s) every
+//                       REWIND_TICK_MS until release, direction change, or blur.
 //
 // Leanback keeps its normal behaviour whenever the press is not ours: the
 // controls are visible (arrows move the progress bar), focus is on a tile, or
 // Shorts are showing. When the press is ours, its keydown and keyup are both
 // stopped in the capture phase, so leanback never sees half a press.
-//
-// Every number is a constant here. The thresholds come from how the remote
-// behaves: a repeat within MIN_PRESS_MS is contact bounce, not a new press, and
-// a press held past HOLD_MS is a hold.
 
 const KEY_OK = 13;
 const KEY_LEFT = 37;
@@ -25,12 +27,14 @@ const KEY_RIGHT = 39;
 const CONTROL_SELECTORS = ["ytlr-player-page", "ytlr-player-actions-container", "ytlr-progress-bar"];
 
 const TAP_STEPS_S = [10, 30, 60];
+const PROGRESSIVE_SEEK_STEPS_S = [5, 15, 30, 60];
 const STREAK_WINDOW_MS = 1000;
 const MIN_PRESS_MS = 100;
 const HOLD_MS = 1000;
+const OK_HOLD_MS = 350;
 const HOLD_RATE = 2;
-const REWIND_STEP_S = 10;
 const REWIND_TICK_MS = 300;
+const SPEED_BADGE_ID = "axotube-hold-2x-indicator";
 
 // Keys we handled on keydown: their keyup is swallowed too.
 const handledKeys = {};
@@ -42,6 +46,63 @@ let streakDir = 0;
 let streakCount = 0;
 let streakEndedAt = -Infinity;
 let pendingTarget = null;
+// Progressive seek acceleration state (5 -> 15 -> 30 -> 60s).
+let accelDir = 0;
+let accelIndex = 0;
+
+function resetProgressiveSeek() {
+  accelDir = 0;
+  accelIndex = 0;
+}
+
+function nextProgressiveSeekStep(dir) {
+  if (dir !== accelDir) {
+    accelDir = dir;
+    accelIndex = 0;
+  }
+  const step = PROGRESSIVE_SEEK_STEPS_S[Math.min(accelIndex, PROGRESSIVE_SEEK_STEPS_S.length - 1)];
+  if (accelIndex < PROGRESSIVE_SEEK_STEPS_S.length - 1) accelIndex += 1;
+  return step;
+}
+
+function showHoldSpeedIndicator(visible) {
+  if (typeof document === "undefined") return;
+  if (!visible) {
+    if (typeof document.getElementById === "function") {
+      const existing = document.getElementById(SPEED_BADGE_ID);
+      if (existing && existing.parentNode) existing.parentNode.removeChild(existing);
+    }
+    return;
+  }
+  if (typeof showToast === "function") {
+    try {
+      showToast("2x", "");
+    } catch (e) {}
+  }
+  if (typeof document.createElement !== "function" || !document.body) return;
+  let badge = typeof document.getElementById === "function" ? document.getElementById(SPEED_BADGE_ID) : null;
+  if (!badge) {
+    badge = document.createElement("div");
+    badge.id = SPEED_BADGE_ID;
+    badge.textContent = "2x";
+    if (badge.style) {
+      badge.style.position = "fixed";
+      badge.style.top = "36px";
+      badge.style.right = "48px";
+      badge.style.padding = "6px 14px";
+      badge.style.borderRadius = "6px";
+      badge.style.backgroundColor = "rgba(0, 0, 0, 0.78)";
+      badge.style.color = "#ffffff";
+      badge.style.fontSize = "22px";
+      badge.style.fontWeight = "600";
+      badge.style.zIndex = "999999";
+      badge.style.pointerEvents = "none";
+    }
+    if (typeof document.body.appendChild === "function") {
+      document.body.appendChild(badge);
+    }
+  }
+}
 
 function isWatching() {
   if (!/[?&]v=[^&]+/.test(window.location.hash || "")) return false;
@@ -153,21 +214,62 @@ function tapStep(dir, now) {
   return TAP_STEPS_S[Math.min(streakCount, TAP_STEPS_S.length - 1)];
 }
 
+function startProgressiveSeekTicker(entry, dir) {
+  resetProgressiveSeek();
+  entry.ticker = setInterval(() => {
+    const v = getCurrentVideo();
+    if (!v) return;
+    pendingTarget = null;
+    const step = nextProgressiveSeekStep(dir);
+    seekTo(v, v.currentTime + dir * step);
+  }, REWIND_TICK_MS);
+}
+
+function onOkHoldStart(video) {
+  const entry = held[KEY_OK];
+  if (!entry) return;
+  entry.timer = null;
+  if (!video || video.paused) return;
+  entry.okHoldActive = true;
+  entry.rateBefore = video.playbackRate || 1;
+  setRate(video, HOLD_RATE);
+  showHoldSpeedIndicator(true);
+}
+
 function onHoldStart(code, video) {
   const entry = held[code];
   if (!entry) return;
   entry.timer = null;
   if (code === KEY_RIGHT) {
-    if (video.paused) return;
+    if (!video) return;
+    if (video.paused) {
+      startProgressiveSeekTicker(entry, 1);
+      return;
+    }
     entry.rateBefore = video.playbackRate || 1;
     setRate(video, HOLD_RATE);
   } else if (code === KEY_LEFT) {
-    entry.ticker = setInterval(() => {
-      const v = getCurrentVideo();
-      if (!v) return;
-      pendingTarget = null;
-      seekTo(v, v.currentTime - REWIND_STEP_S);
-    }, REWIND_TICK_MS);
+    startProgressiveSeekTicker(entry, -1);
+  }
+}
+
+function releaseEntry(code, entry, triggerShortOk) {
+  if (!entry) return;
+  if (entry.timer) clearTimeout(entry.timer);
+  if (entry.ticker) clearInterval(entry.ticker);
+  if (entry.rateBefore !== undefined) {
+    const v = getCurrentVideo();
+    if (v) setRate(v, entry.rateBefore);
+  }
+  if (entry.okHoldActive) {
+    showHoldSpeedIndicator(false);
+  } else if (code === KEY_OK && triggerShortOk) {
+    const v = getCurrentVideo();
+    if (v) togglePlayback(v);
+  }
+  if (code !== KEY_OK) {
+    resetProgressiveSeek();
+    streakEndedAt = Date.now();
   }
 }
 
@@ -196,10 +298,13 @@ function onKeyDown(event) {
   lastDownAt[code] = now;
 
   if (code === KEY_OK) {
-    togglePlayback(video);
-    held[code] = { timer: null };
+    held[code] = {
+      okHoldActive: false,
+      timer: setTimeout(() => onOkHoldStart(getCurrentVideo()), OK_HOLD_MS),
+    };
   } else {
     const dir = code === KEY_LEFT ? -1 : 1;
+    if (accelDir !== 0 && accelDir !== dir) resetProgressiveSeek();
     const step = tapStep(dir, now) * dir;
     const base = streakCount > 0 && pendingTarget !== null ? pendingTarget : video.currentTime;
     const target = clampTarget(video, base + step);
@@ -222,15 +327,33 @@ function onKeyUp(event) {
 
   const entry = held[code];
   delete held[code];
-  if (!entry) return;
-  if (entry.timer) clearTimeout(entry.timer);
-  if (entry.ticker) clearInterval(entry.ticker);
-  if (entry.rateBefore !== undefined) {
-    const v = getCurrentVideo();
-    if (v) setRate(v, entry.rateBefore);
+  releaseEntry(code, entry, true);
+}
+
+function onBlur() {
+  const codes = Object.keys(held);
+  for (let i = 0; i < codes.length; i++) {
+    const code = Number(codes[i]);
+    const entry = held[code];
+    delete held[code];
+    delete handledKeys[code];
+    releaseEntry(code, entry, false);
   }
-  if (code !== KEY_OK) streakEndedAt = Date.now();
+  resetProgressiveSeek();
+  streakDir = 0;
+  streakCount = 0;
+  pendingTarget = null;
+}
+
+function onVisibilityChange() {
+  if (typeof document !== "undefined" && document.hidden) {
+    onBlur();
+  }
 }
 
 window.addEventListener("keydown", onKeyDown, true);
 window.addEventListener("keyup", onKeyUp, true);
+window.addEventListener("blur", onBlur, false);
+if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
+  document.addEventListener("visibilitychange", onVisibilityChange, false);
+}

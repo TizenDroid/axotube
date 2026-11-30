@@ -8,7 +8,18 @@ export const FALLBACK_MAX_NODES = 2000;
 export const FALLBACK_MIN_TEXT_LENGTH = 10000;
 
 // Only exact ad keys are removed. Content items are never matched.
-const ITEM_KEYS = ["adSlotRenderer", "promoShelfRenderer", "tvMastheadRenderer"];
+const ITEM_KEYS = [
+  "adSlotRenderer",
+  "promoShelfRenderer",
+  "tvMastheadRenderer",
+  "inFeedAdLayoutRenderer",
+  "displayAdRenderer",
+  "promotedVideoRenderer",
+  "promotedSparklesWebRenderer",
+  "compactPromotedItemRenderer",
+  "compactPromotedVideoRenderer",
+  "videoDisplayFullButtonedAdRenderer",
+];
 const CLEAR_ARRAY_KEYS = ["adPlacements", "adSlots"];
 const CLEAR_FLAG_KEYS = ["playerAds"];
 const PLAYER_KEYS = ["attestation", "adBreakHeartbeatParams"];

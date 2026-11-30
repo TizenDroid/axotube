@@ -3,9 +3,12 @@
 // This module also keeps each video's original title and thumbnail, and the
 // DeArrow data, even when both DeArrow settings are off. The long-press peek
 // (deArrowPeek.js) needs both versions to show the one that is not on screen.
+// Registered on the single-pass responsePipeline visitor for tileRenderer nodes.
 import { configRead } from "../config.js";
 import { fetchWithTimeout } from "../shared/fetch.js";
+import { requestJsonWithRetry } from "../shared/apiClient.js";
 import { createBoundedCache } from "../shared/boundedCache.js";
+import { registerNodeVisitor } from "../shared/responsePipeline.js";
 
 export const MAX_DEARROW_CACHE_ENTRIES = 256;
 const deArrowCache = createBoundedCache(MAX_DEARROW_CACHE_ENTRIES);
@@ -44,6 +47,23 @@ export function getOriginalTile(videoId) {
   return originalByVideoId.get(videoId) || null;
 }
 
+function fetchDeArrowJson(videoId) {
+  const url = `https://sponsor.ajay.app/api/branding?videoID=${encodeURIComponent(videoId)}`;
+  if (typeof requestJsonWithRetry === "function") {
+    return requestJsonWithRetry(url, {
+      service: "dearrow",
+      timeoutMs: 5000,
+      maxRetries: 2,
+      backoffMs: [400, 1000],
+      requestKey: url,
+    }).promise;
+  }
+  return fetchWithTimeout(url).then((res) => {
+    if (!res.ok) throw new Error(`DeArrow HTTP ${res.status}`);
+    return res.json();
+  });
+}
+
 function applyDeArrow(item, videoId, data, titlesEnabled, thumbnailsEnabled) {
   try {
     if (titlesEnabled && data.titles && data.titles.length > 0) {
@@ -73,6 +93,51 @@ function recordOriginal(item, videoId) {
   });
 }
 
+function processDeArrowItem(item, titlesEnabled, thumbnailsEnabled) {
+  if (!item || !item.tileRenderer) return;
+  const videoId = item.tileRenderer.contentId;
+  if (!videoId) return;
+
+  recordOriginal(item, videoId);
+
+  const waiter = { item, titlesEnabled, thumbnailsEnabled };
+  const cached = deArrowCache.get(videoId);
+  if (cached) {
+    if (cached.data) {
+      applyDeArrow(item, videoId, cached.data, titlesEnabled, thumbnailsEnabled);
+    } else if (Array.isArray(cached.waiters)) {
+      cached.waiters.push(waiter);
+    }
+    return;
+  }
+
+  const entry = { data: null, waiters: [waiter] };
+  deArrowCache.set(videoId, entry);
+
+  fetchDeArrowJson(videoId)
+    .then((data) => {
+      if (!data) {
+        if (deArrowCache.get(videoId) === entry) deArrowCache.delete(videoId);
+        return;
+      }
+      entry.data = data;
+      const waiters = entry.waiters.slice();
+      entry.waiters.length = 0;
+      for (const pending of waiters) {
+        applyDeArrow(
+          pending.item,
+          videoId,
+          data,
+          pending.titlesEnabled,
+          pending.thumbnailsEnabled,
+        );
+      }
+    })
+    .catch(() => {
+      if (deArrowCache.get(videoId) === entry) deArrowCache.delete(videoId);
+    });
+}
+
 export function deArrowify(items) {
   const titlesEnabled = configRead("enableDeArrowTitles");
   const thumbnailsEnabled = configRead("enableDeArrowThumbnails");
@@ -86,49 +151,25 @@ export function deArrowify(items) {
       items.splice(i, 1);
       continue;
     }
-    if (!item.tileRenderer) continue;
-    const videoId = item.tileRenderer.contentId;
-    if (!videoId) continue;
-
-    recordOriginal(item, videoId);
-
-    const waiter = { item, titlesEnabled, thumbnailsEnabled };
-    const cached = deArrowCache.get(videoId);
-    if (cached) {
-      if (cached.data) {
-        applyDeArrow(item, videoId, cached.data, titlesEnabled, thumbnailsEnabled);
-      } else if (Array.isArray(cached.waiters)) {
-        cached.waiters.push(waiter);
-      }
-      continue;
-    }
-
-    const entry = { data: null, waiters: [waiter] };
-    deArrowCache.set(videoId, entry);
-
-    fetchWithTimeout(`https://sponsor.ajay.app/api/branding?videoID=${videoId}`)
-      .then((res) => {
-        if (!res.ok) throw new Error(`DeArrow HTTP ${res.status}`);
-        return res.json();
-      })
-      .then((data) => {
-        entry.data = data;
-        const waiters = entry.waiters.slice();
-        entry.waiters.length = 0;
-        for (const pending of waiters) {
-          applyDeArrow(
-            pending.item,
-            videoId,
-            data,
-            pending.titlesEnabled,
-            pending.thumbnailsEnabled,
-          );
-        }
-      })
-      .catch(() => {
-        if (deArrowCache.get(videoId) === entry) deArrowCache.delete(videoId);
-      });
+    processDeArrowItem(item, titlesEnabled, thumbnailsEnabled);
   }
+}
+
+if (typeof registerNodeVisitor === "function") {
+  registerNodeVisitor(
+    "tileRenderer",
+    function deArrowVisitor(tileRenderer, ctx) {
+      const titlesEnabled = configRead("enableDeArrowTitles");
+      const thumbnailsEnabled = configRead("enableDeArrowThumbnails");
+      const peekEnabled = configRead("enableDeArrowPeek");
+      if (!titlesEnabled && !thumbnailsEnabled && !peekEnabled) return;
+      const item = ctx && ctx.parent && ctx.parent.tileRenderer === tileRenderer
+        ? ctx.parent
+        : { tileRenderer: tileRenderer };
+      processDeArrowItem(item, titlesEnabled, thumbnailsEnabled);
+    },
+    { name: "deArrow", priority: 30 },
+  );
 }
 
 export function resetDeArrowCache(videoID) {

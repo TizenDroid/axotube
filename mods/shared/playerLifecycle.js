@@ -1,113 +1,598 @@
-// One low-frequency discovery loop for features that follow YouTube's changing
-// player and media elements. Feature-specific readiness/retry policies live in
-// their callers; there are no DOM-wide observers or per-feature scan intervals.
-const DISCOVERY_INTERVAL_MS = 2000;
-const listeners = { player: [], video: [], videoId: [] };
-let currentPlayer = null;
-let currentVideo = null;
-let currentVideoId = null;
-let discoveryTimer = null;
-let watching = false;
+// Unified PlayerController event bus & low-frequency player/video lifecycle watcher.
+// Attaches ONE shared MutationObserver (for <video> mount/unmount and overlay
+// open/close transitions) and ONE shared <video> event listener set.
+// Exports the singleton PlayerController alongside backward-compatible helpers.
+// ES5 / Chromium 38-47 safe.
+import { queryOne, hasOpenOverlayInDom } from "./ytSelectors.js";
+
+var DISCOVERY_INTERVAL_MS = 2000;
+var TIME_TICK_THROTTLE_MS = 250;
+
+var VIDEO_EVENT_NAMES = [
+  "play",
+  "playing",
+  "pause",
+  "ended",
+  "timeupdate",
+  "seeking",
+  "seeked",
+  "ratechange",
+  "loadedmetadata",
+  "durationchange",
+];
+
+var VALID_EVENTS = {
+  videoChange: true,
+  play: true,
+  pause: true,
+  ended: true,
+  timeTick: true,
+  seek: true,
+  rateChange: true,
+  overlayOpen: true,
+  overlayClose: true,
+};
+
+var legacyListeners = { player: [], video: [], videoId: [] };
+var busListeners = {};
+
+var currentPlayer = null;
+var currentVideo = null;
+var currentVideoId = null;
+var overlayOpen = false;
+var lastDomOverlayOpen = false;
+var lastPlaying = false;
+var lastPaused = true;
+var lastCurrentTime = 0;
+var lastDuration = 0;
+var lastPlaybackRate = 1;
+var lastTimeTickAt = 0;
+
+var discoveryTimer = null;
+var sharedObserver = null;
+var watching = false;
+var explicitlyStarted = false;
+var attachedVideo = null;
+var boundVideoHandlers = null;
+
+function getDoc() {
+  return typeof document !== "undefined" ? document : null;
+}
+
+function getWin() {
+  return typeof window !== "undefined" ? window : null;
+}
 
 function getCurrentPlayer() {
-  return document.querySelector(".html5-video-player");
+  var doc = getDoc();
+  if (!doc) return null;
+  if (typeof queryOne === "function") {
+    return queryOne("player", doc);
+  }
+  if (typeof doc.querySelector !== "function") return null;
+  try {
+    return doc.querySelector(".html5-video-player");
+  } catch (e) {
+    return null;
+  }
 }
 
 function getCurrentVideo() {
-  return document.querySelector("video");
+  var doc = getDoc();
+  if (!doc) return null;
+  if (typeof queryOne === "function") {
+    return queryOne("video", doc);
+  }
+  if (typeof doc.querySelector !== "function") return null;
+  try {
+    return doc.querySelector("video");
+  } catch (e) {
+    return null;
+  }
 }
 
 function getPlayerVideoId(player) {
   try {
-    const data = player && typeof player.getVideoData === "function" && player.getVideoData();
+    var data = player && typeof player.getVideoData === "function" && player.getVideoData();
     if (data && data.video_id) return data.video_id;
   } catch (e) {}
-  const match = /[?&]v=([^&]+)/.exec(window.location.hash || "");
+  var win = getWin();
+  var hash = win && win.location && win.location.hash ? win.location.hash : "";
+  var match = /[?&]v=([^&]+)/.exec(hash);
   return match ? match[1] : null;
 }
 
-function notify(kind, value, previous) {
-  listeners[kind].slice().forEach((listener) => {
+function safeNumber(value, fallback) {
+  return typeof value === "number" && isFinite(value) ? value : fallback;
+}
+
+function readVideoMetrics(video) {
+  var cur = video ? safeNumber(video.currentTime, lastCurrentTime) : 0;
+  var dur = video && safeNumber(video.duration, 0) > 0 ? video.duration : 0;
+  var rate = video && safeNumber(video.playbackRate, 0) > 0 ? video.playbackRate : 1;
+  var paused = video ? !!(video.paused || video.ended) : true;
+  var playing = video ? !video.paused && !video.ended : false;
+  lastCurrentTime = cur;
+  lastDuration = dur;
+  lastPlaybackRate = rate;
+  lastPaused = paused;
+  lastPlaying = playing;
+  return {
+    currentTime: cur,
+    duration: dur,
+    playbackRate: rate,
+    isPaused: paused,
+    isPlaying: playing,
+  };
+}
+
+function detectOverlayOpenInDom() {
+  var doc = getDoc();
+  if (!doc) return false;
+  if (typeof hasOpenOverlayInDom === "function") {
+    return hasOpenOverlayInDom(doc);
+  }
+  return false;
+}
+
+function notifyLegacy(kind, value, previous) {
+  var list = legacyListeners[kind].slice();
+  for (var i = 0; i < list.length; i++) {
     try {
-      listener(value, previous);
+      list[i](value, previous);
     } catch (e) {
-      console.warn("[AxoTube:playerLifecycle] Listener failed:", e);
+      if (typeof console !== "undefined" && console && console.warn) {
+        console.warn("[AxoTube:playerLifecycle] Listener failed:", e);
+      }
     }
+  }
+}
+
+function emitEvent(eventName, payload) {
+  var list = busListeners[eventName];
+  if (!list || !list.length) return;
+  var snapshot = list.slice();
+  for (var i = 0; i < snapshot.length; i++) {
+    try {
+      snapshot[i](payload);
+    } catch (e) {
+      if (typeof console !== "undefined" && console && console.warn) {
+        console.warn("[AxoTube:PlayerController] Listener failed for " + eventName + ":", e);
+      }
+    }
+  }
+}
+
+function hasAnySubscribers() {
+  if (
+    legacyListeners.player.length ||
+    legacyListeners.video.length ||
+    legacyListeners.videoId.length
+  ) {
+    return true;
+  }
+  for (var key in busListeners) {
+    if (Object.prototype.hasOwnProperty.call(busListeners, key) && busListeners[key].length) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function detachVideoListeners() {
+  if (!attachedVideo || !boundVideoHandlers) {
+    attachedVideo = null;
+    boundVideoHandlers = null;
+    return;
+  }
+  if (typeof attachedVideo.removeEventListener === "function") {
+    for (var i = 0; i < VIDEO_EVENT_NAMES.length; i++) {
+      var evName = VIDEO_EVENT_NAMES[i];
+      try {
+        attachedVideo.removeEventListener(evName, boundVideoHandlers[evName]);
+      } catch (e) {}
+    }
+  }
+  attachedVideo = null;
+  boundVideoHandlers = null;
+}
+
+function attachVideoListeners(video) {
+  if (video === attachedVideo) return;
+  detachVideoListeners();
+  if (!video || typeof video.addEventListener !== "function") return;
+
+  attachedVideo = video;
+  lastTimeTickAt = 0;
+
+  var handlePlay = function () {
+    var m = readVideoMetrics(video);
+    lastPlaying = true;
+    lastPaused = false;
+    emitEvent("play", {
+      videoId: currentVideoId,
+      video: video,
+      currentTime: m.currentTime,
+      duration: m.duration,
+      playbackRate: m.playbackRate,
+    });
+  };
+
+  var handlePause = function () {
+    var m = readVideoMetrics(video);
+    lastPlaying = false;
+    lastPaused = true;
+    emitEvent("pause", {
+      videoId: currentVideoId,
+      video: video,
+      currentTime: m.currentTime,
+      duration: m.duration,
+    });
+  };
+
+  var handleEnded = function () {
+    readVideoMetrics(video);
+    lastPlaying = false;
+    lastPaused = true;
+    emitEvent("ended", {
+      videoId: currentVideoId,
+      video: video,
+    });
+  };
+
+  var handleTimeUpdate = function () {
+    var now = Date.now();
+    if (lastTimeTickAt > 0 && now - lastTimeTickAt < TIME_TICK_THROTTLE_MS) {
+      return;
+    }
+    lastTimeTickAt = now;
+    var m = readVideoMetrics(video);
+    emitEvent("timeTick", {
+      videoId: currentVideoId,
+      video: video,
+      currentTime: m.currentTime,
+      duration: m.duration,
+      playbackRate: m.playbackRate,
+    });
+  };
+
+  var handleMetadataOrDuration = function () {
+    lastTimeTickAt = Date.now();
+    var m = readVideoMetrics(video);
+    emitEvent("timeTick", {
+      videoId: currentVideoId,
+      video: video,
+      currentTime: m.currentTime,
+      duration: m.duration,
+      playbackRate: m.playbackRate,
+    });
+  };
+
+  var handleSeeking = function () {
+    var m = readVideoMetrics(video);
+    emitEvent("seek", {
+      videoId: currentVideoId,
+      video: video,
+      currentTime: m.currentTime,
+      phase: "seeking",
+    });
+  };
+
+  var handleSeeked = function () {
+    var m = readVideoMetrics(video);
+    emitEvent("seek", {
+      videoId: currentVideoId,
+      video: video,
+      currentTime: m.currentTime,
+      phase: "seeked",
+    });
+  };
+
+  var handleRateChange = function () {
+    var m = readVideoMetrics(video);
+    emitEvent("rateChange", {
+      videoId: currentVideoId,
+      video: video,
+      playbackRate: m.playbackRate,
+    });
+  };
+
+  boundVideoHandlers = {
+    play: handlePlay,
+    playing: handlePlay,
+    pause: handlePause,
+    ended: handleEnded,
+    timeupdate: handleTimeUpdate,
+    seeking: handleSeeking,
+    seeked: handleSeeked,
+    ratechange: handleRateChange,
+    loadedmetadata: handleMetadataOrDuration,
+    durationchange: handleMetadataOrDuration,
+  };
+
+  for (var i = 0; i < VIDEO_EVENT_NAMES.length; i++) {
+    var evName = VIDEO_EVENT_NAMES[i];
+    try {
+      video.addEventListener(evName, boundVideoHandlers[evName]);
+    } catch (e) {}
+  }
+
+  readVideoMetrics(video);
+}
+
+function notifyOverlayState(isOpen, source) {
+  var nextOpen = !!isOpen;
+  var src = source || "manual";
+  if (nextOpen === overlayOpen) return false;
+  overlayOpen = nextOpen;
+  emitEvent(nextOpen ? "overlayOpen" : "overlayClose", { source: src });
+  return true;
+}
+
+function notifyVideoChange(videoId) {
+  var nextId = videoId || null;
+  if (nextId === currentVideoId) return false;
+  var prevId = currentVideoId;
+  currentVideoId = nextId;
+  notifyLegacy("videoId", currentVideoId, prevId);
+  emitEvent("videoChange", {
+    videoId: currentVideoId,
+    previousVideoId: prevId,
+    video: currentVideo,
+    player: currentPlayer,
   });
+  return true;
 }
 
 function refreshPlayerLifecycle() {
-  const player = getCurrentPlayer();
-  const video = getCurrentVideo();
-  const videoId = getPlayerVideoId(player);
-  const oldPlayer = currentPlayer;
-  const oldVideo = currentVideo;
-  const oldVideoId = currentVideoId;
+  var player = getCurrentPlayer();
+  var video = getCurrentVideo();
+  var videoId = getPlayerVideoId(player);
+  var oldPlayer = currentPlayer;
+  var oldVideo = currentVideo;
+  var oldVideoId = currentVideoId;
+
   currentPlayer = player;
   currentVideo = video;
   currentVideoId = videoId;
 
-  if (player !== oldPlayer) notify("player", player, oldPlayer);
-  if (video !== oldVideo) notify("video", video, oldVideo);
-  if (videoId !== oldVideoId) notify("videoId", videoId, oldVideoId);
+  if (video !== oldVideo) {
+    attachVideoListeners(video);
+  } else if (video) {
+    readVideoMetrics(video);
+  }
+
+  if (player !== oldPlayer) notifyLegacy("player", player, oldPlayer);
+  if (video !== oldVideo) notifyLegacy("video", video, oldVideo);
+  if (videoId !== oldVideoId) {
+    notifyLegacy("videoId", videoId, oldVideoId);
+    emitEvent("videoChange", {
+      videoId: videoId,
+      previousVideoId: oldVideoId,
+      video: video,
+      player: player,
+    });
+  }
+}
+
+function onDomMutation() {
+  refreshPlayerLifecycle();
+  var domOpen = detectOverlayOpenInDom();
+  if (domOpen !== lastDomOverlayOpen) {
+    lastDomOverlayOpen = domOpen;
+    if (domOpen !== overlayOpen) {
+      notifyOverlayState(domOpen, "dom");
+    }
+  }
+}
+
+function attachSharedObserver() {
+  if (sharedObserver || typeof MutationObserver !== "function") return;
+  var doc = getDoc();
+  var root = doc && (doc.body || doc.documentElement);
+  if (!root) return;
+  try {
+    sharedObserver = new MutationObserver(onDomMutation);
+    sharedObserver.observe(root, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ["class", "style"],
+    });
+  } catch (e) {
+    sharedObserver = null;
+  }
+}
+
+function detachSharedObserver() {
+  if (!sharedObserver) return;
+  try {
+    sharedObserver.disconnect();
+  } catch (e) {}
+  sharedObserver = null;
+}
+
+function onDomContentLoaded() {
+  attachSharedObserver();
+  refreshPlayerLifecycle();
 }
 
 function startWatching() {
   if (watching) return;
   watching = true;
-  window.addEventListener("hashchange", refreshPlayerLifecycle);
-  document.addEventListener("DOMContentLoaded", refreshPlayerLifecycle);
+  var win = getWin();
+  var doc = getDoc();
+  if (win && typeof win.addEventListener === "function") {
+    win.addEventListener("hashchange", refreshPlayerLifecycle);
+  }
+  if (doc && typeof doc.addEventListener === "function") {
+    doc.addEventListener("DOMContentLoaded", onDomContentLoaded);
+  }
   discoveryTimer = setInterval(refreshPlayerLifecycle, DISCOVERY_INTERVAL_MS);
+  attachSharedObserver();
+  lastDomOverlayOpen = detectOverlayOpenInDom();
+  overlayOpen = lastDomOverlayOpen;
   refreshPlayerLifecycle();
 }
 
 function stopWatching() {
   if (!watching) return;
   watching = false;
-  clearInterval(discoveryTimer);
-  discoveryTimer = null;
-  window.removeEventListener("hashchange", refreshPlayerLifecycle);
-  document.removeEventListener("DOMContentLoaded", refreshPlayerLifecycle);
+  if (discoveryTimer !== null) {
+    clearInterval(discoveryTimer);
+    discoveryTimer = null;
+  }
+  detachSharedObserver();
+  detachVideoListeners();
+  var win = getWin();
+  var doc = getDoc();
+  if (win && typeof win.removeEventListener === "function") {
+    win.removeEventListener("hashchange", refreshPlayerLifecycle);
+  }
+  if (doc && typeof doc.removeEventListener === "function") {
+    doc.removeEventListener("DOMContentLoaded", onDomContentLoaded);
+  }
   currentPlayer = null;
   currentVideo = null;
   currentVideoId = null;
+  overlayOpen = false;
+  lastDomOverlayOpen = false;
+  lastPlaying = false;
+  lastPaused = true;
+  lastCurrentTime = 0;
+  lastDuration = 0;
+  lastPlaybackRate = 1;
+  lastTimeTickAt = 0;
 }
 
-function subscribe(kind, listener) {
-  if (typeof listener !== "function")
+function maybeStopWatching() {
+  if (!explicitlyStarted && !hasAnySubscribers()) {
+    stopWatching();
+  }
+}
+
+function subscribeLegacy(kind, listener) {
+  if (typeof listener !== "function") {
     throw new TypeError("A lifecycle listener must be a function");
+  }
   // Refresh before adding this listener so it receives exactly one initial
   // snapshot, even when discovering a replacement also notifies older clients.
   startWatching();
   refreshPlayerLifecycle();
-  listeners[kind].push(listener);
-  const value =
+  legacyListeners[kind].push(listener);
+  var value =
     kind === "player" ? currentPlayer : kind === "video" ? currentVideo : currentVideoId;
   try {
     listener(value, null);
   } catch (e) {
-    console.warn("[AxoTube:playerLifecycle] Listener failed:", e);
+    if (typeof console !== "undefined" && console && console.warn) {
+      console.warn("[AxoTube:playerLifecycle] Listener failed:", e);
+    }
   }
 
   return function unsubscribe() {
-    const index = listeners[kind].indexOf(listener);
-    if (index !== -1) listeners[kind].splice(index, 1);
-    if (!listeners.player.length && !listeners.video.length && !listeners.videoId.length)
-      stopWatching();
+    var index = legacyListeners[kind].indexOf(listener);
+    if (index !== -1) legacyListeners[kind].splice(index, 1);
+    maybeStopWatching();
   };
 }
 
 function watchPlayer(listener) {
-  return subscribe("player", listener);
+  return subscribeLegacy("player", listener);
 }
 function watchVideo(listener) {
-  return subscribe("video", listener);
+  return subscribeLegacy("video", listener);
 }
 function watchVideoId(listener) {
-  return subscribe("videoId", listener);
+  return subscribeLegacy("videoId", listener);
 }
 
+function on(eventName, handler) {
+  if (!VALID_EVENTS[eventName]) {
+    throw new TypeError("Unknown PlayerController event: " + String(eventName));
+  }
+  if (typeof handler !== "function") {
+    throw new TypeError("A PlayerController listener must be a function");
+  }
+  startWatching();
+  if (!busListeners[eventName]) busListeners[eventName] = [];
+  if (busListeners[eventName].indexOf(handler) === -1) {
+    busListeners[eventName].push(handler);
+  }
+  return function unsubscribe() {
+    off(eventName, handler);
+  };
+}
+
+function off(eventName, handler) {
+  var list = busListeners[eventName];
+  if (!list) return;
+  var index = list.indexOf(handler);
+  if (index !== -1) list.splice(index, 1);
+  maybeStopWatching();
+}
+
+function getState() {
+  var video = currentVideo || getCurrentVideo();
+  var player = currentPlayer || getCurrentPlayer();
+  var metrics = video
+    ? readVideoMetrics(video)
+    : {
+        currentTime: lastCurrentTime,
+        duration: lastDuration,
+        playbackRate: lastPlaybackRate,
+        isPlaying: lastPlaying,
+        isPaused: lastPaused,
+      };
+  return {
+    videoId: currentVideoId,
+    isPlaying: metrics.isPlaying,
+    isPaused: metrics.isPaused,
+    currentTime: metrics.currentTime,
+    duration: metrics.duration,
+    playbackRate: metrics.playbackRate,
+    overlayOpen: overlayOpen,
+    video: video,
+    player: player,
+  };
+}
+
+function start() {
+  explicitlyStarted = true;
+  startWatching();
+}
+
+function stop() {
+  explicitlyStarted = false;
+  stopWatching();
+}
+
+function resetForTests() {
+  explicitlyStarted = false;
+  legacyListeners.player.length = 0;
+  legacyListeners.video.length = 0;
+  legacyListeners.videoId.length = 0;
+  for (var key in busListeners) {
+    if (Object.prototype.hasOwnProperty.call(busListeners, key)) {
+      busListeners[key].length = 0;
+    }
+  }
+  stopWatching();
+}
+
+var PlayerController = {
+  on: on,
+  off: off,
+  getState: getState,
+  notifyVideoChange: notifyVideoChange,
+  notifyOverlayState: notifyOverlayState,
+  start: start,
+  stop: stop,
+  resetForTests: resetForTests,
+};
+
 export {
+  PlayerController,
   getCurrentPlayer,
   getCurrentVideo,
   getPlayerVideoId,

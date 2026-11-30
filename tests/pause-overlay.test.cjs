@@ -9,7 +9,7 @@ const chrome47 = require("./support/chrome47.cjs");
 const ROOT = path.resolve(__dirname, "..");
 const source = fs
   .readFileSync(path.join(ROOT, "mods/features/overlayState.js"), "utf8")
-  .replace(BLANK_EXPORT_LIST, blank).replace(BLANK_EXPORT, blank);
+  .replace(BLANK_IMPORT, blank).replace(BLANK_EXPORT_LIST, blank).replace(BLANK_EXPORT, blank);
 const ctx = chrome47.createContext({});
 vm.runInContext(source + "\n;globalThis.s = { isOverlayOpenCommand, classifyOverlayCommand };", ctx);
 const { isOverlayOpenCommand, classifyOverlayCommand } = ctx.s;

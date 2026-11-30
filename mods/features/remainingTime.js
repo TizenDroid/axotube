@@ -1,27 +1,26 @@
 // Shows the time remaining in place of the elapsed time in the player (e.g. -4:17),
 // the way the official apps do. Off by default; the elapsed time is restored when
 // it is turned off or the video is live. Ported from VacuumTube's remaining-time.
+// Subscribes to PlayerController instead of attaching redundant <video> listeners.
 import { configRead, configChangeEmitter } from "../config.js";
-import { getCurrentPlayer, watchVideo } from "../shared/playerLifecycle.js";
+import { getCurrentPlayer, PlayerController } from "../shared/playerLifecycle.js";
 
-// Events that can change the numbers shown. Attached to the video element,
-// not the document, so nothing runs while no video is playing.
-const VIDEO_EVENTS = ["timeupdate", "durationchange", "ratechange", "seeked", "play", "pause"];
-
-let video = null;
 let label = null;
 let labelObserver = null;
 let showing = false;
+let initialized = false;
+let unsubscribers = [];
+let configListener = null;
 
 function pad(n) {
-  return n < 10 ? `0${n}` : String(n);
+  return n < 10 ? "0" + n : String(n);
 }
 
 function secondsToTime(totalSeconds) {
   const hours = Math.floor(totalSeconds / 3600);
   const minutes = Math.floor((totalSeconds % 3600) / 60);
   const seconds = totalSeconds % 60;
-  return hours > 0 ? `${hours}:${pad(minutes)}:${pad(seconds)}` : `${minutes}:${pad(seconds)}`;
+  return hours > 0 ? hours + ":" + pad(minutes) + ":" + pad(seconds) : minutes + ":" + pad(seconds);
 }
 
 function isWatchPage() {
@@ -47,8 +46,10 @@ function setLabel(next) {
   labelObserver = null;
   label = next;
   showing = false;
-  if (label) {
-    labelObserver = new MutationObserver(() => render());
+  if (label && typeof MutationObserver === "function") {
+    labelObserver = new MutationObserver(function () {
+      render();
+    });
     labelObserver.observe(label, { characterData: true, childList: true, subtree: true });
   }
 }
@@ -92,22 +93,69 @@ function render() {
   const elapsed = Math.floor(readPlayer(player, "getCurrentTime", 0));
   const rate = readPlayer(player, "getPlaybackRate", 1) || 1;
   const remaining = Math.round(Math.max(0, (duration - elapsed) / rate)); // speed-adjusted
-  const text = `-${secondsToTime(remaining)}`;
+  const text = "-" + secondsToTime(remaining);
 
   showing = true;
   if (node.data !== text) node.data = text;
 }
 
-function attachVideo(next) {
-  if (next === video) return;
-  if (video) VIDEO_EVENTS.forEach((type) => video.removeEventListener(type, render));
-  video = next;
-  if (video) VIDEO_EVENTS.forEach((type) => video.addEventListener(type, render));
+export function initRemainingTime() {
+  if (initialized) return;
+  initialized = true;
+
+  if (typeof PlayerController !== "undefined" && PlayerController && typeof PlayerController.on === "function") {
+    unsubscribers.push(PlayerController.on("timeTick", render));
+    unsubscribers.push(PlayerController.on("play", render));
+    unsubscribers.push(PlayerController.on("pause", render));
+    unsubscribers.push(PlayerController.on("seek", render));
+    unsubscribers.push(PlayerController.on("rateChange", render));
+    unsubscribers.push(PlayerController.on("videoChange", render));
+  }
+
+  if (
+    typeof configChangeEmitter !== "undefined" &&
+    configChangeEmitter &&
+    typeof configChangeEmitter.addEventListener === "function"
+  ) {
+    configListener = function (event) {
+      if (event && event.detail && event.detail.key === "enableRemainingTime") render();
+    };
+    configChangeEmitter.addEventListener("configChange", configListener);
+  }
+
   render();
 }
 
-watchVideo((next) => attachVideo(next));
+export function destroyRemainingTime() {
+  if (!initialized) return;
+  initialized = false;
+  for (let i = 0; i < unsubscribers.length; i++) {
+    try {
+      unsubscribers[i]();
+    } catch (e) {}
+  }
+  unsubscribers = [];
+  if (labelObserver) {
+    try {
+      labelObserver.disconnect();
+    } catch (e) {}
+    labelObserver = null;
+  }
+  label = null;
+  showing = false;
+  if (
+    configListener &&
+    typeof configChangeEmitter !== "undefined" &&
+    configChangeEmitter &&
+    typeof configChangeEmitter.removeEventListener === "function"
+  ) {
+    configChangeEmitter.removeEventListener("configChange", configListener);
+    configListener = null;
+  }
+}
 
-configChangeEmitter.addEventListener("configChange", (event) => {
-  if (event.detail?.key === "enableRemainingTime") render();
-});
+export const destroy = destroyRemainingTime;
+
+if (typeof window === "undefined" || !window.__AXOTUBE_REGISTRY_MANAGED__) {
+  initRemainingTime();
+}

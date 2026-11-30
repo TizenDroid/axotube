@@ -1,0 +1,215 @@
+name: Release
+
+# Unified multi-platform release pipeline for AxoTube:
+#   - Samsung Tizen unsigned WGT (.wgt)
+#   - npm/CDN page bundle package (bundle-pkg tarball)
+#   - LG webOS Homebrew IPK (.ipk) + manifest (.manifest.json)
+#   - Android TV APK (.apk)
+#   - SHA256SUMS.txt across all release artifacts
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      prerelease:
+        description: 'Mark GitHub Release as prerelease (for manual dispatch)'
+        required: false
+        default: 'false'
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-and-release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+      ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+      ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+      ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            mods/package-lock.json
+            service/package-lock.json
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.x'
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-36 build-tools;36.0.0'
+
+      - name: Install dependencies
+        run: |
+          npm ci --prefix mods
+          npm ci --prefix service
+
+      - name: Verify version sync across manifests
+        run: node scripts/sync-version.cjs --check
+
+      - name: Verify generated web pages are up to date
+        run: node scripts/build-web-pages.cjs --check
+
+      - name: Build all page and service bundles
+        run: npm run build
+
+      - name: Build standalone Tizen package files
+        run: node scripts/build-standalone.js
+
+      - name: Build LG webOS staging directory
+        run: node scripts/build-webos.js
+
+      - name: Assemble CDN bundle package
+        run: node scripts/make-bundle-package.js
+
+      - name: Run Node unit test suite
+        run: node --test tests/*.test.cjs
+
+      - name: Choose Android signing mode
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -n "${ANDROID_KEYSTORE_BASE64:-}" && -n "${ANDROID_KEYSTORE_PASSWORD:-}" && -n "${ANDROID_KEY_ALIAS:-}" && -n "${ANDROID_KEY_PASSWORD:-}" ]]; then
+            keystore_path="${RUNNER_TEMP}/axotube-android-release.jks"
+            printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$keystore_path"
+            chmod 600 "$keystore_path"
+            test -s "$keystore_path"
+            echo "ANDROID_KEYSTORE_FILE=${keystore_path}" >> "$GITHUB_ENV"
+            echo "ANDROID_SIGNING_MODE=release" >> "$GITHUB_ENV"
+          else
+            if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
+              echo "::error::Release tags require Android signing secrets so release APKs can upgrade installed builds."
+              exit 1
+            fi
+            echo "::warning::Android signing secrets are absent; assembling debug-signed APK for manual dispatch."
+            echo "ANDROID_SIGNING_MODE=debug" >> "$GITHUB_ENV"
+          fi
+
+      - name: Stage bundles for Android TV APK
+        run: node android/copy-bundles.cjs
+
+      - name: Build Android TV APK
+        working-directory: android
+        run: |
+          chmod +x ./gradlew
+          if [[ "$ANDROID_SIGNING_MODE" == "release" ]]; then
+            ./gradlew --no-daemon --stacktrace :app:assembleRelease
+            echo "ANDROID_APK_PATH=android/app/build/outputs/apk/release/app-release.apk" >> "$GITHUB_ENV"
+          else
+            ./gradlew --no-daemon --stacktrace :app:assembleDebug
+            echo "ANDROID_APK_PATH=android/app/build/outputs/apk/debug/app-debug.apk" >> "$GITHUB_ENV"
+          fi
+
+      - name: Verify APK signature
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s "$ANDROID_APK_PATH"
+          apksigner="$(find "$ANDROID_HOME/build-tools" -maxdepth 2 -type f -name apksigner | sort -V | tail -n 1)"
+          test -n "$apksigner"
+          "$apksigner" verify --verbose "$ANDROID_APK_PATH"
+
+      - name: Package Tizen WGT, webOS IPK, bundle tarball, and Android APK
+        id: package
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$(node -p "require('./package.json').version")"
+          if [[ "${GITHUB_REF_TYPE}" == "tag" && "${GITHUB_REF_NAME}" != "v${version}" ]]; then
+            echo "::error::Tag ${GITHUB_REF_NAME} does not match package.json version v${version}"
+            exit 1
+          fi
+
+          mkdir -p release
+
+          # 1. Samsung Tizen unsigned WGT
+          python3 scripts/package-wgt-unsigned.py --output "release/AxoTube-${version}.wgt"
+          test -s "release/AxoTube-${version}.wgt"
+
+          # 2. LG webOS Homebrew IPK + manifest
+          python3 scripts/package-ipk.py \
+            --output "release/AxoTube-webOS-${version}.ipk" \
+            --manifest "release/org.axotube.tv.manifest.json" \
+            --ipk-url "AxoTube-webOS-${version}.ipk"
+          test -s "release/AxoTube-webOS-${version}.ipk"
+          test -s "release/org.axotube.tv.manifest.json"
+
+          # 3. Android TV APK
+          cp "$ANDROID_APK_PATH" "release/AxoTube-Android-${version}.apk"
+          test -s "release/AxoTube-Android-${version}.apk"
+
+          # 4. npm/CDN bundle package tarball
+          (cd bundle-pkg && npm pack --pack-destination ../release)
+          mv release/axotube-*.tgz "release/AxoTube-bundle-${version}.tgz"
+          test -s "release/AxoTube-bundle-${version}.tgz"
+
+          # 5. Generate SHA256SUMS.txt across all release artifacts
+          (
+            cd release
+            sha256sum \
+              "AxoTube-${version}.wgt" \
+              "AxoTube-webOS-${version}.ipk" \
+              "org.axotube.tv.manifest.json" \
+              "AxoTube-Android-${version}.apk" \
+              "AxoTube-bundle-${version}.tgz" \
+              > SHA256SUMS.txt
+          )
+          cat release/SHA256SUMS.txt
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+
+      - name: Upload release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: axotube-release-${{ steps.package.outputs.version }}-${{ github.run_id }}
+          path: |
+            release/AxoTube-*.wgt
+            release/AxoTube-webOS-*.ipk
+            release/org.axotube.tv.manifest.json
+            release/AxoTube-Android-*.apk
+            release/AxoTube-bundle-*.tgz
+            release/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publish GitHub Release
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: AxoTube ${{ github.ref_name }}
+          prerelease: ${{ inputs.prerelease == 'true' }}
+          generate_release_notes: true
+          fail_on_unmatched_files: true
+          files: |
+            release/AxoTube-${{ steps.package.outputs.version }}.wgt
+            release/AxoTube-webOS-${{ steps.package.outputs.version }}.ipk
+            release/org.axotube.tv.manifest.json
+            release/AxoTube-Android-${{ steps.package.outputs.version }}.apk
+            release/AxoTube-bundle-${{ steps.package.outputs.version }}.tgz
+            release/SHA256SUMS.txt

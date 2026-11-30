@@ -1,36 +1,80 @@
-import { configRead } from "../config.js";
-import { getCurrentPlayer, watchVideoId } from "../shared/playerLifecycle.js";
+import { configRead, configChangeEmitter } from "../config.js";
+import { getCurrentPlayer, watchVideoId, PlayerController } from "../shared/playerLifecycle.js";
 import { debugLog } from "../shared/debugLog.js";
 
 // Turns captions on when a video starts, in the language chosen in settings.
 // A manual track in that language is preferred. An auto-generated track is used only when no
-// manual one exists and auto-generated is allowed.
+// manual one exists and auto-generated is allowed. When autoSubtitleForceEnglishAuto is enabled
+// (independently of enableAutoSubtitles, or taking priority when both are enabled), an English
+// auto-generated (ASR) track is preferred, falling back to an English manual track or
+// auto-translating a translatable track to English.
 //
 // A caption track object carries the caption source of one video. A track from another video
 // can share a language code with this one, so the track is never reused: it is always taken from
 // the list of the video that is playing. It is set once when the video is known, and once more
 // when playback starts, because the player can reset it at that point. Captions the viewer
-// turned off (an empty track) stay off.
+// turned off (an empty track) stay off unless forceEnglishAuto is enabled.
 
 const MAX_ATTEMPTS = 8;
 const RETRY_MS = 1000;
 
 let generation = 0;
+let activeVideoId = null;
+let activeRefreshCleanup = null;
 
 function baseLanguage(code) {
   return String(code || "").toLowerCase().split("-")[0];
 }
 
-export function chooseTrack(tracks, language, allowAuto) {
+export function isAsrTrack(track) {
+  if (!track) return false;
+  if (String(track.kind || "").toLowerCase() === "asr") return true;
+  const vss = String(track.vss_id || track.vssId || "");
+  return /^a\./.test(vss);
+}
+
+function cloneTrackWithTranslation(track, languageCode) {
+  const copy = {};
+  for (const key in track) {
+    if (Object.prototype.hasOwnProperty.call(track, key)) {
+      copy[key] = track[key];
+    }
+  }
+  copy.translationLanguage = { languageCode: languageCode };
+  return copy;
+}
+
+export function chooseTrack(tracks, language, allowAuto, forceEnglishAuto) {
+  if (!Array.isArray(tracks) || !tracks.length) return null;
+
+  if (forceEnglishAuto) {
+    const enMatches = tracks.filter((track) => track && baseLanguage(track.languageCode) === "en");
+    const enAsr = enMatches.find((track) => isAsrTrack(track));
+    if (enAsr) return enAsr;
+    const enManual = enMatches.find((track) => !isAsrTrack(track));
+    if (enManual) return enManual;
+    const translatable = tracks.find(
+      (track) => track && (track.is_translatable || track.isTranslatable),
+    );
+    if (translatable) return cloneTrackWithTranslation(translatable, "en");
+    return null;
+  }
+
   const matches = tracks.filter((track) => track && baseLanguage(track.languageCode) === language);
-  const manual = matches.find((track) => track.kind !== "asr");
+  const manual = matches.find((track) => !isAsrTrack(track));
   if (manual) return manual;
-  if (allowAuto) return matches.find((track) => track.kind === "asr") || null;
+  if (allowAuto) return matches.find((track) => isAsrTrack(track)) || null;
   return null;
 }
 
 function describe(track) {
-  return track ? (track.languageCode || "?") + "/" + (track.kind || "manual") : "none";
+  if (!track) return "none";
+  const kind = isAsrTrack(track) ? "asr" : track.kind || "manual";
+  const tl =
+    track.translationLanguage && track.translationLanguage.languageCode
+      ? "->" + track.translationLanguage.languageCode
+      : "";
+  return (track.languageCode || "?") + "/" + kind + tl;
 }
 
 function playerVideoId(player) {
@@ -44,70 +88,236 @@ function playerVideoId(player) {
 
 // "set": a track was set now. "done": nothing to set. "retry": the player is not ready for this
 // video yet (it still reports the previous video, or its caption list is not loaded).
-// refresh: only put back a track that is already set; never turn captions on.
-export function tryEnable(player, videoId, language, allowAuto, refresh) {
+// refresh: only put back a track that is already set; never turn captions on (unless forceEnglishAuto is true).
+export function tryEnable(player, videoId, language, allowAuto, refresh, forceEnglishAuto) {
   if (!player || typeof player.getOptions !== "function" || typeof player.getOption !== "function") {
     return "retry";
   }
   const reported = playerVideoId(player);
   if (videoId && reported && reported !== videoId) return "retry";
-  const options = player.getOptions() || [];
-  if (options.indexOf("captions") === -1) return "retry";
+  // Load the captions module BEFORE checking getOptions(): on YouTube TV,
+  // "captions" is often absent from getOptions() until loadModule("captions") runs.
   if (typeof player.loadModule === "function") {
     try {
       player.loadModule("captions");
     } catch (e) {}
   }
+  const options = player.getOptions() || [];
+  if (options.indexOf("captions") === -1) return "retry";
   const current = player.getOption("captions", "track");
-  if (refresh && !(current && current.languageCode)) return "done";
+  if (refresh && !forceEnglishAuto && !(current && current.languageCode)) return "done";
   const tracks = player.getOption("captions", "tracklist") || [];
   if (!tracks.length) return "retry";
-  const pick = chooseTrack(tracks, language, allowAuto);
-  debugLog("subtitles", refresh ? "refresh" : "set", videoId, "tracks=" + tracks.length, "current=" + describe(current), "pick=" + describe(pick));
+  const pick = chooseTrack(tracks, language, allowAuto, !!forceEnglishAuto);
+  debugLog(
+    "subtitles",
+    refresh ? "refresh" : "set",
+    videoId,
+    "tracks=" + tracks.length,
+    "current=" + describe(current),
+    "pick=" + describe(pick),
+  );
   if (!pick) return "done";
   if (typeof player.setOption === "function") player.setOption("captions", "track", pick);
+  if (typeof player.toggleSubtitlesOn === "function") {
+    try {
+      player.toggleSubtitlesOn();
+    } catch (e) {}
+  }
   return "set";
+}
+
+function isAutoSubtitlesActive() {
+  return !!(configRead("enableAutoSubtitles") || configRead("autoSubtitleForceEnglishAuto"));
 }
 
 function settings() {
   return {
     language: configRead("autoSubtitleLanguage") || "en",
     allowAuto: !!configRead("autoSubtitleAllowAuto"),
+    forceEnglishAuto: !!configRead("autoSubtitleForceEnglishAuto"),
   };
 }
 
-// Once per video, when playback starts: put the video's own track back if it is set.
-function refreshOnPlaybackStart(player, videoId) {
+function detachActiveRefresh() {
+  if (activeRefreshCleanup) {
+    const fn = activeRefreshCleanup;
+    activeRefreshCleanup = null;
+    fn();
+  }
+}
+
+// Once per video, when playback starts: put the video's own track back if it is set
+// (or force English auto-generated captions when forceEnglishAuto is enabled).
+function refreshOnPlaybackStart(player, videoId, currentGen) {
+  detachActiveRefresh();
   if (!player || typeof player.addEventListener !== "function") return;
-  const refresh = function () {
+  let fired = false;
+  let unsubPlay = null;
+  const cleanup = function () {
+    if (activeRefreshCleanup === cleanup) activeRefreshCleanup = null;
+    if (typeof unsubPlay === "function") {
+      try {
+        unsubPlay();
+      } catch (e) {}
+      unsubPlay = null;
+    }
     try {
-      player.removeEventListener("onPlaybackStartExternal", refresh);
+      if (typeof player.removeEventListener === "function") {
+        player.removeEventListener("onPlaybackStartExternal", onExternalStart);
+        player.removeEventListener("onStateChange", onStateChange);
+      }
     } catch (e) {}
-    if (!configRead("enableAutoSubtitles")) return;
-    const s = settings();
-    tryEnable(player, videoId, s.language, s.allowAuto, true);
   };
-  player.addEventListener("onPlaybackStartExternal", refresh);
+  const runRefresh = function () {
+    if (fired) return;
+    fired = true;
+    cleanup();
+    if (currentGen !== generation || !isAutoSubtitlesActive()) return;
+    const s = settings();
+    tryEnable(player, videoId, s.language, s.allowAuto, true, s.forceEnglishAuto);
+  };
+  const onExternalStart = function () {
+    runRefresh();
+  };
+  const onStateChange = function (evt) {
+    const state = evt && typeof evt === "object" ? evt.data : evt;
+    if (state === 1) runRefresh();
+  };
+  activeRefreshCleanup = cleanup;
+  player.addEventListener("onPlaybackStartExternal", onExternalStart);
+  player.addEventListener("onStateChange", onStateChange);
+  if (typeof PlayerController !== "undefined" && PlayerController && typeof PlayerController.on === "function") {
+    unsubPlay = PlayerController.on("play", function (evt) {
+      if (!evt || !videoId || !evt.videoId || evt.videoId === videoId) {
+        runRefresh();
+      }
+    });
+  }
+}
+
+let retryTimerId = null;
+let initialized = false;
+let configChangeListener = null;
+let unsubVideoChange = null;
+
+function clearRetryTimer() {
+  if (retryTimerId !== null) {
+    clearTimeout(retryTimerId);
+    retryTimerId = null;
+  }
 }
 
 function startForVideo(videoId) {
+  detachActiveRefresh();
+  clearRetryTimer();
   const current = ++generation;
   let attempts = 0;
   const step = () => {
-    if (current !== generation || !configRead("enableAutoSubtitles")) return;
+    retryTimerId = null;
+    if (!initialized || current !== generation || !isAutoSubtitlesActive()) return;
     const player = getCurrentPlayer();
     const s = settings();
-    const result = tryEnable(player, videoId, s.language, s.allowAuto, false);
+    const result = tryEnable(player, videoId, s.language, s.allowAuto, false, s.forceEnglishAuto);
     attempts += 1;
     if (result === "retry") {
-      if (attempts < MAX_ATTEMPTS) setTimeout(step, RETRY_MS);
+      if (attempts < MAX_ATTEMPTS) retryTimerId = setTimeout(step, RETRY_MS);
       return;
     }
-    if (result === "set") refreshOnPlaybackStart(player, videoId);
+    if (result === "set") refreshOnPlaybackStart(player, videoId, current);
   };
   step();
 }
 
-watchVideoId((videoId) => {
-  if (videoId) startForVideo(videoId);
-});
+function handleVideoIdChange(videoId) {
+  activeVideoId = videoId || null;
+  if (!initialized) return;
+  if (videoId) {
+    startForVideo(videoId);
+  } else {
+    generation += 1;
+    clearRetryTimer();
+    detachActiveRefresh();
+  }
+}
+
+export function initAutoSubtitles() {
+  if (initialized) {
+    const player = getCurrentPlayer();
+    const vid = playerVideoId(player) || activeVideoId;
+    if (vid && isAutoSubtitlesActive()) startForVideo(vid);
+    return;
+  }
+  initialized = true;
+
+  if (!unsubVideoChange) {
+    if (typeof PlayerController !== "undefined" && PlayerController && typeof PlayerController.on === "function") {
+      unsubVideoChange = PlayerController.on("videoChange", function (evt) {
+        handleVideoIdChange(evt && evt.videoId);
+      });
+      const st = PlayerController.getState ? PlayerController.getState() : null;
+      if (st && st.videoId) activeVideoId = st.videoId;
+    } else if (typeof watchVideoId === "function") {
+      unsubVideoChange = watchVideoId(handleVideoIdChange);
+    }
+  }
+
+  if (
+    typeof configChangeEmitter !== "undefined" &&
+    configChangeEmitter &&
+    typeof configChangeEmitter.addEventListener === "function"
+  ) {
+    configChangeListener = (event) => {
+      const key = event && event.detail && event.detail.key;
+      if (
+        key !== "enableAutoSubtitles" &&
+        key !== "autoSubtitleLanguage" &&
+        key !== "autoSubtitleAllowAuto" &&
+        key !== "autoSubtitleForceEnglishAuto"
+      ) {
+        return;
+      }
+      if (!isAutoSubtitlesActive()) {
+        generation += 1;
+        clearRetryTimer();
+        detachActiveRefresh();
+        return;
+      }
+      const player = getCurrentPlayer();
+      const vid = playerVideoId(player) || activeVideoId;
+      if (vid) startForVideo(vid);
+    };
+    configChangeEmitter.addEventListener("configChange", configChangeListener);
+  }
+  const player = getCurrentPlayer();
+  const vid = playerVideoId(player) || activeVideoId;
+  if (vid && isAutoSubtitlesActive()) startForVideo(vid);
+}
+
+export function destroyAutoSubtitles() {
+  initialized = false;
+  generation += 1;
+  clearRetryTimer();
+  detachActiveRefresh();
+  if (typeof unsubVideoChange === "function") {
+    try {
+      unsubVideoChange();
+    } catch (e) {}
+    unsubVideoChange = null;
+  }
+  if (
+    configChangeListener &&
+    typeof configChangeEmitter !== "undefined" &&
+    configChangeEmitter &&
+    typeof configChangeEmitter.removeEventListener === "function"
+  ) {
+    configChangeEmitter.removeEventListener("configChange", configChangeListener);
+    configChangeListener = null;
+  }
+}
+
+export const destroy = destroyAutoSubtitles;
+
+if (typeof window === "undefined" || !window.__AXOTUBE_REGISTRY_MANAGED__) {
+  initAutoSubtitles();
+}

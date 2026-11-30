@@ -15,7 +15,7 @@ test("index.html asks the route the proxy mounts", () => {
   const proxy = read("service/proxy.js");
   assert.ok(html.indexOf("http://127.0.0.1:8081/axotube/launch/next") !== -1, "WGT calls the launch route");
   assert.ok(/mountRoutes\(app, bundleText\)/.test(proxy), "proxy mounts the launcher");
-  assert.ok(proxy.indexOf("mountRoutes(app, bundleText)") < proxy.indexOf("app.all('*'"), "launch route is mounted before the catch-all");
+  assert.ok(proxy.indexOf("mountRoutes(app, bundleText)") < proxy.indexOf('app.all("*"'), "launch route is mounted before the catch-all");
 });
 
 test("index.html only reaches the proxy page as a fallback", () => {
@@ -28,9 +28,9 @@ test("index.html only reaches the proxy page as a fallback", () => {
 });
 
 test("the proxy upgrades plain http targets for allowed hosts before the allowlist check", () => {
-  const proxy = read("service/proxy.js");
+  const proxy = read("service/proxy/authHeaders.js");
   const body = /function parseCorsTarget\(rawTarget\) \{[\s\S]*?\n\}/.exec(proxy)[0];
-  const upgrade = body.indexOf("'https://' + decoded.slice");
+  const upgrade = body.indexOf('"https://" + decoded.slice');
   const check = body.indexOf("isAllowedCorsTarget(parsed)");
   assert.ok(upgrade !== -1, "upgrade present");
   assert.ok(upgrade < check, "upgrade happens before the https-only allowlist check");

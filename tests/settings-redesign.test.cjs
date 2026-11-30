@@ -8,7 +8,12 @@ const path = require("node:path");
 
 const root = path.join(__dirname, "..");
 const read = (rel) => fs.readFileSync(path.join(root, rel), "utf8");
-const settingsSrc = read("mods/ui/settings.js");
+const settingsSrc = [
+  read("mods/ui/settings/treeBuilder.js"),
+  read("mods/ui/settings/renderers.js"),
+  read("mods/ui/settings/actions.js"),
+  read("mods/ui/settings.js"),
+].join("\n");
 const statusSrc = read("mods/shared/serviceStatus.js");
 const resolveSrc = read("mods/resolveCommand.js");
 const uaSrc = read("mods/features/userAgentSpoofing.js");
@@ -52,7 +57,7 @@ test("Web config and About refresh when opened, and Launch mode refreshes too", 
 });
 
 test("the diagnostics shortcut opens the proxy's diagnostics page", () => {
-  assert.ok(settingsSrc.includes('const DIAGNOSTICS_URL = "http://127.0.0.1:8081/axotube/diagnostics";'));
+  assert.ok(settingsSrc.includes('DIAGNOSTICS_URL = "http://127.0.0.1:8081/axotube/diagnostics";'));
   assert.ok(settingsSrc.includes("location.href = DIAGNOSTICS_URL;"));
 });
 

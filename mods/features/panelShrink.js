@@ -7,6 +7,7 @@
 // overlap. But every panel uses one root element, which is removed from the DOM when
 // the panel closes. While it is closing, its inner overlay gets the class "frHKed".
 import { configRead, configChangeEmitter } from "../config.js";
+import { queryOne, isElementClosingOrHidden } from "../shared/ytSelectors.js";
 
 const BODY_CLASS = "axo-panel-shrink";
 const STYLE_ID = "axo-panel-shrink-style";
@@ -25,7 +26,10 @@ body.${BODY_CLASS} ytlr-player-container {
 // Open: the root exists and its inner overlay is not closing.
 export function engagementPanelOpen(root) {
   if (!root) return false;
-  const inner = root.querySelector(PANEL_INNER_SELECTOR);
+  if (typeof isElementClosingOrHidden === "function") {
+    return !isElementClosingOrHidden(root);
+  }
+  const inner = typeof root.querySelector === "function" ? root.querySelector(PANEL_INNER_SELECTOR) : null;
   if (!inner) return true;
   return !inner.classList.contains(CLOSING_CLASS);
 }
@@ -67,7 +71,11 @@ function sync() {
   if (!document.body) return;
   const wanted = !!configRead("enablePanelShrink") && onWatchPage();
   syncContainerObserver(wanted);
-  const root = wanted ? document.querySelector(PANEL_SELECTOR) : null;
+  const root = wanted
+    ? typeof queryOne === "function"
+      ? queryOne("overlayPanels", document)
+      : document.querySelector(PANEL_SELECTOR)
+    : null;
   attachRootObserver(root);
   ensureStyle();
 

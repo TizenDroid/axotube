@@ -1,13 +1,45 @@
-// One validation policy for the TV browser and the paired Node config store.
+// One validation and migration policy for the TV browser and the paired Node config store.
 // CommonJS is intentional: the service can require it, while Rollup bundles
-// the same implementation into the Chromium 47 browser script. Plain ES5 on
+// the same implementation into the Chromium 38-47 browser script. Plain ES5 on
 // purpose: both runtimes run it as written.
-var configSchema = require("../config-schema.json");
+var settingsManifest = require("../settings-manifest.json");
+
+var CONFIG_SCHEMA_VERSION = settingsManifest.schemaVersion || 2;
+var STORAGE_KEY = settingsManifest.storageKey || "axotube:config:v2";
+var LEGACY_STORAGE_KEY = settingsManifest.legacyStorageKey || "ytaf-configuration";
+
+function cloneValue(val) {
+  if (Array.isArray(val)) return val.slice();
+  if (val && typeof val === "object") {
+    var out = {};
+    var keys = Object.keys(val);
+    for (var i = 0; i < keys.length; i++) {
+      out[keys[i]] = cloneValue(val[keys[i]]);
+    }
+    return out;
+  }
+  return val;
+}
+
+function getManifestDefaults() {
+  var defaults = {};
+  var settings = settingsManifest.settings || {};
+  var keys = Object.keys(settings);
+  for (var i = 0; i < keys.length; i++) {
+    defaults[keys[i]] = cloneValue(settings[keys[i]].default);
+  }
+  return defaults;
+}
+
+function getConfigVersion() {
+  return CONFIG_SCHEMA_VERSION;
+}
 
 function validateConfigValue(key, value) {
-  var defaults = configSchema.defaults;
-  if (!Object.prototype.hasOwnProperty.call(defaults, key)) return false;
-  var expected = defaults[key];
+  var settings = settingsManifest.settings || {};
+  if (!Object.prototype.hasOwnProperty.call(settings, key)) return false;
+  var def = settings[key];
+  var expected = def.default;
 
   if (expected === null) return value === null || typeof value === "string";
   if (Array.isArray(expected)) {
@@ -15,12 +47,13 @@ function validateConfigValue(key, value) {
   }
   if (typeof expected === "number") {
     if (typeof value !== "number" || !isFinite(value)) return false;
-    var range = configSchema.ranges[key];
-    return !range || (value >= range[0] && value <= range[1]);
+    if (typeof def.min === "number" && value < def.min) return false;
+    if (typeof def.max === "number" && value > def.max) return false;
+    return true;
   }
   if (typeof value !== typeof expected) return false;
 
-  var allowed = configSchema.enums[key];
+  var allowed = def.enum;
   // Array.prototype.includes is Node 6+; the TV service runs Node 4.
   if (allowed && allowed.indexOf(value) === -1) return false;
   if (key === "routeColor" && !/^#[0-9a-f]{6}$/i.test(value)) return false;
@@ -31,4 +64,74 @@ function validateConfigValue(key, value) {
   return true;
 }
 
-module.exports = { validateConfigValue: validateConfigValue };
+function applyMigratesFrom(sourceObj, targetData) {
+  var settings = settingsManifest.settings || {};
+  var keys = Object.keys(settings);
+  for (var i = 0; i < keys.length; i++) {
+    var key = keys[i];
+    var def = settings[key];
+    if (!def.migratesFrom) continue;
+    if (Object.prototype.hasOwnProperty.call(sourceObj, key)) continue;
+    var legacyKeys = Array.isArray(def.migratesFrom) ? def.migratesFrom : [def.migratesFrom];
+    for (var j = 0; j < legacyKeys.length; j++) {
+      var oldKey = legacyKeys[j];
+      if (Object.prototype.hasOwnProperty.call(sourceObj, oldKey)) {
+        if (validateConfigValue(key, sourceObj[oldKey])) {
+          targetData[key] = cloneValue(sourceObj[oldKey]);
+        }
+        break;
+      }
+    }
+  }
+}
+
+// Migrates raw parsed JSON (either a v2 envelope { version, updatedAt, data } or
+// a legacy flat v1 ytaf-configuration object) into a canonical v2 envelope.
+function migrateConfigData(raw) {
+  var data = getManifestDefaults();
+  var nowIso = new Date().toISOString();
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return {
+      version: CONFIG_SCHEMA_VERSION,
+      updatedAt: nowIso,
+      data: data,
+      migrated: false,
+    };
+  }
+
+  var isEnvelope =
+    typeof raw.version === "number" &&
+    raw.data &&
+    typeof raw.data === "object" &&
+    !Array.isArray(raw.data);
+
+  var source = isEnvelope ? raw.data : raw;
+  var sourceVersion = isEnvelope ? raw.version : 1;
+  var migrated = !isEnvelope || sourceVersion < CONFIG_SCHEMA_VERSION;
+
+  var sourceKeys = Object.keys(source);
+  for (var i = 0; i < sourceKeys.length; i++) {
+    var key = sourceKeys[i];
+    if (validateConfigValue(key, source[key])) {
+      data[key] = cloneValue(source[key]);
+    }
+  }
+
+  applyMigratesFrom(source, data);
+
+  return {
+    version: CONFIG_SCHEMA_VERSION,
+    updatedAt: isEnvelope && typeof raw.updatedAt === "string" ? raw.updatedAt : nowIso,
+    data: data,
+    migrated: migrated,
+  };
+}
+
+module.exports = {
+  validateConfigValue: validateConfigValue,
+  getConfigVersion: getConfigVersion,
+  migrateConfigData: migrateConfigData,
+  getManifestDefaults: getManifestDefaults,
+  STORAGE_KEY: STORAGE_KEY,
+  LEGACY_STORAGE_KEY: LEGACY_STORAGE_KEY,
+};

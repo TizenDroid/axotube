@@ -55,7 +55,12 @@ test("the pairing store keeps only a six-digit code and plain http(s) addresses"
 
 test("the settings tree opens with a phone-sync panel that reads the live store", () => {
   const fs = require("node:fs");
-  const settings = fs.readFileSync(path.join(ROOT, "mods", "ui", "settings.js"), "utf8");
+  const settings = [
+    path.join(ROOT, "mods", "ui", "settings", "treeBuilder.js"),
+    path.join(ROOT, "mods", "ui", "settings", "renderers.js"),
+    path.join(ROOT, "mods", "ui", "settings", "actions.js"),
+    path.join(ROOT, "mods", "ui", "settings.js"),
+  ].map((f) => fs.readFileSync(f, "utf8")).join("\n");
   assert.ok(settings.includes("livePanel(") && settings.includes("phoneSyncLines"));
   assert.ok(settings.includes("typeof node.options.content === \"function\""), "info panels accept live content");
   const en = JSON.parse(fs.readFileSync(path.join(ROOT, "mods", "translations", "resources", "en.json"), "utf8"));

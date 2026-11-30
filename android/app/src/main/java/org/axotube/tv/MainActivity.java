@@ -1,21 +1,27 @@
 package org.axotube.tv;
 
 import android.app.Activity;
+import android.app.PictureInPictureParams;
 import android.content.Context;
+import android.content.Intent;
+import android.content.res.Configuration;
+import android.graphics.Color;
+import android.media.MediaCodecInfo;
+import android.media.MediaCodecList;
+import android.media.MediaMetadata;
+import android.media.session.MediaSession;
+import android.media.session.PlaybackState;
+import android.net.Uri;
 import android.net.wifi.WifiManager;
 import android.os.Build;
-import java.io.ByteArrayOutputStream;
-import java.io.File;
-import java.io.IOException;
-import java.io.InputStream;
-import java.util.Map;
-import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.TimeUnit;
-import android.graphics.Color;
 import android.os.Bundle;
+import android.util.Log;
+import android.util.Rational;
+import android.view.Display;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.WindowManager;
+import android.webkit.JavascriptInterface;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
@@ -23,9 +29,19 @@ import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
-import android.widget.TextView;
 import android.widget.FrameLayout;
-import android.util.Log;
+import android.widget.TextView;
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.IOException;
+import java.io.InputStream;
+import java.util.Locale;
+import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.regex.Pattern;
 
 /** Android TV WebView shell; local service lives only while this app is running. */
 public final class MainActivity extends Activity {
@@ -45,13 +61,21 @@ public final class MainActivity extends Activity {
     private volatile DialServer dial;
     private volatile WifiManager.MulticastLock multicastLock;
     private volatile boolean destroyed;
+    private volatile boolean autoPipOnLeave = true;
+    private volatile boolean playbackActive = false;
+    private MediaSession mediaSession;
     private ConfigStore store;
     private WebView webview;
+    private final ExecutorService channelExecutor = Executors.newSingleThreadExecutor();
+    private static final Pattern DEEP_LINK_VIDEO_ID = Pattern.compile("^[A-Za-z0-9_-]{11}$");
+    private volatile String pendingDeepLinkHash;
 
     @Override public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         immersive();
+        initMediaSession();
+        handleDeepLinkIntent(getIntent());
         startControlServer();
         try {
             BundleStore bundles = new BundleStore(this);
@@ -76,6 +100,360 @@ public final class MainActivity extends Activity {
         }
     }
 
+    static String extractDeepLinkHash(Intent intent) {
+        if (intent == null) return null;
+        Uri data = intent.getData();
+        if (data == null || !"axotube".equalsIgnoreCase(data.getScheme())) return null;
+        String host = data.getHost();
+        if ("watch".equalsIgnoreCase(host)) {
+            String videoId = data.getQueryParameter("v");
+            if (videoId != null && DEEP_LINK_VIDEO_ID.matcher(videoId).matches()) {
+                return "#/watch?v=" + videoId;
+            }
+        } else if ("home".equalsIgnoreCase(host)) {
+            return "#/";
+        }
+        return null;
+    }
+
+    private void handleDeepLinkIntent(Intent intent) {
+        final String hash = extractDeepLinkHash(intent);
+        if (hash == null) return;
+        pendingDeepLinkHash = hash;
+        if (webview != null && !destroyed) {
+            runOnUiThread(() -> {
+                if (webview == null || destroyed) return;
+                webview.loadUrl(URL + hash);
+            });
+        }
+    }
+
+    @Override protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        handleDeepLinkIntent(intent);
+    }
+
+    private void initMediaSession() {
+        try {
+            mediaSession = new MediaSession(this, "AxoTube");
+            mediaSession.setFlags(
+                    MediaSession.FLAG_HANDLES_MEDIA_BUTTONS
+                            | MediaSession.FLAG_HANDLES_TRANSPORT_CONTROLS);
+            mediaSession.setCallback(new MediaSession.Callback() {
+                @Override public void onPlay() {
+                    dispatchMediaActionToJs("play", "null");
+                }
+
+                @Override public void onPause() {
+                    dispatchMediaActionToJs("pause", "null");
+                }
+
+                @Override public void onSkipToNext() {
+                    dispatchMediaActionToJs("next", "null");
+                }
+
+                @Override public void onSkipToPrevious() {
+                    dispatchMediaActionToJs("prev", "null");
+                }
+
+                @Override public void onSeekTo(long pos) {
+                    dispatchMediaActionToJs("seekTo", String.valueOf(pos));
+                }
+
+                @Override public void onStop() {
+                    dispatchMediaActionToJs("stop", "null");
+                }
+            });
+            PlaybackState initialState = new PlaybackState.Builder()
+                    .setActions(
+                            PlaybackState.ACTION_PLAY
+                                    | PlaybackState.ACTION_PAUSE
+                                    | PlaybackState.ACTION_PLAY_PAUSE
+                                    | PlaybackState.ACTION_SKIP_TO_NEXT
+                                    | PlaybackState.ACTION_SKIP_TO_PREVIOUS
+                                    | PlaybackState.ACTION_SEEK_TO
+                                    | PlaybackState.ACTION_STOP)
+                    .setState(PlaybackState.STATE_STOPPED, 0L, 1.0f)
+                    .build();
+            mediaSession.setPlaybackState(initialState);
+            mediaSession.setActive(true);
+        } catch (Exception e) {
+            Log.w(TAG, "MediaSession init failed", e);
+            mediaSession = null;
+        }
+    }
+
+    private void dispatchMediaActionToJs(final String action, final String argExpr) {
+        final String safeAction = action == null ? "" : action.replace("\\", "\\\\").replace("'", "\\'");
+        runOnUiThread(() -> {
+            if (webview == null || destroyed) return;
+            String js = "window.__AXOTUBE_ANDROID_MEDIA_ACTION__ && window.__AXOTUBE_ANDROID_MEDIA_ACTION__('"
+                    + safeAction + "', " + argExpr + ");";
+            webview.evaluateJavascript(js, null);
+        });
+    }
+
+    private boolean enterPipInternal() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return false;
+        try {
+            PictureInPictureParams params = new PictureInPictureParams.Builder()
+                    .setAspectRatio(new Rational(16, 9))
+                    .build();
+            return enterPictureInPictureMode(params);
+        } catch (Exception e) {
+            Log.w(TAG, "Failed to enter Picture-in-Picture mode", e);
+            return false;
+        }
+    }
+
+    @Override protected void onUserLeaveHint() {
+        super.onUserLeaveHint();
+        if (autoPipOnLeave && playbackActive && !destroyed && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            enterPipInternal();
+        }
+    }
+
+    @Override public void onPictureInPictureModeChanged(boolean isInPictureInPictureMode, Configuration newConfig) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig);
+        if (webview != null && !destroyed) {
+            String js = "window.__AXOTUBE_ANDROID_PIP_CHANGE__ && window.__AXOTUBE_ANDROID_PIP_CHANGE__("
+                    + (isInPictureInPictureMode ? "true" : "false") + ");";
+            webview.evaluateJavascript(js, null);
+        }
+    }
+
+    private static boolean isHardwareDecoder(MediaCodecInfo info) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            return info.isHardwareAccelerated();
+        }
+        String name = info.getName() != null ? info.getName().toLowerCase(Locale.US) : "";
+        return !name.startsWith("omx.google.")
+                && !name.startsWith("c2.android.")
+                && !name.contains(".sw.");
+    }
+
+    /** Native JavaScript bridge exposed to the WebView as window.AndroidBridge. */
+    final class AndroidBridge {
+        @JavascriptInterface
+        public String setPreferredRefreshRate(final float fps) {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) {
+                return "unsupported";
+            }
+            if (Float.isNaN(fps) || Float.isInfinite(fps)) {
+                return "unsupported";
+            }
+            if (fps <= 0.0f) {
+                runOnUiThread(() -> {
+                    if (destroyed) return;
+                    WindowManager.LayoutParams lp = getWindow().getAttributes();
+                    lp.preferredDisplayModeId = 0;
+                    getWindow().setAttributes(lp);
+                });
+                return "reset";
+            }
+            Display display = getWindowManager() != null ? getWindowManager().getDefaultDisplay() : null;
+            if (display == null) return "unsupported";
+            Display.Mode current = display.getMode();
+            Display.Mode[] modes = display.getSupportedModes();
+            if (current == null || modes == null || modes.length == 0) return "unsupported";
+
+            int width = current.getPhysicalWidth();
+            int height = current.getPhysicalHeight();
+            Display.Mode exactMatch = null;
+            float exactDelta = Float.MAX_VALUE;
+            Display.Mode doubleMatch = null;
+            float doubleDelta = Float.MAX_VALUE;
+
+            for (Display.Mode mode : modes) {
+                if (mode.getPhysicalWidth() != width || mode.getPhysicalHeight() != height) {
+                    continue;
+                }
+                float rate = mode.getRefreshRate();
+                float diffExact = Math.abs(rate - fps);
+                if (diffExact <= 0.1f && diffExact < exactDelta) {
+                    exactDelta = diffExact;
+                    exactMatch = mode;
+                }
+                float diffDouble = Math.abs(rate - (fps * 2.0f));
+                if (diffDouble <= 0.15f && diffDouble < doubleDelta) {
+                    doubleDelta = diffDouble;
+                    doubleMatch = mode;
+                }
+            }
+
+            final Display.Mode chosen = exactMatch != null ? exactMatch : doubleMatch;
+            if (chosen == null) return "unsupported";
+
+            final int modeId = chosen.getModeId();
+            runOnUiThread(() -> {
+                if (destroyed) return;
+                WindowManager.LayoutParams lp = getWindow().getAttributes();
+                lp.preferredDisplayModeId = modeId;
+                getWindow().setAttributes(lp);
+            });
+            return String.format(Locale.US, "ok:%.2f", chosen.getRefreshRate());
+        }
+
+        @JavascriptInterface
+        public void updateMediaSession(
+                final String title,
+                final String channel,
+                final String state,
+                final long positionMs,
+                final long durationMs) {
+            playbackActive = "playing".equalsIgnoreCase(state);
+            if (mediaSession == null) return;
+            runOnUiThread(() -> {
+                if (mediaSession == null || destroyed) return;
+                try {
+                    MediaMetadata.Builder meta = new MediaMetadata.Builder()
+                            .putString(MediaMetadata.METADATA_KEY_TITLE, title != null ? title : "")
+                            .putString(MediaMetadata.METADATA_KEY_ARTIST, channel != null ? channel : "");
+                    if (durationMs > 0L) {
+                        meta.putLong(MediaMetadata.METADATA_KEY_DURATION, durationMs);
+                    }
+                    mediaSession.setMetadata(meta.build());
+
+                    int pbState = PlaybackState.STATE_STOPPED;
+                    float speed = 0.0f;
+                    if ("playing".equalsIgnoreCase(state)) {
+                        pbState = PlaybackState.STATE_PLAYING;
+                        speed = 1.0f;
+                    } else if ("paused".equalsIgnoreCase(state)) {
+                        pbState = PlaybackState.STATE_PAUSED;
+                    }
+                    PlaybackState ps = new PlaybackState.Builder()
+                            .setActions(
+                                    PlaybackState.ACTION_PLAY
+                                            | PlaybackState.ACTION_PAUSE
+                                            | PlaybackState.ACTION_PLAY_PAUSE
+                                            | PlaybackState.ACTION_SKIP_TO_NEXT
+                                            | PlaybackState.ACTION_SKIP_TO_PREVIOUS
+                                            | PlaybackState.ACTION_SEEK_TO
+                                            | PlaybackState.ACTION_STOP)
+                            .setState(pbState, Math.max(0L, positionMs), speed)
+                            .build();
+                    mediaSession.setPlaybackState(ps);
+                } catch (Exception e) {
+                    Log.w(TAG, "updateMediaSession failed", e);
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public boolean enterPictureInPicture() {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return false;
+            final boolean[] result = new boolean[] { false };
+            final CountDownLatch latch = new CountDownLatch(1);
+            runOnUiThread(() -> {
+                try {
+                    if (!destroyed) {
+                        result[0] = enterPipInternal();
+                    }
+                } finally {
+                    latch.countDown();
+                }
+            });
+            try {
+                latch.await(1, TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            return result[0];
+        }
+
+        @JavascriptInterface
+        public void setAutoPipOnLeave(boolean enabled) {
+            autoPipOnLeave = enabled;
+        }
+
+        @JavascriptInterface
+        public void publishHomeChannel(final String json) {
+            if (destroyed || json == null || json.isEmpty()) return;
+            final Context appCtx = getApplicationContext();
+            try {
+                channelExecutor.execute(() -> {
+                    if (destroyed) return;
+                    SmartChannelPublisher.publishHomeChannel(appCtx, json);
+                });
+            } catch (Exception e) {
+                Log.w(TAG, "Failed to schedule publishHomeChannel", e);
+            }
+        }
+
+        @JavascriptInterface
+        public void publishWatchNext(final String json) {
+            if (destroyed || json == null || json.isEmpty()) return;
+            final Context appCtx = getApplicationContext();
+            try {
+                channelExecutor.execute(() -> {
+                    if (destroyed) return;
+                    SmartChannelPublisher.publishWatchNext(appCtx, json);
+                });
+            } catch (Exception e) {
+                Log.w(TAG, "Failed to schedule publishWatchNext", e);
+            }
+        }
+
+        @JavascriptInterface
+        public String getHardwareCodecsJson() {
+            boolean av1 = false;
+            boolean vp9 = false;
+            boolean hevc = false;
+            boolean avc = false;
+            try {
+                MediaCodecList list = new MediaCodecList(MediaCodecList.ALL_CODECS);
+                MediaCodecInfo[] infos = list.getCodecInfos();
+                if (infos != null) {
+                    for (MediaCodecInfo info : infos) {
+                        if (info == null || info.isEncoder() || !isHardwareDecoder(info)) continue;
+                        String[] types = info.getSupportedTypes();
+                        if (types == null) continue;
+                        for (String type : types) {
+                        if ("video/av01".equalsIgnoreCase(type)) av1 = true;
+                        else if ("video/x-vnd.on2.vp9".equalsIgnoreCase(type)) vp9 = true;
+                        else if ("video/hevc".equalsIgnoreCase(type)) hevc = true;
+                            else if ("video/avc".equalsIgnoreCase(type)) avc = true;
+                        }
+                    }
+                }
+            } catch (Exception e) {
+                Log.w(TAG, "Hardware codec enumeration failed", e);
+            }
+
+            boolean hdr10 = false;
+            boolean hlg = false;
+            boolean dolbyVision = false;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                try {
+                    Display display = getWindowManager() != null ? getWindowManager().getDefaultDisplay() : null;
+                    Display.HdrCapabilities hdr = display != null ? display.getHdrCapabilities() : null;
+                    if (hdr != null) {
+                        int[] types = hdr.getSupportedHdrTypes();
+                        if (types != null) {
+                            for (int t : types) {
+                            if (t == Display.HdrCapabilities.HDR_TYPE_HDR10) hdr10 = true;
+                            else if (t == Display.HdrCapabilities.HDR_TYPE_HLG) hlg = true;
+                                else if (t == Display.HdrCapabilities.HDR_TYPE_DOLBY_VISION) dolbyVision = true;
+                            }
+                        }
+                    }
+                } catch (Exception e) {
+                    Log.w(TAG, "HDR capability detection failed", e);
+                }
+            }
+
+            return "{\"av1\":" + av1
+                    + ",\"vp9\":" + vp9
+                    + ",\"hevc\":" + hevc
+                    + ",\"avc\":" + avc
+                    + ",\"hdr\":{\"hdr10\":" + hdr10
+                    + ",\"hlg\":" + hlg
+                    + ",\"dolbyVision\":" + dolbyVision + "}}";
+        }
+    }
+
     /**
      * Starts the 8090 control server. A failure here is logged and does not stop
      * the proxy or the browser: the video page still works, only phone pairing and
@@ -96,7 +474,6 @@ public final class MainActivity extends Activity {
             store = null;
         }
     }
-
 
     private void startDialServer(ControlServer ctrl) {
         final String token = store != null ? store.authToken() : null;
@@ -157,6 +534,20 @@ public final class MainActivity extends Activity {
      * agent. "android" is the phone layout: the WebView's own agent with its "; wv"
      * marker removed. null resets to the default.
      */
+    static String selectBundleForUserAgent(String userAgent) {
+        if (userAgent == null) return "userScript.legacy.js";
+        java.util.regex.Matcher m = java.util.regex.Pattern
+                .compile("(?:Chrom(?:e|ium))/(\\d+)", java.util.regex.Pattern.CASE_INSENSITIVE)
+                .matcher(userAgent);
+        if (m.find()) {
+            try {
+                int major = Integer.parseInt(m.group(1));
+                if (major >= 88) return "userScript.modern.js";
+            } catch (NumberFormatException ignored) { }
+        }
+        return "userScript.legacy.js";
+    }
+
     static String resolveUserAgent(String profile, String webViewDefault) {
         if ("samsung".equals(profile)) return TV_USER_AGENT;
         if ("android".equals(profile)) {
@@ -227,6 +618,7 @@ public final class MainActivity extends Activity {
         webview.setBackgroundColor(Color.rgb(15, 15, 15));
         webview.setFocusable(true);
         webview.setFocusableInTouchMode(true);
+        webview.addJavascriptInterface(new AndroidBridge(), "AndroidBridge");
         webview.setWebViewClient(new WebViewClient() {
             @Override public void onReceivedError(WebView view, int errorCode,
                     String description, String failingUrl) {
@@ -264,7 +656,8 @@ public final class MainActivity extends Activity {
         screen.addView(webview, new FrameLayout.LayoutParams(-1, -1));
         setContentView(screen);
         webview.requestFocus();
-        webview.loadUrl(URL);
+        String initialHash = pendingDeepLinkHash;
+        webview.loadUrl(initialHash != null ? URL + initialHash : URL);
     }
 
     private static int tvMediaCode(int androidCode) {
@@ -306,6 +699,13 @@ public final class MainActivity extends Activity {
 
     @Override protected void onDestroy() {
         destroyed = true;
+        if (mediaSession != null) {
+            try {
+                mediaSession.setActive(false);
+                mediaSession.release();
+            } catch (Exception ignored) { }
+            mediaSession = null;
+        }
         if (webview != null) {
             webview.loadUrl("about:blank");
             webview.destroy();
@@ -323,6 +723,7 @@ public final class MainActivity extends Activity {
             stopper.setDaemon(true);
             stopper.start();
         }
+        channelExecutor.shutdownNow();
         if (server != null) server.stop();
         if (control != null) control.stop();
         super.onDestroy();

@@ -200,20 +200,14 @@ test("corsShim rewrites HTMLImageElement.prototype.src only for /api/stats/ and 
 // ---- 3. proxy.js escaped s.youtube.com rewrite & Authorization + x-goog-authuser -----------
 
 function loadProxyHelpers() {
-  const code = read("service/proxy.js");
-  const mapStart = code.indexOf("var COOKIE_CORS_HOSTS");
-  const fnStart = code.indexOf("function buildUpstreamHeaders(");
-  const fnEnd = code.indexOf("\n}\n", fnStart) + 3;
-  const headerMod = new Function(
-    code.slice(mapStart, fnEnd) +
-      "\nreturn { build: buildUpstreamHeaders, remember: rememberYoutubeAuthorization };",
-  )();
-
-  const rwStart = code.indexOf("function rewriteTrustedText(text)");
-  const rwEnd = code.indexOf("\n}\n", rwStart) + 3;
-  const rewriteTrustedText = new Function("PORT", code.slice(rwStart, rwEnd) + "\nreturn rewriteTrustedText;")(8081);
-
-  return { ...headerMod, rewriteTrustedText };
+  const authHeaders = require(path.join(ROOT, "service/proxy/authHeaders.js"));
+  const rw = require(path.join(ROOT, "service/proxy/rewrite.js"));
+  const tracker = authHeaders.createAuthHeaderTracker();
+  return {
+    build: tracker.buildUpstreamHeaders,
+    remember: tracker.rememberYoutubeAuthorization,
+    rewriteTrustedText: (text) => rw.rewriteTrustedText(text, 8081),
+  };
 }
 
 test("proxy.js rewrites JSON-escaped https:\\/\\/s.youtube.com URLs without doubling on a second pass", () => {

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <widget xmlns:tizen="http://tizen.org/ns/widgets" xmlns="http://www.w3.org/ns/widgets"
-    id="https://axotube.github.io" version="1.53.0" viewmodes="maximized">
+    id="https://axotube.github.io" version="1.54.0" viewmodes="maximized">
     <access origin="*" subdomains="true"></access>
     <tizen:allow-navigation>localhost 127.0.0.1 youtube.com *.youtube.com google.com *.google.com accounts.google.com</tizen:allow-navigation>
     <tizen:content-security-policy>default-src * 'unsafe-inline' 'unsafe-eval' data: blob:; script-src * 'unsafe-inline' 'unsafe-eval' data: blob:</tizen:content-security-policy>
@@ -35,6 +35,10 @@
         value="1" />
     <tizen:metadata key="http://samsung.com/tv/metadata/microphone.area"
         value="open" />
+    <tizen:metadata key="http://samsung.com/tv/metadata/use.preview"
+        value="bg_service" />
+    <tizen:metadata key="http://samsung.com/tv/metadata/previewsupport"
+        value="true" />
     <name>axotube</name>
     <tizen:privilege
         name="http://tizen.org/privilege/internet" />
@@ -50,6 +54,12 @@
         name="http://tizen.org/privilege/unlimitedstorage" />
     <tizen:privilege
         name="http://tizen.org/privilege/application.launch" />
+    <tizen:privilege
+        name="http://tizen.org/privilege/application.info" />
+    <tizen:app-control>
+        <tizen:src name="index.html" />
+        <tizen:operation name="http://tizen.org/appcontrol/operation/view" />
+    </tizen:app-control>
     <tizen:profile name="tv-samsung" />
     <tizen:service
         id="axotubeapp.StandaloneService" auto-restart="true">

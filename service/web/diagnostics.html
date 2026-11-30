@@ -77,6 +77,10 @@
     <h2>Service</h2>
     <dl id="service" class="kv"></dl>
   </section>
+  <section class="panel">
+    <h2>Third-party APIs</h2>
+    <dl id="apis" class="kv"></dl>
+  </section>
 </div>
 
 <div class="actions">
@@ -84,6 +88,7 @@
   <button id="refreshBtn" type="button">Refresh</button>
   <button id="qrBtn" type="button">QR code</button>
   <button id="copyBtn" type="button">Copy all</button>
+  <button id="exitSafeModeBtn" type="button">Exit Safe Mode &amp; Reload</button>
   <button id="backBtn" type="button">Back</button>
 </div>
 
@@ -185,6 +190,23 @@
       ["Uptime", (s.uptimeSeconds || 0) + " s"],
       ["Node", s.node || "?"],
       ["Update", updateText]
+    ]);
+
+    var apis = d.apis || {};
+    function formatApi(entry) {
+      if (!entry || (entry.ok === 0 && entry.fail === 0 && entry.lastLatencyMs === null)) {
+        return "Idle (no requests yet)";
+      }
+      var parts = [];
+      if (typeof entry.lastLatencyMs === "number") parts.push(entry.lastLatencyMs + " ms");
+      if (typeof entry.lastStatus === "number") parts.push("HTTP " + entry.lastStatus);
+      parts.push("ok " + (entry.ok || 0) + " / fail " + (entry.fail || 0));
+      return parts.join(" · ");
+    }
+    kv($("apis"), [
+      ["SponsorBlock", formatApi(apis.sponsorblock)],
+      ["DeArrow", formatApi(apis.dearrow)],
+      ["RYD", formatApi(apis.ryd)]
     ]);
 
     var events = (d.events || []).slice().reverse();
@@ -307,6 +329,11 @@
   $("copyLinkBtn").addEventListener("click", function () {
     if (exportLink) copyText(exportLink, "the report link");
     else $("copyNote").textContent = "There is no report link: the TV has no network address.";
+  });
+  $("exitSafeModeBtn").addEventListener("click", function () {
+    try { sessionStorage.removeItem("axotube:boot:watchdog"); } catch (e) {}
+    try { localStorage.removeItem("axotube:boot:watchdog"); } catch (e) {}
+    location.href = "/tv";
   });
   $("backBtn").addEventListener("click", goBack);
 

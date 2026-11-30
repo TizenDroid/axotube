@@ -300,11 +300,16 @@ final class LocalProxy {
             }
             URI target = URI.create(req.target);
             String path = target.getRawPath();
+            if (("/axotube/diagnostics".equals(path) || "/axotube/diagnostics.json".equals(path)) && "GET".equals(req.method)) {
+                String diag = "{\"service\":{\"version\":\"" + bundles.activeVersion() + "\"},\"bundle\":" + bundles.status().toString() + ",\"launch\":{},\"apis\":{},\"events\":[]}";
+                send(output, 200, "application/json; charset=utf-8", diag.getBytes(StandardCharsets.UTF_8), null);
+                return;
+            }
             if ("/axotube/health".equals(path) && "GET".equals(req.method)) {
                 send(output, 200, "text/plain", new byte[0], null);
                 return;
             }
-            if ("/axotube/update".equals(path) && "GET".equals(req.method)) {
+            if (("/axotube/update".equals(path) || "/axotube/update/status".equals(path) || "/axotube/bundle/status".equals(path)) && "GET".equals(req.method)) {
                 send(output, 200, "application/json; charset=utf-8",
                         bundles.status().toString().getBytes(StandardCharsets.UTF_8), null);
                 return;
@@ -321,7 +326,7 @@ final class LocalProxy {
                         bundles.status().toString().getBytes(StandardCharsets.UTF_8), null);
                 return;
             }
-            if (("/axotube/early.js".equals(path) || "/axotube/userScript.js".equals(path))
+            if (("/axotube/early.js".equals(path) || "/axotube/userScript.js".equals(path) || "/axotube/userScript.legacy.js".equals(path) || "/axotube/userScript.modern.js".equals(path))
                     && "GET".equals(req.method)) {
                 String name = path.substring("/axotube/".length());
                 String requested = param(target.getRawQuery(), "v");
@@ -629,7 +634,8 @@ final class LocalProxy {
                             + "<script src=\"" + ORIGIN + "/axotube/early.js?v=" + version + "\"></script>";
                     Matcher head = Pattern.compile("<head(\\s[^>]*)?>", Pattern.CASE_INSENSITIVE).matcher(text);
                     text = head.find() ? head.replaceFirst(Matcher.quoteReplacement(head.group() + early)) : early + text;
-                    text += "<script src=\"" + ORIGIN + "/axotube/userScript.js?v=" + version + "\"></script>";
+                    String bundleName = MainActivity.selectBundleForUserAgent(req.headers.get("user-agent"));
+                    text += "<script src=\"" + ORIGIN + "/axotube/" + bundleName + "?v=" + version + "\"></script>";
                 }
                 byte[] encoded = rewriteTrustedText(text).getBytes(StandardCharsets.UTF_8);
                 startResponse(output, code, rewritten, true, true, encoded.length, req.headers.get("origin"));

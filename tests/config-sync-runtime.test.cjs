@@ -23,6 +23,7 @@ async function openService({ config = {}, revision = 0 } = {}) {
   let staged = null;
   let failWrites = false;
   let server;
+  let authCtx = null;
   const memoryFs = {
     constants: fs.constants,
     accessSync() {},
@@ -75,6 +76,13 @@ async function openService({ config = {}, revision = 0 } = {}) {
       if (name === "fs") return memoryFs;
       if (name === "express") return testExpress;
       if (name === "./webConfigPage.js") return { webConfigPage: "<html></html>" };
+      if (name === "./routes/auth.js") {
+        const authPath = path.join(ROOT, "service", "routes", "auth.js");
+        const mod = { exports: {} };
+        authCtx = { require: SERVICE_REQUIRE, module: mod, exports: mod.exports, Buffer, console, Date, Math, Object, String, Number, Array, Error, parseInt, isFinite };
+        vm.runInNewContext(fs.readFileSync(authPath, "utf8"), authCtx, { filename: authPath });
+        return mod.exports;
+      }
       if (name === "@patrickkfkan/peer-dial") {
         return {
           Server: class {
@@ -113,7 +121,7 @@ async function openService({ config = {}, revision = 0 } = {}) {
     origin,
     request,
     impersonateLanClient() {
-      vm.runInNewContext('remoteAddress = () => "192.0.2.123"', context);
+      if (authCtx) vm.runInNewContext('remoteAddress = function () { return "192.0.2.123"; }', authCtx);
     },
     setFailWrites(value) {
       failWrites = value;

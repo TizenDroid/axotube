@@ -1,5 +1,7 @@
 import { t } from "../translations/t.js";
 import { dispatchNativeCommand, hasNativeResolver } from "../shared/nativeCommand.js";
+import { getHostBridge } from "../shared/nativeHost.js";
+import { configRead } from "../config.js";
 
 // The one "Add to Queue" menu entry, shared by every long-press menu builder.
 export function queueMenuItem(videoPayload) {
@@ -9,6 +11,92 @@ export function queueMenuItem(videoPayload) {
       customAction: {
         action: "ADD_TO_QUEUE",
         parameters: videoPayload,
+      },
+    },
+  });
+}
+
+// The "Video Details" menu entry, shared by every long-press menu builder.
+// The "OLED Audio-Only Mode" menu entry, shared by long-press menus.
+export function audioModeMenuItem() {
+  return MenuServiceItemRenderer(t("menu.audioOnlyMode"), {
+    clickTrackingParams: null,
+    signalAction: {
+      customAction: {
+        action: "AXO_TOGGLE_AUDIO_MODE",
+        parameters: null,
+      },
+    },
+  });
+}
+
+export function sbJumpHighlightMenuItem() {
+  return MenuServiceItemRenderer(t("menu.sbJumpHighlight"), {
+    clickTrackingParams: null,
+    signalAction: {
+      customAction: {
+        action: "AXO_SB_JUMP_HIGHLIGHT",
+        parameters: null,
+      },
+    },
+  });
+}
+
+export function sbUndoSkipMenuItem() {
+  return MenuServiceItemRenderer(t("menu.sbUndoSkip"), {
+    clickTrackingParams: null,
+    signalAction: {
+      customAction: {
+        action: "AXO_SB_UNDO_SKIP",
+        parameters: null,
+      },
+    },
+  });
+}
+
+export function sbUpvoteMenuItem() {
+  return MenuServiceItemRenderer(t("menu.sbUpvote"), {
+    clickTrackingParams: null,
+    signalAction: {
+      customAction: {
+        action: "AXO_SB_UPVOTE",
+        parameters: null,
+      },
+    },
+  });
+}
+
+export function sbDownvoteMenuItem() {
+  return MenuServiceItemRenderer(t("menu.sbDownvote"), {
+    clickTrackingParams: null,
+    signalAction: {
+      customAction: {
+        action: "AXO_SB_DOWNVOTE",
+        parameters: null,
+      },
+    },
+  });
+}
+
+export function liveEdgeMenuItem() {
+  return MenuServiceItemRenderer(t("menu.jumpToLiveEdge"), {
+    clickTrackingParams: null,
+    signalAction: {
+      customAction: {
+        action: "AXO_JUMP_TO_LIVE_EDGE",
+        parameters: null,
+      },
+    },
+  });
+}
+
+export function videoDetailsMenuItem(detailsPayload) {
+  return MenuServiceItemRenderer(t("menu.videoDetails"), {
+    clickTrackingParams: null,
+    signalAction: {
+      customAction: {
+        action: "AXO_VIDEO_DETAILS",
+        parameters: detailsPayload,
       },
     },
   });
@@ -50,6 +138,14 @@ function showToast(title, subtitle, thumbnails) {
       },
     },
   };
+  try {
+    if (typeof configRead === "function" && configRead("enableWebosNativeToasts") && typeof getHostBridge === "function") {
+      const bridge = getHostBridge();
+      if (bridge && typeof bridge.showNativeToast === "function") {
+        bridge.showNativeToast(subtitle ? title + " - " + subtitle : title);
+      }
+    }
+  } catch (e) {}
   dispatchCommand(toastCmd);
 }
 
@@ -258,6 +354,14 @@ function longPressData(data) {
               },
             }),
             queueMenuItem(data.item),
+            videoDetailsMenuItem(
+              data.details || {
+                videoId: data.videoId,
+                title: data.title,
+                channel: data.subtitle,
+                thumbnails: data.thumbnails,
+              },
+            ),
           ],
           trackingParams: null,
           accessibility: {

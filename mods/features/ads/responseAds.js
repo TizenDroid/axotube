@@ -1,4 +1,4 @@
-import { isAdItem } from "./rules.js";
+import { isAdItem, isBannerShelf } from "./rules.js";
 
 // Top-level ad fields on a response: ad placements, player ads, ad slots and
 // the reel entries flagged as ads.
@@ -14,9 +14,9 @@ export function applyTopLevelAdFields(r) {
   }
 }
 
-// Ad slot items placed directly in the browse section list. Items inside
-// horizontal shelves are handled by processShelves, so the empty-shelf check
-// sees the removal.
+// Ad slot items placed directly in the browse section list. Banner shelves
+// (tvMastheadRenderer) and items inside shelves are handled by processShelves,
+// so banner stats and empty-shelf checks see their removal.
 export function removeBrowseAdSlots(contents) {
-  return contents.filter((el) => !isAdItem(el));
+  return contents.filter((el) => !isAdItem(el) || isBannerShelf(el));
 }

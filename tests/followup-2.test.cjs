@@ -26,9 +26,9 @@ test("the build refuses a standalone bundle that still requires node-fetch", () 
 });
 
 test("lounge pairing calls are routed through cors-bypass in both proxies", () => {
-  const node = read("service/proxy.js");
+  const node = read("service/proxy/rewrite.js") + "\n" + read("service/proxy/authHeaders.js");
   assert.ok(node.includes("\\/\\/www\\.youtube\\.com\\/api\\/lounge"), "Node lounge rule");
-  assert.ok(node.includes("'www.youtube.com': true"), "Node allow-list");
+  assert.ok(node.includes('"www.youtube.com": true'), "Node allow-list");
   const java = read(JAVA + "/LocalProxy.java");
   assert.ok(java.includes("//www\\\\.youtube\\\\.com/api/lounge"), "Java lounge rule");
   assert.ok(java.includes('"www.youtube.com"'), "Java allow-list");

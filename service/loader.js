@@ -37,6 +37,52 @@ var CRASH_WINDOW_MS = 10 * 60 * 1000;
 var CRASH_LIMIT = 3;
 // Listen errors that say another instance still holds the ports.
 var PORT_BUSY_ERRORS = ["EADDRINUSE"];
+var MODERN_CHROMIUM_MIN = 88;
+
+function selectUserScriptBundle(userAgent, availableFiles) {
+  var ua = String(userAgent || "");
+  var match = /(?:Chrom(?:e|ium))\/(\d+)/i.exec(ua);
+  var major = match ? parseInt(match[1], 10) : 0;
+  var preferred = major >= MODERN_CHROMIUM_MIN ? "userScript.modern.js" : "userScript.legacy.js";
+  if (Array.isArray(availableFiles)) {
+    if (availableFiles.indexOf(preferred) !== -1) return preferred;
+    if (availableFiles.indexOf("userScript.js") !== -1) return "userScript.js";
+  }
+  return preferred;
+}
+
+function hasSafeModeQuery(urlStr) {
+  return /[?&]axotube_safe_mode=(?:1|true)(?:&|$)/i.test(String(urlStr || ""));
+}
+
+function isSafeModeFlagSet(argv, env) {
+  var e = env || process.env || {};
+  var envVal = String(e.AXOTUBE_SAFE_MODE || "").toLowerCase();
+  if (envVal === "1" || envVal === "true") return true;
+  var args = Array.isArray(argv) ? argv : process.argv || [];
+  for (var i = 0; i < args.length; i++) {
+    var arg = String(args[i] || "");
+    if (arg === "--safe-mode" || arg === "--axotube-safe-mode" || hasSafeModeQuery(arg) || arg.indexOf("axotube_safe_mode=1") !== -1) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function getWatchdogStatus(state, safeMode) {
+  var st = state || emptyState();
+  return {
+    safeMode: !!safeMode,
+    pending: st.pending || null,
+    attempts: st.attempts || 0,
+    maxStartsWithoutHealth: MAX_STARTS_WITHOUT_HEALTH,
+    crashCount: Array.isArray(st.crashes) ? st.crashes.length : 0,
+    crashLimit: CRASH_LIMIT,
+    lastHealthy: st.lastHealthy || null,
+    lastListenError: st.lastListenError || null,
+    rejectedVersions: Array.isArray(st.bad) ? st.bad.slice() : []
+  };
+}
 
 function log(message) {
   console.log("[AxoTube:loader] " + message);
@@ -130,7 +176,7 @@ function emptyState() {
     bad: [],
     crashes: [],
     lastHealthy: null,
-    lastListenError: null,
+    lastListenError: null
   };
 }
 
@@ -255,6 +301,7 @@ function decide(shippedVersion, cacheDir, state) {
 function start() {
   var shippedMeta = readJson(SHIPPED_META);
   var shippedVersion = shippedMeta && isVersion(shippedMeta.version) ? shippedMeta.version : "0.0.0";
+  var safeMode = isSafeModeFlagSet(process.argv, process.env);
 
   var cacheDir = null;
   var state = emptyState();
@@ -276,10 +323,13 @@ function start() {
   var stateFile = cacheDir ? path.join(cacheDir, STATE_NAME) : null;
 
   // The core reports through these hooks. They must never throw into the service.
-  // The launch mode file lives in the shipped folder, not beside whichever core
-  // copy is running. A downloaded copy in service-cache would otherwise keep the
-  // mode in a different file, and a restart that runs the shipped core reads proxy.
   global.axotubeDataDir = SHIPPED_DIR;
+  global.axotubeSelectUserScriptBundle = selectUserScriptBundle;
+  global.axotubeSafeMode = safeMode;
+  global.axotubeHasSafeModeQuery = hasSafeModeQuery;
+  global.axotubeGetWatchdogStatus = function () {
+    return getWatchdogStatus(state, global.axotubeSafeMode);
+  };
   global.axotubeServiceVersion = choice.version;
   global.axotubeServiceShippedVersion = shippedVersion;
   global.axotubeServiceCacheDir = cacheDir;
@@ -294,13 +344,15 @@ function start() {
     if (choice.cached && stateFile) {
       state.pending = null;
       state.attempts = 0;
-      // Crashes are not cleared here: a copy that answers and then crashes must still
-      // reach the crash limit. The window in the crash handler ages them out.
       state.lastHealthy = choice.version;
       state.lastListenError = null;
       saveState(cacheDir, state);
     }
-    log("service " + choice.version + (choice.cached ? " (downloaded)" : " (shipped)") + " is answering");
+    log(
+      "service " + choice.version + (choice.cached ? " (downloaded)" : " (shipped)") +
+      " is answering" + (global.axotubeSafeMode ? " [SAFE MODE]" : "") +
+      " (watchdog: attempts=" + state.attempts + ", crashes=" + state.crashes.length + ")"
+    );
   };
   global.axotubeOnListenError = function (code) {
     if (!stateFile) return;
@@ -308,8 +360,10 @@ function start() {
     saveState(cacheDir, state);
   };
 
-  // Anything that escapes the service is fatal. A copy that has not answered, or
-  // that keeps crashing, is rolled back so the next start uses the shipped core.
+  if (safeMode) {
+    log("safe mode flag detected; propagating ?axotube_safe_mode=1 / __AXOTUBE_SAFE_MODE__ to page bundles");
+  }
+
   process.on("uncaughtException", function (err) {
     warn("uncaught error in service " + choice.version + ": " + (err && err.stack ? err.stack : err));
     if (choice.cached && cacheDir) {
@@ -344,8 +398,6 @@ function start() {
     if (healthTimer) clearTimeout(healthTimer);
     rejectVersion(cacheDir, state, choice.version);
     if (global.axotubeListenStarted) {
-      // Ports may already be bound by the broken copy. Exit, and the restart
-      // runs the shipped core cleanly.
       process.exit(1);
     }
     choice = { version: shippedVersion, file: SHIPPED_CORE, cached: false };
@@ -355,4 +407,14 @@ function start() {
   }
 }
 
-start();
+if (require.main === module) {
+  start();
+}
+
+module.exports = {
+  selectUserScriptBundle: selectUserScriptBundle,
+  hasSafeModeQuery: hasSafeModeQuery,
+  isSafeModeFlagSet: isSafeModeFlagSet,
+  getWatchdogStatus: getWatchdogStatus,
+  start: start
+};

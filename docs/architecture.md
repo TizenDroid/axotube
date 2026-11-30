@@ -1,16 +1,69 @@
 # AxoTube runtime architecture
 
-AxoTube enhances the YouTube TV application on Samsung Tizen TVs. The browser
-bundle must remain compatible with older Tizen runtimes (Chromium 47).
-The Node service provides pairing, phone configuration, remote commands and
-DIAL; the standalone application packages these alongside the browser bundle.
+AxoTube enhances the YouTube TV application on Samsung Tizen, LG webOS (Homebrew),
+and Android TV. The legacy browser bundle must remain compatible with older TV
+runtimes (Chromium 38–47), while modern Chromium 88+ runtimes receive a smaller
+ES2020 bundle without legacy polyfills. The Node service (and Android's Java
+equivalents) provides pairing, phone configuration, remote commands, Smart Hub
+preview caching, diagnostics, and DIAL; the standalone application packages these
+alongside the browser bundles.
+
+## Dual Browser Bundles (`legacy` & `modern`) & Per-Platform Tree-Shaking
+
+`mods/rollup.config.js` emits two parallel browser bundles alongside the `userScript.js`
+compatibility alias (byte-identical to `userScript.legacy.js`):
+
+- `dist/userScript.legacy.js` — ES5 + legacy polyfills (`mods/entry.legacy.js`)
+  for Chromium 38–47 (Samsung Tizen 4/5, older LG webOS).
+- `dist/userScript.modern.js` — ES2020 (`mods/entry.modern.js`) with zero legacy
+  polyfills for Chromium 88+ (modern Tizen, webOS 6+, Android TV WebView).
+
+Compile-time platform tree-shaking (`AXOTUBE_PLATFORM=all|tizen|webos|android`)
+injects `__AXOTUBE_PLATFORM__` and replaces non-target platform entrypoints via
+`platformTreeShakePlugin`, producing smaller platform-specific bundles under
+`dist/platforms/<platform>/` (`tizen`, `webos`, `android`) in addition to the
+universal `dist/` bundles.
+
+Both `service/proxy/bundleServe.js` (used by `service/proxy.js`) and
+`android/.../LocalProxy.java` (`MainActivity.selectBundleForUserAgent`) select
+`userScript.modern.js` when the request `User-Agent` reports Chrome/Chromium
+major version >= 88, falling back to `userScript.legacy.js` otherwise.
+
+## Staged Feature Registry & Crash-Loop Safe Mode (`mods/core/featureRegistry.js`)
+
+`mods/userScript.js` imports `mods/core/registryManaged.js` first (setting
+`window.__AXOTUBE_REGISTRY_MANAGED__ = true` before any feature module evaluates),
+then registers and boots all features in four ordered stages via `FeatureRegistry`:
+
+1. `pre-boot` — `bootLoader`, `userAgentSpoofing`, `initActivePlatform`, `lowMemoryMode`, `experimentalResolution`, `codecPreference`.
+2. `boot` — core UI, adblock, theme, settings, cast, `clock`, `focusPrefetch`, `panelShrink`, `customUI`.
+3. `player` — `sponsorblock`, `liveTweaks`, `returnDislike`, `remainingTime`, `pauseOnBlur`, `onePressMode`, `autoSubtitles`, `playbackRecovery`, `preferredVideoQuality`, `videoQueuing`, `autoFrameRate`, `audioMode`.
+4. `idle` — deferred non-critical features (`videoDetailsModal`, `webConfig`, `standaloneDiagnostics`, `pictureInPicture`, `moreSubtitles`) scheduled via `requestIdleCallback` / `setTimeout(150)`.
+
+Features with `enabledWhen` and `destroy` hooks react dynamically to `configChange`
+events without reloading, and boot timings are exposed on `window.__AXOTUBE_BOOT_METRICS__`.
+
+### Crash-Loop Safe Mode Watchdog
+
+- **Client-side watchdog (`mods/ui/bootLoader.js`)**: Tracks consecutive failed
+  or interrupted boots and publishes live state on `window.__AXOTUBE_BOOT_WATCHDOG__`
+  (and `window.__AXOTUBE_SAFE_MODE__`). When Safe Mode triggers, `FeatureRegistry`
+  only initializes features marked `safeModeEssential: true` (keeping settings,
+  phone config sync, and diagnostics available) so the user can recover without
+  reinstalling. `mods/features/standaloneDiagnostics.js` reads
+  `window.__AXOTUBE_BOOT_WATCHDOG__` directly without importing `bootLoader.js`.
+- **Service-side loader watchdog (`service/loader.js`)**: Verifies that a newly
+  downloaded `core.js` update answers on `127.0.0.1:8081` before promoting it,
+  automatically rolling back to the shipped `core.js` on load error, crash loop,
+  or health-check timeout, and exposing watchdog counters through
+  `service/diagnostics.js`.
 
 ## Native YouTube commands
 
 `mods/shared/nativeCommand.js` owns discovery and caching of the native
-`window._yttv` command resolver. Casting, phone control, playback UI, and
-picture-in-picture dispatch through this module. The resolver can appear late
-or be replaced after navigation.
+`window._yttv` command resolver. Casting, phone control, playback UI, Smart Hub
+deep links, and picture-in-picture dispatch through this module. The resolver
+can appear late or be replaced after navigation.
 
 - Dispatch a command **once** when a callable resolver is present.
 - A resolver returning `undefined` can mean success; never retry based on its
@@ -22,45 +75,154 @@ or be replaced after navigation.
 - The separate native action-router discovery in
   `mods/ui/customCommandExecution.js` serves a different purpose.
 
-## YouTube response transformations
+## YouTube response transformations (Single-Pass AST Visitor)
 
-`mods/shared/responsePipeline.js` installs the single `JSON.parse`
-interception. `mods/features/adblock.js` supplies the ordered response
-transformations, including `mods/ui/customGuideAction.js`'s guide filtering
-policy. Individual feature transformations remain behind that single hook.
+`mods/shared/responsePipeline.js` installs the single `JSON.parse` interception
+and runs a **single-pass AST visitor engine** (`registerNodeVisitor(rendererTypes, fn, options)`)
+so features share one bounded traversal instead of walking large YouTube JSON
+payloads repeatedly:
 
-The original parser must retain its native argument forwarding, reviver,
-receiver, thrown syntax errors, and primitive results. Filters only operate on
-parsed response objects, and a failed filter must not stop later filters.
-YouTube sometimes retains `JSON.parse` through `_yttv` module references;
-those references must use the same interception.
+- Visitors subscribe to specific renderer keys (e.g., `tileRenderer`,
+  `videoRenderer`, `gridVideoRenderer`, or `*`) with optional `priority` and
+  `shouldRun(root, meta)` endpoint filters.
+- Returning `REMOVE_NODE` prunes the matched node and automatically cleans up
+  empty single-key array wrappers without double-counting `removedCount`.
+- Traversal enforces a `WeakSet` cycle guard, a `MAX_TRAVERSAL_DEPTH` cap (60),
+  per-visitor error isolation, and publishes runtime counters to
+  `window.__AXOTUBE_PIPELINE_METRICS__`.
+- Legacy non-tree-walk transforms remain supported through
+  `registerResponseHook(fn, options)` and `installResponsePipeline(filters)`
+  (including `mods/features/adblock.js` and `mods/ui/customGuideAction.js`).
+
+The original parser retains its native argument forwarding, reviver, receiver,
+thrown syntax errors, and primitive results. Filters only operate on parsed
+response objects, and a failed filter or visitor never stops later ones. YouTube
+sometimes retains `JSON.parse` through `_yttv` module references; those
+references are rebound to the same interception.
 
 `JSON.stringify` is also intercepted to add a playback-context flag only
-during serialization; caller-owned objects must be restored afterwards.
+during serialization; caller-owned objects are restored afterwards.
 
-## Player and media lifecycle
+## Player and media lifecycle (`PlayerController` Event Bus)
 
-`mods/shared/playerLifecycle.js` tracks the current HTML5 player, video
-element, and video identity using one shared low-frequency discovery loop and
-navigation notifications. Playback speed, preferred quality, SponsorBlock and
-auto frame rate subscribe to the identities they need.
+`mods/shared/playerLifecycle.js` exports the singleton **`PlayerController`**
+event bus backed by **one** shared `MutationObserver` (for `<video>` mount/unmount
+and overlay open/close transitions) and **one** shared `<video>` event listener
+set, alongside backward-compatible `watchPlayer`, `watchVideo`, and
+`watchVideoId` helpers.
 
-Subscribers still own their own feature policy: quality negotiation, segment
-skips, speed selection and Tizen frame-rate changes. A replacement player
-must release listeners from its predecessor. Auto frame rate must never
-resume a different, viewer-paused or newly navigated video after a delayed
-frame-rate switch.
+- Events: `videoChange`, `play`, `pause`, `ended`, `timeTick` (throttled to
+  250ms), `seek`, `rateChange`, `overlayOpen`, and `overlayClose`.
+- API: `on(event, handler)`, `off(event, handler)`, `getState()`,
+  `notifyVideoChange(videoId)`, `notifyOverlayState(isOpen, source)`, `start()`,
+  and `stop()`.
+- Subscribers (playback speed, preferred quality, SponsorBlock, Live Tweaks,
+  auto frame rate, playback recovery, OLED Audio-Only Mode, Tizen Smart Hub
+  Preview, and Android Watch Next) still own their own feature policy. A
+  replacement player releases listeners from its predecessor, and auto frame
+  rate never resumes a different, viewer-paused, or newly navigated video after
+  a delayed frame-rate switch.
 
-## TV and phone configuration
+### Centralized YouTube TV Selector Registry (`mods/shared/ytSelectors.js`)
 
-`config-schema.json` is the common definition of defaults, allowed values
-and numeric ranges. `shared/configPolicy.js` validates settings for both
-bundled browser and Node runtimes; their separate storage adapters share
-these rules. Browser-side storage is in `mods/config.js`; the
-on-device Node store and revision checks live in `service/service.js`.
-The TV/phone synchronization client is `mods/features/webConfig.js`.
+`mods/shared/ytSelectors.js` is the ES5 / Chromium 38–47 safe single source of
+truth for YouTube TV Leanback DOM selectors (`YT_SELECTORS`: video, player,
+progress bar, overlays, tiles, live badges/chat), providing ordered fallback
+resolution (`queryOne`, `queryAll`), overlay visibility/closing detection
+(`isElementClosingOrHidden`, `hasOpenOverlayInDom`), and a non-throwing DOM
+drift check (`checkSelectorHealth()`) published to
+`window.__AXOTUBE_SELECTOR_HEALTH__` and surfaced by
+`mods/features/standaloneDiagnostics.js`.
 
-The Node store treats config revisions as compare-and-swap tokens:
+### SponsorBlock Modular Architecture (`mods/features/sponsorblock/`)
+
+`mods/features/sponsorblock.js` is a thin orchestrator facade delegating to four
+focused submodules:
+
+- `mods/features/sponsorblock/fetcher.js` — Segment fetching with fallback API
+  servers, bounded in-memory caching, `poi_highlight` / `full` sponsor segment
+  extraction, and anonymous community voting (`voteOnSegment`).
+- `mods/features/sponsorblock/skipper.js` — Segment matching, chained auto-skip
+  calculation with keyframe retry margins, a **5-second Undo Skip** window
+  (`UNDO_WALL_MS = 5000`, `enableSponsorBlockUndoSkip`) with per-video session
+  exemption so undone segments are not re-skipped, and Jump-to-Highlight support.
+- `mods/features/sponsorblock/hud.js` — Undo Skip toast and Left/Back key
+  capture (suppressed when overlays are open), the Full-Sponsor video badge
+  (`#axo-sb-full-badge`, `enableSponsorBlockFullBadge`), and TV segment
+  upvote/downvote feedback.
+- `mods/features/sponsorblock/controller.js` — `SponsorBlockHandler` playback
+  lifecycle, seek retries, settle window, session undo exemption, and
+  chapter-aware CSS progress-bar rendering.
+
+### Live Stream Edge Sync & Compact Chat (`mods/features/liveTweaks.js`)
+
+Subscribes to `PlayerController` to detect active live streams:
+
+- Renders a subtle corner drift pill (`#axo-live-drift-pill`) when live edge
+  drift exceeds `10` seconds (`enableLiveEdgeSync`) and exports
+  `jumpToLiveEdge()` to snap back to the live edge.
+- Applies live CSS body classes (`axo-compact-live-chat`,
+  `axo-hide-live-superchats`, `axo-hide-live-polls`) driven by
+  `enableCompactLiveChat`, `hideLiveSuperChats`, and `hideLivePolls`.
+
+### OLED Screen-Off / Audio-Only Mode (`mods/features/audioMode.js`)
+
+Audio-Only Mode mounts a pure `#000000` full-screen blackout overlay (`#axo-audio-mode-overlay`)
+for OLED burn-in protection while audio playback continues:
+
+- Optional dim anti-burn-in HUD (`#axo-audio-mode-hud`) displaying the clock and
+  current title/channel, drifting every 45 seconds across 8 non-overlapping safe
+  coordinates and updating live on `PlayerController` `videoChange` events.
+- Optional bandwidth saver (`audioModeDropVideoQuality`) that drops video
+  quality to `tiny`/`small` while blacked out and restores the previous quality
+  (or `auto`) on the live player upon wake.
+- Capture-phase `keydown` listener that passes through Volume (`447`–`449`,
+  `173`–`175`) and Play/Pause (`179`, `415`, `19`) keys without waking, and
+  consumes any other key to wake cleanly.
+
+## Modular Node 4 Service, Proxy & Hardened SDB/CDP Injection (`service/`)
+
+All non-vendor `service/**/*.js` files are strictly **Node 4 ES5** (verified by
+`acorn` `ecmaVersion: 5`) and bundled into `dist/service.js` and
+`standalone/service/dist/core.js`:
+
+- **`service/routes/`** — Modular Express route mounts wired by `service/service.js`:
+  `auth.js` (QR/6-digit pairing & token validation), `config.js` (revisioned
+  compare-and-swap config API), `diagnostics.js` (TV/phone diagnostics, text
+  export, QR GIF, and third-party API latency telemetry), `preview.js` (Samsung
+  Smart Hub preview cache), and `updates.js` (bundle & service self-updater status).
+- **`service/proxy/`** — Modular content proxy helpers wired by `service/proxy.js`:
+  `authHeaders.js` (auth/origin/CORS header management), `bundleServe.js`
+  (UA-aware `userScript.modern.js` vs. `userScript.legacy.js` selection and
+  serving), and `rewrite.js` (HTML/CSP rewriting and script tag injection).
+- **`service/cdp/`** — Hardened direct-injection pipeline for Samsung Tizen
+  (`sdb.js`, `websocket.js`, `cdp.js`, `launcher.js`) supporting binary `sdbd`
+  on port `26101`, `maxdata`/`A_OKAY` pacing, Chromium 47–108+ CDP fallback,
+  idempotent re-injection watchers, and structured launch telemetry exposed via
+  `service/diagnostics.js`. See [docs/sdb-injection.md](sdb-injection.md) for the
+  full protocol and state-machine details.
+
+## Settings Manifest, Config Policy & Host Protocol
+
+- `settings-manifest.json` is the single source of truth for all **121 settings**
+  (defaults, types, enums, ranges, UI sections/groups, capability gates, and
+  migrations). `scripts/generate-settings-artifacts.cjs` generates `config-schema.json`
+  and `service/web/config-ui.json` from it, and `scripts/build-web-pages.cjs`
+  syncs `service/webConfigPage.js` and `service/diagnosticsPage.js`.
+- `shared/configPolicy.js` validates settings for both bundled browser and Node
+  runtimes; browser-side storage is in `mods/config.js`, and on-device stores live
+  in `service/service.js` and `android/.../ConfigStore.java`.
+- `shared/host-protocol.json` defines the shared HTTP protocol contract (ports
+  `8081` proxy and `8090` control server, pairing/auth headers, config endpoints,
+  commands, diagnostics, and DIAL endpoints) enforced across Node and Android.
+- `mods/ui/settings.js` is a thin native TV Settings facade delegating
+  manifest-driven tree construction to `mods/ui/settings/treeBuilder.js`,
+  row/modal/stepper rendering to `mods/ui/settings/renderers.js`, and
+  `SETTINGS_*` action dispatch to `mods/ui/settings/actions.js`.
+- `mods/features/webConfig.js` and `mods/shared/nativeHost.js` handle TV/phone
+  synchronization and host bridge calls.
+
+The control server treats config revisions as compare-and-swap tokens:
 
 - An accepted changed config advances the revision and is persisted before
   success is returned; an identical snapshot does not advance it.
@@ -70,16 +232,61 @@ The Node store treats config revisions as compare-and-swap tokens:
   revision, then attempts a new write with that revision.
 - A phone page using the revision-aware request reloads settings on conflict.
   The plain-object `/api/config` request is retained for older clients.
-- Pairing, loopback requests and DIAL are independent of these revision rules.
+- `/api/*`, `/axotube/config`, and `POST /axotube/preview` allow loopback TV
+  requests directly and require a paired bearer/header token for LAN clients.
+  Pairing and DIAL are independent of these revision rules.
 
-## Verification
+## Platform modularization (`mods/platforms/`)
 
-`npm test` runs committed regression tests and browser/Node runtime fixtures.
-Use `npm run build` to verify both browser and Node bundles, then
-`npm run build:standalone` to produce the fresh standalone artifacts.
-String-level regressions supplement, but do not replace, tests against
-native command mocks, realistic YouTube responses, replaced video elements
-and concurrent config writes.
+Platform detection, capability flags, and platform-specific feature packs are
+isolated under `mods/platforms/` and tree-shaken per build target via
+`__AXOTUBE_PLATFORM__`:
 
-Only a real Tizen TV can establish performance and compatibility with the
-actual native `_yttv` runtime.
+- `mods/platforms/tizen/` — Samsung Tizen (`window.tizen`): UA override and app
+  exit (`index.js`), customizable remote shortcuts for ColorF0–F3, Info, and
+  Channel Up/Down (`remoteShortcuts.js`), `tizen.power` screen-wake plus
+  Tizen 4/5 hardware auto-tuning (`powerAndTuning.js`), and Samsung Smart Hub
+  Preview Suggestions & tile deep-link handler (`smartHubPreview.js`, using
+  `registerNodeVisitor`, `webapis.preview.setPreviewData`, `POST /axotube/preview`,
+  `appcontrol`, and `webapis.preview.setActionDataEventListener`).
+- `mods/platforms/webos/` — LG webOS (`webOSSystem` / `PalmSystem` / `Web0S` UA):
+  platform entrypoint (`index.js`), webOS 25+ cast wake-up blocker
+  (`castBlock.js`), `webOSRelaunch` deep-link handler (`relaunch.js`),
+  screensaver keep-alive fix (`screensaverFix.js`), Magic Remote wheel
+  seek/volume, pointer auto-hide, middle-click Video Details, and LG color keys
+  (`magicRemote.js`), and Luna Service Bridge hardware profiling plus optional
+  native LG toasts (`lunaBridge.js`).
+- `mods/platforms/android/` — Android TV (`Android` UA, `h5vcc.tizentube`, or
+  `AndroidBridge`): `window.AndroidBridge` wrapper for native Auto Frame Rate,
+  system Picture-in-Picture, and hardware codec/HDR detection (`bridge.js`),
+  Android `MediaSession` metadata and transport control sync (`mediaSession.js`),
+  and Android TV Home Screen Channels & Watch Next publisher (`homeChannel.js`,
+  `enableAndroidHomeChannel`). Paired with native `MainActivity.java`,
+  `ControlServer.java`, `DialServer.java`, `LocalProxy.java`, `BundleStore.java`,
+  and `SmartChannelPublisher.java`.
+- `mods/platforms/shared/remoteShortcuts.js` — Shared shortcut dispatcher used
+  by both Tizen and webOS remote handlers.
+- `mods/platforms/index.js` — Unified registry exporting `PLATFORMS`,
+  `detectPlatform()`, `getPlatform()`, `getPlatformCapabilities()`,
+  `isTizen()`, `isWebOS()`, `isAndroid()`, and `initActivePlatform()`, with a
+  `browser` fallback when no TV runtime is detected.
+
+`mods/userScript.js` runs `initActivePlatform()` during `pre-boot` so only the
+active platform's hooks run, and `mods/ui/settings.js` reads
+`getPlatformCapabilities()` to gate platform- and service-specific menus.
+
+## Release Pipeline & Verification
+
+- **Unified Release Workflow (`.github/workflows/release.yml`)**: Triggered on
+  `v*` tags (or manual dispatch), builds and attaches the Samsung Tizen `.wgt`,
+  npm/CDN bundle tarball, LG webOS `.ipk` + `org.axotube.tv.manifest.json`,
+  Android TV `.apk`, and a verified `SHA256SUMS.txt` checksum manifest.
+- **Local Verification**: `npm test` runs the full regression suite (`tests/*.test.cjs`)
+  including browser/Node runtime fixtures, ES5/ES2020 Acorn syntax checks, SDB/CDP
+  injection simulations, and webOS IPK tests. Use `npm run build` for universal
+  and platform bundles, `npm run build:standalone` for standalone WGT artifacts
+  (`AXOTUBE_PLATFORM=tizen`), and `npm run build:webos` for LG webOS artifacts
+  (`AXOTUBE_PLATFORM=webos`).
+
+Only real TV hardware can establish final performance and compatibility with
+the actual native `_yttv` runtime.

@@ -5,7 +5,8 @@ import { nodeResolve } from "@rollup/plugin-node-resolve";
 import commonjs from "@rollup/plugin-commonjs";
 import json from "@rollup/plugin-json";
 import replace from "@rollup/plugin-replace";
-import { readFileSync } from "fs";
+import { readFileSync, copyFileSync, mkdirSync } from "fs";
+import path from "path";
 
 // Read the version from the root package.json so it's baked into the bundle
 // at build time (shown in the welcome toast). mods/package.json has its own
@@ -14,106 +15,204 @@ import { readFileSync } from "fs";
 const rootPackage = JSON.parse(readFileSync(`${process.cwd()}/../package.json`, "utf8"));
 const AXOTUBE_VERSION = String(rootPackage.version);
 
-const makePlugins = () => [
-    json(),
+const VALID_PLATFORMS = ["all", "tizen", "android", "webos"];
+const rawPlatform = String(process.env.AXOTUBE_PLATFORM || "all").toLowerCase().trim();
+if (VALID_PLATFORMS.indexOf(rawPlatform) === -1) {
+  throw new Error(
+    `Invalid AXOTUBE_PLATFORM="${rawPlatform}". Expected one of: ${VALID_PLATFORMS.join(", ")}`,
+  );
+}
+const AXOTUBE_PLATFORM = rawPlatform;
+const OUT_DIR = process.env.AXOTUBE_OUT_DIR
+  ? path.resolve(process.cwd(), process.env.AXOTUBE_OUT_DIR)
+  : AXOTUBE_PLATFORM === "all"
+    ? path.resolve(process.cwd(), "../dist")
+    : path.resolve(process.cwd(), `../dist/platforms/${AXOTUBE_PLATFORM}`);
 
-    string({
-      include: "**/*.css",
-    }),
+mkdirSync(OUT_DIR, { recursive: true });
 
-    nodeResolve({
-      browser: true,
-      preferBuiltins: false,
-    }),
+// Compile-time platform tree-shaking plugin: when targeting a single platform
+// ("tizen", "android", or "webos"), replace imports of the other two platform
+// entrypoints with an empty virtual module so Rollup completely drops them
+// (including all of their transitive dependencies like Luna, MagicRemote,
+// Tizen powerAndTuning, AndroidBridge/MediaSession, etc.).
+function platformTreeShakePlugin(targetPlatform) {
+  const excluded = [];
+  if (targetPlatform !== "all") {
+    if (targetPlatform !== "tizen") excluded.push("tizen");
+    if (targetPlatform !== "webos") excluded.push("webos");
+    if (targetPlatform !== "android") excluded.push("android");
+  }
+  const VIRTUAL_EMPTY = "\0axotube-pruned-platform";
+  return {
+    name: "axotube-platform-tree-shake",
+    resolveId(source, importer) {
+      if (!excluded.length || !importer) return null;
+      const normalizedImporter = importer.replace(/\\/g, "/");
+      if (!normalizedImporter.endsWith("/platforms/index.js")) return null;
+      for (let i = 0; i < excluded.length; i++) {
+        const plat = excluded[i];
+        if (source === `./${plat}/index.js` || source === `./${plat}`) {
+          return VIRTUAL_EMPTY;
+        }
+      }
+      return null;
+    },
+    load(id) {
+      if (id === VIRTUAL_EMPTY) {
+        return "export default null;\n";
+      }
+      return null;
+    },
+  };
+}
 
-    commonjs({
-      // Include node_modules, browser mods, and the cross-runtime config policy.
-      include: [/node_modules/, /mods/, /shared\/configPolicy\.js$/],
-      transformMixedEsModules: true,
-    }),
+const makePreReplacePlugin = () =>
+  replace({
+    preventAssignment: true,
+    values: {
+      __AXOTUBE_PLATFORM__: JSON.stringify(AXOTUBE_PLATFORM),
+    },
+  });
 
-    getBabelOutputPlugin({
-      babelHelpers: "bundled",
-      presets: [
-        [
-          "@babel/preset-env",
-          {
-            // Target Tizen 4 (N5470) / Chromium 47. forceAllTransforms
-            // is required: Chrome 47 already supports arrow functions, so
-            // without it Babel left them (and other ES2015 syntax) in the
-            // bundle. The ES5 check in tests/es5-output.test.cjs enforces this.
-            forceAllTransforms: true,
-            targets: {
-              browsers: ["Chrome 47"],
-            },
-            // useBuiltIns is intentionally NOT set here – no core-js /
-            // regenerator-runtime polyfills are bundled; the polyfills we
-            // need are hand-written in mods/polyfills.js (imported first in
-            // userScript.js) to keep the bundle lean for Tizen 4.
-            modules: false,
+const makeBasePlugins = () => [
+  platformTreeShakePlugin(AXOTUBE_PLATFORM),
+  makePreReplacePlugin(),
+  json(),
+  string({
+    include: "**/*.css",
+  }),
+  nodeResolve({
+    browser: true,
+    preferBuiltins: false,
+  }),
+  commonjs({
+    // Include node_modules, browser mods, and the cross-runtime config policy.
+    include: [/node_modules/, /mods/, /shared\/configPolicy\.js$/],
+    transformMixedEsModules: true,
+  }),
+];
 
-            // Explicitly include transforms that must fire for Tizen 4:
-            include: [
-              // async/await  →  _asyncToGenerator + generator syntax
-              "@babel/plugin-transform-async-to-generator",
-              // Class fields, private methods, etc.
-              "@babel/plugin-transform-class-properties",
-              // for-of on non-array iterables
-              "@babel/plugin-transform-for-of",
-              // Object rest/spread
-              "@babel/plugin-transform-object-rest-spread",
-            ],
+const makePostReplacePlugin = () =>
+  replace({
+    preventAssignment: true,
+    "\uFFFF": "\\ufffd",
+    __AXOTUBE_VERSION__: AXOTUBE_VERSION,
+  });
+
+const makeLegacyPlugins = (extraPlugins = []) => [
+  ...makeBasePlugins(),
+  getBabelOutputPlugin({
+    babelHelpers: "bundled",
+    presets: [
+      [
+        "@babel/preset-env",
+        {
+          // Target Tizen 4 (N5470) / Chromium 47. forceAllTransforms
+          // is required: Chrome 47 already supports arrow functions, so
+          // without it Babel left them (and other ES2015 syntax) in the
+          // bundle. The ES5 check in tests/es5-output.test.cjs enforces this.
+          forceAllTransforms: true,
+          targets: {
+            browsers: ["Chrome 47"],
           },
-        ],
+          modules: false,
+          include: [
+            "@babel/plugin-transform-async-to-generator",
+            "@babel/plugin-transform-class-properties",
+            "@babel/plugin-transform-for-of",
+            "@babel/plugin-transform-object-rest-spread",
+          ],
+        },
       ],
-      plugins: [
-        // Optional chaining:  a?.b  →  a == null ? undefined : a.b
-        "@babel/plugin-transform-optional-chaining",
-        // Nullish coalescing:  a ?? b  →  a != null ? a : b
-        "@babel/plugin-transform-nullish-coalescing-operator",
-        // Logical assignment:  a ||= b, a &&= b, a ??= b
-        "@babel/plugin-transform-logical-assignment-operators",
-        // Numeric separators: 1_000  →  1000
-        "@babel/plugin-transform-numeric-separator",
+    ],
+    plugins: [
+      "@babel/plugin-transform-optional-chaining",
+      "@babel/plugin-transform-nullish-coalescing-operator",
+      "@babel/plugin-transform-logical-assignment-operators",
+      "@babel/plugin-transform-numeric-separator",
+    ],
+  }),
+  terser({
+    ecma: 5, // Output ES5 for maximum Tizen 4 compatibility
+    mangle: {
+      reserved: ["h5vcc", "_yttv", "localStorage"],
+    },
+    compress: {
+      passes: 2,
+    },
+  }),
+  makePostReplacePlugin(),
+  ...extraPlugins,
+];
+
+const makeModernPlugins = () => [
+  ...makeBasePlugins(),
+  getBabelOutputPlugin({
+    babelHelpers: "bundled",
+    presets: [
+      [
+        "@babel/preset-env",
+        {
+          // Target ES2020 (Chromium 88+): keep ES2015-ES2020 syntax native,
+          // only downlevel ES2022+ features like #private fields so acorn ecmaVersion: 2020 passes.
+          targets: {
+            browsers: ["Chrome 80"],
+          },
+          modules: false,
+        },
       ],
-    }),
+    ],
+    plugins: [
+      "@babel/plugin-transform-class-properties",
+    ],
+  }),
+  terser({
+    ecma: 2020, // Modern ES2020 output for Chromium 88+
+    mangle: {
+      reserved: ["h5vcc", "_yttv", "localStorage"],
+    },
+    compress: {
+      passes: 2,
+    },
+  }),
+  makePostReplacePlugin(),
+];
 
-    terser({
-      ecma: 5, // Output ES5 for maximum Tizen 4 compatibility
-      mangle: {
-        reserved: ["h5vcc", "_yttv", "localStorage"],
-      },
-      compress: {
-        passes: 1, // Conservative compression to avoid breaking old engines
-      },
-    }),
+function copyLegacyToCompat() {
+  return {
+    name: "copy-legacy-to-compat",
+    writeBundle() {
+      copyFileSync(path.join(OUT_DIR, "userScript.legacy.js"), path.join(OUT_DIR, "userScript.js"));
+    },
+  };
+}
 
-    // Terser/Babel can emit \uFFFF sequences that old V8 engines
-    // treat as invalid tokens, preventing the entire bundle from parsing.
-    // Replace the U+FFFF character with the ASCII escape sequence text so
-    // the output contains no raw control bytes (raw NUL breaks Violentmonkey
-    // and is risky on old parsers).
-    replace({
-      preventAssignment: true,
-      "\uFFFF": "\\ufffd",
-      // Bake the version from the root package.json into the bundle
-      // (mods/version.js token -> e.g. "1.15.19"). The token lives inside a
-      // string literal, so replace with the bare value (no quotes added).
-      __AXOTUBE_VERSION__: AXOTUBE_VERSION,
-    }),
-  ];
-
-// Two bundles. userScript.js is the main app. early.js is injected at the start
-// of <head> by the standalone proxy, so it runs before YouTube's own scripts.
+// Dual-target bundles:
+//   - userScript.legacy.js (ES5 + polyfills, Chromium 38-87)
+//   - userScript.js        (byte-identical copy of legacy for backward compatibility)
+//   - userScript.modern.js (ES2020, zero legacy polyfills, Chromium 88+)
+//   - early.js             (ES5, injected at the start of <head>)
 export default [
   {
-    input: "userScript.js",
-    output: { file: "../dist/userScript.js", format: "iife" },
-    plugins: makePlugins(),
+    input: "entry.legacy.js",
+    output: { file: path.join(OUT_DIR, "userScript.legacy.js"), format: "iife" },
+    plugins: makeLegacyPlugins([copyLegacyToCompat()]),
+  },
+  {
+    input: "entry.modern.js",
+    output: { file: path.join(OUT_DIR, "userScript.modern.js"), format: "iife" },
+    plugins: makeModernPlugins(),
   },
   {
     input: "early.js",
-    output: { file: "../dist/early.js", format: "iife" },
-    plugins: makePlugins(),
+    output: {
+      file:
+        AXOTUBE_PLATFORM === "all" && !process.env.AXOTUBE_OUT_DIR
+          ? "../dist/early.js"
+          : path.join(OUT_DIR, "early.js"),
+      format: "iife",
+    },
+    plugins: makeLegacyPlugins(),
   },
 ];

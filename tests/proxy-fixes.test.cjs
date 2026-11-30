@@ -8,7 +8,8 @@ const net = require("node:net");
 const path = require("node:path");
 const URL = require("node:url");
 
-const SRC = fs.readFileSync(path.join(__dirname, "..", "service", "proxy.js"), "utf8");
+const { readProxyAll } = require("./support/service-source.cjs");
+const SRC = readProxyAll();
 
 // Returns the source of a top-level "function name(...) { ... }" by brace matching.
 function functionSource(name) {
@@ -26,13 +27,7 @@ function functionSource(name) {
   throw new Error("unterminated " + name);
 }
 
-const hostsBlock = /var EXACT_CORS_HOSTS = (\{[\s\S]*?\});/.exec(SRC)[1];
-
-const corsTarget = new Function(
-  "URL", "net", "EXACT_CORS_HOSTS",
-  [functionSource("isPrivateHostname"), functionSource("isAllowedCorsTarget"), functionSource("parseCorsTarget"),
-    "return { parseCorsTarget: parseCorsTarget, isAllowedCorsTarget: isAllowedCorsTarget };"].join("\n"),
-)(URL, net, eval("(" + hostsBlock + ")"));
+const corsTarget = require(path.join(__dirname, "..", "service", "proxy", "authHeaders.js"));
 
 test("plain http to an allowed host is upgraded to https", () => {
   const p = corsTarget.parseCorsTarget("http://www.youtube.com/api/stats/watchtime?x=1");

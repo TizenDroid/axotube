@@ -201,17 +201,27 @@ final class BundleStore {
     }
 
     byte[] script(String name, String requestedVersion) throws Exception {
-        if (!"early.js".equals(name) && !"userScript.js".equals(name)) throw new Exception("Bad script");
+        boolean isDual = "userScript.legacy.js".equals(name) || "userScript.modern.js".equals(name);
+        if (!"early.js".equals(name) && !"userScript.js".equals(name) && !isDual) throw new Exception("Bad script");
         synchronized (lock) {
             String version = requestedVersion != null && validVersion(requestedVersion)
                     ? requestedVersion : activeVersion();
             if (compareVersions(version, packagedVersion) > 0) {
                 File dir = cacheVersionDir(version);
-                if (dir != null) return readFileBytes(new File(dir, name));
+                if (dir != null) {
+                    File target = new File(dir, name);
+                    if (target.exists()) return readFileBytes(target);
+                    if (isDual) return readFileBytes(new File(dir, "userScript.js"));
+                }
             }
             // A stale page may request a no-longer-present cache version.
             // In that case use the shipped fallback, never unvalidated files.
-            return readAsset(name);
+            try {
+                return readAsset(name);
+            } catch (Exception e) {
+                if (isDual) return readAsset("userScript.js");
+                throw e;
+            }
         }
     }
 

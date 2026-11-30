@@ -1,5 +1,5 @@
-import { debugLogsOn } from "../shared/debugLog.js";
-import { isWebOS } from "../shared/webos.js";
+import { debugLogsOn } from "../../shared/debugLog.js";
+import { isWebOS } from "../../shared/webos.js";
 
 // Keeps the LG webOS TV screensaver from activating during playback and recovers
 // from hardware decoder stalls after a video screensaver ran while paused.
@@ -104,10 +104,13 @@ function isShortsPlaying() {
 let initialized = false;
 
 export function initWebOSScreensaverFix() {
-  if (initialized || typeof window === "undefined" || typeof document === "undefined") {
+  if (initialized || !isWebOS() || typeof window === "undefined" || typeof document === "undefined") {
     return false;
   }
   initialized = true;
+  if (debugLogsOn()) {
+    console.log("[AxoTube:screensaver] enabling LG webOS screensaver fix");
+  }
 
   // ── 1. Watch-page full-screen <video> style enforcement ────────────────────
   const screenSize = { w: "", h: "" };
@@ -319,11 +322,4 @@ export function initWebOSScreensaverFix() {
   document.addEventListener("pause", onPause, true);
   document.addEventListener("playing", onPlaying, true);
   return true;
-}
-
-if (isWebOS()) {
-  if (debugLogsOn()) {
-    console.log("[AxoTube:screensaver] enabling LG webOS screensaver fix");
-  }
-  initWebOSScreensaverFix();
 }

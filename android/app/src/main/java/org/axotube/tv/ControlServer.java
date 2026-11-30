@@ -205,15 +205,15 @@ final class ControlServer {
             return routeDial(req);
         }
 
-        if (path.startsWith("/api/") && !loopback && !tokenMatches(req)) {
+        if ((path.startsWith("/api/") || "/axotube/config".equals(path)) && !loopback && !tokenMatches(req)) {
             return json(401, "{\"ok\":false,\"error\":\"Pairing required\"}");
         }
 
-        if ("/api/config".equals(path) && "GET".equals(req.method)) {
+        if (("/api/config".equals(path) || "/axotube/config".equals(path)) && "GET".equals(req.method)) {
             return json(200, Json.write(obj("revision", Long.valueOf(store.revision()),
                     "config", store.config())));
         }
-        if ("/api/config".equals(path) && "POST".equals(req.method)) {
+        if (("/api/config".equals(path) || "/axotube/config".equals(path)) && "POST".equals(req.method)) {
             return saveConfig(parseBody(req), false);
         }
         if ("/api/config/push".equals(path) && "POST".equals(req.method)) {
