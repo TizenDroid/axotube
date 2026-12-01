@@ -4,7 +4,7 @@
 // autoplay countdown steals playback.
 // Resets "single" mode cleanly on video change (hashchange / new videoId).
 // ES5 / Chromium 38-47 safe.
-import { PlayerController, getCurrentVideo, watchVideo } from "../shared/playerLifecycle.js";
+import { PlayerController, getCurrentVideo, watchVideo, onWatchLeave, onVideoChange } from "../shared/playerLifecycle.js";
 import { isWatchPageActive } from "../shared/ytSelectors.js";
 import { showToast } from "../ui/ytUI.js";
 import { t } from "../translations/t.js";
@@ -285,7 +285,24 @@ export function initVideoLoop(depsOverride) {
     );
   }
 
-  if (d.window && typeof d.window.addEventListener === "function") {
+  var useRouteBus =
+    !(depsOverride && depsOverride.window && typeof depsOverride.onWatchLeave !== "function") &&
+    typeof onWatchLeave === "function";
+  if (useRouteBus) {
+    unsubs.push(
+      onWatchLeave(function () {
+        handleVideoOrRouteChange(null, d);
+      }),
+    );
+    if (typeof onVideoChange === "function") {
+      unsubs.push(
+        onVideoChange(function (evt) {
+          if (evt && evt.video) attachVideo(evt.video, d);
+          handleVideoOrRouteChange(evt ? evt.videoId : undefined, d);
+        }),
+      );
+    }
+  } else if (d.window && typeof d.window.addEventListener === "function") {
     boundWindow = d.window;
     hashChangeListener = function () {
       handleVideoOrRouteChange(extractHashVideoId(d.window), d);

@@ -4,7 +4,7 @@ import { extractAssignedFunctions } from "../utils/ASTParser.js";
 import { configRead, configChangeEmitter } from "../config.js";
 import { ButtonRenderer } from "./ytUI.js";
 import { isSpeedControlAllowed } from "./speedUI.js";
-import { getLoopButtonLabel } from "../features/videoLoop.js";
+import { getLoopButtonLabel } from "../chunks/watchLazy.js";
 
 const FEATURED_ACTION = "TRANSPORT_CONTROLS_BUTTON_TYPE_FEATURED_ACTION";
 const CONTAINER_MARKER = "YtlrPlayerActionsContainer";

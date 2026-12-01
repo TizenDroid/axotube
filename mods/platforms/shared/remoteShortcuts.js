@@ -4,10 +4,13 @@ import { configRead, configWrite } from "../../config.js";
 import { showToast } from "../../ui/ytUI.js";
 import { showVideoDetailsModal, openShareQrModal } from "../../chunks/modalsLazy.js";
 import { toggleAudioMode, cycleSleepTimer } from "../../chunks/audioModeLazy.js";
-import { jumpToHighlight, undoLastSkip } from "../../features/sponsorblock.js";
-import { jumpToLiveEdge } from "../../features/liveTweaks.js";
-import { cycleCinemaZoom } from "../../features/cinemaZoom.js";
-import { cycleLoopMode } from "../../features/videoLoop.js";
+import {
+  jumpToHighlight,
+  undoLastSkip,
+  jumpToLiveEdge,
+  cycleCinemaZoom,
+  cycleLoopMode,
+} from "../../chunks/watchLazy.js";
 import { tryDispatchNativeCommand } from "../../shared/nativeCommand.js";
 import {
   getCurrentPlayer,

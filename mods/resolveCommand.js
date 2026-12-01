@@ -6,10 +6,16 @@ import { handleOverlayCommand } from "./features/pauseOnBlur.js";
 import { applyDeArrowPeek } from "./features/deArrowPeek.js";
 import { showVideoDetailsModal, dismissVideoDetailsModal, VIDEO_DETAILS_MODAL_ID, openShareQrModal, dismissShareQrModal } from "./chunks/modalsLazy.js";
 import { toggleAudioMode, cycleSleepTimer, getSleepTimerLabel } from "./chunks/audioModeLazy.js";
-import { jumpToHighlight, undoLastSkip, voteLastSkippedSegment } from "./features/sponsorblock.js";
-import { jumpToLiveEdge } from "./features/liveTweaks.js";
-import { cycleCinemaZoom, getCinemaZoomLabel } from "./features/cinemaZoom.js";
-import { cycleLoopMode, getLoopButtonLabel } from "./features/videoLoop.js";
+import {
+  jumpToHighlight,
+  undoLastSkip,
+  voteLastSkippedSegment,
+  jumpToLiveEdge,
+  cycleCinemaZoom,
+  getCinemaZoomLabel,
+  cycleLoopMode,
+  getLoopButtonLabel,
+} from "./chunks/watchLazy.js";
 import { refreshFeedAction } from "./platforms/shared/remoteShortcuts.js";
 import { clearSafeMode } from "./ui/bootLoader.js";
 import { restartCastReceiver } from "./features/castDiscovery.js";

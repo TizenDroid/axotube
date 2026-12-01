@@ -346,7 +346,7 @@ test("returnDislike.js formats counts, caches results, gates on config, and upda
   assert.equal(await ryd.fetchDislikes("vidB"), null, "disabled config skips fetch");
   assert.equal(fetchCalls, 1);
 
-  assert.ok(read("mods/userScript.js").includes("./features/returnDislike.js"));
+  assert.ok(read("mods/userScript.js").includes("./chunks/watchLazy.js") && read("mods/chunks/watch.entry.js").includes("../features/returnDislike.js"));
 });
 
 // ---- 3. SponsorBlock Progress-Bar Segment Markers ---------------------------

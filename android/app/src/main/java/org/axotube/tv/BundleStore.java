@@ -11,11 +11,14 @@ import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import java.util.regex.Pattern;
 
 /** Same update protocol as WGT, with a published jsDelivr GitHub CDN fallback. */
 final class BundleStore {
@@ -24,7 +27,18 @@ final class BundleStore {
     private static final String GH_CDN = "https://cdn.jsdelivr.net/gh/TizenDroid/axotube@";
     private static final String GH_COMMIT_API = "https://api.github.com/repos/TizenDroid/axotube/commits/main";
     private static final String[] FILES = { "early.js", "userScript.js" };
+    private static final String[] OPTIONAL_BUNDLES = { "userScript.legacy.js", "userScript.modern.js" };
+    static final String[] CHUNK_NAMES = {
+            "settings.js",
+            "subtitles.js",
+            "modals.js",
+            "audio-mode.js",
+            "watch.js",
+            "no-translation.js"
+    };
+    static final Pattern CHUNK_NAME_PATTERN = Pattern.compile("^[a-z0-9-]+\\.js$");
     private static final int MIN_SIZE = 1000;
+    private static final int MIN_CHUNK_SIZE = 64;
     private static final int MAX_SIZE = 5 * 1024 * 1024;
     private final Context context;
     private final File cacheRoot;
@@ -120,6 +134,12 @@ final class BundleStore {
         }
     }
 
+    private byte[] readChunkAsset(String name) throws Exception {
+        try (InputStream stream = context.getAssets().open("chunks/" + name)) {
+            return readUpTo(stream, MAX_SIZE + 1);
+        }
+    }
+
     private static byte[] readUpTo(InputStream input, int max) throws Exception {
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         byte[] buf = new byte[16 * 1024];
@@ -136,11 +156,28 @@ final class BundleStore {
         return new String(value, StandardCharsets.UTF_8).contains("AxoTube");
     }
 
+    private static boolean validChunk(byte[] value) {
+        if (value == null || value.length < MIN_CHUNK_SIZE || value.length > MAX_SIZE) return false;
+        String text = new String(value, StandardCharsets.UTF_8);
+        return text.contains("__AXOTUBE_CHUNKS__") || text.contains("AxoTube");
+    }
+
     private static void writeSafely(File path, byte[] bytes) throws Exception {
         try (FileOutputStream output = new FileOutputStream(path)) {
             output.write(bytes);
             output.getFD().sync();
         }
+    }
+
+    private static void deleteRecursively(File target) {
+        if (target == null || !target.exists()) return;
+        if (target.isDirectory()) {
+            File[] children = target.listFiles();
+            if (children != null) {
+                for (File child : children) deleteRecursively(child);
+            }
+        }
+        target.delete();
     }
 
     private static String readFile(File file) throws Exception {
@@ -155,7 +192,7 @@ final class BundleStore {
         }
     }
 
-    // Read-only immutable cache directories: both scripts stay pinned to one version.
+    // Read-only immutable cache directories: scripts and chunks stay pinned to one version.
     private File cacheVersionDir(String version) {
         if (!validVersion(version)) return null;
         File[] candidates = cacheRoot.listFiles(file -> file.isDirectory()
@@ -171,6 +208,17 @@ final class BundleStore {
         try {
             for (String name : FILES) {
                 if (!validBundle(readFileBytes(new File(dir, name)))) return false;
+            }
+            File chunksDir = new File(dir, "chunks");
+            if (chunksDir.isDirectory()) {
+                File[] chunkFiles = chunksDir.listFiles();
+                if (chunkFiles != null) {
+                    for (File chunkFile : chunkFiles) {
+                        if (chunkFile.isFile() && !validChunk(readFileBytes(chunkFile))) {
+                            return false;
+                        }
+                    }
+                }
             }
             return true;
         } catch (Exception ignored) {
@@ -225,6 +273,33 @@ final class BundleStore {
         }
     }
 
+    /**
+     * Resolves an on-demand chunk matching the active (or requested) bundle version.
+     * Checks OTA-cached chunks/<name> first, then falls back to APK assets chunks/<name>.
+     * Returns null when the chunk does not exist in either location.
+     */
+    byte[] chunk(String name, String requestedVersion) throws Exception {
+        if (name == null || !CHUNK_NAME_PATTERN.matcher(name).matches()) {
+            throw new IllegalArgumentException("Bad chunk name");
+        }
+        synchronized (lock) {
+            String version = requestedVersion != null && validVersion(requestedVersion)
+                    ? requestedVersion : activeVersion();
+            if (compareVersions(version, packagedVersion) > 0) {
+                File dir = cacheVersionDir(version);
+                if (dir != null) {
+                    File target = new File(new File(dir, "chunks"), name);
+                    if (target.isFile()) return readFileBytes(target);
+                }
+            }
+            try {
+                return readChunkAsset(name);
+            } catch (Exception ignored) {
+                return null;
+            }
+        }
+    }
+
     JSONObject status() {
         synchronized (lock) {
             String current = activeVersion();
@@ -255,6 +330,28 @@ final class BundleStore {
         }
     }
 
+    /**
+     * Downloads an optional asset (such as a chunk not yet published in an older release).
+     * Returns null on HTTP 404; throws on any other HTTP error or network failure.
+     */
+    private static byte[] downloadOptional(String url, int sizeLimit) throws Exception {
+        HttpURLConnection connection = (HttpURLConnection) new URL(url).openConnection();
+        connection.setConnectTimeout(8000);
+        connection.setReadTimeout(8000);
+        connection.setRequestProperty("Accept-Encoding", "identity");
+        connection.setRequestProperty("User-Agent", "AxoTube-Android/1.0");
+        try {
+            int code = connection.getResponseCode();
+            if (code == 404) return null;
+            if (code != 200) throw new Exception("HTTP " + code + " for " + url);
+            try (InputStream input = connection.getInputStream()) {
+                return readUpTo(input, sizeLimit);
+            }
+        } finally {
+            connection.disconnect();
+        }
+    }
+
     private static final class Channel {
         final String version;
         final String distBase;
@@ -267,8 +364,8 @@ final class BundleStore {
     private static Channel resolveLatest() throws Exception {
         Exception githubFailure = null;
         try {
-            // Pin package.json + both scripts to one immutable commit. GitHub's
-            // branch may advance during the three separate HTTP requests.
+            // Pin package.json + scripts + chunks to one immutable commit. GitHub's
+            // branch may advance during separate HTTP requests.
             String ref = "main";
             try {
                 byte[] response = download(GH_COMMIT_API, 128 * 1024);
@@ -299,6 +396,7 @@ final class BundleStore {
 
     void check(boolean applyNow) {
         synchronized (updateLock) {
+            File stagedDir = null;
             try {
                 Channel channel = resolveLatest();
                 String remote = channel.version;
@@ -317,22 +415,52 @@ final class BundleStore {
                     scripts[i] = download(channel.distBase + FILES[i], MAX_SIZE + 1);
                     if (!validBundle(scripts[i])) throw new Exception(FILES[i] + " failed validation");
                 }
+                Map<String, byte[]> optionalBundles = new LinkedHashMap<>();
+                for (String optName : OPTIONAL_BUNDLES) {
+                    byte[] optBytes = downloadOptional(channel.distBase + optName, MAX_SIZE + 1);
+                    if (optBytes != null) {
+                        if (!validBundle(optBytes)) throw new Exception(optName + " failed validation");
+                        optionalBundles.put(optName, optBytes);
+                    }
+                }
+                Map<String, byte[]> chunks = new LinkedHashMap<>();
+                for (String chunkName : CHUNK_NAMES) {
+                    byte[] chunkBytes = downloadOptional(channel.distBase + "chunks/" + chunkName, MAX_SIZE + 1);
+                    if (chunkBytes != null) {
+                        if (!validChunk(chunkBytes)) throw new Exception("chunks/" + chunkName + " failed validation");
+                        chunks.put(chunkName, chunkBytes);
+                    }
+                }
                 String directory = "bundle-" + remote + "-" + UUID.randomUUID();
                 File dir = new File(cacheRoot, directory);
                 if (!dir.mkdir()) throw new Exception("Failed to create new bundle directory");
+                stagedDir = dir;
                 for (int i = 0; i < FILES.length; i++) writeSafely(new File(dir, FILES[i]), scripts[i]);
+                for (Map.Entry<String, byte[]> entry : optionalBundles.entrySet()) {
+                    writeSafely(new File(dir, entry.getKey()), entry.getValue());
+                }
+                if (!chunks.isEmpty()) {
+                    File chunksDir = new File(dir, "chunks");
+                    if (!chunksDir.mkdir()) throw new Exception("Failed to create staged chunks directory");
+                    for (Map.Entry<String, byte[]> entry : chunks.entrySet()) {
+                        writeSafely(new File(chunksDir, entry.getKey()), entry.getValue());
+                    }
+                }
                 if (!validateDirectory(dir)) throw new Exception("Bundle failed disk validation");
                 JSONObject pointer = new JSONObject().put("version", remote).put("directory", directory);
                 File temp = new File(cacheRoot, "active-" + UUID.randomUUID() + ".tmp");
                 writeSafely(temp, pointer.toString().getBytes(StandardCharsets.UTF_8));
                 synchronized (lock) {
                     if (!temp.renameTo(new File(cacheRoot, "active.json"))) {
+                        temp.delete();
                         throw new Exception("Failed to atomically activate bundle");
                     }
                     error = null;
                 }
-                Log.i(TAG, "Bundle updated to " + remote);
+                stagedDir = null;
+                Log.i(TAG, "Bundle updated to " + remote + " (" + chunks.size() + " chunks)");
             } catch (Exception e) {
+                if (stagedDir != null) deleteRecursively(stagedDir);
                 synchronized (lock) {
                     error = e.getMessage() == null ? e.toString() : e.getMessage();
                 }

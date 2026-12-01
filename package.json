@@ -1,7 +1,7 @@
 {
   "name": "axotube",
   "appName": "axotube",
-  "version": "1.57.0",
+  "version": "1.58.0",
   "description": "YouTube TV for Samsung Tizen TVs with ad filtering, SponsorBlock and playback controls.",
   "packageType": "mods",
   "websiteURL": "https://youtube.com/tv?additionalDataUrl=http%3A%2F%2Flocalhost%3A8090%2Fdial%2Fapps%2FYouTube",
@@ -23,8 +23,9 @@
   },
   "license": "GPL-3.0-only",
   "scripts": {
-    "build": "node scripts/build-web-pages.cjs && npm run build --prefix mods && npm run build --prefix service",
+    "build": "node scripts/build-web-pages.cjs && npm run build --prefix mods && node scripts/build-single.cjs && npm run build --prefix service",
     "build:mods": "npm run build --prefix mods",
+    "build:single": "npm run build:mods && node scripts/build-single.cjs",
     "build:service": "npm run build --prefix service",
     "build:standalone": "npm run build && node scripts/build-standalone.js",
     "build:webos": "npm run build:mods && node scripts/build-webos.js",

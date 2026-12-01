@@ -101,9 +101,11 @@ function runtimeBridgePlugin(chunkName) {
     ].join("\n"),
     "/mods/shared/ytSelectors.js": [
       'function rt(){return(typeof window!=="undefined"&&window.__AXOTUBE_RUNTIME__)||{};}',
+      'export var YT_SELECTORS=(typeof window!=="undefined"&&window.__AXOTUBE_RUNTIME__&&(window.__AXOTUBE_RUNTIME__.YT_SELECTORS||(window.__AXOTUBE_RUNTIME__.ytSelectors&&window.__AXOTUBE_RUNTIME__.ytSelectors.YT_SELECTORS)))||{};',
       'export function isTextInputActive(){var r=rt();var fn=r.isTextInputActive||(r.ytSelectors&&r.ytSelectors.isTextInputActive);return typeof fn==="function"?fn.apply(null,arguments):false;}',
       'export function isWatchPageActive(){var r=rt();var fn=r.isWatchPageActive||(r.ytSelectors&&r.ytSelectors.isWatchPageActive);return typeof fn==="function"?fn.apply(null,arguments):false;}',
       'export function hasOpenOverlayInDom(){var r=rt();var fn=r.hasOpenOverlayInDom||(r.ytSelectors&&r.ytSelectors.hasOpenOverlayInDom);return typeof fn==="function"?fn.apply(null,arguments):false;}',
+      'export function isElementClosingOrHidden(){var r=rt();var fn=r.isElementClosingOrHidden||(r.ytSelectors&&r.ytSelectors.isElementClosingOrHidden);return typeof fn==="function"?fn.apply(null,arguments):false;}',
       'export function queryOne(){var r=rt();var fn=r.queryOne||(r.ytSelectors&&r.ytSelectors.queryOne);return typeof fn==="function"?fn.apply(null,arguments):null;}',
       'export function queryAll(){var r=rt();var fn=r.queryAll||(r.ytSelectors&&r.ytSelectors.queryAll);return typeof fn==="function"?fn.apply(null,arguments):[];}',
     ].join("\n"),
@@ -121,7 +123,35 @@ function runtimeBridgePlugin(chunkName) {
       'export var PlayerController=(typeof window!=="undefined"&&window.__AXOTUBE_RUNTIME__&&window.__AXOTUBE_RUNTIME__.PlayerController)||null;',
       'export function getCurrentPlayer(){var r=rt();return typeof r.getCurrentPlayer==="function"?r.getCurrentPlayer.apply(null,arguments):null;}',
       'export function getCurrentVideo(){var r=rt();return typeof r.getCurrentVideo==="function"?r.getCurrentVideo.apply(null,arguments):null;}',
+      'export function getCurrentVideoId(){var r=rt();return typeof r.getCurrentVideoId==="function"?r.getCurrentVideoId.apply(null,arguments):null;}',
       'export function getPlayerVideoId(){var r=rt();return typeof r.getPlayerVideoId==="function"?r.getPlayerVideoId.apply(null,arguments):"";}',
+      'export function watchPlayer(){var r=rt();return typeof r.watchPlayer==="function"?r.watchPlayer.apply(null,arguments):function(){};}',
+      'export function watchVideo(){var r=rt();return typeof r.watchVideo==="function"?r.watchVideo.apply(null,arguments):function(){};}',
+      'export function watchVideoId(){var r=rt();return typeof r.watchVideoId==="function"?r.watchVideoId.apply(null,arguments):function(){};}',
+      'export function onWatchEnter(){var r=rt();return typeof r.onWatchEnter==="function"?r.onWatchEnter.apply(null,arguments):function(){};}',
+      'export function onWatchLeave(){var r=rt();return typeof r.onWatchLeave==="function"?r.onWatchLeave.apply(null,arguments):function(){};}',
+      'export function onVideoChange(){var r=rt();return typeof r.onVideoChange==="function"?r.onVideoChange.apply(null,arguments):function(){};}',
+    ].join("\n"),
+    "/mods/shared/responsePipeline.js": [
+      'function rt(){return(typeof window!=="undefined"&&window.__AXOTUBE_RUNTIME__)||{};}',
+      'export function registerResponseHook(){var r=rt();return typeof r.registerResponseHook==="function"?r.registerResponseHook.apply(null,arguments):function(){};}',
+      'export function registerNodeVisitor(){var r=rt();return typeof r.registerNodeVisitor==="function"?r.registerNodeVisitor.apply(null,arguments):function(){};}',
+    ].join("\n"),
+    "/mods/shared/fetch.js": [
+      'function rt(){return(typeof window!=="undefined"&&window.__AXOTUBE_RUNTIME__)||{};}',
+      'export function fetchWithTimeout(){var r=rt();return typeof r.fetchWithTimeout==="function"?r.fetchWithTimeout.apply(null,arguments):Promise.reject(new Error("fetchWithTimeout unavailable"));}',
+    ].join("\n"),
+    "/mods/shared/getJSON.js": [
+      'function rt(){return(typeof window!=="undefined"&&window.__AXOTUBE_RUNTIME__)||{};}',
+      'export function getJSON(){var r=rt();return typeof r.getJSON==="function"?r.getJSON.apply(null,arguments):{promise:Promise.resolve(null),abort:function(){}};}',
+    ].join("\n"),
+    "/mods/shared/apiClient.js": [
+      'function rt(){return(typeof window!=="undefined"&&window.__AXOTUBE_RUNTIME__)||{};}',
+      'export function requestJsonWithRetry(){var r=rt();return typeof r.requestJsonWithRetry==="function"?r.requestJsonWithRetry.apply(null,arguments):{promise:Promise.resolve(null),abort:function(){}};}',
+    ].join("\n"),
+    "/mods/shared/boundedCache.js": [
+      'function rt(){return(typeof window!=="undefined"&&window.__AXOTUBE_RUNTIME__)||{};}',
+      'export function createBoundedCache(){var r=rt();if(typeof r.createBoundedCache==="function")return r.createBoundedCache.apply(null,arguments);var m={};return{get:function(k){return m[k];},set:function(k,v){m[k]=v;},delete:function(k){delete m[k];},clear:function(){m={};}};}',
     ].join("\n"),
     "/mods/shared/nativeCommand.js": [
       'function rt(){return(typeof window!=="undefined"&&window.__AXOTUBE_RUNTIME__)||{};}',
@@ -163,18 +193,21 @@ function runtimeBridgePlugin(chunkName) {
       'export function getDeArrowData(){var r=rt();return typeof r.getDeArrowData==="function"?r.getDeArrowData.apply(null,arguments):null;}',
       'export function getOriginalTile(){var r=rt();return typeof r.getOriginalTile==="function"?r.getOriginalTile.apply(null,arguments):null;}',
     ].join("\n"),
-    "/mods/features/returnDislike.js": [
+  };
+
+  if (chunkName !== "watch") {
+    BRIDGE_MODULES["/mods/features/returnDislike.js"] = [
       'function rt(){return(typeof window!=="undefined"&&window.__AXOTUBE_RUNTIME__)||{};}',
       'export function formatDislikeCount(){var r=rt();return typeof r.formatDislikeCount==="function"?r.formatDislikeCount.apply(null,arguments):String(arguments[0]||0);}',
       'export function getCachedVoteData(){var r=rt();return typeof r.getCachedVoteData==="function"?r.getCachedVoteData.apply(null,arguments):undefined;}',
       'export function fetchVoteData(){var r=rt();return typeof r.fetchVoteData==="function"?r.fetchVoteData.apply(null,arguments):Promise.resolve(null);}',
-    ].join("\n"),
-    "/mods/features/sponsorblock.js": [
+    ].join("\n");
+    BRIDGE_MODULES["/mods/features/sponsorblock.js"] = [
       'function rt(){return(typeof window!=="undefined"&&window.__AXOTUBE_RUNTIME__)||{};}',
       'export function getCachedSponsorBlockSegments(){var r=rt();return typeof r.getCachedSponsorBlockSegments==="function"?r.getCachedSponsorBlockSegments.apply(null,arguments):null;}',
       'export function fetchSponsorBlockSegments(){var r=rt();return typeof r.fetchSponsorBlockSegments==="function"?r.fetchSponsorBlockSegments.apply(null,arguments):Promise.resolve([]);}',
-    ].join("\n"),
-  };
+    ].join("\n");
+  }
 
   if (chunkName === "settings") {
     BRIDGE_MODULES["/mods/features/sleepTimer.js"] = [
@@ -385,4 +418,6 @@ export default [
   makeChunkConfig("subtitles", "chunks/subtitles.entry.js"),
   makeChunkConfig("modals", "chunks/modals.entry.js"),
   makeChunkConfig("audio-mode", "chunks/audioMode.entry.js"),
+  makeChunkConfig("watch", "chunks/watch.entry.js"),
+  makeChunkConfig("no-translation", "chunks/noTranslation.entry.js"),
 ];

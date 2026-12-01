@@ -4,7 +4,7 @@
 // to that class would turn this off, and nothing else.
 import { t } from "../translations/t.js";
 import { showToast } from "../ui/ytUI.js";
-import { PlayerController } from "../shared/playerLifecycle.js";
+import { PlayerController, onWatchEnter, onWatchLeave } from "../shared/playerLifecycle.js";
 import { isWatchPageActive, hasOpenOverlayInDom, isTextInputActive } from "../shared/ytSelectors.js";
 import { registerKeyHandler, KEY_PRIORITIES } from "../shared/keyDispatcher.js";
 
@@ -18,6 +18,9 @@ let startTimer = null;
 let destroyed = false;
 let bodyObserver = null;
 let unsubVideoChange = null;
+let unsubWatchEnter = null;
+let unsubWatchLeave = null;
+let fallbackHashAttached = false;
 let unregisterKeys = null;
 let fallbackKeyAttached = false;
 
@@ -131,7 +134,13 @@ function start() {
     return;
   }
   syncBodyObserver();
-  window.addEventListener("hashchange", syncBodyObserver);
+  if (typeof onWatchEnter === "function" && typeof onWatchLeave === "function") {
+    if (!unsubWatchEnter) unsubWatchEnter = onWatchEnter(syncBodyObserver);
+    if (!unsubWatchLeave) unsubWatchLeave = onWatchLeave(syncBodyObserver);
+  } else if (typeof window !== "undefined" && window && typeof window.addEventListener === "function") {
+    window.addEventListener("hashchange", syncBodyObserver);
+    fallbackHashAttached = true;
+  }
   if (
     !unsubVideoChange &&
     typeof PlayerController !== "undefined" &&
@@ -191,8 +200,19 @@ export function destroyPlaybackRecovery() {
     } catch (e) {}
     unregisterKeys = null;
   }
+  if (typeof unsubWatchEnter === "function") {
+    try { unsubWatchEnter(); } catch (e) {}
+    unsubWatchEnter = null;
+  }
+  if (typeof unsubWatchLeave === "function") {
+    try { unsubWatchLeave(); } catch (e) {}
+    unsubWatchLeave = null;
+  }
   if (typeof window !== "undefined" && window && typeof window.removeEventListener === "function") {
-    window.removeEventListener("hashchange", syncBodyObserver);
+    if (fallbackHashAttached) {
+      window.removeEventListener("hashchange", syncBodyObserver);
+      fallbackHashAttached = false;
+    }
     if (fallbackKeyAttached) {
       window.removeEventListener("keydown", onKeyDownEvent, true);
       fallbackKeyAttached = false;

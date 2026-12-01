@@ -5,7 +5,7 @@
 // during active watch-page playback and appears immediately when paused, when an
 // overlay/controls menu is open, or when off the watch page.
 import { configRead, configChangeEmitter } from "../config.js";
-import { getCurrentPlayer, getCurrentVideo } from "../shared/playerLifecycle.js";
+import { getCurrentPlayer, getCurrentVideo, onWatchEnter, onWatchLeave } from "../shared/playerLifecycle.js";
 import { formatClock } from "../shared/clockFormat.js";
 import { hasOpenOverlayInDom } from "../shared/ytSelectors.js";
 
@@ -42,6 +42,8 @@ let timer = null;
 let startTimerId = null;
 let timerSeconds = false;
 let initialized = false;
+let clockRouteUnsubs = [];
+let clockFallbackHash = false;
 let overlayObserver = null;
 
 function ensureStyle() {
@@ -245,7 +247,13 @@ export function initClock() {
     document.addEventListener(type, syncClock, true);
   });
   // Leaving or entering the watch page changes the answer without a media event.
-  window.addEventListener("hashchange", onHashChange);
+  if (typeof onWatchEnter === "function" && typeof onWatchLeave === "function") {
+    clockRouteUnsubs.push(onWatchEnter(onHashChange));
+    clockRouteUnsubs.push(onWatchLeave(onHashChange));
+  } else if (typeof window.addEventListener === "function") {
+    window.addEventListener("hashchange", onHashChange);
+    clockFallbackHash = true;
+  }
   configChangeEmitter.addEventListener("configChange", onConfigChange);
   start();
 }
@@ -264,8 +272,15 @@ export function destroyClock() {
       document.removeEventListener(type, syncClock, true);
     }
   });
-  if (typeof window.removeEventListener === "function") {
+  for (let i = 0; i < clockRouteUnsubs.length; i++) {
+    try {
+      clockRouteUnsubs[i]();
+    } catch (e) {}
+  }
+  clockRouteUnsubs = [];
+  if (clockFallbackHash && typeof window.removeEventListener === "function") {
     window.removeEventListener("hashchange", onHashChange);
+    clockFallbackHash = false;
   }
   if (configChangeEmitter && typeof configChangeEmitter.removeEventListener === "function") {
     configChangeEmitter.removeEventListener("configChange", onConfigChange);

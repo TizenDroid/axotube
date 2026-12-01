@@ -3,7 +3,8 @@
 // open/close transitions) and ONE shared <video> event listener set.
 // Exports the singleton PlayerController alongside backward-compatible helpers.
 // ES5 / Chromium 38-47 safe.
-import { queryOne, hasOpenOverlayInDom } from "./ytSelectors.js";
+import { queryOne, hasOpenOverlayInDom, isWatchPageActive } from "./ytSelectors.js";
+import { reportNonFatal } from "./diagTelemetry.js";
 
 var DISCOVERY_INTERVAL_MS = 2000;
 var TIME_TICK_THROTTLE_MS = 250;
@@ -35,6 +36,8 @@ var VALID_EVENTS = {
 
 var legacyListeners = { player: [], video: [], videoId: [] };
 var busListeners = {};
+var routeListeners = { watchEnter: [], watchLeave: [], videoChange: [] };
+var lastWatchActive = false;
 
 var currentPlayer = null;
 var currentVideo = null;
@@ -127,6 +130,48 @@ function getPlayerVideoId(player) {
   return match ? match[1] : null;
 }
 
+function getCurrentVideoId() {
+  var player = currentPlayer || getCurrentPlayer();
+  return getPlayerVideoId(player);
+}
+
+function evaluateWatchActive() {
+  var win = getWin();
+  var doc = getDoc();
+  if (typeof isWatchPageActive === "function") {
+    try {
+      return !!isWatchPageActive(win, doc);
+    } catch (e) {}
+  }
+  var hash = win && win.location && typeof win.location.hash === "string" ? win.location.hash : "";
+  return /^#\/watch(?:[?&]|$)/i.test(hash);
+}
+
+function reportLifecycleError(tag, err) {
+  if (typeof reportNonFatal === "function") {
+    try {
+      reportNonFatal(tag, err);
+    } catch (e) {}
+  }
+}
+
+function notifyRouteSubscribers(kind, payload) {
+  var list = routeListeners[kind];
+  if (!list || !list.length) return;
+  var snapshot = list.slice();
+  for (var i = 0; i < snapshot.length; i++) {
+    if (list.indexOf(snapshot[i]) === -1) continue;
+    try {
+      snapshot[i](payload);
+    } catch (e) {
+      reportLifecycleError("playerLifecycle:" + kind, e);
+      if (typeof console !== "undefined" && console && console.warn) {
+        console.warn("[AxoTube:playerLifecycle] Route listener failed for " + kind + ":", e);
+      }
+    }
+  }
+}
+
 function safeNumber(value, fallback) {
   return typeof value === "number" && isFinite(value) ? value : fallback;
 }
@@ -161,8 +206,10 @@ function detectOverlayOpenInDom() {
 }
 
 function notifyLegacy(kind, value, previous) {
-  var list = legacyListeners[kind].slice();
+  var live = legacyListeners[kind];
+  var list = live.slice();
   for (var i = 0; i < list.length; i++) {
+    if (live.indexOf(list[i]) === -1) continue;
     try {
       list[i](value, previous);
     } catch (e) {
@@ -178,6 +225,7 @@ function emitEvent(eventName, payload) {
   if (!list || !list.length) return;
   var snapshot = list.slice();
   for (var i = 0; i < snapshot.length; i++) {
+    if (list.indexOf(snapshot[i]) === -1) continue;
     try {
       snapshot[i](payload);
     } catch (e) {
@@ -192,7 +240,10 @@ function hasAnySubscribers() {
   if (
     legacyListeners.player.length ||
     legacyListeners.video.length ||
-    legacyListeners.videoId.length
+    legacyListeners.videoId.length ||
+    routeListeners.watchEnter.length ||
+    routeListeners.watchLeave.length ||
+    routeListeners.videoChange.length
   ) {
     return true;
   }
@@ -359,27 +410,33 @@ function notifyVideoChange(videoId) {
   if (nextId === currentVideoId) return false;
   var prevId = currentVideoId;
   currentVideoId = nextId;
-  notifyLegacy("videoId", currentVideoId, prevId);
-  emitEvent("videoChange", {
+  var payload = {
     videoId: currentVideoId,
+    prevVideoId: prevId,
     previousVideoId: prevId,
     video: currentVideo,
     player: currentPlayer,
-  });
+  };
+  notifyLegacy("videoId", currentVideoId, prevId);
+  emitEvent("videoChange", payload);
+  notifyRouteSubscribers("videoChange", payload);
   return true;
 }
 
 function refreshPlayerLifecycle() {
+  var watchActive = evaluateWatchActive();
   var player = getCurrentPlayer();
   var video = getCurrentVideo();
   var videoId = getPlayerVideoId(player);
   var oldPlayer = currentPlayer;
   var oldVideo = currentVideo;
   var oldVideoId = currentVideoId;
+  var prevWatchActive = lastWatchActive;
 
   currentPlayer = player;
   currentVideo = video;
   currentVideoId = videoId;
+  lastWatchActive = watchActive;
 
   if (video !== oldVideo) {
     attachVideoListeners(video);
@@ -389,14 +446,28 @@ function refreshPlayerLifecycle() {
 
   if (player !== oldPlayer) notifyLegacy("player", player, oldPlayer);
   if (video !== oldVideo) notifyLegacy("video", video, oldVideo);
-  if (videoId !== oldVideoId) {
-    notifyLegacy("videoId", videoId, oldVideoId);
-    emitEvent("videoChange", {
+  if (watchActive && !prevWatchActive) {
+    notifyRouteSubscribers("watchEnter", {
       videoId: videoId,
-      previousVideoId: oldVideoId,
       video: video,
       player: player,
     });
+  } else if (!watchActive && prevWatchActive) {
+    notifyRouteSubscribers("watchLeave", {
+      prevVideoId: oldVideoId,
+    });
+  }
+  if (videoId !== oldVideoId) {
+    var vcPayload = {
+      videoId: videoId,
+      prevVideoId: oldVideoId,
+      previousVideoId: oldVideoId,
+      video: video,
+      player: player,
+    };
+    notifyLegacy("videoId", videoId, oldVideoId);
+    emitEvent("videoChange", vcPayload);
+    notifyRouteSubscribers("videoChange", vcPayload);
   }
 }
 
@@ -457,6 +528,7 @@ function startWatching() {
   attachSharedObserver();
   lastDomOverlayOpen = detectOverlayOpenInDom();
   overlayOpen = lastDomOverlayOpen;
+  lastWatchActive = evaluateWatchActive();
   refreshPlayerLifecycle();
 }
 
@@ -480,6 +552,7 @@ function stopWatching() {
   currentPlayer = null;
   currentVideo = null;
   currentVideoId = null;
+  lastWatchActive = false;
   overlayOpen = false;
   lastDomOverlayOpen = false;
   lastPlaying = false;
@@ -530,6 +603,56 @@ function watchVideo(listener) {
 }
 function watchVideoId(listener) {
   return subscribeLegacy("videoId", listener);
+}
+
+function subscribeRoute(kind, cb) {
+  if (typeof cb !== "function") {
+    throw new TypeError("A route listener must be a function");
+  }
+  startWatching();
+  var list = routeListeners[kind];
+  if (list.indexOf(cb) === -1) {
+    list.push(cb);
+  }
+  return function unsubscribe() {
+    var idx = list.indexOf(cb);
+    if (idx !== -1) list.splice(idx, 1);
+    maybeStopWatching();
+  };
+}
+
+function onWatchEnter(cb, opts) {
+  if (typeof cb !== "function") {
+    throw new TypeError("A route listener must be a function");
+  }
+  startWatching();
+  if (opts && opts.immediate) {
+    refreshPlayerLifecycle();
+  }
+  var unsub = subscribeRoute("watchEnter", cb);
+  if (opts && opts.immediate && lastWatchActive) {
+    try {
+      cb({
+        videoId: currentVideoId || getCurrentVideoId(),
+        video: currentVideo || getCurrentVideo(),
+        player: currentPlayer || getCurrentPlayer(),
+      });
+    } catch (e) {
+      reportLifecycleError("playerLifecycle:watchEnter", e);
+      if (typeof console !== "undefined" && console && console.warn) {
+        console.warn("[AxoTube:playerLifecycle] Route listener failed for watchEnter:", e);
+      }
+    }
+  }
+  return unsub;
+}
+
+function onWatchLeave(cb) {
+  return subscribeRoute("watchLeave", cb);
+}
+
+function onVideoChange(cb) {
+  return subscribeRoute("videoChange", cb);
 }
 
 function on(eventName, handler) {
@@ -597,6 +720,9 @@ function resetForTests() {
   legacyListeners.player.length = 0;
   legacyListeners.video.length = 0;
   legacyListeners.videoId.length = 0;
+  routeListeners.watchEnter.length = 0;
+  routeListeners.watchLeave.length = 0;
+  routeListeners.videoChange.length = 0;
   for (var key in busListeners) {
     if (Object.prototype.hasOwnProperty.call(busListeners, key)) {
       busListeners[key].length = 0;
@@ -611,6 +737,9 @@ var PlayerController = {
   getState: getState,
   notifyVideoChange: notifyVideoChange,
   notifyOverlayState: notifyOverlayState,
+  onWatchEnter: onWatchEnter,
+  onWatchLeave: onWatchLeave,
+  onVideoChange: onVideoChange,
   start: start,
   stop: stop,
   resetForTests: resetForTests,
@@ -620,7 +749,11 @@ export {
   PlayerController,
   getCurrentPlayer,
   getCurrentVideo,
+  getCurrentVideoId,
   getPlayerVideoId,
+  onWatchEnter,
+  onWatchLeave,
+  onVideoChange,
   refreshPlayerLifecycle,
   watchPlayer,
   watchVideo,

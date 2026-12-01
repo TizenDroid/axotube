@@ -73,14 +73,22 @@ fs.writeFileSync(path.join(target, 'webConfigPage.html'), webConfigPage);
 const acorn = require(path.join(root, 'mods', 'node_modules', 'acorn'));
 const chunksSrcDir = path.join(modsOutDir, 'chunks');
 const chunksTargetDir = path.join(__dirname, 'app', 'src', 'main', 'assets', 'chunks');
-const expectedChunks = ['settings.js', 'subtitles.js', 'modals.js', 'audio-mode.js'];
+const requiredChunks = ['settings.js', 'subtitles.js', 'modals.js', 'audio-mode.js', 'watch.js', 'no-translation.js'];
+const optionalChunks = [];
 fs.rmSync(chunksTargetDir, { recursive: true, force: true });
 fs.mkdirSync(chunksTargetDir, { recursive: true });
-for (const chunkName of expectedChunks) {
+for (const chunkName of requiredChunks) {
   const srcFile = path.join(chunksSrcDir, chunkName);
   if (!fs.existsSync(srcFile)) {
     throw new Error('Built chunk missing: ' + path.relative(root, srcFile));
   }
+  const chunkText = fs.readFileSync(srcFile, 'utf8');
+  acorn.parse(chunkText, { ecmaVersion: 5 });
+  fs.writeFileSync(path.join(chunksTargetDir, chunkName), chunkText, 'utf8');
+}
+for (const chunkName of optionalChunks) {
+  const srcFile = path.join(chunksSrcDir, chunkName);
+  if (!fs.existsSync(srcFile)) continue;
   const chunkText = fs.readFileSync(srcFile, 'utf8');
   acorn.parse(chunkText, { ecmaVersion: 5 });
   fs.writeFileSync(path.join(chunksTargetDir, chunkName), chunkText, 'utf8');

@@ -1,31 +1,44 @@
-// Keeps the page scripts (userScript.js and early.js) current without reinstalling
-// the WGT. The bundles are published to npm (see scripts/make-bundle-package.js)
-// and read through jsDelivr at @latest.
+// Keeps the page scripts (userScript.js, early.js, and matching chunks/*.js)
+// current without reinstalling the WGT. The bundles are published to npm
+// (see scripts/make-bundle-package.js) and read through jsDelivr at @latest.
 //
 // Flow: read the remote package.json, compare its version with the one in use,
-// and when it is newer download both bundles at that exact version, validate
-// them, and swap them in. The swap is atomic: the files are written and renamed
-// first, and meta.json is written last, so a failure part way through leaves the
-// previous bundle in use. Nothing is replaced until both files validate.
+// and when it is newer download both core bundles and matching chunks at that
+// exact version, validate them, stage into a versioned release directory, and
+// atomically swap meta.json last so userScript.js and chunks/*.js are always
+// from the same release.
+//
+// Strict ES5 / Node 4.4.3 compatible.
+"use strict";
 
-var fs = require('fs');
-var path = require('path');
+var fs = require("fs");
+var path = require("path");
 
-var CDN = 'https://cdn.jsdelivr.net/npm/';
+var CDN = "https://cdn.jsdelivr.net/npm/";
 // Name of the published npm package. Change this to match the package you publish.
 var DEFAULT_PACKAGE = 'axotube';
-var FILES = ['userScript.js', 'early.js'];
+var FILES = ["userScript.js", "early.js"];
+var CHUNK_NAMES = [
+    "settings.js",
+    "subtitles.js",
+    "modals.js",
+    "audio-mode.js",
+    "watch.js",
+    "no-translation.js"
+];
+var RELEASE_DIR_RE = /^bundle-[0-9]+\.[0-9]+\.[0-9]+-[a-zA-Z0-9-]+$/;
 var MAX_BUNDLE_BYTES = 5 * 1024 * 1024;
 var MIN_BUNDLE_BYTES = 1000;
+var MIN_CHUNK_BYTES = 64;
 
 // Semver-style compare on major.minor.patch. Returns 1, 0 or -1. Pre-release tags
 // are ignored: this project does not publish them to the bundle channel.
 function compareSemver(a, b) {
-    var pa = String(a || '0').split('-')[0].split('.');
-    var pb = String(b || '0').split('-')[0].split('.');
+    var pa = String(a || "0").split("-")[0].split(".");
+    var pb = String(b || "0").split("-")[0].split(".");
     for (var i = 0; i < 3; i++) {
-        var x = parseInt(pa[i] || '0', 10) || 0;
-        var y = parseInt(pb[i] || '0', 10) || 0;
+        var x = parseInt(pa[i] || "0", 10) || 0;
+        var y = parseInt(pb[i] || "0", 10) || 0;
         if (x > y) return 1;
         if (x < y) return -1;
     }
@@ -34,7 +47,7 @@ function compareSemver(a, b) {
 
 function readJson(file) {
     try {
-        return JSON.parse(fs.readFileSync(file, 'utf8'));
+        return JSON.parse(fs.readFileSync(file, "utf8"));
     } catch (e) {
         return null;
     }
@@ -51,9 +64,41 @@ function exists(file) {
 // Light validation of a downloaded bundle. A bad or truncated response must
 // never replace a working bundle.
 function looksValid(text) {
-    if (typeof text !== 'string') return false;
+    if (typeof text !== "string") return false;
     if (text.length < MIN_BUNDLE_BYTES || text.length > MAX_BUNDLE_BYTES) return false;
-    return text.indexOf('AxoTube') !== -1;
+    return text.indexOf("AxoTube") !== -1;
+}
+
+// Light validation of a downloaded on-demand chunk.
+function looksValidChunk(text) {
+    if (typeof text !== "string") return false;
+    if (text.length < MIN_CHUNK_BYTES || text.length > MAX_BUNDLE_BYTES) return false;
+    return text.indexOf("__AXOTUBE_CHUNKS__") !== -1 || text.indexOf("AxoTube") !== -1;
+}
+
+function isNotFoundError(err) {
+    if (!err) return false;
+    if (err.status === 404 || err.statusCode === 404) return true;
+    var msg = String(err.message || err);
+    return /\b404\b/.test(msg);
+}
+
+// Node 4 (the TV service runtime) has no fs.rmSync({ recursive: true }).
+function rmrf(target) {
+    try {
+        var st = fs.lstatSync(target);
+        if (st.isDirectory()) {
+            var entries = fs.readdirSync(target);
+            for (var i = 0; i < entries.length; i++) {
+                rmrf(path.join(target, entries[i]));
+            }
+            fs.rmdirSync(target);
+        } else {
+            fs.unlinkSync(target);
+        }
+    } catch (e) {
+        // Best-effort cleanup.
+    }
 }
 
 // options:
@@ -74,16 +119,35 @@ function createBundleUpdater(options) {
     var inFlight = null;
 
     function bundledVersion() {
-        var meta = readJson(path.join(bundledDir, 'version.json'));
-        return meta && meta.version ? String(meta.version) : '0.0.0';
+        var meta = readJson(path.join(bundledDir, "version.json"));
+        return meta && meta.version ? String(meta.version) : "0.0.0";
+    }
+
+    function resolveCachedRoot(meta) {
+        if (meta && typeof meta.dir === "string" && RELEASE_DIR_RE.test(meta.dir)) {
+            return path.join(cacheDir, meta.dir);
+        }
+        return cacheDir;
     }
 
     function cachedMeta() {
-        var meta = readJson(path.join(cacheDir, 'meta.json'));
+        var meta = readJson(path.join(cacheDir, "meta.json"));
         if (!meta || !meta.version) return null;
+        if (meta.dir !== undefined && (typeof meta.dir !== "string" || !RELEASE_DIR_RE.test(meta.dir))) {
+            return null;
+        }
+        var root = resolveCachedRoot(meta);
         var complete = FILES.every(function (name) {
-            return exists(path.join(cacheDir, name));
+            return exists(path.join(root, name));
         });
+        if (complete && Array.isArray(meta.chunks)) {
+            for (var i = 0; i < meta.chunks.length; i++) {
+                if (!exists(path.join(root, "chunks", meta.chunks[i]))) {
+                    complete = false;
+                    break;
+                }
+            }
+        }
         return complete ? meta : null;
     }
 
@@ -95,12 +159,12 @@ function createBundleUpdater(options) {
         return cached && compareSemver(cached.version, shipped) > 0 ? cached.version : shipped;
     }
 
-    // Path of the bundle file the proxy should serve right now.
+    // Path of the bundle or chunk file the proxy should serve right now.
     function filePath(name) {
         var cached = cachedMeta();
         var shipped = bundledVersion();
         if (cached && compareSemver(cached.version, shipped) > 0) {
-            return path.join(cacheDir, name);
+            return path.join(resolveCachedRoot(cached), name);
         }
         return path.join(bundledDir, name);
     }
@@ -113,32 +177,107 @@ function createBundleUpdater(options) {
     }
 
     function writeAtomic(file, text) {
-        var tmp = file + '.tmp';
-        fs.writeFileSync(tmp, text, 'utf8');
+        var tmp = file + ".tmp";
+        fs.writeFileSync(tmp, text, "utf8");
         fs.renameSync(tmp, file);
     }
 
-    function download(remoteVersion) {
-        var base = CDN + packageName + '@' + remoteVersion + '/dist/';
+    function downloadChunks(base) {
         return Promise.all(
+            CHUNK_NAMES.map(function (chunkName) {
+                return fetchText(base + "chunks/" + chunkName).then(
+                    function (text) {
+                        if (!looksValidChunk(text)) {
+                            throw new Error("downloaded chunk " + chunkName + " failed validation");
+                        }
+                        return { name: chunkName, text: text };
+                    },
+                    function (err) {
+                        // Skip chunks that return HTTP 404 (not yet published in that release).
+                        // Any other error (network failure, 5xx, timeout) aborts the update.
+                        if (isNotFoundError(err)) return null;
+                        throw err;
+                    }
+                );
+            })
+        ).then(function (results) {
+            var present = [];
+            for (var i = 0; i < results.length; i++) {
+                if (results[i]) present.push(results[i]);
+            }
+            return present;
+        });
+    }
+
+    function download(remoteVersion) {
+        var base = CDN + packageName + "@" + remoteVersion + "/dist/";
+        var corePromise = Promise.all(
             FILES.map(function (name) {
                 return fetchText(base + name).then(function (text) {
                     if (!looksValid(text)) {
-                        throw new Error('downloaded ' + name + ' failed validation');
+                        throw new Error("downloaded " + name + " failed validation");
                     }
                     return { name: name, text: text };
                 });
             })
         );
+        return Promise.all([corePromise, downloadChunks(base)]).then(function (pair) {
+            return {
+                parts: pair[0],
+                chunks: pair[1]
+            };
+        });
     }
 
-    function swapIn(remoteVersion, parts) {
+    function pruneOldReleases(keepDirName) {
+        try {
+            var entries = fs.readdirSync(cacheDir);
+            for (var i = 0; i < entries.length; i++) {
+                var entry = entries[i];
+                if (entry !== keepDirName && RELEASE_DIR_RE.test(entry)) {
+                    rmrf(path.join(cacheDir, entry));
+                }
+            }
+        } catch (e) {
+            // Harmless: old cache directories can be cleaned on a later update.
+        }
+    }
+
+    function swapIn(remoteVersion, downloaded) {
         mkdirp(cacheDir);
-        parts.forEach(function (part) {
-            writeAtomic(path.join(cacheDir, part.name), part.text);
-        });
-        // Written last: until meta.json names this version, the cache is ignored.
-        writeAtomic(path.join(cacheDir, 'meta.json'), JSON.stringify({ version: remoteVersion }));
+        var parts = Array.isArray(downloaded) ? downloaded : downloaded.parts;
+        var chunks = Array.isArray(downloaded) ? [] : (downloaded.chunks || []);
+        var stamp = Date.now().toString(36) + "-" + Math.floor(Math.random() * 1000000).toString(36);
+        var releaseDirName = "bundle-" + remoteVersion + "-" + stamp;
+        var stageDir = path.join(cacheDir, releaseDirName);
+
+        try {
+            mkdirp(stageDir);
+            for (var i = 0; i < parts.length; i++) {
+                writeAtomic(path.join(stageDir, parts[i].name), parts[i].text);
+            }
+            if (chunks.length > 0) {
+                var chunksStageDir = path.join(stageDir, "chunks");
+                mkdirp(chunksStageDir);
+                for (var j = 0; j < chunks.length; j++) {
+                    writeAtomic(path.join(chunksStageDir, chunks[j].name), chunks[j].text);
+                }
+            }
+            // Written last: until meta.json names this release directory, the
+            // previous bundle + chunks remain active atomically.
+            var chunkList = [];
+            for (var k = 0; k < chunks.length; k++) {
+                chunkList.push(chunks[k].name);
+            }
+            writeAtomic(
+                path.join(cacheDir, "meta.json"),
+                JSON.stringify({ version: remoteVersion, dir: releaseDirName, chunks: chunkList })
+            );
+        } catch (err) {
+            rmrf(stageDir);
+            throw err;
+        }
+        pruneOldReleases(releaseDirName);
     }
 
     // applyNow: install a newer bundle. Without it, a newer bundle is only reported,
@@ -147,11 +286,11 @@ function createBundleUpdater(options) {
     function runCheck(applyNow) {
         var current = activeVersion();
         var install = applyNow || !cachedMeta();
-        return fetchText(CDN + packageName + '@latest/package.json')
+        return fetchText(CDN + packageName + "@latest/package.json")
             .then(function (text) {
                 var remote = JSON.parse(text).version;
                 if (!remote || !/^\d+\.\d+\.\d+/.test(String(remote))) {
-                    throw new Error('remote package.json has no usable version');
+                    throw new Error("remote package.json has no usable version");
                 }
                 remote = String(remote);
                 if (compareSemver(remote, current) <= 0) {
@@ -162,12 +301,12 @@ function createBundleUpdater(options) {
                 if (!install) {
                     latest = { version: remote };
                     lastError = null;
-                    log('bundle ' + remote + ' is available');
+                    log("bundle " + remote + " is available");
                     return latest;
                 }
-                return download(remote).then(function (parts) {
-                    swapIn(remote, parts);
-                    log('bundle updated to ' + remote);
+                return download(remote).then(function (downloaded) {
+                    swapIn(remote, downloaded);
+                    log("bundle updated to " + remote);
                     latest = { version: remote };
                     lastError = null;
                     return latest;
@@ -175,7 +314,7 @@ function createBundleUpdater(options) {
             })
             .catch(function (err) {
                 lastError = String((err && err.message) || err);
-                log('bundle check failed: ' + lastError);
+                log("bundle check failed: " + lastError);
                 return latest;
             });
     }
@@ -211,7 +350,7 @@ function createBundleUpdater(options) {
             current: current,
             latest: remote || null,
             available: !!remote && compareSemver(remote, current) > 0,
-            error: lastError,
+            error: lastError
         };
     }
 
@@ -221,14 +360,17 @@ function createBundleUpdater(options) {
         status: status,
         filePath: filePath,
         activeVersion: activeVersion,
-        bundledVersion: bundledVersion,
+        bundledVersion: bundledVersion
     };
 }
 
 module.exports = {
     compareSemver: compareSemver,
     createBundleUpdater: createBundleUpdater,
+    looksValid: looksValid,
+    looksValidChunk: looksValidChunk,
     CDN: CDN,
     DEFAULT_PACKAGE: DEFAULT_PACKAGE,
     FILES: FILES,
+    CHUNK_NAMES: CHUNK_NAMES
 };

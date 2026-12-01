@@ -1,8 +1,8 @@
 import { configRead } from "../config.js";
-import { getCurrentPlayer, getCurrentVideo } from "../shared/playerLifecycle.js";
+import { getCurrentPlayer, getCurrentVideo, onWatchLeave, onVideoChange } from "../shared/playerLifecycle.js";
 import { showToast } from "../ui/ytUI.js";
 import { hasOpenOverlayInDom, isWatchPageActive, isTextInputActive } from "../shared/ytSelectors.js";
-import { isWithinUndoWallWindow } from "./sponsorblock/skipper.js";
+import { isSponsorBlockUndoActive as isSponsorBlockUndoActiveLazy } from "../chunks/watchLazy.js";
 import { isAudioModeActive } from "../chunks/audioModeLazy.js";
 import { registerKeyHandler, KEY_PRIORITIES } from "../shared/keyDispatcher.js";
 import { reportNonFatal } from "../shared/diagTelemetry.js";
@@ -59,6 +59,8 @@ let accelIndex = 0;
 let initialized = false;
 let unregisterKeys = null;
 let fallbackListenersAttached = false;
+let routeUnsubs = [];
+let fallbackHashAttached = false;
 
 function reportErr(tag, err) {
   if (typeof reportNonFatal === "function") {
@@ -226,6 +228,9 @@ function canExecutePlayerAction(target) {
 function isSponsorBlockUndoActive() {
   if (configRead("enableSponsorBlock") === false) return false;
   if (configRead("enableSponsorBlockUndoSkip") === false) return false;
+  if (typeof isSponsorBlockUndoActiveLazy === "function") {
+    return isSponsorBlockUndoActiveLazy();
+  }
   const sb = typeof window !== "undefined" ? window.sponsorblock : null;
   if (!sb || !sb.lastSkippedSegment) return false;
   if (typeof isWithinUndoWallWindow === "function") {
@@ -489,7 +494,13 @@ export function initOnePressMode() {
 
   if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
     window.addEventListener("blur", onBlur, false);
+  }
+  if (typeof onWatchLeave === "function" && typeof onVideoChange === "function") {
+    routeUnsubs.push(onWatchLeave(onBlur));
+    routeUnsubs.push(onVideoChange(onBlur));
+  } else if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
     window.addEventListener("hashchange", onBlur, false);
+    fallbackHashAttached = true;
   }
   if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
     document.addEventListener("visibilitychange", onVisibilityChange, false);
@@ -514,9 +525,18 @@ export function destroyOnePressMode() {
     window.removeEventListener("keyup", onKeyUp, true);
     fallbackListenersAttached = false;
   }
+  for (let i = 0; i < routeUnsubs.length; i++) {
+    try {
+      routeUnsubs[i]();
+    } catch (e) {}
+  }
+  routeUnsubs = [];
   if (typeof window !== "undefined" && typeof window.removeEventListener === "function") {
     window.removeEventListener("blur", onBlur, false);
-    window.removeEventListener("hashchange", onBlur, false);
+    if (fallbackHashAttached) {
+      window.removeEventListener("hashchange", onBlur, false);
+      fallbackHashAttached = false;
+    }
   }
   if (typeof document !== "undefined" && typeof document.removeEventListener === "function") {
     document.removeEventListener("visibilitychange", onVisibilityChange, false);

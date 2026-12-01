@@ -10,6 +10,8 @@ import {
   watchVideo,
   watchVideoId,
   PlayerController,
+  onWatchEnter,
+  onWatchLeave,
 } from "../shared/playerLifecycle.js";
 
 let attachedPlayer = null;
@@ -244,13 +246,19 @@ export function initAutoFrameRate() {
   if (initialized) return;
   initialized = true;
 
-  onHashChange = () => {
+  const handleRouteTransition = () => {
     cancelPendingResume();
     if (!isWatchRoute()) resetFrameRate();
     // YouTube can replace the player node during route changes.
     setTimeout(attachToVideoPlayer, 0);
   };
-  window.addEventListener("hashchange", onHashChange);
+  if (typeof onWatchEnter === "function" && typeof onWatchLeave === "function") {
+    unsubscribers.push(onWatchEnter(handleRouteTransition));
+    unsubscribers.push(onWatchLeave(handleRouteTransition));
+  } else if (typeof window !== "undefined" && window && typeof window.addEventListener === "function") {
+    onHashChange = handleRouteTransition;
+    window.addEventListener("hashchange", onHashChange);
+  }
 
   if (typeof watchPlayer === "function") {
     const u = watchPlayer((player) => {

@@ -90,7 +90,7 @@ fs.copyFileSync(builtUserScriptModern, path.join(STANDALONE, "userscript", "user
 fs.copyFileSync(builtEarly, path.join(STANDALONE, "userscript", "early.js"));
 const builtChunksDir = path.join(modsOutDir, "chunks");
 const standaloneChunksDir = path.join(STANDALONE, "userscript", "chunks");
-const EXPECTED_CHUNKS = ["settings.js", "subtitles.js", "modals.js", "audio-mode.js"];
+const EXPECTED_CHUNKS = ["settings.js", "subtitles.js", "modals.js", "audio-mode.js", "watch.js", "no-translation.js"];
 fs.rmSync(standaloneChunksDir, { recursive: true, force: true });
 fs.mkdirSync(standaloneChunksDir, { recursive: true });
 for (const chunkName of EXPECTED_CHUNKS) {

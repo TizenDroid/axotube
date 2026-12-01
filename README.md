@@ -14,26 +14,60 @@
   A cleaner, ad-free YouTube TV client for Samsung Tizen, LG webOS (Homebrew), and Android TV.
 </p>
 
-AxoTube wraps the official YouTube TV interface, strips ads before the page renders, and adds the playback, browsing, and appearance controls the stock app leaves out. It's built to stay fast even on older low-memory TVs (Tizen 4 / Chromium 47 and webOS 3+).
+AxoTube wraps the official YouTube TV interface, removes ads and clutter before the screen even draws, and adds the playback, browsing, and comfort features the stock app leaves out. It's built to stay snappy even on older, low-memory TVs.
 
 > [!NOTE]
 > AxoTube is a client for YouTube TV, not a separate video service. You sign in with your own Google account, and YouTube still serves your videos and watch history.
 
 ## Features
 
-- **Clean ad blocking** — Strips video ads, home banners, promo shelves, paid-promotion overlays, and end-screen cards directly from YouTube's responses before they render.
-- **SponsorBlock** — Modularized fetcher, skipper, and HUD (`mods/features/sponsorblock/`) with auto-skip or manual skip for sponsors, intros, outros, self-promo, and more, a 5-second Undo Skip window (Left/Back key with per-video exemption), TV community segment voting (upvote/downvote), `poi_highlight` jumps, and Full-Sponsor video badges.
-- **DeArrow** — Replaces clickbait titles and thumbnails with community-submitted ones; long-press any video tile to peek at the original.
-- **Live Stream Edge Sync & Compact Chat** — Shows a corner drift pill when a live stream falls more than 10 seconds behind with one-action jump-to-live-edge, plus toggles for compact live chat and hiding SuperChats or polls.
-- **Quality & codec control** — Lock a preferred resolution and codec (`VP9`, `AV1`, `H.264`), or unlock experimental 1440p/4K streams on 1080p panels.
-- **OLED Screen-Off / Audio-Only Mode** — Turns the screen pure `#000000` black with an optional drifting anti-burn-in clock and now-playing HUD, optionally drops video quality to minimum bandwidth while audio plays, passes through Volume and Play/Pause keys, and wakes on any other keypress.
-- **Native-feel settings & themes** — Everything lives inside YouTube's own modal menus, with custom theme presets, text colors, and optional backgrounds.
-- **Phone sync with QR pairing** — Scan a QR code in AxoTube's settings (or enter the 6-digit code at `http://<tv-ip>:8090`) to tweak settings, search, or send videos from your phone without typing on a TV remote.
-- **Self-updating & Crash-Loop Safe Mode** — On Samsung Tizen, both the page scripts and the background service update themselves through jsDelivr with checksum verification and automatic rollback if a new build fails to boot; a client-side boot watchdog automatically enters Safe Mode on repeated crash loops so settings and diagnostics stay accessible.
-- **Watch history that stays working** — Even when ad and QoE telemetry blocking is on, YouTube's watch-history and resume-position pings stay intact.
-- **Playback extras** — Custom playback speed steps, automatic frame-rate matching, auto-subtitles by language (including Force English auto-generated mode), picture-in-picture, one-press remote mode, remaining-time display, and pause-on-blur with optional auto-resume on menu close.
-- **Browsing & comfort tweaks** — High-quality thumbnails, inline previews with optional sound, watched-video hiding, a Shorts toggle, long-press video queueing, sidebar cleanup, custom startup page, overlay clock, screen dimming, panel shrink, and a one-switch Performance Mode for slower TVs.
-- **Platform-native TV packs** — Samsung Tizen Smart Hub Preview Suggestions (Continue Watching & Recommended tiles with direct deep-link launch), remote shortcuts (color/Info/Channel keys), `tizen.power` screen-wake, and Tizen 4/5 auto-tuning; Android TV Home Screen Channels & Watch Next, `MediaSession` transport controls, system Picture-in-Picture, native Auto Frame Rate, hardware codec/HDR detection, and DIAL casting; LG webOS Magic Remote wheel seek/volume, pointer auto-hide, middle-click Video Details, and native Luna toasts.
+### Ad-Free & Clutter-Free
+- **Clean ad blocking** — Removes video ads, home banners, promo shelves, paid-promotion popups, shopping QR codes, and end-screen cards before they appear.
+- **Watch history stays intact** — Your watch history and resume positions keep working normally even with ad and tracking blockers turned on.
+- **SponsorBlock** — Automatically or manually skip sponsors, intros, outros, self-promotions, interaction reminders, previews, filler, and off-topic music sections. Includes colored timeline markers, a 5-second Undo Skip button, highlight jumps, full-sponsor video badges, and voting right from your TV.
+- **DeArrow** — Replaces clickbait titles and thumbnails with community-submitted ones. Long-press any video tile to peek at the original.
+- **Less noise** — Hide Shorts, Live/Gaming shelves, "Most Relevant" shelves, the "Ask" AI button, AI-disclosed videos, and "Are you still watching?" prompts.
+
+### Playback & Video Quality
+- **Quality & codec control** — Pick your default resolution and video codec (VP9, AV1, or H.264), or unlock 1440p/4K playback on 1080p TVs.
+- **No auto-dubbing or translated titles** — Always play a video's original audio track and keep original, untranslated titles.
+- **Cinema Zoom** — Fill ultrawide movies across your TV screen with quick zoom modes.
+- **Video Loop & Start From 0:00** — Loop a video once or forever, always start videos from the beginning instead of resuming mid-way, or automatically return Home when a video ends.
+- **Playback speed & frame-rate matching** — Fine-grained speed steps, automatic display frame-rate matching, and remaining-time display on the player bar.
+- **Subtitles** — Auto-enable subtitles in your preferred language (including an option to always use English auto-generated captions) plus extra language choices.
+- **Live streams** — Shows a corner indicator when a live stream falls behind with one-click jump back to live, plus options for compact live chat and hiding SuperChats or polls.
+- **Return YouTube Dislike & Exact Upload Date** — Brings back dislike counts and shows the exact upload date instead of vague "2 years ago" labels.
+- **Smart pause & mini player** — Automatically pause when switching away, resume when closing menus, and use Picture-in-Picture or Previous/Next controls right on the player.
+
+### Browsing & Discovery
+- **Watched videos control** — Choose to leave watched videos as-is, dim them, or hide them once you've watched past a chosen percentage—plus an optional separate **Watched / Rewatch** shelf on Home.
+- **Sharper thumbnails & hover previews** — Load higher-resolution thumbnails and customize hover previews (toggle on/off, adjust length, and enable preview sound).
+- **Long-press menu & video queue** — Long-press any video to queue it up next or open quick actions.
+- **Tidy navigation** — Sort your Subscriptions A–Z, hide unwanted sidebar sections or channels, pick which page opens on startup, and refresh your Home feed with a button press.
+
+### Remote, Comfort & OLED
+- **OLED Screen-Off / Audio-Only Mode** — Turns the screen pure black for music or podcasts, with an optional drifting anti-burn-in clock and now-playing bar. Can drop video quality to save bandwidth while audio keeps playing, and wakes on any button press (except Volume and Play/Pause).
+- **Sleep Timer** — Automatically stop playback or exit the app after a set time.
+- **Custom remote shortcuts** — Map your TV remote's Color keys, Info button, and Channel Up/Down buttons to your favorite actions, plus **0–9 number keys** to jump straight to 0%–90% of a video or change speed.
+- **One-Press remote mode** — Control playback without having to wake the on-screen controls first.
+- **Dark-Room Mode & themes** — Soften bright video thumbnails for late-night viewing, pick built-in themes or custom background images and text colors, shrink the side panel, or dim the screen when idle.
+- **On-screen clock** — Display a customizable clock in any corner—always visible or only while paused.
+- **Simple & Advanced Settings** — Keep the menu clean with everyday toggles in Simple mode, or switch to Advanced mode for full control over all 138 settings.
+
+### Phone Sync, Sharing & Profiles
+- **Phone remote & settings sync** — Scan a QR code in Settings (or visit `http://<tv-ip>:8090` on your phone) to change settings, search without typing on a remote, or send videos straight to your TV.
+- **Clean Share QR** — Pop up a scannable QR code for the video you're watching (with tracking links stripped) to open it right on your phone.
+- **Casting & Profiles** — Cast videos from your phone, and choose when the "Who's Watching" profile picker appears (on launch, on exit, or auto-selected when casting).
+
+### Platform-Native Extras
+- **Samsung TV (Tizen)** — Smart Hub Continue Watching & Recommended preview tiles, keeps your TV screen awake during playback, automatic tuning for older Tizen 4/5 TVs, and built-in self-updates with automatic rollback.
+- **LG TV (webOS Homebrew)** — Magic Remote scroll wheel for seeking or volume, pointer auto-hide, middle-click for Video Details, native LG toast notifications, and phone sync + QR sharing via the bundled companion service.
+- **Android TV / Google TV** — Home Screen Channels & Watch Next integration, system Picture-in-Picture, native frame-rate matching, remote media controls, and automatic bundle updates.
+
+### Built to Stay Fast & Reliable
+- **Fast startup** — Heavy optional features (like Settings, Subtitles, Watch extras, and Audio Mode) load only when needed and warm up quietly in the background while you browse.
+- **Performance & Low-Memory Modes** — One-switch options to cut animations and trim memory usage on older TVs.
+- **Automatic Safe Mode** — If anything ever prevents AxoTube from starting cleanly, it automatically falls back to Safe Mode so you can still open Settings and recover without reinstalling.
 
 ## Install
 
@@ -45,17 +79,17 @@ Grab the installer for your TV from [GitHub Releases](https://github.com/TizenDr
 | **LG TV (webOS Homebrew)** | `AxoTube-webOS-<version>.ipk` | [webOS Dev Manager](https://github.com/webosbrew/dev-manager-desktop) (also supports Homebrew Channel & `ares-install`) | [docs/lgtv.md](docs/lgtv.md) |
 | **Android TV / Google TV** *(experimental)* | `AxoTube-Android-<version>.apk` | Sideload via Downloader / Send Files to TV (also supports `adb install`) | [docs/android.md](docs/android.md) |
 
-All three installers—along with `org.axotube.tv.manifest.json`, the npm/CDN bundle package, and `SHA256SUMS.txt`—are built and verified automatically by the [CI workflow](https://github.com/TizenDroid/axotube/actions/workflows/ci.yml) on every push to `main` and published by the unified [Release workflow](.github/workflows/release.yml) on every `v*` tag.
+All three installers—along with `org.axotube.tv.manifest.json`, the bundle package, and `SHA256SUMS.txt`—are built and verified automatically by the [CI workflow](https://github.com/TizenDroid/axotube/actions/workflows/ci.yml) on every push to `main` and published by the [Release workflow](.github/workflows/release.yml) on every `v*` tag.
 
 ## Settings
 
-Open YouTube's **Settings** menu and choose **AxoTube Settings**, or press the settings button on your remote. On Samsung Tizen and Android TV, you can also configure everything from your phone at `http://<tv-ip>:8090` after pairing.
+Open YouTube's **Settings** menu and choose **AxoTube Settings**, or press the settings button on your remote. You can also manage everything from your phone at `http://<tv-ip>:8090` after scanning the pairing QR code.
 
 ## How it works
 
-- **Samsung Tizen (`.wgt`) & Android TV (`.apk`):** A lightweight modular local service (`service/routes/*`, `service/proxy/*`) proxies YouTube TV on `127.0.0.1:8081` and injects AxoTube's `early.js` and `userScript.js` bundles, while a control server on port `8090` handles phone pairing/config sync, Smart Hub preview caching, diagnostics, and DIAL casting. On Samsung Tizen with Developer Mode enabled, an optional hardened binary SDB + CDP direct-injection pipeline (`service/cdp/`, see [docs/sdb-injection.md](docs/sdb-injection.md)) can inject scripts directly into `https://www.youtube.com/tv` with automatic proxy fallback.
-- **LG webOS (`.ipk`):** Uses webOS's native `webOSUserScripts/userScript.js` injection, LG `vendorExtension.userAgent`, and `webOSRelaunch` handling directly on `youtube.com/tv`—no local proxy needed.
-- **Dual browser bundles, per-platform tree-shaking & unified runtime:** Builds both `userScript.legacy.js` (ES5 + polyfills for Chromium 38–47) and `userScript.modern.js` (ES2020 without polyfills for Chromium 88+), routed automatically by User-Agent, tree-shaken per platform via `__AXOTUBE_PLATFORM__`, and driven by `FeatureRegistry` (with Crash-Loop Safe Mode watchdog), the unified `PlayerController` event bus, and the single-pass `responsePipeline.js` AST visitor. The Tizen service is verified as ES5 for Node 4.
+- **Samsung Tizen (`.wgt`) & Android TV (`.apk`):** A lightweight local background service loads YouTube TV with AxoTube's enhancements and runs the phone-sync page, casting receiver, and automatic updates. On Samsung TVs with Developer Mode enabled, an optional direct-injection mode is also available ([docs/sdb-injection.md](docs/sdb-injection.md)).
+- **LG webOS (`.ipk`):** Injects directly into YouTube TV using webOS's built-in user script support, paired with a small local companion service for phone configuration and QR sharing.
+- **Broad TV compatibility:** AxoTube ships separate builds for older TV browsers (like Tizen 4 and webOS 3) and newer ones, picking the right version automatically so older TVs stay compatible while newer TVs stay lean.
 
 ## Build from source
 
@@ -63,36 +97,35 @@ Requires Node.js 18+ (CI uses Node 24) and Python 3 (for unsigned `.wgt` and `.i
 
 ```sh
 npm ci --prefix mods && npm ci --prefix service
-npm run build                    # dist/userScript.js, dist/early.js, dist/service.js
-npm run build:standalone         # Samsung WGT service + page bundles
-npm run build:webos              # LG webOS Homebrew app (webos/dist/)
+npm run build                    # Browser scripts & background service
+npm run build:standalone         # Samsung WGT bundle
+npm run build:webos              # LG webOS Homebrew app
 npm run package:ipk              # LG webOS .ipk + Homebrew manifest
 python3 scripts/package-wgt-unsigned.py --output release/axotube.wgt
 npm run package:wgt              # Signed WGT (Tizen Studio)
-npm test                         # Full regression suite
+npm test                         # Full test suite
 ```
 
 ## Project layout
 
 | Path | What lives there |
 | --- | --- |
-| `mods/` | Browser bundles: adblock, modular SponsorBlock (`features/sponsorblock/`), DeArrow, Live Tweaks, Audio-Only Mode, playback tweaks, settings UI |
-| `mods/platforms/` | Platform modules (`tizen/`, `webos/`, `android/`) with unified detection, capability matrix & tree-shaking |
-| `service/` | Node 4 ES5 service: modular routes (`routes/`), content proxy (`proxy/`), hardened SDB/CDP injector (`cdp/`), DIAL casting, phone pairing, Smart Hub preview cache, self-updater & crash-loop loader |
-| `standalone/` | Samsung Tizen WGT shell, splash page, and service loader |
-| `webos/` | LG webOS Homebrew app (`appinfo.json`, launch wrapper, icons) |
-| `android/` | Experimental Android TV WebView app, local proxy, control server, and Home Screen Channel / Watch Next publisher |
-| `docs/` | Platform install guides (`samsung.md`, `lgtv.md`, `android.md`), SDB/CDP deep-dive (`sdb-injection.md`) & architecture docs |
-| `settings-manifest.json` | Single source of truth for all 121 settings, UI metadata, and migrations |
-| `shared/configPolicy.js` | Shared settings validation used by browser and service |
-| `shared/host-protocol.json` | Shared HTTP/DIAL/auth protocol contract across Node and Android hosts |
-| `tests/` | Regression suite, including ES5 output, SDB/CDP injection, proxy parity, and webOS IPK tests |
+| `mods/` | YouTube TV enhancements: adblock, SponsorBlock, DeArrow, playback & browsing features, themes, and settings UI |
+| `mods/platforms/` | Platform-specific integrations for Samsung Tizen, LG webOS, and Android TV |
+| `service/` | Lightweight background service for Samsung Tizen (proxy, phone sync, casting, Smart Hub previews, self-updater) |
+| `standalone/` | Samsung Tizen `.wgt` app shell and splash screen |
+| `webos/` | LG webOS Homebrew app and companion service |
+| `android/` | Experimental Android TV app, local proxy, and Home Screen integration |
+| `docs/` | Platform install guides (`samsung.md`, `lgtv.md`, `android.md`) and technical docs |
+| `settings-manifest.json` | Single source of truth for all 138 settings, menu structure, and migrations |
+| `shared/` | Shared settings validation and host protocol definitions |
+| `tests/` | Automated regression test suite |
 
 ## Limitations
 
-- SponsorBlock and DeArrow rely on their public APIs—if either is down, playback still works normally without them.
-- Experimental 1440p/2160p on a 1080p panel can stutter if your TV's hardware decoder can't keep up.
-- Android TV is still experimental; codec/DRM behavior varies by device.
+- SponsorBlock, DeArrow, and Return YouTube Dislike rely on their public community services—if any of them is temporarily down, videos still play normally without them.
+- Experimental 1440p/4K playback on a 1080p TV can stutter if your TV's video decoder can't keep up.
+- Android TV is still experimental; codec and DRM support varies by device.
 
 ## Credits
 

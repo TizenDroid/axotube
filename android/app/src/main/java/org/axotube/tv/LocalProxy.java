@@ -18,6 +18,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -27,6 +28,7 @@ import java.util.concurrent.Executors;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.zip.GZIPInputStream;
+import java.util.zip.GZIPOutputStream;
 import java.util.zip.InflaterInputStream;
 
 /** A loopback-only HTTP origin equivalent to standalone/service/index.js. */
@@ -36,6 +38,9 @@ final class LocalProxy {
     private static final String ORIGIN = "http://localhost:" + PORT;
     private static final int HEADER_LIMIT = 32768;
     private static final int BODY_LIMIT = 8 * 1024 * 1024;
+    private static final String CHUNKS_PREFIX = "/axotube/chunks/";
+    private static final Pattern CHUNK_NAME_PATTERN = Pattern.compile("^[a-z0-9-]+\\.js$");
+    private static final int MAX_GZIP_CACHE_ENTRIES = 32;
     // One line per upstream response (path, status, content type, encoding). Turn off
     // once the APK's icon issue is resolved.
     private static final boolean LOG_REQUESTS = true;
@@ -62,6 +67,11 @@ final class LocalProxy {
 
     private final BundleStore bundles;
     private final ExecutorService workers = Executors.newFixedThreadPool(12);
+    private final Map<String, byte[]> gzipCache = new LinkedHashMap<String, byte[]>(32, 0.75f, true) {
+        @Override protected boolean removeEldestEntry(Map.Entry<String, byte[]> eldest) {
+            return size() > MAX_GZIP_CACHE_ENTRIES;
+        }
+    };
     private ServerSocket listener;
 
     LocalProxy(BundleStore bundles) {
@@ -257,6 +267,10 @@ final class LocalProxy {
     }
 
     private static void send(OutputStream out, int status, String type, byte[] body, String extra) throws Exception {
+        send(out, status, type, body, extra, false);
+    }
+
+    private static void send(OutputStream out, int status, String type, byte[] body, String extra, boolean headOnly) throws Exception {
         String head = "HTTP/1.1 " + status + " " + reason(status) + "\r\n"
                 + "Connection: close\r\n"
                 + "Access-Control-Allow-Origin: *\r\n"
@@ -267,12 +281,55 @@ final class LocalProxy {
                 + (extra == null ? "" : extra)
                 + "Content-Length: " + body.length + "\r\n\r\n";
         out.write(head.getBytes(StandardCharsets.ISO_8859_1));
-        out.write(body);
+        if (!headOnly && body.length > 0) out.write(body);
         out.flush();
     }
 
     private static void sendText(OutputStream out, int status, String value) throws Exception {
         send(out, status, "text/plain; charset=utf-8", value.getBytes(StandardCharsets.UTF_8), null);
+    }
+
+    static boolean acceptsGzip(String acceptEncoding) {
+        if (acceptEncoding == null || acceptEncoding.isEmpty()) return false;
+        String lower = acceptEncoding.toLowerCase(Locale.ROOT);
+        if (lower.matches(".*(?:^|,|\\s)gzip\\s*;\\s*q\\s*=\\s*0(?:\\.0+)?(?:\\s|,|$).*")) return false;
+        return lower.matches(".*(?:^|,|\\s)gzip(?:;|\\s|,|$).*");
+    }
+
+    private byte[] gzipCached(String cacheKey, byte[] raw) throws IOException {
+        synchronized (gzipCache) {
+            byte[] hit = gzipCache.get(cacheKey);
+            if (hit != null) return hit;
+        }
+        ByteArrayOutputStream compressed = new ByteArrayOutputStream(Math.max(256, raw.length / 3));
+        try (GZIPOutputStream gzip = new GZIPOutputStream(compressed)) {
+            gzip.write(raw);
+        }
+        byte[] gzBytes = compressed.toByteArray();
+        synchronized (gzipCache) {
+            gzipCache.put(cacheKey, gzBytes);
+        }
+        return gzBytes;
+    }
+
+    private void sendScript(OutputStream output, Request req, byte[] bytes, String etag) throws Exception {
+        boolean headOnly = "HEAD".equals(req.method);
+        boolean useGzip = acceptsGzip(req.headers.get("accept-encoding"));
+        String responseEtag = useGzip && etag.endsWith("\"")
+                ? etag.substring(0, etag.length() - 1) + "-gzip\""
+                : etag;
+        String baseExtra = "ETag: " + responseEtag + "\r\nVary: Accept-Encoding\r\n";
+        if (responseEtag.equals(req.headers.get("if-none-match"))) {
+            send(output, 304, "application/javascript", new byte[0], baseExtra, true);
+            return;
+        }
+        if (useGzip) {
+            byte[] gz = gzipCached(responseEtag, bytes);
+            send(output, 200, "application/javascript; charset=utf-8", gz,
+                    baseExtra + "Content-Encoding: gzip\r\n", headOnly);
+            return;
+        }
+        send(output, 200, "application/javascript; charset=utf-8", bytes, baseExtra, headOnly);
     }
 
     private static String param(String rawQuery, String key) {
@@ -327,17 +384,45 @@ final class LocalProxy {
                 return;
             }
             if (("/axotube/early.js".equals(path) || "/axotube/userScript.js".equals(path) || "/axotube/userScript.legacy.js".equals(path) || "/axotube/userScript.modern.js".equals(path))
-                    && "GET".equals(req.method)) {
+                    && ("GET".equals(req.method) || "HEAD".equals(req.method))) {
                 String name = path.substring("/axotube/".length());
                 String requested = param(target.getRawQuery(), "v");
                 byte[] bytes = bundles.script(name, requested);
                 String etag = "\"" + (requested == null ? bundles.activeVersion() : requested)
                         + "-" + name + "-" + bytes.length + "\"";
-                if (etag.equals(req.headers.get("if-none-match"))) {
-                    send(output, 304, "application/javascript", new byte[0], "ETag: " + etag + "\r\n");
-                } else {
-                    send(output, 200, "application/javascript; charset=utf-8", bytes, "ETag: " + etag + "\r\n");
+                sendScript(output, req, bytes, etag);
+                return;
+            }
+            if (path.startsWith(CHUNKS_PREFIX) || "/axotube/chunks".equals(path)) {
+                if (!"GET".equals(req.method) && !"HEAD".equals(req.method)) {
+                    sendText(output, 405, "Method Not Allowed");
+                    return;
                 }
+                String rawTargetPath = req.target;
+                int qIdx = rawTargetPath.indexOf('?');
+                if (qIdx >= 0) rawTargetPath = rawTargetPath.substring(0, qIdx);
+                String rawName = rawTargetPath.startsWith(CHUNKS_PREFIX)
+                        ? rawTargetPath.substring(CHUNKS_PREFIX.length()) : "";
+                String parsedName = path.startsWith(CHUNKS_PREFIX)
+                        ? path.substring(CHUNKS_PREFIX.length()) : "";
+                boolean chunkHead = "HEAD".equals(req.method);
+                if (!CHUNK_NAME_PATTERN.matcher(rawName).matches()
+                        || !CHUNK_NAME_PATTERN.matcher(parsedName).matches()
+                        || !rawName.equals(parsedName)) {
+                    send(output, 400, "text/plain; charset=utf-8",
+                            "Invalid chunk name".getBytes(StandardCharsets.UTF_8), null, chunkHead);
+                    return;
+                }
+                String requested = param(target.getRawQuery(), "v");
+                byte[] bytes = bundles.chunk(rawName, requested);
+                if (bytes == null) {
+                    send(output, 404, "text/plain; charset=utf-8",
+                            "Chunk not found".getBytes(StandardCharsets.UTF_8), null, chunkHead);
+                    return;
+                }
+                String etag = "\"" + (requested == null ? bundles.activeVersion() : requested)
+                        + "-chunks-" + rawName + "-" + bytes.length + "\"";
+                sendScript(output, req, bytes, etag);
                 return;
             }
             if (path.startsWith("/axotube/")) {

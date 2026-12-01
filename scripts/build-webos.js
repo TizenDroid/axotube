@@ -156,7 +156,7 @@ assertEs5(destServiceIndex);
 assertEs5(destWebConfigPage);
 const builtChunksDir = path.join(modsOutDir, "chunks");
 const webosServiceChunksDir = path.join(WEBOS_SERVICE_DIST, "chunks");
-const EXPECTED_CHUNKS = ["settings.js", "subtitles.js", "modals.js", "audio-mode.js"];
+const EXPECTED_CHUNKS = ["settings.js", "subtitles.js", "modals.js", "audio-mode.js", "watch.js", "no-translation.js"];
 fs.mkdirSync(webosServiceChunksDir, { recursive: true });
 for (const chunkName of EXPECTED_CHUNKS) {
   const srcChunk = path.join(builtChunksDir, chunkName);

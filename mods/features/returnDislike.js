@@ -11,7 +11,7 @@ import { configRead, configChangeEmitter } from "../config.js";
 import { getJSON } from "../shared/getJSON.js";
 import { requestJsonWithRetry } from "../shared/apiClient.js";
 import { createBoundedCache } from "../shared/boundedCache.js";
-import { watchVideoId } from "../shared/playerLifecycle.js";
+import { watchVideoId, getCurrentVideoId } from "../shared/playerLifecycle.js";
 
 export const RYD_API_URL = "https://returnyoutubedislikeapi.com/votes?videoId=";
 export const RYD_TIMEOUT_MS = 5000;
@@ -343,6 +343,9 @@ export function syncReturnDislike(videoId) {
 }
 
 export function initReturnDislike() {
+  if (!activeVideoId && typeof getCurrentVideoId === "function") {
+    activeVideoId = getCurrentVideoId() || null;
+  }
   if (initialized) {
     if (activeVideoId) syncReturnDislike(activeVideoId);
     return;
@@ -357,8 +360,9 @@ export function initReturnDislike() {
         abortActiveRequest();
         activeCount = null;
         clearDislikeDisplay();
-      } else if (activeVideoId) {
-        syncReturnDislike(activeVideoId);
+      } else {
+        const vid = activeVideoId || (typeof getCurrentVideoId === "function" ? getCurrentVideoId() : null);
+        if (vid) syncReturnDislike(vid);
       }
     };
     configChangeEmitter.addEventListener("configChange", configChangeListener);

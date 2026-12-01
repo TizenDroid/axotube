@@ -4,7 +4,7 @@
 // ./sponsorblock/hud.js, and playback monitoring/bar rendering to ./sponsorblock/controller.js.
 // Preserves all legacy exports and full destroy() cleanup.
 import { configRead, configChangeEmitter } from "../config.js";
-import { getCurrentVideo, watchVideo, PlayerController } from "../shared/playerLifecycle.js";
+import { getCurrentVideo, watchVideo, PlayerController, onWatchEnter, onWatchLeave, onVideoChange } from "../shared/playerLifecycle.js";
 import { isWatchPageActive } from "../shared/ytSelectors.js";
 import { registerKeyHandler, KEY_PRIORITIES } from "../shared/keyDispatcher.js";
 import {
@@ -32,6 +32,7 @@ var sbDomReadyListener = null;
 var sbUnsubs = [];
 var unregisterKeys = null;
 var fallbackKeyListeners = false;
+var fallbackHashListener = false;
 
 function onSponsorBlockKeyDown(event) {
   var handler = window.sponsorblock;
@@ -139,7 +140,16 @@ export function initSponsorBlock() {
     window.addEventListener("keyup", onSponsorBlockKeyUp, true);
     fallbackKeyListeners = true;
   }
-  window.addEventListener("hashchange", syncSponsorBlockForCurrentRoute, false);
+  if (typeof onWatchEnter === "function" && typeof onWatchLeave === "function") {
+    sbUnsubs.push(onWatchEnter(syncSponsorBlockForCurrentRoute));
+    sbUnsubs.push(onWatchLeave(syncSponsorBlockForCurrentRoute));
+    if (typeof onVideoChange === "function") {
+      sbUnsubs.push(onVideoChange(syncSponsorBlockForCurrentRoute));
+    }
+  } else if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+    window.addEventListener("hashchange", syncSponsorBlockForCurrentRoute, false);
+    fallbackHashListener = true;
+  }
   configChangeEmitter.addEventListener("configChange", onSponsorBlockConfigChange);
   if (typeof watchVideo === "function") {
     var u = watchVideo(function (video) {
@@ -148,7 +158,12 @@ export function initSponsorBlock() {
     });
     if (typeof u === "function") sbUnsubs.push(u);
   }
-  if (typeof PlayerController !== "undefined" && PlayerController && typeof PlayerController.on === "function") {
+  if (
+    typeof onVideoChange !== "function" &&
+    typeof PlayerController !== "undefined" &&
+    PlayerController &&
+    typeof PlayerController.on === "function"
+  ) {
     sbUnsubs.push(
       PlayerController.on("videoChange", function () {
         syncSponsorBlockForCurrentRoute();
@@ -184,7 +199,10 @@ export function destroySponsorBlock() {
     window.removeEventListener("keyup", onSponsorBlockKeyUp, true);
     fallbackKeyListeners = false;
   }
-  window.removeEventListener("hashchange", syncSponsorBlockForCurrentRoute, false);
+  if (fallbackHashListener && typeof window !== "undefined" && typeof window.removeEventListener === "function") {
+    window.removeEventListener("hashchange", syncSponsorBlockForCurrentRoute, false);
+    fallbackHashListener = false;
+  }
   configChangeEmitter.removeEventListener("configChange", onSponsorBlockConfigChange);
   if (sbDomReadyListener) {
     document.removeEventListener("DOMContentLoaded", sbDomReadyListener);
@@ -205,7 +223,9 @@ export function getLastSkippedSegment() {
   return (handler && handler.lastSkippedSegment) || null;
 }
 
-initSponsorBlock();
+if (typeof window === "undefined" || !window.__AXOTUBE_REGISTRY_MANAGED__) {
+  initSponsorBlock();
+}
 
 export {
   SponsorBlockHandler,

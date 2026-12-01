@@ -33,6 +33,7 @@ import "./features/codecPreference.js";
 import { configRead, configChangeEmitter } from "./config.js";
 import { registerFeature, bootFeatures } from "./core/featureRegistry.js";
 import { installRuntimeBridge } from "./core/runtimeBridge.js";
+import { scheduleIdlePrewarm } from "./core/chunkLoader.js";
 
 // ── Boot-stage modules ───────────────────────────────────────────────────────
 import "./features/adblock.js";
@@ -56,9 +57,23 @@ import "./features/panelShrink.js";
 import "./ui/customUI.js";
 
 // ── Player-stage modules ─────────────────────────────────────────────────────
-import { initSponsorBlock, destroySponsorBlock } from "./features/sponsorblock.js";
-import { initReturnDislike, destroyReturnDislike } from "./features/returnDislike.js";
-import "./features/remainingTime.js";
+import {
+  initSponsorBlockLazy,
+  destroySponsorBlockLazy,
+  initReturnDislikeLazy,
+  destroyReturnDislikeLazy,
+  initRemainingTimeLazy,
+  destroyRemainingTimeLazy,
+  initLiveTweaksLazy,
+  destroyLiveTweaksLazy,
+  initCinemaZoomLazy,
+  destroyCinemaZoomLazy,
+  initVideoLoopLazy,
+  destroyVideoLoopLazy,
+  initExactUploadDateLazy,
+  destroyExactUploadDateLazy,
+} from "./chunks/watchLazy.js";
+import { initNoTranslationLazy, destroyNoTranslationLazy } from "./chunks/noTranslationLazy.js";
 import { initPauseOnBlur, destroyPauseOnBlur } from "./features/pauseOnBlur.js";
 import { initOnePressMode, destroyOnePressMode } from "./features/onePressMode.js";
 import { initAutoSubtitles, destroyAutoSubtitles } from "./features/autoSubtitles.js";
@@ -67,12 +82,7 @@ import "./features/preferredVideoQuality.js";
 import "./features/videoQueuing.js";
 import "./features/autoFrameRate.js";
 import { initAudioModeLazy, destroyAudioModeLazy, initSleepTimerLazy, destroySleepTimerLazy } from "./chunks/audioModeLazy.js";
-import { initLiveTweaks, destroyLiveTweaks } from "./features/liveTweaks.js";
-import { initCinemaZoom, destroyCinemaZoom } from "./features/cinemaZoom.js";
-import { initVideoLoop, destroyVideoLoop } from "./features/videoLoop.js";
 import { initPlaybackTweaks, destroyPlaybackTweaks } from "./features/playbackTweaks.js";
-import { initNoTranslation, destroyNoTranslation } from "./features/noTranslation.js";
-import { initExactUploadDate, destroyExactUploadDate } from "./features/exactUploadDate.js";
 // sleepTimer loaded lazily via ./chunks/audioModeLazy.js
 
 // ── Idle-stage modules ───────────────────────────────────────────────────────
@@ -160,17 +170,22 @@ registerFeature({
   id: "sponsorblock",
   stage: "player",
   enabledWhen: "enableSponsorBlock",
-  init: initSponsorBlock,
-  destroy: destroySponsorBlock,
+  init: initSponsorBlockLazy,
+  destroy: destroySponsorBlockLazy,
 });
 registerFeature({
   id: "returnDislike",
   stage: "player",
   enabledWhen: "enableReturnDislike",
-  init: initReturnDislike,
-  destroy: destroyReturnDislike,
+  init: initReturnDislikeLazy,
+  destroy: destroyReturnDislikeLazy,
 });
-registerFeature({ id: "remainingTime", stage: "player", init: function () {} });
+registerFeature({
+  id: "remainingTime",
+  stage: "player",
+  init: initRemainingTimeLazy,
+  destroy: destroyRemainingTimeLazy,
+});
 registerFeature({
   id: "pauseOnBlur",
   stage: "player",
@@ -216,20 +231,20 @@ registerFeature({
       ctx.configRead("hideLivePolls")
     );
   },
-  init: initLiveTweaks,
-  destroy: destroyLiveTweaks,
+  init: initLiveTweaksLazy,
+  destroy: destroyLiveTweaksLazy,
 });
 registerFeature({
   id: "cinemaZoom",
   stage: "player",
-  init: initCinemaZoom,
-  destroy: destroyCinemaZoom,
+  init: initCinemaZoomLazy,
+  destroy: destroyCinemaZoomLazy,
 });
 registerFeature({
   id: "videoLoop",
   stage: "player",
-  init: initVideoLoop,
-  destroy: destroyVideoLoop,
+  init: initVideoLoopLazy,
+  destroy: destroyVideoLoopLazy,
 });
 registerFeature({
   id: "playbackTweaks",
@@ -246,15 +261,15 @@ registerFeature({
   enabledWhen: function (ctx) {
     return !!(ctx.configRead("enableNoTranslationAudio") || ctx.configRead("enableNoTranslationTitles"));
   },
-  init: initNoTranslation,
-  destroy: destroyNoTranslation,
+  init: initNoTranslationLazy,
+  destroy: destroyNoTranslationLazy,
 });
 registerFeature({
   id: "exactUploadDate",
   stage: "player",
   enabledWhen: "enableExactUploadDate",
-  init: initExactUploadDate,
-  destroy: destroyExactUploadDate,
+  init: initExactUploadDateLazy,
+  destroy: destroyExactUploadDateLazy,
 });
 registerFeature({
   id: "sleepTimer",
@@ -293,6 +308,9 @@ bootFeatures({
 });
 
 scheduleBootHealthy();
+if (!safeModeActive) {
+  scheduleIdlePrewarm(["watch", "settings"], 6000);
+}
 
 if (safeModeActive) {
   if (typeof document !== "undefined" && document.readyState === "loading") {

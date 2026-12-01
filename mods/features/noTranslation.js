@@ -13,6 +13,9 @@ import {
   PlayerController,
   getCurrentPlayer,
   getPlayerVideoId,
+  onWatchEnter,
+  onWatchLeave,
+  onVideoChange,
 } from "../shared/playerLifecycle.js";
 import { isWatchPageActive } from "../shared/ytSelectors.js";
 import { deArrowTitleFor, getDeArrowData } from "./deArrow.js";
@@ -372,20 +375,29 @@ export function initNoTranslation() {
   initialized = true;
 
   if (typeof PlayerController !== "undefined" && PlayerController && typeof PlayerController.on === "function") {
-    unsubscribers.push(PlayerController.on("videoChange", function () {
-      clearRetryTimers();
-      handleActiveVideo();
-    }));
+    if (typeof onVideoChange !== "function") {
+      unsubscribers.push(PlayerController.on("videoChange", function () {
+        clearRetryTimers();
+        handleActiveVideo();
+      }));
+    }
     unsubscribers.push(PlayerController.on("play", function () {
       handleActiveVideo();
     }));
   }
 
-  if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
-    hashListener = function () {
-      clearRetryTimers();
-      handleActiveVideo();
-    };
+  var onRouteRefresh = function () {
+    clearRetryTimers();
+    handleActiveVideo();
+  };
+  if (typeof onWatchEnter === "function" && typeof onWatchLeave === "function") {
+    unsubscribers.push(onWatchEnter(onRouteRefresh));
+    unsubscribers.push(onWatchLeave(clearRetryTimers));
+    if (typeof onVideoChange === "function") {
+      unsubscribers.push(onVideoChange(onRouteRefresh));
+    }
+  } else if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+    hashListener = onRouteRefresh;
     window.addEventListener("hashchange", hashListener, false);
   }
 

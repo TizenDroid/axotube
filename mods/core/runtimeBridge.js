@@ -23,8 +23,20 @@ import {
   PlayerController,
   getCurrentPlayer,
   getCurrentVideo,
+  getCurrentVideoId,
   getPlayerVideoId,
+  watchPlayer,
+  watchVideo,
+  watchVideoId,
+  onWatchEnter,
+  onWatchLeave,
+  onVideoChange,
 } from "../shared/playerLifecycle.js";
+import { registerResponseHook, registerNodeVisitor } from "../shared/responsePipeline.js";
+import { fetchWithTimeout } from "../shared/fetch.js";
+import { getJSON } from "../shared/getJSON.js";
+import { requestJsonWithRetry } from "../shared/apiClient.js";
+import { createBoundedCache } from "../shared/boundedCache.js";
 import { dispatchNativeCommand, tryDispatchNativeCommand } from "../shared/nativeCommand.js";
 import { nativeHost } from "../shared/nativeHost.js";
 import { writeClientSetting } from "../shared/clientSettings.js";
@@ -34,11 +46,13 @@ import { reportNonFatal } from "../shared/diagTelemetry.js";
 import { isSafeModeActive } from "../ui/bootLoader.js";
 import AXOTUBE_VERSION from "../version.js";
 import { deArrowTitleFor, getDeArrowData, getOriginalTile } from "../features/deArrow.js";
-import { formatDislikeCount, getCachedVoteData, fetchVoteData } from "../features/returnDislike.js";
 import {
+  formatDislikeCount,
+  getCachedVoteData,
+  fetchVoteData,
   getCachedSponsorBlockSegments,
   fetchSponsorBlockSegments,
-} from "../features/sponsorblock.js";
+} from "../chunks/watchLazy.js";
 
 export function installRuntimeBridge(winOverride) {
   var win =
@@ -65,9 +79,11 @@ export function installRuntimeBridge(winOverride) {
     registerKeyHandler: registerKeyHandler,
     KEY_PRIORITIES: KEY_PRIORITIES,
     ytSelectors: ytSelectors,
+    YT_SELECTORS: ytSelectors.YT_SELECTORS,
     isTextInputActive: ytSelectors.isTextInputActive,
     isWatchPageActive: ytSelectors.isWatchPageActive,
     hasOpenOverlayInDom: ytSelectors.hasOpenOverlayInDom,
+    isElementClosingOrHidden: ytSelectors.isElementClosingOrHidden,
     queryOne: ytSelectors.queryOne,
     queryAll: ytSelectors.queryAll,
     getPlatformCapabilities: getPlatformCapabilities,
@@ -75,7 +91,20 @@ export function installRuntimeBridge(winOverride) {
     PlayerController: PlayerController,
     getCurrentPlayer: getCurrentPlayer,
     getCurrentVideo: getCurrentVideo,
+    getCurrentVideoId: getCurrentVideoId,
     getPlayerVideoId: getPlayerVideoId,
+    watchPlayer: watchPlayer,
+    watchVideo: watchVideo,
+    watchVideoId: watchVideoId,
+    onWatchEnter: onWatchEnter,
+    onWatchLeave: onWatchLeave,
+    onVideoChange: onVideoChange,
+    registerResponseHook: registerResponseHook,
+    registerNodeVisitor: registerNodeVisitor,
+    fetchWithTimeout: fetchWithTimeout,
+    getJSON: getJSON,
+    requestJsonWithRetry: requestJsonWithRetry,
+    createBoundedCache: createBoundedCache,
     dispatchNativeCommand: dispatchNativeCommand,
     tryDispatchNativeCommand: tryDispatchNativeCommand,
     nativeHost: nativeHost,

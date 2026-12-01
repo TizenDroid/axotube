@@ -6,7 +6,7 @@
 // Strictly gated on isWatchPageActive() and skips inline preview videos.
 // ES5 / Chromium 38-47 safe.
 import { configRead, configWrite, configChangeEmitter } from "../config.js";
-import { PlayerController, getCurrentVideo } from "../shared/playerLifecycle.js";
+import { PlayerController, getCurrentVideo, onWatchEnter, onWatchLeave, onVideoChange } from "../shared/playerLifecycle.js";
 import { isWatchPageActive } from "../shared/ytSelectors.js";
 import { showToast } from "../ui/ytUI.js";
 import { t } from "../translations/t.js";
@@ -288,7 +288,17 @@ export function initCinemaZoom(depsOverride) {
     unsubs.push(d.playerController.on("play", reapply));
   }
 
-  if (d.window && typeof d.window.addEventListener === "function") {
+  var useRouteBus =
+    !(depsOverride && depsOverride.window && typeof depsOverride.onWatchLeave !== "function") &&
+    typeof onWatchEnter === "function" &&
+    typeof onWatchLeave === "function";
+  if (useRouteBus) {
+    unsubs.push(onWatchEnter(reapply));
+    unsubs.push(onWatchLeave(reapply));
+    if (typeof onVideoChange === "function") {
+      unsubs.push(onVideoChange(reapply));
+    }
+  } else if (d.window && typeof d.window.addEventListener === "function") {
     hashChangeListener = reapply;
     boundWindow = d.window;
     d.window.addEventListener("hashchange", hashChangeListener);

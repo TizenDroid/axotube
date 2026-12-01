@@ -59,11 +59,20 @@ const TIZEN_ONLY_CONTROL_ROUTES = ["/api/launch", "/api/diagnostics", "/api/diag
 
 test("proxy routes match between proxy.js and LocalProxy.java", () => {
   const proxyCombined = PROXY_SOURCES.map(read).join("\n");
-  const js = quoted(proxyCombined, /app\.(?:get|post)\(["'](\/axotube\/[a-zA-Z0-9/.]+)["']/g);
+  const normalize = (r) => r.replace(/\/+$/, "");
+  const js = new Set(
+    [...quoted(proxyCombined, /app\.(?:get|post|use)\(["'](\/axotube\/[a-zA-Z0-9/.]+)["']/g)].map(normalize),
+  );
   // The launch routes are mounted by the launcher, in its own file.
-  for (const route of quoted(read("service/cdp/launcher.js"), /"(\/axotube\/[a-zA-Z0-9/.]+)"/g)) js.add(route);
-  const java = quoted(read(JAVA + "/LocalProxy.java"), /"(\/axotube\/[a-zA-Z0-9/.]+)"/g);
+  for (const route of quoted(read("service/cdp/launcher.js"), /"(\/axotube\/[a-zA-Z0-9/.]+)"/g)) {
+    js.add(normalize(route));
+  }
+  const java = new Set(
+    [...quoted(read(JAVA + "/LocalProxy.java"), /"(\/axotube\/[a-zA-Z0-9/.]+)"/g)].map(normalize),
+  );
   assert.ok(js.has("/axotube/health"), "JS proxy routes parsed");
+  assert.ok(js.has("/axotube/chunks"), "JS proxy serves /axotube/chunks");
+  assert.ok(java.has("/axotube/chunks"), "Android LocalProxy serves /axotube/chunks");
   for (const route of TIZEN_ONLY_PROXY_ROUTES) assert.ok(js.has(route), route + " is in the Tizen proxy");
   for (const route of TIZEN_ONLY_PROXY_ROUTES) js.delete(route);
   assert.deepEqual([...java].sort(), [...js].sort());

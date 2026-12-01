@@ -1,5 +1,5 @@
 import { configRead, configChangeEmitter } from "../config.js";
-import { getCurrentPlayer, watchVideoId, PlayerController } from "../shared/playerLifecycle.js";
+import { getCurrentPlayer, watchVideoId, PlayerController, onWatchEnter, onWatchLeave } from "../shared/playerLifecycle.js";
 import { debugLog } from "../shared/debugLog.js";
 import { isWatchPageActive } from "../shared/ytSelectors.js";
 import { reportNonFatal } from "../shared/diagTelemetry.js";
@@ -225,6 +225,8 @@ let initialized = false;
 let configChangeListener = null;
 let unsubVideoChange = null;
 let hashChangeListener = null;
+let unsubWatchEnter = null;
+let unsubWatchLeave = null;
 
 function clearRetryTimer() {
   if (retryTimerId !== null) {
@@ -315,21 +317,25 @@ export function initAutoSubtitles() {
     };
     configChangeEmitter.addEventListener("configChange", configChangeListener);
   }
-  if (typeof window !== "undefined" && window && typeof window.addEventListener === "function" && !hashChangeListener) {
-    hashChangeListener = function () {
-      if (!initialized) return;
-      if (!isWatchActive()) {
-        generation += 1;
-        clearRetryTimer();
-        detachActiveRefresh();
-        return;
-      }
-      if (isAutoSubtitlesActive()) {
-        var p = getCurrentPlayer();
-        var v = playerVideoId(p) || activeVideoId;
-        if (v) startForVideo(v);
-      }
-    };
+  var onRouteSync = function () {
+    if (!initialized) return;
+    if (!isWatchActive()) {
+      generation += 1;
+      clearRetryTimer();
+      detachActiveRefresh();
+      return;
+    }
+    if (isAutoSubtitlesActive()) {
+      var p = getCurrentPlayer();
+      var v = playerVideoId(p) || activeVideoId;
+      if (v) startForVideo(v);
+    }
+  };
+  if (typeof onWatchEnter === "function" && typeof onWatchLeave === "function") {
+    if (!unsubWatchEnter) unsubWatchEnter = onWatchEnter(onRouteSync);
+    if (!unsubWatchLeave) unsubWatchLeave = onWatchLeave(onRouteSync);
+  } else if (typeof window !== "undefined" && window && typeof window.addEventListener === "function" && !hashChangeListener) {
+    hashChangeListener = onRouteSync;
     window.addEventListener("hashchange", hashChangeListener, false);
   }
   const player = getCurrentPlayer();
@@ -356,6 +362,14 @@ export function destroyAutoSubtitles() {
   ) {
     configChangeEmitter.removeEventListener("configChange", configChangeListener);
     configChangeListener = null;
+  }
+  if (typeof unsubWatchEnter === "function") {
+    try { unsubWatchEnter(); } catch (e) {}
+    unsubWatchEnter = null;
+  }
+  if (typeof unsubWatchLeave === "function") {
+    try { unsubWatchLeave(); } catch (e) {}
+    unsubWatchLeave = null;
   }
   if (hashChangeListener && typeof window !== "undefined" && window && typeof window.removeEventListener === "function") {
     window.removeEventListener("hashchange", hashChangeListener, false);

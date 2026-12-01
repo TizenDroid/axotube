@@ -4,7 +4,7 @@
 // and toggles compact chat / hide SuperChats / hide Polls body classes live.
 // ES5 / Chromium 38-47 safe.
 import { configRead, configChangeEmitter } from "../config.js";
-import { PlayerController, getCurrentVideo } from "../shared/playerLifecycle.js";
+import { PlayerController, getCurrentVideo, onWatchEnter, onWatchLeave } from "../shared/playerLifecycle.js";
 import { queryOne, isElementClosingOrHidden, isWatchPageActive } from "../shared/ytSelectors.js";
 import { showToast } from "../ui/ytUI.js";
 import { t } from "../translations/t.js";
@@ -260,7 +260,22 @@ export function initLiveTweaks(deps) {
     boundConfigEmitter.addEventListener("configChange", configListener);
   }
 
-  if (d.window && typeof d.window.addEventListener === "function") {
+  var useRouteBus =
+    !(deps && deps.window && typeof deps.onWatchLeave !== "function") &&
+    typeof onWatchEnter === "function" &&
+    typeof onWatchLeave === "function";
+  if (useRouteBus) {
+    unsubs.push(
+      onWatchEnter(function () {
+        updateLiveDriftPill(null, d);
+      }),
+    );
+    unsubs.push(
+      onWatchLeave(function () {
+        removeLiveDriftPill(d.document);
+      }),
+    );
+  } else if (d.window && typeof d.window.addEventListener === "function") {
     boundWindow = d.window;
     hashChangeListener = function () {
       if (!isWatchActive(d)) {

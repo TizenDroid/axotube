@@ -277,6 +277,111 @@ export function loadChunk(name, opts) {
   return promise;
 }
 
+var prewarmCancelled = false;
+var prewarmDelayTimer = null;
+var prewarmIdleHandle = null;
+var prewarmIdleIsRic = false;
+var prewarmIdleWin = null;
+var prewarmGeneration = 0;
+
+export function cancelIdlePrewarm() {
+  prewarmCancelled = true;
+  prewarmGeneration += 1;
+  if (prewarmDelayTimer !== null) {
+    clearTimeout(prewarmDelayTimer);
+    prewarmDelayTimer = null;
+  }
+  if (prewarmIdleHandle !== null) {
+    if (
+      prewarmIdleIsRic &&
+      prewarmIdleWin &&
+      typeof prewarmIdleWin.cancelIdleCallback === "function"
+    ) {
+      try {
+        prewarmIdleWin.cancelIdleCallback(prewarmIdleHandle);
+      } catch (e) {}
+    } else {
+      clearTimeout(prewarmIdleHandle);
+    }
+    prewarmIdleHandle = null;
+    prewarmIdleIsRic = false;
+    prewarmIdleWin = null;
+  }
+}
+
+export function scheduleIdlePrewarm(chunkNames, delayMs, opts) {
+  cancelIdlePrewarm();
+  prewarmCancelled = false;
+  var gen = ++prewarmGeneration;
+  var names = Array.isArray(chunkNames) ? chunkNames.slice() : ["watch", "settings"];
+  var delay = typeof delayMs === "number" && isFinite(delayMs) && delayMs >= 0 ? delayMs : 6000;
+  var o = opts || {};
+  var win = o.window !== undefined ? o.window : typeof window !== "undefined" ? window : null;
+  var idx = 0;
+
+  function scheduleIdleStep(fn) {
+    if (prewarmCancelled || gen !== prewarmGeneration) return;
+    if (win && typeof win.requestIdleCallback === "function") {
+      prewarmIdleIsRic = true;
+      prewarmIdleWin = win;
+      prewarmIdleHandle = win.requestIdleCallback(
+        function () {
+          prewarmIdleHandle = null;
+          prewarmIdleIsRic = false;
+          prewarmIdleWin = null;
+          if (!prewarmCancelled && gen === prewarmGeneration) fn();
+        },
+        { timeout: 2000 },
+      );
+    } else {
+      prewarmIdleIsRic = false;
+      prewarmIdleWin = null;
+      prewarmIdleHandle = setTimeout(function () {
+        prewarmIdleHandle = null;
+        if (!prewarmCancelled && gen === prewarmGeneration) fn();
+      }, 0);
+    }
+  }
+
+  function pumpNext() {
+    if (prewarmCancelled || gen !== prewarmGeneration) return;
+    while (idx < names.length) {
+      var name = names[idx++];
+      if (typeof name !== "string" || !CHUNK_NAME_RE.test(name)) continue;
+      if (getLoadedChunk(name, win)) continue;
+      if (inFlight[name]) continue;
+      try {
+        loadChunk(name, o).then(
+          function () {
+            if (!prewarmCancelled && gen === prewarmGeneration && idx < names.length) {
+              scheduleIdleStep(pumpNext);
+            }
+          },
+          function () {
+            if (!prewarmCancelled && gen === prewarmGeneration && idx < names.length) {
+              scheduleIdleStep(pumpNext);
+            }
+          },
+        );
+      } catch (e) {
+        if (!prewarmCancelled && gen === prewarmGeneration && idx < names.length) {
+          scheduleIdleStep(pumpNext);
+        }
+      }
+      return;
+    }
+  }
+
+  prewarmDelayTimer = setTimeout(function () {
+    prewarmDelayTimer = null;
+    if (prewarmCancelled || gen !== prewarmGeneration) return;
+    scheduleIdleStep(pumpNext);
+  }, delay);
+
+  return cancelIdlePrewarm;
+}
+
 export function _resetChunkLoaderForTests() {
+  cancelIdlePrewarm();
   inFlight = {};
 }

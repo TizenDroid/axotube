@@ -10,6 +10,7 @@ var fs = require("fs");
 var path = require("path");
 var os = require("os");
 var url = require("url");
+var zlib = require("zlib");
 
 var authRoutes = require("../../service/routes/auth.js");
 var configRoutes = require("../../service/routes/config.js");
@@ -33,6 +34,15 @@ var DEFAULT_HOST = "0.0.0.0";
 var MAX_BODY_BYTES = 64 * 1024;
 var DIAL_ST = dialMod.DIAL_ST;
 var CHUNK_NAME_RE = /^[a-z0-9-]+\.js$/;
+var MAX_GZIP_CACHE_ENTRIES = 32;
+
+function acceptsGzip(req) {
+  var ae = req && req.headers && req.headers["accept-encoding"];
+  if (!ae) return false;
+  var str = String(ae);
+  if (/(?:^|,|\s)gzip\s*;\s*q\s*=\s*0(?:\.0+)?(?:\s|,|$)/i.test(str)) return false;
+  return /(?:^|,|\s)gzip(?:;|\s|,|$)/i.test(str);
+}
 
 function readServiceVersion() {
   try {
@@ -76,7 +86,7 @@ function sendJson(req, res, statusCode, payload) {
   setCorsHeaders(req, res);
   res.writeHead(statusCode, {
     "Content-Type": "application/json; charset=utf-8",
-    "Cache-Control": "no-store",
+    "Cache-Control": "no-store"
   });
   res.end(JSON.stringify(payload));
 }
@@ -152,6 +162,39 @@ function createWebOSService(options) {
   var commands = commandRoutes.createCommandStore({ maxQueue: 50 });
   var limiter = authRoutes.createPairRateLimiter();
 
+  // Bounded in-memory gzip cache for /chunks/<name>.js keyed by filepath, validated by (mtimeMs, size).
+  var chunkGzipCache = {};
+  var chunkGzipOrder = [];
+
+  function getCachedChunkGzip(file, mtimeMs, size, callback) {
+    var existing = Object.prototype.hasOwnProperty.call(chunkGzipCache, file) ? chunkGzipCache[file] : null;
+    if (existing && existing.mtimeMs === mtimeMs && existing.size === size) {
+      return callback(null, existing.gzip);
+    }
+    fs.readFile(file, function (readErr, raw) {
+      if (readErr) return callback(readErr);
+      var gz;
+      try {
+        gz = zlib.gzipSync(raw);
+      } catch (gzErr) {
+        return callback(gzErr);
+      }
+      if (!Object.prototype.hasOwnProperty.call(chunkGzipCache, file)) {
+        if (chunkGzipOrder.length >= MAX_GZIP_CACHE_ENTRIES) {
+          var oldest = chunkGzipOrder.shift();
+          if (oldest) delete chunkGzipCache[oldest];
+        }
+        chunkGzipOrder.push(file);
+      }
+      chunkGzipCache[file] = {
+        mtimeMs: mtimeMs,
+        size: size,
+        gzip: gz
+      };
+      return callback(null, gz);
+    });
+  }
+
   var server = null;
   var running = false;
   var activePort = requestedPort;
@@ -198,14 +241,14 @@ function createWebOSService(options) {
       }
       launchWebOSApp(rawBody);
       diagnostics.record("info", "DIAL launch YouTube" + (videoId ? " (v=" + videoId + ")" : ""));
-    },
+    }
   });
 
   var httpHelpers = {
     setCorsHeaders: setCorsHeaders,
     sendJson: sendJson,
     sendXml: sendXml,
-    readRawBody: readRawBody,
+    readRawBody: readRawBody
   };
 
   function handleConfigSave(req, res, strictCas) {
@@ -222,7 +265,7 @@ function createWebOSService(options) {
             ok: false,
             applied: false,
             error: strictCas ? "Stale config revision" : "Settings changed on TV; reload before saving",
-            revision: store.getRevision(),
+            revision: store.getRevision()
           });
         }
       }
@@ -261,8 +304,8 @@ function createWebOSService(options) {
           ssdpBound: dial.isSsdpBound(),
           ssdpPort: dial.getSsdpPort(),
           state: dial.getYouTubeApp().state,
-          uuid: dial.deviceUuid,
-        },
+          uuid: dial.deviceUuid
+        }
       });
     }
     if ((method === "GET" || method === "HEAD") && pathname.indexOf("/chunks/") === 0) {
@@ -281,10 +324,48 @@ function createWebOSService(options) {
         if (statErr || !stat || !stat.isFile()) {
           return sendJson(req, res, 404, { ok: false, error: "Chunk not found" });
         }
+        var mtimeMs = typeof stat.mtimeMs === "number" ? stat.mtimeMs : stat.mtime.getTime();
+        var useGzip = acceptsGzip(req);
+        var etag = '"' + stat.size.toString(16) + "-" + Math.floor(mtimeMs).toString(16) + (useGzip ? "-gzip" : "") + '"';
+        if (req.headers && req.headers["if-none-match"] === etag) {
+          setCorsHeaders(req, res);
+          res.writeHead(304, {
+            "ETag": etag,
+            "Cache-Control": "no-cache",
+            "Vary": "Accept-Encoding"
+          });
+          res.end();
+          return;
+        }
+        if (useGzip) {
+          return getCachedChunkGzip(chunkFile, mtimeMs, stat.size, function (gzErr, gzBuf) {
+            if (gzErr) {
+              if (!res.headersSent) sendJson(req, res, 404, { ok: false, error: "Chunk not found" });
+              return;
+            }
+            setCorsHeaders(req, res);
+            res.writeHead(200, {
+              "Content-Type": "application/javascript; charset=utf-8",
+              "Cache-Control": "no-cache",
+              "ETag": etag,
+              "Content-Encoding": "gzip",
+              "Vary": "Accept-Encoding",
+              "Content-Length": gzBuf.length
+            });
+            if (method === "HEAD") {
+              res.end();
+              return;
+            }
+            res.end(gzBuf);
+          });
+        }
         setCorsHeaders(req, res);
         res.writeHead(200, {
           "Content-Type": "application/javascript; charset=utf-8",
           "Cache-Control": "no-cache",
+          "ETag": etag,
+          "Vary": "Accept-Encoding",
+          "Content-Length": stat.size
         });
         if (method === "HEAD") {
           res.end();
@@ -383,7 +464,7 @@ function createWebOSService(options) {
         bundle: { current: version, available: false },
         launch: { debugger: false, reason: "webos-native" },
         dial: { ssdpBound: dial.isSsdpBound(), state: dial.getYouTubeApp().state },
-        events: diagnostics.snapshot(),
+        events: diagnostics.snapshot()
       });
     }
     sendJson(req, res, 404, { ok: false, error: "Not found" });
@@ -472,7 +553,7 @@ function createWebOSService(options) {
           running: true,
           platform: "webos",
           port: activePort,
-          urls: authRoutes.getLanWebConfigUrls(activePort),
+          urls: authRoutes.getLanWebConfigUrls(activePort)
         });
       });
     });
@@ -483,7 +564,7 @@ function createWebOSService(options) {
         platform: "webos",
         port: activePort,
         revision: store.getRevision(),
-        dial: { ssdpBound: dial.isSsdpBound(), state: dial.getYouTubeApp().state },
+        dial: { ssdpBound: dial.isSsdpBound(), state: dial.getYouTubeApp().state }
       });
     });
     luna.register("stop", function (message) {
@@ -505,14 +586,14 @@ function createWebOSService(options) {
     getConfig: store.getConfig,
     getRevision: store.getRevision,
     getCommandQueue: commands.getQueue,
-    getYouTubeApp: dial.getYouTubeApp,
+    getYouTubeApp: dial.getYouTubeApp
   };
 }
 
 var defaultInstance = null;
 if (WebOSService || require.main === module) {
   defaultInstance = createWebOSService({
-    port: process.env.AXOTUBE_WEBOS_PORT ? Number(process.env.AXOTUBE_WEBOS_PORT) : DEFAULT_PORT,
+    port: process.env.AXOTUBE_WEBOS_PORT ? Number(process.env.AXOTUBE_WEBOS_PORT) : DEFAULT_PORT
   });
   if (WebOSService) {
     try {
@@ -532,5 +613,5 @@ module.exports = {
   parseFormBody: dialMod.parseFormBody,
   safeTokenEqual: authRoutes.safeTokenEqual,
   isLoopback: authRoutes.isLoopback,
-  instance: defaultInstance,
+  instance: defaultInstance
 };

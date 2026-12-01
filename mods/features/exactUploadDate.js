@@ -11,6 +11,9 @@ import {
   PlayerController,
   getCurrentPlayer,
   getPlayerVideoId,
+  onWatchEnter,
+  onWatchLeave,
+  onVideoChange,
 } from "../shared/playerLifecycle.js";
 import { isWatchPageActive } from "../shared/ytSelectors.js";
 
@@ -250,10 +253,17 @@ export function renderExactUploadDate(videoIdOverride, docOverride, opts) {
     }
   }
 
-  var videoId = videoIdOverride || getPlayerVideoId(getCurrentPlayer());
+  var player = getCurrentPlayer();
+  var videoId = videoIdOverride || getPlayerVideoId(player);
   if (!videoId) return false;
 
   var formatted = getExactUploadDate(videoId);
+  if (!formatted && player && typeof player.getPlayerResponse === "function") {
+    try {
+      var pr = player.getPlayerResponse();
+      if (pr) formatted = captureUploadDateFromResponse(pr);
+    } catch (e) {}
+  }
   if (!formatted) return false;
 
   var target = findMetadataTarget(doc);
@@ -361,17 +371,29 @@ export function initExactUploadDate() {
   initialized = true;
 
   if (typeof PlayerController !== "undefined" && PlayerController && typeof PlayerController.on === "function") {
-    unsubscribers.push(PlayerController.on("videoChange", syncUploadDate));
+    if (typeof onVideoChange !== "function") {
+      unsubscribers.push(PlayerController.on("videoChange", syncUploadDate));
+    }
     unsubscribers.push(PlayerController.on("play", syncUploadDate));
     unsubscribers.push(PlayerController.on("overlayOpen", syncUploadDate));
   }
 
-  if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
-    hashListener = function () {
+  var onRouteReset = function () {
+    disconnectObserver();
+    removeExactUploadDateFromDom();
+    syncUploadDate();
+  };
+  if (typeof onWatchEnter === "function" && typeof onWatchLeave === "function") {
+    unsubscribers.push(onWatchEnter(onRouteReset));
+    unsubscribers.push(onWatchLeave(function () {
       disconnectObserver();
       removeExactUploadDateFromDom();
-      syncUploadDate();
-    };
+    }));
+    if (typeof onVideoChange === "function") {
+      unsubscribers.push(onVideoChange(onRouteReset));
+    }
+  } else if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+    hashListener = onRouteReset;
     window.addEventListener("hashchange", hashListener, false);
   }
 

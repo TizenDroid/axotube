@@ -1,5 +1,5 @@
 import { configRead, configChangeEmitter } from "../config.js";
-import { getCurrentPlayer, watchPlayer, watchVideoId } from "../shared/playerLifecycle.js";
+import { getCurrentPlayer, watchPlayer, watchVideoId, onWatchEnter, onWatchLeave } from "../shared/playerLifecycle.js";
 
 const EVENTS = { YT_STATE_CHANGE: "onStateChange", CONFIG_CHANGE: "configChange" };
 const CONFIG_KEYS = { QUALITY: "preferredVideoQuality", PREVIEW_CAP: "previewMaxQuality" };
@@ -28,14 +28,18 @@ class PreferredQualityHandler {
     // again, so a preview cap never stays on a watch video. Other hash changes (the watch page
     // updates its hash several times) change nothing.
     let routeIsWatch = onWatchRoute();
-    if (window.addEventListener) {
-      window.addEventListener("hashchange", () => {
-        const nowWatch = onWatchRoute();
-        if (nowWatch === routeIsWatch) return;
-        routeIsWatch = nowWatch;
-        this.#resetApplyState();
-        this.#handleStateChange();
-      });
+    const onRouteTransition = () => {
+      const nowWatch = onWatchRoute();
+      if (nowWatch === routeIsWatch) return;
+      routeIsWatch = nowWatch;
+      this.#resetApplyState();
+      this.#handleStateChange();
+    };
+    if (typeof onWatchEnter === "function" && typeof onWatchLeave === "function") {
+      onWatchEnter(onRouteTransition);
+      onWatchLeave(onRouteTransition);
+    } else if (window.addEventListener) {
+      window.addEventListener("hashchange", onRouteTransition);
     }
     this.#setupConfigListener();
     watchPlayer((player) => this.#attachPlayer(player));

@@ -12,7 +12,7 @@
 import { configRead } from "../config.js";
 import { PlayerController, getCurrentVideo, getPlayerVideoId, getCurrentPlayer } from "../shared/playerLifecycle.js";
 import { isWatchPageActive } from "../shared/ytSelectors.js";
-import { getLoopMode } from "./videoLoop.js";
+import { getLoopMode } from "../chunks/watchLazy.js";
 
 export var START_FROM_ZERO_THRESHOLD_S = 5;
 

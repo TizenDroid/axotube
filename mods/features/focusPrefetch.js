@@ -10,8 +10,7 @@
 import { configChangeEmitter } from "../config.js";
 import { isPerformanceMode } from "../shared/performanceMode.js";
 import { extractVideoIdFromThumbnailUrl } from "../shared/hqThumbnails.js";
-import { prefetchSponsorBlock } from "./sponsorblock.js";
-import { prefetchReturnDislike } from "./returnDislike.js";
+import { prefetchSponsorBlock, prefetchReturnDislike } from "../chunks/watchLazy.js";
 
 export const FOCUS_DWELL_MS = 400;
 

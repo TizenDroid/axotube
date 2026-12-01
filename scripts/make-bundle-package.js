@@ -56,13 +56,21 @@ for (const f of serviceFiles) {
 const acorn = require(path.join(ROOT, "mods", "node_modules", "acorn"));
 const distChunksDir = path.join(DIST, "chunks");
 const outChunksDir = path.join(OUT, "dist", "chunks");
-const expectedChunks = ["settings.js", "subtitles.js", "modals.js", "audio-mode.js"];
+const requiredChunks = ["settings.js", "subtitles.js", "modals.js", "audio-mode.js", "watch.js", "no-translation.js"];
+const optionalChunks = [];
 fs.mkdirSync(outChunksDir, { recursive: true });
-for (const chunkName of expectedChunks) {
+for (const chunkName of requiredChunks) {
   const srcChunk = path.join(distChunksDir, chunkName);
   if (!fs.existsSync(srcChunk)) {
     throw new Error("Missing dist/chunks/" + chunkName + ". Run npm run build first.");
   }
+  const chunkText = fs.readFileSync(srcChunk, "utf8");
+  acorn.parse(chunkText, { ecmaVersion: 5 });
+  fs.writeFileSync(path.join(outChunksDir, chunkName), chunkText, "utf8");
+}
+for (const chunkName of optionalChunks) {
+  const srcChunk = path.join(distChunksDir, chunkName);
+  if (!fs.existsSync(srcChunk)) continue;
   const chunkText = fs.readFileSync(srcChunk, "utf8");
   acorn.parse(chunkText, { ecmaVersion: 5 });
   fs.writeFileSync(path.join(outChunksDir, chunkName), chunkText, "utf8");
