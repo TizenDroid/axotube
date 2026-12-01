@@ -22,6 +22,7 @@ import time
 
 ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_INPUT = ROOT / "webos" / "dist"
+DEFAULT_SERVICE_INPUT = ROOT / "webos" / "dist-service"
 DEFAULT_OUTPUT = ROOT / "release" / "axotube.ipk"
 REPO_URL = "https://github.com/TizenDroid/axotube"
 ICON_URI = "https://raw.githubusercontent.com/TizenDroid/axotube/main/webos/largeIcon.png"
@@ -77,6 +78,7 @@ def build_ipk(
     output_path: Path,
     manifest_path: Path | None = None,
     ipk_url: str | None = None,
+    service_dir: Path | None = DEFAULT_SERVICE_INPUT,
 ) -> dict:
     appinfo_file = input_dir / "appinfo.json"
     if not appinfo_file.is_file():
@@ -153,9 +155,32 @@ def build_ipk(
         total_bytes += len(payload)
         data_files.append((f"{app_prefix}/{rel_posix}", payload, 0o644))
 
-    packageinfo_bytes = (
-        json.dumps({"id": app_id, "version": version, "app": app_id}, indent=2) + "\n"
-    ).encode("utf-8")
+    services_list: list[str] = []
+    if service_dir is not None and (service_dir / "services.json").is_file():
+        svc_desc = json.loads((service_dir / "services.json").read_text(encoding="utf-8"))
+        service_id = svc_desc.get("id")
+        if not service_id:
+            raise ValueError("webOS service services.json must define 'id'")
+        svc_prefix = f"usr/palm/services/{service_id}"
+        dir_set.add("usr/palm/services")
+        dir_set.add(svc_prefix)
+        svc_files = sorted(p for p in service_dir.rglob("*") if p.is_file())
+        for fp in svc_files:
+            rel_posix = fp.relative_to(service_dir).as_posix()
+            parent_parts = rel_posix.split("/")[:-1]
+            cur = svc_prefix
+            for part in parent_parts:
+                cur = f"{cur}/{part}"
+                dir_set.add(cur)
+            payload = fp.read_bytes()
+            total_bytes += len(payload)
+            data_files.append((f"{svc_prefix}/{rel_posix}", payload, 0o644))
+        services_list.append(service_id)
+
+    packageinfo_obj: dict = {"id": app_id, "version": version, "app": app_id}
+    if services_list:
+        packageinfo_obj["services"] = services_list
+    packageinfo_bytes = (json.dumps(packageinfo_obj, indent=2) + "\n").encode("utf-8")
     total_bytes += len(packageinfo_bytes)
     data_files.append((f"{pkg_prefix}/packageinfo.json", packageinfo_bytes, 0o644))
 
@@ -219,6 +244,7 @@ def build_ipk(
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--input", type=Path, default=DEFAULT_INPUT, help="Staged webOS dist directory")
+    parser.add_argument("--service-dir", type=Path, default=DEFAULT_SERVICE_INPUT, help="Staged webOS service directory")
     parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT, help="Output .ipk file path")
     parser.add_argument("--manifest", type=Path, default=None, help="Optional Homebrew Channel manifest JSON path")
     parser.add_argument("--ipk-url", type=str, default=None, help="ipkUrl field written to the manifest")
@@ -229,6 +255,7 @@ def main() -> None:
             output_path=args.output.resolve(),
             manifest_path=args.manifest.resolve() if args.manifest else None,
             ipk_url=args.ipk_url,
+            service_dir=args.service_dir.resolve() if args.service_dir else None,
         )
     except (OSError, ValueError, KeyError) as exc:
         print("IPK packaging error: %s" % exc, file=sys.stderr)

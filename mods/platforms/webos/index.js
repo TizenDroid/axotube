@@ -16,6 +16,7 @@ import {
   destroyWebOSLunaBridge,
   getWebOSHardwareProfile,
   showLunaToast,
+  callLuna,
 } from "./lunaBridge.js";
 
 var initialized = false;
@@ -25,7 +26,7 @@ export var label = "LG webOS";
 
 export var capabilities = {
   hasLocalProxy: false,
-  hasControlServer: false,
+  hasControlServer: true,
   hasNativeUpdater: false,
   hasDialCasting: true,
   supportsUserAgentOverride: false,
@@ -53,9 +54,18 @@ export function isLegacyWebOS(userAgentOverride) {
   return getWebOSVersion(userAgentOverride) <= 4;
 }
 
+export function wakeWebOSService(winOverride) {
+  try {
+    return callLuna("luna://org.axotube.tv.service", "start", {}, null, null, winOverride);
+  } catch (e) {
+    return false;
+  }
+}
+
 export function init() {
   if (initialized) return false;
   initialized = true;
+  wakeWebOSService();
   initWebOSRelaunch();
   initWebOSCastBlock();
   initWebOSScreensaverFix();
@@ -101,6 +111,7 @@ var webosPlatform = {
   handleWebOSLaunch: handleWebOSLaunch,
   getWebOSHardwareProfile: getWebOSHardwareProfile,
   showLunaToast: showLunaToast,
+  wakeWebOSService: wakeWebOSService,
   init: init,
   destroy: destroy,
   destroyWebOSPlatform: destroyWebOSPlatform,

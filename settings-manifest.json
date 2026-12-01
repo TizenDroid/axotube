@@ -640,6 +640,9 @@
         "samsung",
         "android",
         "profile"
+      ],
+      "platforms": [
+        "tizen"
       ]
     },
     "enableFixedUI": {
@@ -1579,6 +1582,10 @@
         "update",
         "upgrade",
         "new version"
+      ],
+      "platforms": [
+        "tizen",
+        "android"
       ]
     },
     "autoFrameRate": {
@@ -1596,6 +1603,9 @@
         "fps",
         "refresh rate",
         "judder"
+      ],
+      "platforms": [
+        "android"
       ]
     },
     "autoFrameRatePauseVideoFor": {
@@ -1622,6 +1632,9 @@
       "searchAliases": [
         "pause",
         "switch delay"
+      ],
+      "platforms": [
+        "android"
       ]
     },
     "enableSigninReminder": {
@@ -2035,6 +2048,10 @@
         "color key",
         "shortcut",
         "remote"
+      ],
+      "platforms": [
+        "tizen",
+        "webos"
       ]
     },
     "remoteKeyGreen": {
@@ -2080,6 +2097,10 @@
         "color key",
         "shortcut",
         "remote"
+      ],
+      "platforms": [
+        "tizen",
+        "webos"
       ]
     },
     "remoteKeyYellow": {
@@ -2125,6 +2146,10 @@
         "color key",
         "shortcut",
         "remote"
+      ],
+      "platforms": [
+        "tizen",
+        "webos"
       ]
     },
     "remoteKeyBlue": {
@@ -2170,6 +2195,10 @@
         "color key",
         "shortcut",
         "remote"
+      ],
+      "platforms": [
+        "tizen",
+        "webos"
       ]
     },
     "remoteKeyInfo": {
@@ -2214,6 +2243,9 @@
         "info",
         "shortcut",
         "remote",
+        "tizen"
+      ],
+      "platforms": [
         "tizen"
       ]
     },
@@ -2262,6 +2294,9 @@
         "queue",
         "shortcut",
         "remote"
+      ],
+      "platforms": [
+        "tizen"
       ]
     },
     "remoteKeyChannelDown": {
@@ -2309,6 +2344,9 @@
         "queue",
         "shortcut",
         "remote"
+      ],
+      "platforms": [
+        "tizen"
       ]
     },
     "enableTizenScreenWake": {
@@ -2328,6 +2366,9 @@
         "sleep",
         "power",
         "screensaver"
+      ],
+      "platforms": [
+        "tizen"
       ]
     },
     "enableAndroidSystemPip": {
@@ -2345,6 +2386,9 @@
         "picture in picture",
         "android",
         "background"
+      ],
+      "platforms": [
+        "android"
       ]
     },
     "webosWheelAction": {
@@ -2375,6 +2419,9 @@
         "scroll",
         "seek",
         "volume"
+      ],
+      "platforms": [
+        "webos"
       ]
     },
     "enableWebosPointerAutoHide": {
@@ -2394,6 +2441,9 @@
         "pointer",
         "cursor",
         "hide"
+      ],
+      "platforms": [
+        "webos"
       ]
     },
     "enableWebosNativeToasts": {
@@ -2412,6 +2462,9 @@
         "toast",
         "notification",
         "luna"
+      ],
+      "platforms": [
+        "webos"
       ]
     },
     "enableAudioOnlyMode": {
@@ -2489,6 +2542,9 @@
         "preview",
         "tiles",
         "suggestions"
+      ],
+      "platforms": [
+        "tizen"
       ]
     },
     "enableSponsorBlockUndoSkip": {
@@ -2619,6 +2675,9 @@
         "watch next",
         "launcher",
         "recommendations"
+      ],
+      "platforms": [
+        "android"
       ]
     }
   },

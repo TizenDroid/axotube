@@ -19,6 +19,8 @@ const path = require("path");
 const ROOT = path.resolve(__dirname, "..");
 const WEBOS_SRC = path.join(ROOT, "webos");
 const WEBOS_DIST = path.join(WEBOS_SRC, "dist");
+const WEBOS_SERVICE_SRC = path.join(WEBOS_SRC, "service");
+const WEBOS_SERVICE_DIST = path.join(WEBOS_SRC, "dist-service");
 const VERSION = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8")).version;
 
 function parsePlatformArg(argv, defaultPlatform) {
@@ -56,12 +58,12 @@ function resolveModsDir(platform) {
   execFileSync(npmCmd, ["run", "build", "--prefix", "mods"], {
     cwd: ROOT,
     stdio: "inherit",
-    // Node 20+ refuses to launch .cmd files without a shell on Windows.
-    shell: process.platform === "win32",
     env: Object.assign({}, process.env, {
       AXOTUBE_PLATFORM: platform,
       AXOTUBE_OUT_DIR: outDir,
     }),
+    // Node 20+ refuses to launch .cmd files without a shell on Windows.
+    shell: process.platform === "win32",
   });
   return outDir;
 }
@@ -118,3 +120,29 @@ assertEs5(path.join(WEBOS_DIST, "index.js"));
 console.log(
   "staged webOS Homebrew app " + appinfo.id + " " + VERSION + " (" + TARGET_PLATFORM + ") -> webos/dist/",
 );
+const serviceIndexSrc = path.join(WEBOS_SERVICE_SRC, "index.js");
+const servicePkgSrc = path.join(WEBOS_SERVICE_SRC, "package.json");
+const serviceDescSrc = path.join(WEBOS_SERVICE_SRC, "services.json");
+const builtWebConfigPage = path.join(ROOT, "service", "webConfigPage.js");
+for (const reqFile of [serviceIndexSrc, servicePkgSrc, serviceDescSrc]) {
+  if (!fs.existsSync(reqFile)) {
+    fail("Missing webOS service source file: " + path.relative(ROOT, reqFile));
+  }
+}
+if (!fs.existsSync(builtWebConfigPage)) {
+  fail("Missing service/webConfigPage.js; run `node scripts/build-web-pages.cjs` first");
+}
+fs.rmSync(WEBOS_SERVICE_DIST, { recursive: true, force: true });
+fs.mkdirSync(WEBOS_SERVICE_DIST, { recursive: true });
+const servicePkg = JSON.parse(fs.readFileSync(servicePkgSrc, "utf8"));
+servicePkg.version = VERSION;
+fs.writeFileSync(path.join(WEBOS_SERVICE_DIST, "package.json"), JSON.stringify(servicePkg, null, 2) + "\n", "utf8");
+fs.copyFileSync(serviceDescSrc, path.join(WEBOS_SERVICE_DIST, "services.json"));
+const destServiceIndex = path.join(WEBOS_SERVICE_DIST, "index.js");
+fs.copyFileSync(serviceIndexSrc, destServiceIndex);
+const destWebConfigPage = path.join(WEBOS_SERVICE_DIST, "webConfigPage.js");
+fs.copyFileSync(builtWebConfigPage, destWebConfigPage);
+assertEs5(destServiceIndex);
+assertEs5(destWebConfigPage);
+
+console.log("staged webOS companion service " + servicePkg.name + " " + VERSION + " -> webos/dist-service/");

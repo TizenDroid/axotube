@@ -415,7 +415,7 @@ test("mods/platforms/ detects tizen, webos, android, and browser with accurate c
   assert.equal(registry.isWebOS(webosWin, webosNav), true);
   assert.deepEqual(registry.getPlatformCapabilities(webosWin, webosNav), {
     hasLocalProxy: false,
-    hasControlServer: false,
+    hasControlServer: true,
     hasNativeUpdater: false,
     hasDialCasting: true,
     supportsUserAgentOverride: false,

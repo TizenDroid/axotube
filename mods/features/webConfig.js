@@ -1,4 +1,5 @@
 import { nativeHost } from "../shared/nativeHost.js";
+import { isWebOS } from "../shared/webos.js";
 // Web config sync + phone control bridge.
 import { t } from "../translations/t.js";
 import {
@@ -42,7 +43,7 @@ let lastExecutedCommandNeedsReload = false;
 // Tizen module. Youtube.com with Tampermonkey has none of these, so it stays off.
 function serviceHost() {
   if (typeof window === "undefined") return false;
-  return typeof window.__axotubeServiceUrl === "string" || !!nativeHost() || typeof window.tizen !== "undefined";
+  return typeof window.__axotubeServiceUrl === "string" || !!nativeHost() || typeof window.tizen !== "undefined" || isWebOS();
 }
 
 const hasResolver = hasNativeResolver;

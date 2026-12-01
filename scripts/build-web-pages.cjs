@@ -86,6 +86,7 @@ function generateConfigUi(manifest) {
     if (s.hiddenReason !== undefined) entry.hiddenReason = s.hiddenReason;
     if (s.dependencies !== undefined) entry.dependencies = s.dependencies;
     if (s.searchAliases !== undefined) entry.searchAliases = s.searchAliases;
+    if (Array.isArray(s.platforms)) entry.platforms = s.platforms.slice();
     settings[key] = entry;
   }
   return {

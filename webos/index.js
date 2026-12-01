@@ -182,7 +182,29 @@
     );
   }
 
+  function wakeCompanionService() {
+    try {
+      if (win && win.webOS && win.webOS.service && typeof win.webOS.service.request === "function") {
+        win.webOS.service.request("luna://org.axotube.tv.service", {
+          method: "start",
+          parameters: {},
+          onSuccess: function () {},
+          onFailure: function () {}
+        });
+        return true;
+      }
+      if (win && typeof win.PalmServiceBridge === "function") {
+        var bridge = new win.PalmServiceBridge();
+        bridge.onservicecallback = function () {};
+        bridge.call("luna://org.axotube.tv.service/start", "{}");
+        return true;
+      }
+    } catch (e) {}
+    return false;
+  }
+
   function main() {
+    wakeCompanionService();
     var url = buildLaunchUrl(extractLaunchParams());
     if (win && win.location) {
       win.location.href = url;

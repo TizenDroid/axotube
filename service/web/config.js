@@ -15,6 +15,7 @@
   var HEX = /^#[0-9a-fA-F]{6}$/;
 
   var UI = null;          // config-ui.json: sections and per-setting metadata
+  var activePlatform = ""; // reported by /api/config or /api/platform (e.g. "webos", "tizen", "android")
   var token = readToken();
   var base = null;        // the configuration as last saved on the TV
   var draft = null;       // what the form holds; saved only when the user saves
@@ -83,6 +84,22 @@
     toastTimer = setTimeout(function () { toast.className = "toast"; }, 2600);
   }
   function settingOf(key) { return (UI && UI.settings[key]) || null; }
+  function normalizePlatform(value) { return typeof value === "string" ? value.trim().toLowerCase() : ""; }
+  function supportsPlatform(s, plat) {
+    var target = plat !== undefined ? normalizePlatform(plat) : activePlatform;
+    if (!target || !s || !Array.isArray(s.platforms) || !s.platforms.length) return true;
+    return s.platforms.indexOf(target) !== -1;
+  }
+  function filterSettingsForPlatform(uiObj, plat) {
+    var target = normalizePlatform(plat);
+    var out = {};
+    var src = (uiObj && uiObj.settings) || {};
+    Object.keys(src).forEach(function (key) {
+      var s = src[key];
+      if (s && s.control !== "hidden" && s.control !== "derived" && supportsPlatform(s, target)) out[key] = s;
+    });
+    return out;
+  }
   function labelOf(key) { var s = settingOf(key); return s ? s.label : key; }
   function scaleOf(s) { return s && s.scale ? s.scale : 1; }
   function decimalsOf(step) {
@@ -260,6 +277,7 @@
     if (!token) { showPairing(); return; }
     setConn("", "Loading…");
     request("/api/config").then(function (data) {
+      activePlatform = normalizePlatform(data.platform);
       revision = data.revision || 0;
       base = fullConfig(data.config);
       draft = clone(base);
@@ -268,7 +286,7 @@
       showApp();
       setConn("ok", "Connected · revision " + revision);
       refreshAll();
-      loadLaunch();
+      if (activePlatform !== "webos") loadLaunch();
       loadDiagnostics();
     }).catch(function (err) { failure(err, "Could not load settings"); });
   }
@@ -951,7 +969,11 @@
 
   // ---- settings: rendering -------------------------------------------------
 
-  function renderable(s) { return s.control !== "hidden" && s.control !== "derived"; }
+  function renderable(s) { return s.control !== "hidden" && s.control !== "derived" && supportsPlatform(s); }
+  function visibleSections() {
+    if (!UI || !Array.isArray(UI.sections)) return [];
+    return UI.sections.filter(function (sec) { return settingsIn(sec.id).length > 0; });
+  }
 
   function settingsIn(sectionId) {
     var out = [];
@@ -1117,7 +1139,7 @@
     head.appendChild(el("h1", null, "Results for “" + search.value.trim() + "”"));
     main.appendChild(head);
     var found = 0;
-    UI.sections.forEach(function (sec) {
+    visibleSections().forEach(function (sec) {
       var hits = settingsIn(sec.id).filter(function (it) { return matchesQuery(it.key, it.s, query); });
       if (!hits.length) return;
       found += hits.length;
@@ -1174,7 +1196,7 @@
     var jump = el("section", "card");
     jump.appendChild(el("h2", null, "Jump to"));
     var jumpWrap = el("div", "jump");
-    UI.sections.forEach(function (sec) {
+    visibleSections().forEach(function (sec) {
       jumpWrap.appendChild(button(sec.label, "btn", function () { selectSection(sec.id); }));
     });
     jump.appendChild(jumpWrap);
@@ -1203,6 +1225,7 @@
     wrap.appendChild(el("h2", "group-title", "Tools"));
     var cards = el("div", "cards");
 
+    if (activePlatform !== "webos") {
     var launchCard = el("section", "card");
     launchCard.appendChild(el("h2", null, "Launch mode"));
     launchCard.appendChild(el("p", null, "Start YouTube under the debugger. The TV app exits and restarts, which takes a few seconds. Needs developer mode with developer IP 127.0.0.1. Off: YouTube opens at once through the proxy."));
@@ -1224,6 +1247,7 @@
     la.appendChild(launchSave);
     launchCard.appendChild(la);
     cards.appendChild(launchCard);
+    }
 
     var diagCard = el("section", "card");
     diagCard.appendChild(el("h2", null, "Diagnostics"));
@@ -1275,6 +1299,7 @@
     main.textContent = "";
     if (!base || !draft || !UI) return;
     if (conflicts && conflicts.length) main.appendChild(conflictsPanel());
+    if (section !== "overview" && !settingsIn(section).length) section = "overview";
     if (query) renderSearch();
     else if (section === "overview") renderOverview();
     else renderSection(section);
@@ -1287,7 +1312,7 @@
     nav.textContent = "";
     if (!UI) return;
     var items = [{ id: "overview", label: "Overview" }];
-    UI.sections.forEach(function (sec) { items.push({ id: sec.id, label: sec.label }); });
+    visibleSections().forEach(function (sec) { items.push({ id: sec.id, label: sec.label }); });
     // Wide screens: a sidebar of buttons. Narrow screens: one select, as on the phone design.
     var picker = el("select", "section-select");
     picker.id = "sectionSelect";
@@ -1422,7 +1447,7 @@
   }
 
   // Test hook: the merge rule and config normalisation are checked directly.
-  window.axotubeConfigInternals = { mergeConfigs: mergeConfigs, fullConfig: fullConfig, validateImportedConfig: validateImportedConfig, exportConfigJson: exportConfigJson };
+  window.axotubeConfigInternals = { mergeConfigs: mergeConfigs, fullConfig: fullConfig, validateImportedConfig: validateImportedConfig, exportConfigJson: exportConfigJson, supportsPlatform: supportsPlatform, filterSettingsForPlatform: filterSettingsForPlatform };
 
   boot();
 })();

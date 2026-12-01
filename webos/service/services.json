@@ -1,0 +1,12 @@
+{
+  "id": "org.axotube.tv.service",
+  "description": "AxoTube LG webOS Web Config and DIAL casting service",
+  "engine": "node",
+  "activityTimeout": 300,
+  "services": [
+    {
+      "name": "org.axotube.tv.service",
+      "description": "AxoTube Web Config & DIAL service"
+    }
+  ]
+}

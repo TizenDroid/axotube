@@ -258,7 +258,7 @@ export function platformCaps() {
   const webos = typeof isWebOS === "function" ? isWebOS() : false;
   return {
     hasLocalProxy: !webos,
-    hasControlServer: !webos,
+    hasControlServer: true,
     hasNativeUpdater: !webos,
     hasDialCasting: true,
     supportsUserAgentOverride: !webos,

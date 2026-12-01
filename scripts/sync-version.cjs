@@ -5,6 +5,7 @@
 //   - standalone/config.xml (version="...")
 //   - standalone/service/package.json ("version": "...")
 //   - webos/appinfo.json ("version": "...")
+//   - webos/service/package.json ("version": "...")
 //
 // Pass `--check` to verify all files match package.json without modifying them
 // (exits non-zero on any mismatch).
@@ -55,8 +56,9 @@ function checkVersion(rootDir) {
     mismatches.push({ file: xmlRel, found: xmlVer, expected });
   }
 
-  for (const rel of ["standalone/service/package.json", "webos/appinfo.json"]) {
+  for (const rel of ["standalone/service/package.json", "webos/appinfo.json", "webos/service/package.json"]) {
     const full = path.join(root, rel);
+    if (rel === "webos/service/package.json" && !fs.existsSync(full)) continue;
     const data = JSON.parse(fs.readFileSync(full, "utf8"));
     if (data.version !== expected) {
       mismatches.push({ file: rel, found: data.version || null, expected });
@@ -80,8 +82,9 @@ function syncVersion(rootDir) {
     updated.push(xmlRel);
   }
 
-  for (const rel of ["standalone/service/package.json", "webos/appinfo.json"]) {
+  for (const rel of ["standalone/service/package.json", "webos/appinfo.json", "webos/service/package.json"]) {
     const full = path.join(root, rel);
+    if (rel === "webos/service/package.json" && !fs.existsSync(full)) continue;
     const orig = fs.readFileSync(full, "utf8");
     const parsed = JSON.parse(orig);
     if (parsed.version !== expected) {
