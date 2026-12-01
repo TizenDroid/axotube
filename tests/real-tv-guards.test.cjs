@@ -12,7 +12,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
-const acorn = require("acorn");
+const acorn = require(path.join(__dirname, "..", "mods", "node_modules", "acorn"));
 const chrome47 = require("./fixtures/chrome47-dom.json");
 
 const ROOT = path.resolve(__dirname, "..");
