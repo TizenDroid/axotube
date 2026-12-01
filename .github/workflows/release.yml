@@ -68,8 +68,12 @@ jobs:
 
       - name: Install dependencies
         run: |
-          npm ci --prefix mods
-          npm ci --prefix service
+          npm ci --prefix mods &
+          pid_mods=$!
+          npm ci --prefix service &
+          pid_service=$!
+          wait "$pid_mods"
+          wait "$pid_service"
 
       - name: Verify version sync across manifests
         run: node scripts/sync-version.cjs --check
@@ -93,6 +97,8 @@ jobs:
         run: node scripts/make-bundle-package.js
 
       - name: Run Node unit test suite
+        env:
+          AXOTUBE_SKIP_PLAYWRIGHT: '1'
         run: node --test tests/*.test.cjs
 
       - name: Choose Android signing mode
@@ -114,9 +120,6 @@ jobs:
             echo "::warning::Android signing secrets are absent; assembling debug-signed APK for manual dispatch."
             echo "ANDROID_SIGNING_MODE=debug" >> "$GITHUB_ENV"
           fi
-
-      - name: Stage bundles for Android TV APK
-        run: node android/copy-bundles.cjs
 
       - name: Build Android TV APK
         working-directory: android

@@ -370,7 +370,8 @@ var dialServer = new dial.Server({
 
 var serviceStopped = false;
 var appContextTimer = setInterval(function () {
-  if (serviceStopped || typeof tizen === "undefined") return;
+  if (serviceStopped) return;
+  if (typeof tizen === "undefined") return;
   try {
     tizen.application.getAppsContext(function (appsContext) {
       var tbPackageId = tizenGetPackageId();
@@ -501,11 +502,13 @@ function onExit() {
 function stop(callback) {
   serviceStopped = true;
   clearServiceTimers();
-  try {
-    process.removeListener("SIGTERM", onSignal);
-    process.removeListener("SIGINT", onSignal);
-    process.removeListener("exit", onExit);
-  } catch (e) {}
+  if (typeof process !== "undefined" && process && typeof process.removeListener === "function") {
+    try {
+      process.removeListener("SIGTERM", onSignal);
+      process.removeListener("SIGINT", onSignal);
+      process.removeListener("exit", onExit);
+    } catch (e) {}
+  }
   if (dialStarted) {
     dialStarted = false;
     try {
@@ -532,9 +535,11 @@ function onSignal() {
   });
 }
 
-process.once("SIGTERM", onSignal);
-process.once("SIGINT", onSignal);
-process.once("exit", onExit);
+if (typeof process !== "undefined" && process && typeof process.once === "function") {
+  process.once("SIGTERM", onSignal);
+  process.once("SIGINT", onSignal);
+  process.once("exit", onExit);
+}
 
 if (typeof module !== "undefined" && module.exports) {
 module.exports = {

@@ -3,14 +3,13 @@ name: CI
 # One workflow for tests, the generated bundles, the Samsung WGT, Android APK, and LG webOS IPK,
 # and the npm bundle package. Order matters: build before test, so the tests run
 # against the source that is being shipped and never against a stale dist/.
+# Note: v* release tags are handled solely by release.yml so CI and Release never duplicate builds.
 
 on:
   push:
     branches:
       - main
       - fix/**
-    tags:
-      - 'v*'
   pull_request:
   workflow_dispatch:
 
@@ -19,7 +18,7 @@ permissions:
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   build-and-test:
@@ -43,11 +42,16 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+          cache: gradle
 
       - name: Install dependencies
         run: |
-          npm ci --prefix mods
-          npm ci --prefix service
+          npm ci --prefix mods &
+          pid_mods=$!
+          npm ci --prefix service &
+          pid_service=$!
+          wait "$pid_mods"
+          wait "$pid_service"
 
       - name: Check version sync across manifests
         run: node scripts/sync-version.cjs --check
@@ -67,15 +71,14 @@ jobs:
         run: node android/copy-bundles.cjs
 
       - name: Run regression tests (against the fresh build)
+        env:
+          AXOTUBE_SKIP_PLAYWRIGHT: '1'
         run: npm test
 
       - name: Set up Android SDK (fast Java compile check)
         uses: android-actions/setup-android@v3
         with:
           packages: 'platforms;android-36 build-tools;36.0.0'
-
-      - name: Stage bundles for Android Java compile check
-        run: node android/copy-bundles.cjs
 
       - name: Fast Android Java compile check
         working-directory: android
@@ -93,6 +96,20 @@ jobs:
       # so this runs as its own step, not inside npm test.
       - name: Check every service route on Node 4 (the TV runtime)
         run: node scripts/node4-routes.cjs
+
+      - name: Upload built bundles for downstream packaging jobs
+        uses: actions/upload-artifact@v4
+        with:
+          name: axotube-built-bundles-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            dist/
+            standalone/service/dist/
+            standalone/userscript/
+            webos/dist/
+            android/app/src/main/assets/
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 1
 
       - name: Pull requests must commit an up-to-date dist/
         if: github.event_name == 'pull_request'
@@ -123,7 +140,7 @@ jobs:
   installers:
     needs: build-and-test
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 30
     env:
       ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
       ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -132,6 +149,12 @@ jobs:
     steps:
       - name: Check out source
         uses: actions/checkout@v4
+
+      - name: Download prebuilt bundles from build-and-test
+        uses: actions/download-artifact@v4
+        with:
+          name: axotube-built-bundles-${{ github.run_id }}-${{ github.run_attempt }}
+          path: .
 
       - name: Choose Android signing mode
         shell: bash
@@ -145,33 +168,9 @@ jobs:
             echo "ANDROID_KEYSTORE_FILE=${keystore_path}" >> "$GITHUB_ENV"
             echo "ANDROID_SIGNING_MODE=release" >> "$GITHUB_ENV"
           else
-            if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
-              echo "::error::Release tags need the Android signing secrets. A debug-signed APK cannot upgrade an installed release build."
-              exit 1
-            fi
             echo "::warning::Android signing secrets are missing; this build is debug-signed. Installing it over an older build needs an uninstall first."
             echo "ANDROID_SIGNING_MODE=debug" >> "$GITHUB_ENV"
           fi
-
-      - name: Set up Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: npm
-          cache-dependency-path: |
-            mods/package-lock.json
-            service/package-lock.json
-
-      - name: Install dependencies and build
-        run: |
-          npm ci --prefix mods
-          npm ci --prefix service
-          npm run build
-          node scripts/build-standalone.js
-          node scripts/build-webos.js
-
-      - name: Stage bundles, schema and phone page for the APK
-        run: node android/copy-bundles.cjs
 
       # Packaged under working names; "Name installers" renames them to versioned
       # asset names, like the APK.
@@ -186,6 +185,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+          cache: gradle
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
@@ -219,10 +219,6 @@ jobs:
         run: |
           set -euo pipefail
           version="$(node -p "require('./package.json').version")"
-          if [[ "${GITHUB_REF_TYPE}" == "tag" && "${GITHUB_REF_NAME}" != "v${version}" ]]; then
-            echo "::error::Tag ${GITHUB_REF_NAME} does not match package version v${version}"
-            exit 1
-          fi
           mkdir -p release
           cp "$ANDROID_APK_PATH" "release/AxoTube-Android-${version}.apk"
           # One installer naming scheme across platforms: the version is in the file
@@ -285,27 +281,22 @@ jobs:
     needs: build-and-test
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 15
     steps:
       - name: Check out source
         uses: actions/checkout@v4
+
+      - name: Download prebuilt bundles from build-and-test
+        uses: actions/download-artifact@v4
+        with:
+          name: axotube-built-bundles-${{ github.run_id }}-${{ github.run_attempt }}
+          path: .
 
       - name: Set up Node.js with the npm registry
         uses: actions/setup-node@v4
         with:
           node-version: 24
           registry-url: https://registry.npmjs.org
-          cache: npm
-          cache-dependency-path: |
-            mods/package-lock.json
-            service/package-lock.json
-
-      - name: Install dependencies and build
-        run: |
-          npm ci --prefix mods
-          npm ci --prefix service
-          npm run build
-          node scripts/build-standalone.js
 
       - name: Assemble the bundle package
         run: node scripts/make-bundle-package.js

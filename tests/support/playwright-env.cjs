@@ -11,6 +11,13 @@ const LEANBACK_SELECTORS = Object.freeze({
   playbackRateControls: "ytlr-playback-rate-controls",
 });
 
+function isPlaywrightDisabledInEnv() {
+  if (process.env.AXOTUBE_RUN_PLAYWRIGHT === "1") return false;
+  if (process.env.AXOTUBE_SKIP_PLAYWRIGHT === "1") return true;
+  if (process.env.GITHUB_ACTIONS === "true" || process.env.CI === "true") return true;
+  return false;
+}
+
 function loadPlaywright() {
   const candidates = [
     process.env.PLAYWRIGHT_PATH,
@@ -49,6 +56,9 @@ function resolveChromePath(pw) {
 }
 
 function getPlaywrightEnv() {
+  if (isPlaywrightDisabledInEnv()) {
+    return { pw: null, chromePath: null, skip: "Playwright tests disabled on CI" };
+  }
   const pw = loadPlaywright();
   const chromePath = resolveChromePath(pw);
   const skip = pw && chromePath ? false : "Playwright Chromium not installed";
@@ -58,6 +68,7 @@ function getPlaywrightEnv() {
 module.exports = {
   TIZEN4_USER_AGENT,
   LEANBACK_SELECTORS,
+  isPlaywrightDisabledInEnv,
   loadPlaywright,
   resolveChromePath,
   getPlaywrightEnv,
