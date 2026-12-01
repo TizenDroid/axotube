@@ -25,17 +25,22 @@ const targetPlatform = parsePlatformArg(process.argv.slice(2), 'android');
 let modsOutDir = path.join(root, 'dist');
 if (targetPlatform !== 'all') {
   modsOutDir = path.join(root, 'dist', 'platforms', targetPlatform);
-  const npmCmd = process.platform === 'win32' ? 'npm.cmd' : 'npm';
-  execFileSync(npmCmd, ['run', 'build', '--prefix', 'mods'], {
-    cwd: root,
-    stdio: 'inherit',
-    env: Object.assign({}, process.env, {
-      AXOTUBE_PLATFORM: targetPlatform,
-      AXOTUBE_OUT_DIR: modsOutDir,
-    }),
-    // Node 20+ refuses to launch .cmd files without a shell on Windows.
-    shell: process.platform === 'win32',
-  });
+  // CI uploads the bundles built by build-and-test and sets this flag so the
+  // installers job only re-stages them instead of rebuilding mods.
+  const prebuilt = fs.existsSync(path.join(modsOutDir, 'userScript.js'));
+  if (!(prebuilt && process.env.AXOTUBE_SKIP_MODS_BUILD === '1')) {
+    const npmCmd = process.platform === 'win32' ? 'npm.cmd' : 'npm';
+    execFileSync(npmCmd, ['run', 'build', '--prefix', 'mods'], {
+      cwd: root,
+      stdio: 'inherit',
+      env: Object.assign({}, process.env, {
+        AXOTUBE_PLATFORM: targetPlatform,
+        AXOTUBE_OUT_DIR: modsOutDir,
+      }),
+      // Node 20+ refuses to launch .cmd files without a shell on Windows.
+      shell: process.platform === 'win32',
+    });
+  }
 }
 
 const scripts = ['early.js', 'userScript.js', 'userScript.legacy.js', 'userScript.modern.js'];

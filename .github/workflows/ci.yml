@@ -194,6 +194,10 @@ jobs:
 
       - name: Assemble Android TV APK
         working-directory: android
+        # The bundles came from build-and-test as an artifact; copy-bundles.cjs only
+        # re-stages them here, so it does not need mods/node_modules to rebuild.
+        env:
+          AXOTUBE_SKIP_MODS_BUILD: '1'
         run: |
           chmod +x ./gradlew
           if [[ "$ANDROID_SIGNING_MODE" == 'release' ]]; then
