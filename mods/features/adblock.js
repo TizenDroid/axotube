@@ -43,7 +43,7 @@ import {
 } from "./ads/rules.js";
 import { runGuarded } from "./ads/breaker.js";
 import { bump, debugLog } from "./ads/stats.js";
-import { applyTopLevelAdFields, removeBrowseAdSlots } from "./ads/responseAds.js";
+import { applyTopLevelAdFields, removeBrowseAdSlots, prunePlayerCommerceClutter } from "./ads/responseAds.js";
 import { stripPlayerTracking } from "./ads/player.js";
 import { processShelves, decorateItems } from "./ads/shelves.js";
 import { boundedAdSearch, FALLBACK_MIN_TEXT_LENGTH } from "./ads/fallback.js";
@@ -109,6 +109,15 @@ function filterYoutubeResponse(r, text) {
   const adsOn = flags.adBlock && scanAds;
 
   if (adsOn) runGuarded("topLevelAds", () => applyTopLevelAdFields(r));
+  const hideSuperThanks = !configRead("enableSuperThanksButton");
+  if (flags.adBlock || hideSuperThanks) {
+    runGuarded("commerceClutter", () => {
+      prunePlayerCommerceClutter(r, {
+        hideSuperThanks: hideSuperThanks,
+        hideShopping: flags.adBlock || hideSuperThanks,
+      });
+    });
+  }
   if (scanAds && flags.blockPlayerTracking) {
     runGuarded("playerTracking", () => stripPlayerTracking(r));
   }

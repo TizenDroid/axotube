@@ -355,7 +355,7 @@ test("Bug 2 & 3: speedUI guards non-1x speed to watch page and dispatches POPUP_
 test("Bug 3: resolveCommand patches SPEED/PLAYBACK_SPEED/SLOW_MOTION_VIDEO (deleting navigationEndpoint) and splices speed item when missing", () => {
   const src = read("mods/resolveCommand.js");
   assert.ok(src.includes('"SLOW_MOTION_VIDEO", "SPEED", "PLAYBACK_SPEED"'));
-  assert.ok(src.includes("delete item.compactLinkRenderer.navigationEndpoint"));
+  assert.ok(src.includes("items[i] = buildAxoSpeedItem()") || src.includes("delete item.compactLinkRenderer.navigationEndpoint"));
   assert.ok(src.includes("fromPlaybackSettings: true"));
   assert.ok(src.includes('configRead("enableSpeedControlsButton") !== false'));
   assert.ok(src.includes("speedSettings(parameters)"));
@@ -366,4 +366,11 @@ test("Bug 3: resolveCommand patches SPEED/PLAYBACK_SPEED/SLOW_MOTION_VIDEO (dele
 test("Bug 4: ytSelectors.OVERLAY_MODALS includes #axo-audio-mode-overlay", () => {
   const selSrc = read("mods/shared/ytSelectors.js");
   assert.ok(selSrc.includes("#axo-audio-mode-overlay"));
+});
+
+test("Three-Dots disabled native Speed item ('Not available on this device' with subtitle.runs & isDisabled: true) is replaced with enabled AxoTube Speed button", () => {
+  const src = fs.readFileSync(path.join(ROOT, "mods", "resolveCommand.js"), "utf8");
+  assert.ok(src.includes("btn.compactLinkRenderer.isDisabled = false"), "explicitly enables replaced speed button");
+  assert.ok(src.includes("items[i] = buildAxoSpeedItem()"), "replaces disabled native speed item in-place to clear subtitle.runs and isDisabled");
+  assert.ok(src.includes('titleText === "speed" || titleText === "playback speed"'), "matches native Speed item even without SLOW_MOTION_VIDEO icon");
 });

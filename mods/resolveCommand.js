@@ -12,7 +12,7 @@ import { clearSafeMode } from "./ui/bootLoader.js";
 import { restartCastReceiver } from "./features/castDiscovery.js";
 import modernUI, { handleSettingsAction } from "./ui/settings.js";
 import { writeClientSetting } from "./shared/clientSettings.js";
-import { speedSettings } from "./ui/speedUI.js";
+import { speedSettings, applySpeedToPlayer } from "./ui/speedUI.js";
 import { showToast, buttonItem } from "./ui/ytUI.js";
 import checkForUpdates, { applyUpdate } from "./features/updater.js";
 import { dispatchNativeCommand, registerNativeResolverPatcher } from "./shared/nativeCommand.js";
@@ -114,48 +114,72 @@ function patchNativeResolverInstance(instance) {
           cmd.openPopupAction.popup.overlaySectionRenderer.overlay.overlayTwoPanelRenderer
             .actionPanel.overlayPanelRenderer.content.overlayPanelItemListRenderer.items;
         if (!Array.isArray(items)) return ogResolve.call(this, cmd, _);
-        const speedIcons = ["SLOW_MOTION_VIDEO", "SPEED", "PLAYBACK_SPEED"];
-        let speedItemFound = false;
-        for (const item of items) {
-          const iconType = item?.compactLinkRenderer?.icon?.iconType;
-          if (iconType && speedIcons.indexOf(iconType) !== -1) {
-            speedItemFound = true;
-            if (item.compactLinkRenderer.subtitle)
-              item.compactLinkRenderer.subtitle.simpleText = t("player.withAxotube");
-            delete item.compactLinkRenderer.navigationEndpoint;
-            item.compactLinkRenderer.serviceEndpoint = {
-              clickTrackingParams: "null",
-              signalAction: {
+        const speedIcons = ["SLOW_MOTION_VIDEO", "SPEED", "PLAYBACK_SPEED", "PLAYBACK_RATE", "SPEED_DIAL"];
+        const extractText = (node) => {
+          if (!node) return "";
+          if (typeof node === "string") return node;
+          if (typeof node.simpleText === "string") return node.simpleText;
+          if (Array.isArray(node.runs)) {
+            let out = "";
+            for (let r = 0; r < node.runs.length; r++) {
+              if (node.runs[r] && typeof node.runs[r].text === "string") {
+                out += node.runs[r].text;
+              }
+            }
+            return out;
+          }
+          return "";
+        };
+        const isSpeedItem = (item) => {
+          const clr = item && (item.compactLinkRenderer || item.tileButtonRenderer);
+          if (!clr || typeof clr !== "object") return false;
+          const iconType = clr.icon && clr.icon.iconType;
+          if (iconType && speedIcons.indexOf(iconType) !== -1) return true;
+          const titleText = extractText(clr.title || clr.text).trim().toLowerCase();
+          if (titleText === "speed" || titleText === "playback speed") return true;
+          const subText = extractText(clr.subtitle).trim().toLowerCase();
+          if (
+            titleText.indexOf("speed") !== -1 &&
+            subText.indexOf("not available") !== -1
+          ) {
+            return true;
+          }
+          return false;
+        };
+        const buildAxoSpeedItem = () => {
+          const currentSpeed = configRead("videoSpeed") || 1;
+          const btn = buttonItem(
+            {
+              title: t("player.speedControls") || "Playback Speed",
+              subtitle: `${currentSpeed}x · ${t("player.withAxotube")}`,
+            },
+            { icon: "SLOW_MOTION_VIDEO" },
+            [
+              {
                 customAction: {
                   action: "AXO_SPEED_SETTINGS_SHOW",
                   parameters: { fromPlaybackSettings: true },
                 },
               },
-            };
+            ],
+          );
+          btn.compactLinkRenderer.isDisabled = false;
+          return btn;
+        };
+
+        let speedItemFound = false;
+        for (let i = 0; i < items.length; i++) {
+          if (isSpeedItem(items[i])) {
+            speedItemFound = true;
+            // Replace YouTube's native Speed item completely so Tizen 4's
+            // `isDisabled: true` and `subtitle.runs: ["Not available on this device"]`
+            // are stripped and clicking opens AxoTube's own Speed Menu.
+            items[i] = buildAxoSpeedItem();
           }
         }
 
         if (!speedItemFound && configRead("enableSpeedControlsButton") !== false) {
-          const currentSpeed = configRead("videoSpeed") || 1;
-          items.splice(
-            Math.min(1, items.length),
-            0,
-            buttonItem(
-              {
-                title: t("player.speedControls") || "Playback Speed",
-                subtitle: `${currentSpeed}x`,
-              },
-              { icon: "SLOW_MOTION_VIDEO" },
-              [
-                {
-                  customAction: {
-                    action: "AXO_SPEED_SETTINGS_SHOW",
-                    parameters: { fromPlaybackSettings: true },
-                  },
-                },
-              ],
-            ),
-          );
+          items.splice(Math.min(1, items.length), 0, buildAxoSpeedItem());
         }
 
         items.splice(
@@ -276,8 +300,12 @@ function customAction(action, parameters) {
       break;
     case "SET_PLAYER_SPEED": {
       const speed = Number(parameters);
-      const video = document.querySelector("video");
-      if (video && Number.isFinite(speed) && speed > 0) video.playbackRate = speed;
+      if (Number.isFinite(speed) && speed > 0) {
+        try {
+          configWrite("videoSpeed", speed);
+        } catch (e) {}
+        applySpeedToPlayer(speed);
+      }
       break;
     }
     case "ENTER_MP":

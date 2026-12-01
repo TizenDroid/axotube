@@ -14,8 +14,56 @@ let fallbackKeyHandler = null;
 const MAX_SPEED_OPTIONS = 100;
 const MAX_SPEED = 5;
 
+function isPreviewVideoEl(el) {
+  if (!el || typeof el.closest !== "function") return false;
+  try {
+    return !!el.closest("ytlr-inline-preview-player, #inline-preview-player");
+  } catch (e) {
+    return false;
+  }
+}
+
+export function applySpeedToPlayer(speed, targetVideo) {
+  const rate = Number(speed);
+  if (!Number.isFinite(rate) || rate <= 0) return false;
+  let applied = false;
+  try {
+    const player =
+      (typeof document !== "undefined" &&
+        (document.getElementById("movie_player") ||
+          document.querySelector(".html5-video-player"))) ||
+      null;
+    if (player && typeof player.setPlaybackRate === "function") {
+      try {
+        player.setPlaybackRate(rate);
+        applied = true;
+      } catch (e) {}
+    }
+  } catch (e) {}
+
+  const videos = [];
+  if (targetVideo && !isPreviewVideoEl(targetVideo)) videos.push(targetVideo);
+  if (typeof document !== "undefined" && typeof document.querySelectorAll === "function") {
+    try {
+      const list = document.querySelectorAll("video");
+      for (let i = 0; i < list.length; i++) {
+        const v = list[i];
+        if (v && videos.indexOf(v) === -1 && !isPreviewVideoEl(v)) videos.push(v);
+      }
+    } catch (e) {}
+  }
+  for (let i = 0; i < videos.length; i++) {
+    try {
+      videos[i].defaultPlaybackRate = rate;
+      videos[i].playbackRate = rate;
+      applied = true;
+    } catch (e) {}
+  }
+  return applied;
+}
+
 function applyConfiguredSpeed(video) {
-  if (!video) return;
+  if (!video || isPreviewVideoEl(video)) return;
   const configuredSpeed = Number(configRead("videoSpeed")) || 1;
   if (
     configuredSpeed !== 1 &&
@@ -24,11 +72,7 @@ function applyConfiguredSpeed(video) {
   ) {
     return;
   }
-  try {
-    video.playbackRate = configuredSpeed;
-  } catch (e) {
-    console.warn("[AxoTube:speedUI] Speed apply failed:", e);
-  }
+  applySpeedToPlayer(configuredSpeed, video);
 }
 
 function attachVideo(video = getCurrentVideo()) {
@@ -37,11 +81,13 @@ function attachVideo(video = getCurrentVideo()) {
   if (boundVideo) {
     try {
       boundVideo.removeEventListener("canplay", onCanPlay);
+      boundVideo.removeEventListener("playing", onCanPlay);
     } catch (e) {}
   }
   boundVideo = video;
   try {
     boundVideo.addEventListener("canplay", onCanPlay);
+    boundVideo.addEventListener("playing", onCanPlay);
   } catch (e) {
     console.warn("[AxoTube:speedUI] Speed initialization failed:", e);
   }
