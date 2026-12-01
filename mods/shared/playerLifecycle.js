@@ -77,18 +77,43 @@ function getCurrentPlayer() {
   }
 }
 
+function isInlinePreviewVideo(el) {
+  if (!el || typeof el.closest !== "function") return false;
+  try {
+    return !!el.closest("ytlr-inline-preview-player, #inline-preview-player");
+  } catch (e) {
+    return false;
+  }
+}
+
 function getCurrentVideo() {
   var doc = getDoc();
   if (!doc) return null;
+  if (typeof doc.querySelectorAll === "function") {
+    try {
+      var list = doc.querySelectorAll("video");
+      if (list && list.length) {
+        for (var i = 0; i < list.length; i++) {
+          if (list[i] && !isInlinePreviewVideo(list[i])) {
+            return list[i];
+          }
+        }
+        return null;
+      }
+    } catch (e) {}
+  }
+  var video = null;
   if (typeof queryOne === "function") {
-    return queryOne("video", doc);
+    video = queryOne("video", doc);
+  } else if (typeof doc.querySelector === "function") {
+    try {
+      video = doc.querySelector("video");
+    } catch (e) {
+      video = null;
+    }
   }
-  if (typeof doc.querySelector !== "function") return null;
-  try {
-    return doc.querySelector("video");
-  } catch (e) {
-    return null;
-  }
+  if (video && isInlinePreviewVideo(video)) return null;
+  return video;
 }
 
 function getPlayerVideoId(player) {

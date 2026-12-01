@@ -111,6 +111,11 @@ test("shared remoteShortcuts dispatches all 8 customizable actions and shows toa
     "jumpToHighlight",
     "undoSponsorSkip",
     "jumpToLiveEdge",
+    "cycleCinemaZoom",
+    "cycleLoop",
+    "openShareQr",
+    "refreshFeed",
+    "cycleSleepTimer",
   ]);
 
   const cfg = {
@@ -223,7 +228,7 @@ function loadTizenRemoteShortcuts() {
   });
   vm.runInContext(
     src +
-      "\n;globalThis.__out = { TIZEN_REMOTE_KEYS, TIZEN_KEYCODE_TO_SETTING, initTizenRemoteShortcuts, destroyTizenRemoteShortcuts };",
+      "\n;globalThis.__out = { TIZEN_REMOTE_KEYS, TIZEN_LEGACY_MEDIA_KEYS, TIZEN_KEYCODE_TO_SETTING, initTizenRemoteShortcuts, destroyTizenRemoteShortcuts };",
     ctx,
     { filename: "tizen/remoteShortcuts.js" },
   );
@@ -316,9 +321,10 @@ test("Tizen remoteShortcuts registers batch keys, maps 403-406/457/427/428, igno
     }),
     true,
   );
-  assert.deepEqual(Array.from(singleRegistered), Array.from(mod.TIZEN_REMOTE_KEYS));
+  const expectedLegacyKeys = Array.from(mod.TIZEN_REMOTE_KEYS).concat(Array.from(mod.TIZEN_LEGACY_MEDIA_KEYS));
+  assert.deepEqual(Array.from(singleRegistered), expectedLegacyKeys);
   mod.destroyTizenRemoteShortcuts();
-  assert.deepEqual(Array.from(singleUnregistered), Array.from(mod.TIZEN_REMOTE_KEYS));
+  assert.deepEqual(Array.from(singleUnregistered), expectedLegacyKeys);
 });
 
 function loadTizenPowerAndTuning() {

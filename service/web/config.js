@@ -37,6 +37,9 @@
   var app = $("app");
   var search = $("search");
   var conn = $("conn");
+  var modeToggle = $("modeToggle");
+  var modeSimpleBtn = $("modeSimpleBtn");
+  var modeAdvancedBtn = $("modeAdvancedBtn");
   var pairing = $("pairing");
   var pairCode = $("pairCode");
   var saveBar = $("savebar");
@@ -99,6 +102,45 @@
       if (s && s.control !== "hidden" && s.control !== "derived" && supportsPlatform(s, target)) out[key] = s;
     });
     return out;
+  }
+  function currentSettingsMode() {
+    var mode = (draft && draft.settingsMode) || DEFAULTS.settingsMode || "advanced";
+    return mode === "simple" ? "simple" : "advanced";
+  }
+  function matchesTier(s, mode) {
+    if (!s) return false;
+    var active = mode !== undefined ? mode : currentSettingsMode();
+    if (active === "simple") return s.tier === "simple";
+    return true;
+  }
+  function filterSettingsForMode(uiObj, mode, plat) {
+    var active = mode === "simple" ? "simple" : "advanced";
+    var target = plat !== undefined ? normalizePlatform(plat) : activePlatform;
+    var out = {};
+    var src = (uiObj && uiObj.settings) || {};
+    Object.keys(src).forEach(function (key) {
+      var s = src[key];
+      if (s && s.control !== "hidden" && s.control !== "derived" && supportsPlatform(s, target) && matchesTier(s, active)) {
+        out[key] = s;
+      }
+    });
+    return out;
+  }
+  function syncModeToggle() {
+    if (!modeToggle) return;
+    var visible = !app.hidden && !!base && !!draft;
+    modeToggle.hidden = !visible;
+    if (!visible) return;
+    var mode = currentSettingsMode();
+    if (modeSimpleBtn) modeSimpleBtn.setAttribute("aria-pressed", String(mode === "simple"));
+    if (modeAdvancedBtn) modeAdvancedBtn.setAttribute("aria-pressed", String(mode !== "simple"));
+  }
+  function setSettingsMode(mode) {
+    if (!draft) return;
+    var next = mode === "simple" ? "simple" : "advanced";
+    if (draft.settingsMode === next) return;
+    draft.settingsMode = next;
+    refreshAll();
   }
   function labelOf(key) { var s = settingOf(key); return s ? s.label : key; }
   function scaleOf(s) { return s && s.scale ? s.scale : 1; }
@@ -246,6 +288,7 @@
     pairing.hidden = false;
     syncSlots();
     setConn("", "Pairing required");
+    syncModeToggle();
     updateSaveBar();
   }
 
@@ -688,6 +731,11 @@
       if (reg.key === "themePreset" && PRESETS[value]) {
         draft.routeColor = PRESETS[value];
       }
+      if (reg.key === "settingsMode") {
+        draft[reg.key] = value;
+        refreshAll();
+        return;
+      }
       setValue(reg.key, value);
     });
     ctrl.appendChild(select);
@@ -969,7 +1017,7 @@
 
   // ---- settings: rendering -------------------------------------------------
 
-  function renderable(s) { return s.control !== "hidden" && s.control !== "derived" && supportsPlatform(s); }
+  function renderable(s) { return s.control !== "hidden" && s.control !== "derived" && supportsPlatform(s) && matchesTier(s); }
   function visibleSections() {
     if (!UI || !Array.isArray(UI.sections)) return [];
     return UI.sections.filter(function (sec) { return settingsIn(sec.id).length > 0; });
@@ -1369,6 +1417,7 @@
   // Full rebuild: nav, content and save bar. Used after anything that changes the
   // draft behind the controls' backs (load, save, discard, defaults, undo).
   function refreshAll() {
+    syncModeToggle();
     renderNav();
     renderMain();
     updateSaveBar();
@@ -1390,6 +1439,8 @@
     $("forgetCancel").addEventListener("click", function () { $("forgetDialog").close(); });
     $("forgetConfirm").addEventListener("click", confirmForget);
     saveBtn.addEventListener("click", save);
+    if (modeSimpleBtn) modeSimpleBtn.addEventListener("click", function () { setSettingsMode("simple"); });
+    if (modeAdvancedBtn) modeAdvancedBtn.addEventListener("click", function () { setSettingsMode("advanced"); });
     discardBtn.addEventListener("click", discardChanges);
     $("restartBtn").addEventListener("click", restartYouTube);
     $("restartDismiss").addEventListener("click", function () { restartBar.hidden = true; });
@@ -1447,7 +1498,7 @@
   }
 
   // Test hook: the merge rule and config normalisation are checked directly.
-  window.axotubeConfigInternals = { mergeConfigs: mergeConfigs, fullConfig: fullConfig, validateImportedConfig: validateImportedConfig, exportConfigJson: exportConfigJson, supportsPlatform: supportsPlatform, filterSettingsForPlatform: filterSettingsForPlatform };
+  window.axotubeConfigInternals = { mergeConfigs: mergeConfigs, fullConfig: fullConfig, validateImportedConfig: validateImportedConfig, exportConfigJson: exportConfigJson, supportsPlatform: supportsPlatform, filterSettingsForPlatform: filterSettingsForPlatform, matchesTier: matchesTier, filterSettingsForMode: filterSettingsForMode, currentSettingsMode: currentSettingsMode };
 
   boot();
 })();

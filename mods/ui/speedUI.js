@@ -5,6 +5,7 @@ import { getCurrentVideo, watchVideo } from "../shared/playerLifecycle.js";
 import { hasOpenOverlayInDom, isWatchPageActive, isTextInputActive } from "../shared/ytSelectors.js";
 import { markOverlayTransition } from "../features/pauseOnBlur.js";
 import { registerKeyHandler, KEY_PRIORITIES } from "../shared/keyDispatcher.js";
+import { isWebOS } from "../shared/webos.js";
 
 let boundVideo = null;
 let keyHandlersInitialized = false;
@@ -13,6 +14,13 @@ let unregisterKeys = null;
 let fallbackKeyHandler = null;
 const MAX_SPEED_OPTIONS = 100;
 const MAX_SPEED = 5;
+
+export function isSpeedControlAllowed() {
+  if (typeof isWebOS === "function" && isWebOS()) {
+    return !!configRead("enableWebosExperimentalSpeed");
+  }
+  return true;
+}
 
 function isPreviewVideoEl(el) {
   if (!el || typeof el.closest !== "function") return false;
@@ -63,6 +71,7 @@ export function applySpeedToPlayer(speed, targetVideo) {
 }
 
 function applyConfiguredSpeed(video) {
+  if (!isSpeedControlAllowed()) return;
   if (!video || isPreviewVideoEl(video)) return;
   const configuredSpeed = Number(configRead("videoSpeed")) || 1;
   if (
@@ -105,6 +114,7 @@ function initKeyHandlers() {
   keyHandlersInitialized = true;
   const eventHandler = (evt) => {
     if (evt.keyCode == 406 || evt.keyCode == 191) {
+      if (!isSpeedControlAllowed()) return false;
       if (evt.keyCode == 406) {
         if (evt.isTrusted === false) return false;
         const blueOverride = configRead("remoteKeyBlue");
@@ -151,7 +161,10 @@ if (document.readyState === "loading") {
 }
 
 configChangeEmitter.addEventListener("configChange", (event) => {
-  if (event.detail?.key === "videoSpeed") {
+  if (
+    event.detail?.key === "videoSpeed" ||
+    event.detail?.key === "enableWebosExperimentalSpeed"
+  ) {
     attachVideo();
     applyConfiguredSpeed(boundVideo);
   }

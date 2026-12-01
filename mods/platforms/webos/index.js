@@ -19,7 +19,9 @@ import {
   callLuna,
 } from "./lunaBridge.js";
 
+var SERVICE_KEEPALIVE_INTERVAL_MS = 120000;
 var initialized = false;
+var serviceKeepAliveTimer = null;
 
 export var id = "webos";
 export var label = "LG webOS";
@@ -62,10 +64,26 @@ export function wakeWebOSService(winOverride) {
   }
 }
 
+export function keepAliveWebOSService(winOverride) {
+  try {
+    return callLuna("luna://org.axotube.tv.service", "status", {}, null, null, winOverride);
+  } catch (e) {
+    return false;
+  }
+}
+
 export function init() {
   if (initialized) return false;
   initialized = true;
   wakeWebOSService();
+  if (typeof setInterval === "function") {
+    serviceKeepAliveTimer = setInterval(function () {
+      keepAliveWebOSService();
+    }, SERVICE_KEEPALIVE_INTERVAL_MS);
+    if (serviceKeepAliveTimer && typeof serviceKeepAliveTimer.unref === "function") {
+      serviceKeepAliveTimer.unref();
+    }
+  }
   initWebOSRelaunch();
   initWebOSCastBlock();
   initWebOSScreensaverFix();
@@ -76,6 +94,10 @@ export function init() {
 
 export function destroyWebOSPlatform() {
   if (!initialized) return false;
+  if (serviceKeepAliveTimer !== null) {
+    clearInterval(serviceKeepAliveTimer);
+    serviceKeepAliveTimer = null;
+  }
   destroyWebOSRelaunch();
   destroyWebOSCastBlock();
   destroyWebOSScreensaverFix();
@@ -112,6 +134,7 @@ var webosPlatform = {
   getWebOSHardwareProfile: getWebOSHardwareProfile,
   showLunaToast: showLunaToast,
   wakeWebOSService: wakeWebOSService,
+  keepAliveWebOSService: keepAliveWebOSService,
   init: init,
   destroy: destroy,
   destroyWebOSPlatform: destroyWebOSPlatform,

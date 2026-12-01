@@ -4,7 +4,7 @@
 // non-fatal diagnostic telemetry, and YouTube TV DOM selector health.
 import { configRead } from "../config.js";
 import { checkSelectorHealth, hasOpenOverlayInDom, isTextInputActive } from "../shared/ytSelectors.js";
-import { isAudioModeActive } from "./audioMode.js";
+import { isAudioModeActive } from "../chunks/audioModeLazy.js";
 import { registerKeyHandler, KEY_PRIORITIES } from "../shared/keyDispatcher.js";
 import { getDiagErrors } from "../shared/diagTelemetry.js";
 

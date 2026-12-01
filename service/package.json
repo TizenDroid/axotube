@@ -10,13 +10,7 @@
   "license": "ISC",
   "description": "",
   "dependencies": {
-    "@patrickkfkan/peer-dial": "^0.1.2",
-    "cors": "^2.8.5",
-    "express": "4.22.2",
-    "node-fetch": "2.7.0",
-    "qrcode-npm": "^0.0.3",
-    "uuid": "^9.0.1",
-    "@patrickkfkan/peer-ssdp": "file:vendor/peer-ssdp"
+    "qrcode-npm": "^0.0.3"
   },
   "devDependencies": {
     "@babel/core": "^7.24.7",

@@ -2,9 +2,8 @@
 
 require("./node4-compat.js");
 
-var dial = require("@patrickkfkan/peer-dial");
-var express = require("express");
-var cors = require("cors");
+var dialServerLib = require("./dialServer.js");
+var httpRouter = require("./httpRouter.js");
 var fs = require("fs");
 var os = require("os");
 var crypto = require("crypto");
@@ -16,8 +15,10 @@ var authRoutes = require("./routes/auth.js");
 var configRoutes = require("./routes/config.js");
 var diagnosticsRoutes = require("./routes/diagnostics.js");
 var previewRoutes = require("./routes/preview.js");
+var qrRoutes = require("./routes/qr.js");
 
 var PORT = 8090;
+var MAX_DIAL_BODY_BYTES = 64 * 1024;
 
 // The Tizen APIs exist only on a Tizen TV. Elsewhere (plain node on a PC, or an
 // Android host) these helpers return their fallback quietly instead of warning.
@@ -106,14 +107,140 @@ var configStore = configRoutes.createConfigStore({
 });
 var previewStore = previewRoutes.createPreviewStore(STORE_DIR);
 
-var app = express();
-app.use(cors({
+var app = httpRouter();
+app.use(httpRouter.cors({
   origin: "*",
   methods: "GET,HEAD,PUT,PATCH,POST,DELETE",
   credentials: false,
   optionsSuccessStatus: 204
 }));
-app.use(express.json({ limit: "64kb" }));
+
+// Cast presence & DIAL/SSDP server (zero-dependency shared engine).
+function launchYouTubeApp(launchData) {
+  if (global.isAxoTubeStandalone) return;
+  var tbPackageId = tizenGetPackageId();
+  if (!tbPackageId) return;
+  var control = buildYouTubeAppControl(launchData);
+  if (!control) return;
+  tizenLaunchAppControl(
+    control,
+    tbPackageId + "." + (global.isAxoTubeStandalone ? "AxoTubeStandalone" : "TizenBrewStandalone")
+  );
+}
+
+function randomUuidV4() {
+  var b = crypto.randomBytes(16);
+  b[6] = (b[6] & 0x0f) | 0x40;
+  b[8] = (b[8] & 0x3f) | 0x80;
+  var h = b.toString("hex");
+  return h.slice(0, 8) + "-" + h.slice(8, 12) + "-" + h.slice(12, 16) + "-" + h.slice(16, 20) + "-" + h.slice(20);
+}
+
+function sha1Uuid(name, namespace) {
+  var ns = Buffer.from(namespace.replace(/-/g, ""), "hex");
+  var hash = crypto.createHash("sha1").update(ns).update(Buffer.from(String(name), "utf8")).digest();
+  hash[6] = (hash[6] & 0x0f) | 0x50;
+  hash[8] = (hash[8] & 0x3f) | 0x80;
+  var h = hash.toString("hex", 0, 16);
+  return h.slice(0, 8) + "-" + h.slice(8, 12) + "-" + h.slice(12, 16) + "-" + h.slice(16, 20) + "-" + h.slice(20);
+}
+
+var deviceUuid = (function () {
+  if (typeof tizen === "undefined" || !tizen || !tizen.systeminfo) return randomUuidV4();
+  try {
+    var tizenid = tizen.systeminfo.getCapability("http://tizen.org/system/tizenid");
+    if (tizenid) return sha1Uuid(tizenid, "4bcbc514-bdd6-4163-8215-316526fd1d9b");
+  } catch (err) {
+    console.warn("Could not read tizenid for stable uuid:", err.message);
+  }
+  return randomUuidV4();
+})();
+
+var modelName = tizenGetCapability("http://tizen.org/system/model_name");
+
+function parseLaunchData(launchData) {
+  return dialServerLib.parseFormBody(launchData);
+}
+
+var dialServer = dialServerLib.createDialServer({
+  friendlyName: modelName ? "axotube (" + modelName + ")" : "axotube",
+  manufacturer: "Reis Can",
+  modelName: "AxoTube",
+  uuid: deviceUuid,
+  getHttpPort: function () { return PORT; },
+  onLaunch: function (rawBody, parsedData) {
+    console.log("Got request to launch YouTube with launch data: " + rawBody);
+    if (parsedData && typeof parsedData.yumi !== "undefined") return;
+    launchYouTubeApp(rawBody);
+  },
+  onEvent: function (level, message) {
+    if (level === "warn" || level === "error") console.warn("[AxoTube:dial] " + message);
+    else console.log("[AxoTube:dial] " + message);
+  }
+});
+
+var dialHelpers = {
+  setCorsHeaders: function (req, res) {
+    res.setHeader("Access-Control-Allow-Origin", "*");
+  },
+  sendXml: function (req, res, status, xml, extraHeaders) {
+    res.setHeader("Access-Control-Allow-Origin", "*");
+    var headers = { "Content-Type": "application/xml; charset=utf-8" };
+    if (extraHeaders) {
+      var keys = Object.keys(extraHeaders);
+      for (var i = 0; i < keys.length; i++) headers[keys[i]] = extraHeaders[keys[i]];
+    }
+    res.writeHead(status, headers);
+    res.end(xml);
+  },
+  sendJson: function (req, res, status, obj) {
+    res.status(status).json(obj);
+  },
+  readRawBody: function (req, callback) {
+    var chunks = [];
+    var size = 0;
+    var done = false;
+    req.on("data", function (chunk) {
+      if (done) return;
+      size += chunk.length;
+      if (size > MAX_DIAL_BODY_BYTES) {
+        done = true;
+        req.resume();
+        var err = new Error("Payload too large");
+        err.status = 413;
+        callback(err, "");
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on("end", function () {
+      if (done) return;
+      done = true;
+      callback(null, Buffer.concat(chunks).toString("utf8"));
+    });
+    req.on("error", function () {
+      if (done) return;
+      done = true;
+      var err = new Error("Bad request");
+      err.status = 400;
+      callback(err, "");
+    });
+  }
+};
+
+// Mount DIAL HTTP endpoints before JSON body parser so form-encoded DIAL POSTs read raw bodies cleanly.
+app.use(function (req, res, next) {
+  var handled = dialServer.handleHttpRequest(
+    String(req.method || "GET").toUpperCase(),
+    req.path || "/",
+    req,
+    res,
+    dialHelpers
+  );
+  if (!handled) next();
+});
+
+app.use(httpRouter.json({ limit: "64kb" }));
 
 // Browsers request this automatically; answer it so the console stays clean.
 app.get("/favicon.ico", function (req, res) {
@@ -150,6 +277,7 @@ app.post("/api/launch", function (req, res) {
 diagnosticsRoutes.mountControlDiagnosticsRoutes(app, { diagnostics: diagnostics });
 configRoutes.mountConfigRoutes(app, configStore);
 previewRoutes.mountPreviewRoutes(app, previewStore, auth.requireApiAuth);
+qrRoutes.mountQrRoutes(app);
 
 var MAX_COMMAND_QUEUE = 50;
 var commandQueue = [];
@@ -255,119 +383,6 @@ app.get("/api/nowplaying", function (req, res) {
   res.json({ nowPlaying: nowPlaying });
 });
 
-// Cast presence & DIAL/SSDP server.
-var apps = {
-  YouTube: {
-    name: "YouTube",
-    state: "stopped",
-    allowStop: true,
-    pid: null,
-    additionalData: {},
-    launch: function launch(launchData) {
-      if (global.isAxoTubeStandalone) return;
-      var tbPackageId = tizenGetPackageId();
-      if (!tbPackageId) return;
-      var control = buildYouTubeAppControl(launchData);
-      if (!control) return;
-      tizenLaunchAppControl(
-        control,
-        tbPackageId + "." + (global.isAxoTubeStandalone ? "AxoTubeStandalone" : "TizenBrewStandalone")
-      );
-    }
-  }
-};
-
-function randomUuidV4() {
-  var b = crypto.randomBytes(16);
-  b[6] = (b[6] & 0x0f) | 0x40;
-  b[8] = (b[8] & 0x3f) | 0x80;
-  var h = b.toString("hex");
-  return h.slice(0, 8) + "-" + h.slice(8, 12) + "-" + h.slice(12, 16) + "-" + h.slice(16, 20) + "-" + h.slice(20);
-}
-
-function sha1Uuid(name, namespace) {
-  var ns = Buffer.from(namespace.replace(/-/g, ""), "hex");
-  var hash = crypto.createHash("sha1").update(ns).update(Buffer.from(String(name), "utf8")).digest();
-  hash[6] = (hash[6] & 0x0f) | 0x50;
-  hash[8] = (hash[8] & 0x3f) | 0x80;
-  var h = hash.toString("hex", 0, 16);
-  return h.slice(0, 8) + "-" + h.slice(8, 12) + "-" + h.slice(12, 16) + "-" + h.slice(16, 20) + "-" + h.slice(20);
-}
-
-var deviceUuid = (function () {
-  if (typeof tizen === "undefined" || !tizen || !tizen.systeminfo) return randomUuidV4();
-  try {
-    var tizenid = tizen.systeminfo.getCapability("http://tizen.org/system/tizenid");
-    if (tizenid) return sha1Uuid(tizenid, "4bcbc514-bdd6-4163-8215-316526fd1d9b");
-  } catch (err) {
-    console.warn("Could not read tizenid for stable uuid:", err.message);
-  }
-  return randomUuidV4();
-})();
-
-var modelName = tizenGetCapability("http://tizen.org/system/model_name");
-
-function parseLaunchData(launchData) {
-  var out = {};
-  String(launchData || "").split("&").forEach(function (part) {
-    if (!part) return;
-    var eq = part.indexOf("=");
-    var rawKey = eq === -1 ? part : part.slice(0, eq);
-    var rawValue = eq === -1 ? "" : part.slice(eq + 1);
-    try {
-      out[decodeURIComponent(rawKey.replace(/\+/g, " "))] = decodeURIComponent(rawValue.replace(/\+/g, " "));
-    } catch (err) {
-      out[rawKey] = rawValue;
-    }
-  });
-  return out;
-}
-
-var dialServer = new dial.Server({
-  expressApp: app,
-  port: PORT,
-  prefix: "/dial",
-  manufacturer: "Reis Can",
-  modelName: "AxoTube",
-  friendlyName: modelName ? "axotube (" + modelName + ")" : "axotube",
-  uuid: deviceUuid,
-  delegate: {
-    getApp: function getApp(appName) {
-      return apps[appName];
-    },
-    launchApp: function launchApp(appName, launchData, callback) {
-      console.log("Got request to launch " + appName + " with launch data: " + launchData);
-      var appEntry = apps[appName];
-      if (!appEntry) {
-        callback(null);
-        return;
-      }
-      var parsedData = parseLaunchData(launchData);
-      if (typeof parsedData.yumi !== "undefined") {
-        appEntry.additionalData = parsedData;
-        appEntry.state = "running";
-        callback("");
-        return;
-      }
-      appEntry.pid = "run";
-      appEntry.state = "starting";
-      appEntry.launch(launchData);
-      appEntry.state = "running";
-      callback(appEntry.pid);
-    },
-    stopApp: function stopApp(appName, pid, callback) {
-      var appEntry = apps[appName];
-      if (appEntry && appEntry.pid === pid) {
-        appEntry.pid = null;
-        appEntry.state = "stopped";
-        callback(true);
-      } else {
-        callback(false);
-      }
-    }
-  }
-});
-
 var serviceStopped = false;
 var appContextTimer = setInterval(function () {
   if (serviceStopped) return;
@@ -384,10 +399,13 @@ var appContextTimer = setInterval(function () {
           break;
         }
       }
-      if (!running) {
-        apps.YouTube.state = "stopped";
-        apps.YouTube.pid = null;
-        apps.YouTube.additionalData = {};
+      if (!running && typeof dialServer.getYouTubeApp === "function") {
+        var ytApp = dialServer.getYouTubeApp();
+        if (ytApp) {
+          ytApp.state = "stopped";
+          ytApp.pid = null;
+          ytApp.additionalData = {};
+        }
       }
     });
   } catch (err) {
@@ -413,14 +431,14 @@ function restartCastDiscovery(reason) {
   lastCastRestartAt = Date.now();
   console.log("[AxoTube:service] restarting cast discovery (" + reason + ")");
   try {
-    dialServer.stop();
+    dialServer.stopSsdp();
   } catch (err) {
     console.warn("[AxoTube:service] cast discovery stop failed:", err.message);
   }
   castRestartTimer = setTimeout(function () {
     castRestartTimer = null;
     try {
-      dialServer.start();
+      dialServer.startSsdp();
     } catch (err) {
       console.warn("[AxoTube:service] cast discovery start failed:", err.message);
     }
@@ -463,7 +481,7 @@ if (wakeTimer && typeof wakeTimer.unref === "function") wakeTimer.unref();
 
 var dialListener = app.listen(PORT, function () {
   dialStarted = true;
-  dialServer.start();
+  dialServer.startSsdp();
 });
 
 dialListener.on("error", function (err) {
@@ -512,7 +530,7 @@ function stop(callback) {
   if (dialStarted) {
     dialStarted = false;
     try {
-      dialServer.stop();
+      dialServer.stopSsdp();
     } catch (e) {}
   }
   if (dialListener && typeof dialListener.close === "function") {

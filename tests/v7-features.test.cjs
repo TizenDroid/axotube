@@ -329,24 +329,18 @@ test("SponsorBlock split: jumpToHighlight seeks to poi_highlight and shows toast
   assert.ok(env.toasts.some((t) => t.msg.includes("sponsorblock.toasts.jumpedToHighlight")));
 });
 
-test("SponsorBlock split: actionType 'full' mounts #axo-sb-full-badge and unmounts on disable/destroy", async () => {
+test("SponsorBlock split: actionType 'full' records hasFullSponsor without mounting top-left badge overlay", async () => {
   const entries = [
     { UUID: "full-1", category: "sponsor", segment: [0, 0], actionType: "full", votes: 10, videoDuration: 600 },
   ];
   const env = loadSponsorBlockSplit({ entries });
   await new Promise((r) => setImmediate(r));
 
-  const badge = env.doc.getElementById("axo-sb-full-badge");
-  assert.ok(badge, "full-sponsor badge should be mounted");
   assert.equal(env.win.sponsorblock.hasFullSponsor, true);
+  assert.equal(env.doc.getElementById("axo-sb-full-badge"), null, "top-left full-sponsor badge must not be mounted");
 
-  // Disabling setting removes badge immediately
-  env.setConfig("enableSponsorBlockFullBadge", false);
-  assert.equal(env.doc.getElementById("axo-sb-full-badge"), null);
-
-  // Re-enabling mounts badge again; destroy() unmounts it
   env.setConfig("enableSponsorBlockFullBadge", true);
-  assert.ok(env.doc.getElementById("axo-sb-full-badge"));
+  assert.equal(env.doc.getElementById("axo-sb-full-badge"), null);
   env.ctx.destroySponsorBlock();
   assert.equal(env.doc.getElementById("axo-sb-full-badge"), null);
 });
@@ -468,10 +462,8 @@ test("liveTweaks: detects live stream, renders drift pill > 10s, jumpToLiveEdge 
   assert.equal(env.ctx.isLiveStream(liveVideo, env.doc), true);
   assert.equal(env.ctx.getLiveEdgeDrift(liveVideo), 18);
 
-  // Pill rendered with "LIVE -18s"
-  const pill = env.doc.getElementById("axo-live-drift-pill");
-  assert.ok(pill, "drift pill should be mounted when drift > 10s");
-  assert.equal(pill.textContent, "LIVE -18s");
+  // No top-left/corner drift pill overlay is mounted
+  assert.equal(env.doc.getElementById("axo-live-drift-pill"), null, "live drift pill overlay must not be mounted");
 
   // Body classes applied on init & live config change
   assert.equal(env.doc.body.classList.contains("axo-compact-live-chat"), true);
@@ -480,7 +472,7 @@ test("liveTweaks: detects live stream, renders drift pill > 10s, jumpToLiveEdge 
   env.setConfig("hideLivePolls", true);
   assert.equal(env.doc.body.classList.contains("axo-hide-live-polls"), true);
 
-  // jumpToLiveEdge seeks to seekableEnd - 1 (117) and removes pill since drift = 1s <= 10s
+  // jumpToLiveEdge seeks to seekableEnd - 1 (117)
   const jumped = env.ctx.jumpToLiveEdge();
   assert.equal(jumped, true);
   assert.equal(liveVideo.currentTime, 117);
@@ -490,10 +482,10 @@ test("liveTweaks: detects live stream, renders drift pill > 10s, jumpToLiveEdge 
   const vod = { duration: 600, currentTime: 10, seekable: { length: 1, start: () => 0, end: () => 600 } };
   assert.equal(env.ctx.isLiveStream(vod, env.doc), false);
 
-  // destroyLiveTweaks cleans up classes, pill, and PlayerController subscriptions
+  // destroyLiveTweaks cleans up classes and PlayerController subscriptions
   liveVideo.currentTime = 90;
   env.playerController.emit("timeTick", { video: liveVideo });
-  assert.ok(env.doc.getElementById("axo-live-drift-pill"));
+  assert.equal(env.doc.getElementById("axo-live-drift-pill"), null);
   env.ctx.destroyLiveTweaks();
   assert.equal(env.doc.getElementById("axo-live-drift-pill"), null);
   assert.equal(env.doc.body.classList.contains("axo-compact-live-chat"), false);

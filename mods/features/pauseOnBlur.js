@@ -17,7 +17,7 @@ import {
 } from "../shared/playerLifecycle.js";
 import { hasOpenOverlayInDom, isWatchPageActive } from "../shared/ytSelectors.js";
 import { isOverlayOpenCommand, isOverlayCloseCommand } from "./overlayState.js";
-import { isAudioModeActive } from "./audioMode.js";
+import { isAudioModeActive } from "../chunks/audioModeLazy.js";
 import { registerKeyHandler, KEY_PRIORITIES } from "../shared/keyDispatcher.js";
 
 const RESUME_DELAY_MS = 120;

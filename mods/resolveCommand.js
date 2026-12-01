@@ -4,15 +4,18 @@ import { configWrite, configRead } from "./config.js";
 import { enablePip, cleanupPipStyles } from "./features/pictureInPicture.js";
 import { handleOverlayCommand } from "./features/pauseOnBlur.js";
 import { applyDeArrowPeek } from "./features/deArrowPeek.js";
-import { showVideoDetailsModal, dismissVideoDetailsModal, VIDEO_DETAILS_MODAL_ID } from "./features/videoDetailsModal.js";
-import { toggleAudioMode } from "./features/audioMode.js";
+import { showVideoDetailsModal, dismissVideoDetailsModal, VIDEO_DETAILS_MODAL_ID, openShareQrModal, dismissShareQrModal } from "./chunks/modalsLazy.js";
+import { toggleAudioMode, cycleSleepTimer, getSleepTimerLabel } from "./chunks/audioModeLazy.js";
 import { jumpToHighlight, undoLastSkip, voteLastSkippedSegment } from "./features/sponsorblock.js";
 import { jumpToLiveEdge } from "./features/liveTweaks.js";
+import { cycleCinemaZoom, getCinemaZoomLabel } from "./features/cinemaZoom.js";
+import { cycleLoopMode, getLoopButtonLabel } from "./features/videoLoop.js";
+import { refreshFeedAction } from "./platforms/shared/remoteShortcuts.js";
 import { clearSafeMode } from "./ui/bootLoader.js";
 import { restartCastReceiver } from "./features/castDiscovery.js";
-import modernUI, { handleSettingsAction } from "./ui/settings.js";
+import modernUI, { handleSettingsAction } from "./chunks/settingsLazy.js";
 import { writeClientSetting } from "./shared/clientSettings.js";
-import { speedSettings, applySpeedToPlayer } from "./ui/speedUI.js";
+import { speedSettings, applySpeedToPlayer, isSpeedControlAllowed } from "./ui/speedUI.js";
 import { showToast, buttonItem } from "./ui/ytUI.js";
 import checkForUpdates, { applyUpdate } from "./features/updater.js";
 import { dispatchNativeCommand, registerNativeResolverPatcher } from "./shared/nativeCommand.js";
@@ -62,6 +65,7 @@ function patchNativeResolverInstance(instance) {
       (cmd?.openPopupAction && cmd.openPopupAction.uniqueId !== VIDEO_DETAILS_MODAL_ID)
     ) {
       dismissVideoDetailsModal();
+      dismissShareQrModal();
     }
 
     if (cmd.setClientSettingEndpoint) {
@@ -167,27 +171,83 @@ function patchNativeResolverInstance(instance) {
           return btn;
         };
 
-        let speedItemFound = false;
-        for (let i = 0; i < items.length; i++) {
-          if (isSpeedItem(items[i])) {
-            speedItemFound = true;
-            // Replace YouTube's native Speed item completely so Tizen 4's
-            // `isDisabled: true` and `subtitle.runs: ["Not available on this device"]`
-            // are stripped and clicking opens AxoTube's own Speed Menu.
-            items[i] = buildAxoSpeedItem();
+        if (typeof isSpeedControlAllowed !== "function" || isSpeedControlAllowed()) {
+          let speedItemFound = false;
+          for (let i = 0; i < items.length; i++) {
+            if (isSpeedItem(items[i])) {
+              speedItemFound = true;
+              // Replace YouTube's native Speed item completely so Tizen 4's
+              // `isDisabled: true` and `subtitle.runs: ["Not available on this device"]`
+              // are stripped and clicking opens AxoTube's own Speed Menu.
+              items[i] = buildAxoSpeedItem();
+            }
+          }
+
+          if (!speedItemFound && configRead("enableSpeedControlsButton") !== false) {
+            items.splice(Math.min(1, items.length), 0, buildAxoSpeedItem());
           }
         }
 
-        if (!speedItemFound && configRead("enableSpeedControlsButton") !== false) {
-          items.splice(Math.min(1, items.length), 0, buildAxoSpeedItem());
-        }
-
         items.splice(
-          2,
+          Math.min(2, items.length),
           0,
           buttonItem({ title: t("player.miniPlayer") }, { icon: "CLEAR_COOKIES" }, [
             { customAction: { action: "ENTER_MP" } },
           ]),
+        );
+
+        items.splice(
+          Math.min(3, items.length),
+          0,
+          buttonItem({ title: getLoopButtonLabel(t) }, { icon: "REPEAT" }, [
+            { customAction: { action: "AXO_CYCLE_LOOP" } },
+            { signalAction: { signal: "POPUP_BACK" } },
+          ]),
+        );
+
+        items.splice(
+          Math.min(4, items.length),
+          0,
+          buttonItem(
+            {
+              title: t("player.cinemaZoom") || "Cinema Zoom",
+              subtitle: getCinemaZoomLabel(t),
+            },
+            { icon: "SCREEN_SWITCH" },
+            [
+              { customAction: { action: "AXO_CYCLE_CINEMA_ZOOM" } },
+              { signalAction: { signal: "POPUP_BACK" } },
+            ],
+          ),
+        );
+
+        items.splice(
+          Math.min(5, items.length),
+          0,
+          buttonItem(
+            {
+              title: t("player.sleepTimer") || "Sleep Timer",
+              subtitle: getSleepTimerLabel(t),
+            },
+            { icon: "TIMER" },
+            [
+              { customAction: { action: "AXO_CYCLE_SLEEP_TIMER" } },
+              { signalAction: { signal: "POPUP_BACK" } },
+            ],
+          ),
+        );
+
+        items.splice(
+          Math.min(6, items.length),
+          0,
+          buttonItem(
+            { title: t("player.shareQr") || "Share Video (QR)" },
+            { icon: "SHARE" },
+            [
+              { customAction: { action: "AXO_SHARE_QR" } },
+              { signalAction: { signal: "POPUP_BACK" } },
+            ],
+          ),
         );
 
         if (
@@ -195,7 +255,7 @@ function patchNativeResolverInstance(instance) {
           nativeHost()?.HasSystemFeature("android.software.picture_in_picture")
         ) {
           items.splice(
-            3,
+            Math.min(5, items.length),
             0,
             buttonItem({ title: t("player.pictureInPicture") }, { icon: "PIP" }, [
               { customAction: { action: "ENTER_PIP" } },
@@ -217,6 +277,7 @@ function patchNativeResolverInstance(instance) {
         if (!command || typeof command !== "object") continue;
         if (command.signalAction?.signal === "POPUP_BACK") {
           dismissVideoDetailsModal();
+          dismissShareQrModal();
         }
         if (command.customAction) {
           customAction(command.customAction.action, command.customAction.parameters);
@@ -282,6 +343,7 @@ function customAction(action, parameters) {
       break;
     case "SETTINGS_OPEN":
     case "SETTINGS_SET":
+    case "SETTINGS_TOGGLE_MODE":
     case "SETTINGS_TOGGLE":
     case "SETTINGS_STEP":
     case "SETTINGS_SEGMENT":
@@ -367,6 +429,21 @@ function customAction(action, parameters) {
       break;
     case "AXO_JUMP_TO_LIVE_EDGE":
       jumpToLiveEdge();
+      break;
+    case "AXO_CYCLE_CINEMA_ZOOM":
+      cycleCinemaZoom();
+      break;
+    case "AXO_CYCLE_LOOP":
+      cycleLoopMode();
+      break;
+    case "AXO_SHARE_QR":
+      openShareQrModal(parameters);
+      break;
+    case "AXO_CYCLE_SLEEP_TIMER":
+      cycleSleepTimer();
+      break;
+    case "AXO_REFRESH_FEED":
+      refreshFeedAction();
       break;
   }
 }

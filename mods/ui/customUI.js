@@ -3,6 +3,8 @@ import { t } from "../translations/t.js";
 import { extractAssignedFunctions } from "../utils/ASTParser.js";
 import { configRead, configChangeEmitter } from "../config.js";
 import { ButtonRenderer } from "./ytUI.js";
+import { isSpeedControlAllowed } from "./speedUI.js";
+import { getLoopButtonLabel } from "../features/videoLoop.js";
 
 const FEATURED_ACTION = "TRANSPORT_CONTROLS_BUTTON_TYPE_FEATURED_ACTION";
 const CONTAINER_MARKER = "YtlrPlayerActionsContainer";
@@ -219,19 +221,40 @@ function applyPatches() {
           .find((func) => func.rhs.includes("TRANSPORT_CONTROLS_BUTTON_TYPE_PLAYBACK_SETTINGS"))
           ?.left?.split(".")[1];
 
-        if (settingActionGroup && configRead("enableMPButton")) {
+        if (settingActionGroup) {
           const origSettingActionGroup = inst[settingActionGroup];
           if (typeof origSettingActionGroup === "function") {
             inst[settingActionGroup] = function () {
               const res = origSettingActionGroup.apply(this, arguments);
+              if (!Array.isArray(res)) return res;
               if (
-                Array.isArray(res) &&
+                configRead("enableMPButton") &&
                 !res.find((item) => item.type === "TRANSPORT_CONTROLS_BUTTON_TYPE_PIP")
               ) {
                 const settingsIdx = res.findIndex(
                   (item) => item.type === "TRANSPORT_CONTROLS_BUTTON_TYPE_PLAYBACK_SETTINGS",
                 );
                 if (settingsIdx !== -1) res.splice(settingsIdx, 0, pipCommand);
+              }
+              if (!res.find((item) => item.type === "TRANSPORT_CONTROLS_BUTTON_TYPE_LOOP")) {
+                const settingsIdx = res.findIndex(
+                  (item) => item.type === "TRANSPORT_CONTROLS_BUTTON_TYPE_PLAYBACK_SETTINGS",
+                );
+                if (settingsIdx !== -1) {
+                  res.splice(settingsIdx, 0, {
+                    type: "TRANSPORT_CONTROLS_BUTTON_TYPE_LOOP",
+                    button: {
+                      buttonRenderer: ButtonRenderer(
+                        false,
+                        getLoopButtonLabel(t),
+                        "REPEAT",
+                        {
+                          customAction: { action: "AXO_CYCLE_LOOP" },
+                        },
+                      ),
+                    },
+                  });
+                }
               }
               return res;
             };
@@ -262,6 +285,7 @@ function applyPatches() {
             inst[engagementActionButton] = function () {
               const res = origEngagementActionButton.apply(this, arguments);
               if (
+                (typeof isSpeedControlAllowed !== "function" || isSpeedControlAllowed()) &&
                 Array.isArray(res) &&
                 !res.find((item) => item.type === "TRANSPORT_CONTROLS_BUTTON_TYPE_SPEED")
               ) {

@@ -27,7 +27,7 @@ if (targetPlatform !== 'all') {
   modsOutDir = path.join(root, 'dist', 'platforms', targetPlatform);
   // CI uploads the bundles built by build-and-test and sets this flag so the
   // installers job only re-stages them instead of rebuilding mods.
-  const prebuilt = fs.existsSync(path.join(modsOutDir, 'userScript.js'));
+  const prebuilt = fs.existsSync(path.join(modsOutDir, 'userScript.legacy.js'));
   if (!(prebuilt && process.env.AXOTUBE_SKIP_MODS_BUILD === '1')) {
     const npmCmd = process.platform === 'win32' ? 'npm.cmd' : 'npm';
     execFileSync(npmCmd, ['run', 'build', '--prefix', 'mods'], {
@@ -43,9 +43,14 @@ if (targetPlatform !== 'all') {
   }
 }
 
-const scripts = ['early.js', 'userScript.js', 'userScript.legacy.js', 'userScript.modern.js'];
-const sources = scripts.map((name) => {
-  const bytes = fs.readFileSync(path.join(modsOutDir, name));
+const scripts = [
+  ['early.js', 'early.js'],
+  ['userScript.js', 'userScript.legacy.js'],
+  ['userScript.legacy.js', 'userScript.legacy.js'],
+  ['userScript.modern.js', 'userScript.modern.js'],
+];
+const sources = scripts.map(([name, srcName]) => {
+  const bytes = fs.readFileSync(path.join(modsOutDir, srcName));
   if (bytes.length < 1000 || bytes.length > 5 * 1024 * 1024 || !bytes.toString('utf8').includes('AxoTube')) {
     throw new Error('Built bundle missing/invalid: ' + name + '. Run npm run build first.');
   }
@@ -65,6 +70,21 @@ if (typeof webConfigPage !== 'string' || !webConfigPage.includes('<html')) {
   throw new Error('service/webConfigPage.js did not export the phone page');
 }
 fs.writeFileSync(path.join(target, 'webConfigPage.html'), webConfigPage);
+const acorn = require(path.join(root, 'mods', 'node_modules', 'acorn'));
+const chunksSrcDir = path.join(modsOutDir, 'chunks');
+const chunksTargetDir = path.join(__dirname, 'app', 'src', 'main', 'assets', 'chunks');
+const expectedChunks = ['settings.js', 'subtitles.js', 'modals.js', 'audio-mode.js'];
+fs.rmSync(chunksTargetDir, { recursive: true, force: true });
+fs.mkdirSync(chunksTargetDir, { recursive: true });
+for (const chunkName of expectedChunks) {
+  const srcFile = path.join(chunksSrcDir, chunkName);
+  if (!fs.existsSync(srcFile)) {
+    throw new Error('Built chunk missing: ' + path.relative(root, srcFile));
+  }
+  const chunkText = fs.readFileSync(srcFile, 'utf8');
+  acorn.parse(chunkText, { ecmaVersion: 5 });
+  fs.writeFileSync(path.join(chunksTargetDir, chunkName), chunkText, 'utf8');
+}
 console.log(
   'Packaged Android (' + targetPlatform + ') fallback scripts, schema and phone page, version ' + manifest.version,
 );

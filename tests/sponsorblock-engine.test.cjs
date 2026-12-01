@@ -336,7 +336,7 @@ test("a segment at the very end lands before the end and is not skipped again", 
   await play(world, 30000);
   assert.deepEqual(
     world.seeks.map((s) => s.to),
-    [599.5],
+    [599],
   );
 });
 

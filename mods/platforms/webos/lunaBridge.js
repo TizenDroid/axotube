@@ -118,15 +118,6 @@ function userExplicitlySetLowMemory(win) {
         return true;
       }
     }
-    var rawLegacy = win.localStorage.getItem
-      ? win.localStorage.getItem("ytaf-configuration")
-      : win.localStorage["ytaf-configuration"];
-    if (rawLegacy) {
-      var parsedLegacy = JSON.parse(rawLegacy);
-      if (parsedLegacy && typeof parsedLegacy.enableLowMemoryMode === "boolean") {
-        return true;
-      }
-    }
   } catch (e) {}
   return false;
 }

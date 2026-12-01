@@ -56,6 +56,7 @@ function loadBundle(settings, win) {
     addLongPress() {},
     addPreviews() {},
     hideVideo: identity,
+    applySeparateWatchedShelf() {},
     filterGuideItems: (r) => r,
     installResponsePipeline: (filters) => {
       captured.push(...filters);

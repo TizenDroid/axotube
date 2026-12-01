@@ -1,0 +1,355 @@
+// Number Key Shortcuts (0-9) for TV remotes & keyboards.
+// Modes:
+//   "off"         - disabled
+//   "navigation"  - 1 Home, 2 Search, 3 Subtitles, 4 Stats for Nerds, 5 Subscriptions,
+//                   0 Restart video (watch page) or Reload app (off watch page)
+//   "seekPercent" - watch page only: 0 -> 0%, 1 -> 10%, ..., 9 -> 90% of video.duration
+// Strictly ES5 / Chromium 38-47 safe.
+import { configRead } from "../config.js";
+import { registerKeyHandler, KEY_PRIORITIES } from "../shared/keyDispatcher.js";
+import {
+  isWatchPageActive,
+  hasOpenOverlayInDom,
+  isTextInputActive,
+} from "../shared/ytSelectors.js";
+import { getCurrentPlayer, getCurrentVideo } from "../shared/playerLifecycle.js";
+import { tryDispatchNativeCommand } from "../shared/nativeCommand.js";
+import { showToast } from "../ui/ytUI.js";
+import { t } from "../translations/t.js";
+
+var initialized = false;
+var unregisterKeys = null;
+var boundDeps = null;
+
+function tr(translate, key, fallback) {
+  try {
+    var val = translate(key);
+    if (typeof val === "string" && val && val !== key) return val;
+  } catch (e) {}
+  return fallback;
+}
+
+export function extractDigitFromEvent(event) {
+  if (!event) return -1;
+  var code = typeof event.keyCode === "number" ? event.keyCode : typeof event.which === "number" ? event.which : 0;
+  if (code >= 48 && code <= 57) return code - 48;
+  if (code >= 96 && code <= 105) return code - 96;
+  if (typeof event.key === "string" && /^[0-9]$/.test(event.key)) {
+    return parseInt(event.key, 10);
+  }
+  return -1;
+}
+
+export function formatSeekTimestamp(seconds) {
+  var total = Math.max(0, Math.floor(Number(seconds) || 0));
+  var hours = Math.floor(total / 3600);
+  var mins = Math.floor((total % 3600) / 60);
+  var secs = total % 60;
+  var secStr = secs < 10 ? "0" + secs : String(secs);
+  if (hours > 0) {
+    var minStr = mins < 10 ? "0" + mins : String(mins);
+    return hours + ":" + minStr + ":" + secStr;
+  }
+  return mins + ":" + secStr;
+}
+
+function navigateBrowse(browseId, fallbackHash, deps) {
+  var dispatched = false;
+  if (typeof deps.tryDispatchNativeCommand === "function") {
+    try {
+      var res = deps.tryDispatchNativeCommand({ browseEndpoint: { browseId: browseId } });
+      dispatched = !!(res && res.dispatched);
+    } catch (e) {}
+  }
+  if (!dispatched && deps.window && deps.window.location) {
+    try {
+      deps.window.location.hash = fallbackHash;
+    } catch (e) {}
+  }
+}
+
+function toggleSubtitlesOnPlayer(player, readCfg) {
+  if (!player || typeof player.getOption !== "function" || typeof player.setOption !== "function") {
+    return { ok: false, state: "unavailable" };
+  }
+  try {
+    if (typeof player.loadModule === "function") {
+      try {
+        player.loadModule("captions");
+      } catch (e) {}
+    }
+    var current = player.getOption("captions", "track");
+    if (current && current.languageCode) {
+      player.setOption("captions", "track", {});
+      return { ok: true, state: "off" };
+    }
+    var tracks = player.getOption("captions", "tracklist");
+    if (!Array.isArray(tracks) || tracks.length === 0) {
+      return { ok: false, state: "unavailable" };
+    }
+    var prefLang = String((readCfg && readCfg("autoSubtitleLanguage")) || "en").toLowerCase();
+    var chosen = null;
+    for (var i = 0; i < tracks.length; i++) {
+      var item = tracks[i];
+      if (item && item.languageCode && String(item.languageCode).toLowerCase().indexOf(prefLang) === 0) {
+        chosen = item;
+        break;
+      }
+    }
+    if (!chosen) chosen = tracks[0];
+    player.setOption("captions", "track", chosen);
+    return {
+      ok: true,
+      state: "on",
+      label: chosen.displayName || chosen.languageCode || "CC",
+    };
+  } catch (e) {
+    return { ok: false, state: "unavailable" };
+  }
+}
+
+function toggleStatsForNerds(player, deps) {
+  if (player) {
+    if (typeof player.toggleVideoInfo === "function") {
+      try {
+        player.toggleVideoInfo();
+        return true;
+      } catch (e) {}
+    }
+    if (
+      typeof player.isVideoInfoVisible === "function" &&
+      typeof player.showVideoInfo === "function" &&
+      typeof player.hideVideoInfo === "function"
+    ) {
+      try {
+        if (player.isVideoInfoVisible()) {
+          player.hideVideoInfo();
+        } else {
+          player.showVideoInfo();
+        }
+        return true;
+      } catch (e) {}
+    }
+    if (typeof player.showVideoInfo === "function") {
+      try {
+        player.showVideoInfo();
+        return true;
+      } catch (e) {}
+    }
+  }
+  if (typeof deps.tryDispatchNativeCommand === "function") {
+    try {
+      var res = deps.tryDispatchNativeCommand({ signalAction: { signal: "TOGGLE_STATS_FOR_NERDS" } });
+      if (res && res.dispatched) return true;
+    } catch (e) {}
+  }
+  return false;
+}
+
+function resolveDeps(deps) {
+  var d = deps || {};
+  var win = d.window !== undefined ? d.window : typeof window !== "undefined" ? window : null;
+  var doc =
+    d.document !== undefined
+      ? d.document
+      : win && win.document
+        ? win.document
+        : typeof document !== "undefined"
+          ? document
+          : null;
+  return {
+    window: win,
+    document: doc,
+    configRead: typeof d.configRead === "function" ? d.configRead : configRead,
+    isWatchPageActive:
+      typeof d.isWatchPageActive === "function" ? d.isWatchPageActive : isWatchPageActive,
+    hasOpenOverlayInDom:
+      typeof d.hasOpenOverlayInDom === "function" ? d.hasOpenOverlayInDom : hasOpenOverlayInDom,
+    isTextInputActive:
+      typeof d.isTextInputActive === "function" ? d.isTextInputActive : isTextInputActive,
+    getCurrentPlayer:
+      typeof d.getCurrentPlayer === "function" ? d.getCurrentPlayer : getCurrentPlayer,
+    getCurrentVideo:
+      typeof d.getCurrentVideo === "function" ? d.getCurrentVideo : getCurrentVideo,
+    tryDispatchNativeCommand:
+      typeof d.tryDispatchNativeCommand === "function"
+        ? d.tryDispatchNativeCommand
+        : tryDispatchNativeCommand,
+    showToast: typeof d.showToast === "function" ? d.showToast : showToast,
+    t: typeof d.t === "function" ? d.t : t,
+    registerKeyHandler:
+      typeof d.registerKeyHandler === "function" ? d.registerKeyHandler : registerKeyHandler,
+  };
+}
+
+function handleNavigationDigit(digit, deps) {
+  var onWatch = !!deps.isWatchPageActive(deps.window, deps.document);
+
+  if (digit === 1) {
+    navigateBrowse("FEtopics", "#/", deps);
+    deps.showToast(
+      tr(deps.t, "numberKeys.title", "Shortcut"),
+      tr(deps.t, "numberKeys.home", "Home"),
+    );
+    return { handled: true };
+  }
+
+  if (digit === 2) {
+    navigateBrowse("FEsearch", "#/search", deps);
+    deps.showToast(
+      tr(deps.t, "numberKeys.title", "Shortcut"),
+      tr(deps.t, "numberKeys.search", "Search"),
+    );
+    return { handled: true };
+  }
+
+  if (digit === 3) {
+    if (!onWatch) return false;
+    var playerForSub = deps.getCurrentPlayer();
+    var subResult = toggleSubtitlesOnPlayer(playerForSub, deps.configRead);
+    if (!subResult.ok) {
+      deps.showToast(
+        tr(deps.t, "numberKeys.subtitles", "Subtitles"),
+        tr(deps.t, "shortcuts.subtitlesUnavailable", "No subtitles available"),
+      );
+      return { handled: true };
+    }
+    deps.showToast(
+      tr(deps.t, "numberKeys.subtitles", "Subtitles"),
+      subResult.state === "on"
+        ? tr(deps.t, "shortcuts.subtitlesOn", "Subtitles on") +
+            (subResult.label ? " (" + subResult.label + ")" : "")
+        : tr(deps.t, "shortcuts.subtitlesOff", "Subtitles off"),
+    );
+    return { handled: true };
+  }
+
+  if (digit === 4) {
+    if (!onWatch) return false;
+    var playerForStats = deps.getCurrentPlayer();
+    var toggled = toggleStatsForNerds(playerForStats, deps);
+    if (toggled) {
+      deps.showToast(
+        tr(deps.t, "numberKeys.title", "Shortcut"),
+        tr(deps.t, "numberKeys.statsForNerds", "Stats for Nerds"),
+      );
+    }
+    return { handled: true };
+  }
+
+  if (digit === 5) {
+    navigateBrowse("FEsubscriptions", "#/browse/FEsubscriptions", deps);
+    deps.showToast(
+      tr(deps.t, "numberKeys.title", "Shortcut"),
+      tr(deps.t, "numberKeys.subscriptions", "Subscriptions"),
+    );
+    return { handled: true };
+  }
+
+  if (digit === 0) {
+    if (onWatch) {
+      var video = deps.getCurrentVideo();
+      if (!video) return false;
+      try {
+        video.currentTime = 0;
+      } catch (e) {}
+      deps.showToast(
+        tr(deps.t, "numberKeys.title", "Shortcut"),
+        tr(deps.t, "numberKeys.restarted", "Restarted (0:00)"),
+      );
+      return { handled: true };
+    }
+    if (deps.window && deps.window.location && typeof deps.window.location.reload === "function") {
+      try {
+        deps.window.location.reload();
+      } catch (e) {}
+      return { handled: true };
+    }
+    return false;
+  }
+
+  return false;
+}
+
+function handleSeekPercentDigit(digit, deps) {
+  if (!deps.isWatchPageActive(deps.window, deps.document)) return false;
+  var video = deps.getCurrentVideo();
+  if (!video) return false;
+  var duration = Number(video.duration);
+  if (!isFinite(duration) || duration <= 0) return false;
+  var target = digit === 0 ? 0 : (digit / 10) * duration;
+  try {
+    video.currentTime = target;
+  } catch (e) {
+    return false;
+  }
+  var pct = digit * 10;
+  var ts = formatSeekTimestamp(target);
+  deps.showToast(
+    tr(deps.t, "numberKeys.seekTitle", "Seek"),
+    pct + "% (" + ts + ")",
+  );
+  return { handled: true };
+}
+
+export function handleNumberKeyEvent(event, depsOverride) {
+  var deps = depsOverride ? resolveDeps(depsOverride) : boundDeps || resolveDeps();
+  if (!event) return false;
+  if (event.isTrusted === false) return false;
+  if (event.ctrlKey || event.altKey || event.metaKey) return false;
+
+  var mode = deps.configRead("numberKeyMode");
+  if (mode !== "navigation" && mode !== "seekPercent") return false;
+
+  if (typeof deps.isTextInputActive === "function" && deps.isTextInputActive(event, deps.document)) {
+    return false;
+  }
+  if (typeof deps.hasOpenOverlayInDom === "function" && deps.hasOpenOverlayInDom(deps.document)) {
+    return false;
+  }
+
+  var digit = extractDigitFromEvent(event);
+  if (digit < 0 || digit > 9) return false;
+
+  if (mode === "navigation") {
+    return handleNavigationDigit(digit, deps);
+  }
+  return handleSeekPercentDigit(digit, deps);
+}
+
+export function initNumberKeyShortcuts(deps) {
+  if (initialized) return false;
+  var d = resolveDeps(deps);
+  if (!d.window && !d.document) return false;
+
+  initialized = true;
+  boundDeps = d;
+  unregisterKeys = d.registerKeyHandler({
+    id: "numberKeyShortcuts",
+    priority: KEY_PRIORITIES ? KEY_PRIORITIES.SHORTCUTS : 50,
+    events: ["keydown"],
+    allowInTextInput: false,
+    allowUntrusted: false,
+    window: d.window,
+    document: d.document,
+    handler: function (event) {
+      return handleNumberKeyEvent(event, boundDeps);
+    },
+  });
+  return true;
+}
+
+export function destroyNumberKeyShortcuts() {
+  if (typeof unregisterKeys === "function") {
+    try {
+      unregisterKeys();
+    } catch (e) {}
+    unregisterKeys = null;
+  }
+  boundDeps = null;
+  if (!initialized) return false;
+  initialized = false;
+  return true;
+}
+
+export var destroy = destroyNumberKeyShortcuts;

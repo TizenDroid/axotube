@@ -3,9 +3,10 @@ import { getCurrentPlayer, getCurrentVideo } from "../shared/playerLifecycle.js"
 import { showToast } from "../ui/ytUI.js";
 import { hasOpenOverlayInDom, isWatchPageActive, isTextInputActive } from "../shared/ytSelectors.js";
 import { isWithinUndoWallWindow } from "./sponsorblock/skipper.js";
-import { isAudioModeActive } from "./audioMode.js";
+import { isAudioModeActive } from "../chunks/audioModeLazy.js";
 import { registerKeyHandler, KEY_PRIORITIES } from "../shared/keyDispatcher.js";
 import { reportNonFatal } from "../shared/diagTelemetry.js";
+import { isSpeedControlAllowed } from "../ui/speedUI.js";
 
 // One-press remote mode. On the watch page, with the controls hidden:
 //   OK tap (< 650ms)    toggles play/pause (only while focus is on the player).
@@ -316,6 +317,7 @@ function onOkHoldStart(video) {
   if (!entry) return;
   entry.timer = null;
   if (
+    (typeof isSpeedControlAllowed === "function" && !isSpeedControlAllowed()) ||
     !canExecutePlayerAction(typeof document !== "undefined" ? document.activeElement : null) ||
     !video ||
     video.paused
@@ -339,7 +341,7 @@ function onHoldStart(code, video) {
   }
   if (code === KEY_RIGHT) {
     if (!video) return;
-    if (video.paused) {
+    if (video.paused || (typeof isSpeedControlAllowed === "function" && !isSpeedControlAllowed())) {
       startProgressiveSeekTicker(entry, 1);
       return;
     }

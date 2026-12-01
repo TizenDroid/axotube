@@ -18,7 +18,7 @@ function stripModuleSyntax(src) {
 }
 
 test("Pass 2: all 12 Wave 2 platform settings are wired in mods/ui/settings.js and en.json", () => {
-  const settingsSrc = [read("mods/ui/settings/treeBuilder.js"), read("mods/ui/settings/renderers.js"), read("mods/ui/settings/actions.js"), read("mods/ui/settings.js")].join("\n");
+  const settingsSrc = [read("mods/ui/settings/manifestSettings.generated.js"), read("mods/ui/settings/treeBuilder.js"), read("mods/ui/settings/renderers.js"), read("mods/ui/settings/actions.js"), read("mods/ui/settings.js")].join("\n");
   const en = JSON.parse(read("mods/translations/resources/en.json"));
   const twelveKeys = [
     "remoteKeyRed",
@@ -89,18 +89,15 @@ test("Pass 2: mods/config.js preserves browser enableFixedUI on partial v2 confi
   assert.equal(partial.api.configRead("enableAdBlock"), false);
   assert.equal(partial.api.configRead("enableFixedUI"), true);
 
-  // 2. Corrupt v2 JSON falls back to legacy ytaf-configuration and re-persists v2
+  // 2. Corrupt v2 JSON falls back cleanly to manifest defaults (v1 ytaf-configuration dropped)
   const fallback = runConfig(
     {
       "axotube:config:v2": "{corrupt-json",
-      "ytaf-configuration": JSON.stringify({ enableSponsorBlock: false }),
     },
     true,
   );
-  assert.equal(fallback.api.configRead("enableSponsorBlock"), false);
-  const persisted = JSON.parse(fallback.store["axotube:config:v2"]);
-  assert.equal(persisted.version, 3);
-  assert.equal(persisted.data.enableSponsorBlock, false);
+  assert.equal(fallback.api.configRead("enableAdBlock"), true);
+  assert.equal(fallback.api.configRead("enableSponsorBlock"), true);
 });
 
 test("Pass 2: managed features skip top-level auto-init when FeatureRegistry manages boot", () => {

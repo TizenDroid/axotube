@@ -1,0 +1,113 @@
+// Shared Runtime Bridge for AxoTube on-demand chunks.
+// Populated once at boot by the main bundle so lazy chunks read shared core
+// helpers and singletons from window.__AXOTUBE_RUNTIME__ instead of re-bundling
+// core modules (config, translations, ytUI, keyDispatcher, platforms, etc.).
+// Strictly ES5-safe.
+
+import { configRead, configWrite, configChangeEmitter } from "../config.js";
+import { t } from "../translations/t.js";
+import {
+  showToast,
+  showModal,
+  buttonItem,
+  overlayPanelItemListRenderer,
+  overlayMessageRenderer,
+  OverlayPanelHeaderRenderer,
+  QrCodeRenderer,
+} from "../ui/ytUI.js";
+import { registerKeyHandler, KEY_PRIORITIES } from "../shared/keyDispatcher.js";
+import * as ytSelectors from "../shared/ytSelectors.js";
+import { getPlatformCapabilities } from "../platforms/index.js";
+import { isWebOS } from "../shared/webos.js";
+import {
+  PlayerController,
+  getCurrentPlayer,
+  getCurrentVideo,
+  getPlayerVideoId,
+} from "../shared/playerLifecycle.js";
+import { dispatchNativeCommand, tryDispatchNativeCommand } from "../shared/nativeCommand.js";
+import { nativeHost } from "../shared/nativeHost.js";
+import { writeClientSetting } from "../shared/clientSettings.js";
+import { getPairingInfo, setPairingInfo } from "../shared/pairingInfo.js";
+import { formatClock } from "../shared/clockFormat.js";
+import { reportNonFatal } from "../shared/diagTelemetry.js";
+import { isSafeModeActive } from "../ui/bootLoader.js";
+import AXOTUBE_VERSION from "../version.js";
+import { deArrowTitleFor, getDeArrowData, getOriginalTile } from "../features/deArrow.js";
+import { formatDislikeCount, getCachedVoteData, fetchVoteData } from "../features/returnDislike.js";
+import {
+  getCachedSponsorBlockSegments,
+  fetchSponsorBlockSegments,
+} from "../features/sponsorblock.js";
+
+export function installRuntimeBridge(winOverride) {
+  var win =
+    winOverride !== undefined
+      ? winOverride
+      : typeof window !== "undefined"
+        ? window
+        : null;
+  if (!win) return null;
+
+  var runtime = {
+    version: AXOTUBE_VERSION,
+    configRead: configRead,
+    configWrite: configWrite,
+    configChangeEmitter: configChangeEmitter,
+    t: t,
+    showToast: showToast,
+    showModal: showModal,
+    buttonItem: buttonItem,
+    overlayPanelItemListRenderer: overlayPanelItemListRenderer,
+    overlayMessageRenderer: overlayMessageRenderer,
+    OverlayPanelHeaderRenderer: OverlayPanelHeaderRenderer,
+    QrCodeRenderer: QrCodeRenderer,
+    registerKeyHandler: registerKeyHandler,
+    KEY_PRIORITIES: KEY_PRIORITIES,
+    ytSelectors: ytSelectors,
+    isTextInputActive: ytSelectors.isTextInputActive,
+    isWatchPageActive: ytSelectors.isWatchPageActive,
+    hasOpenOverlayInDom: ytSelectors.hasOpenOverlayInDom,
+    queryOne: ytSelectors.queryOne,
+    queryAll: ytSelectors.queryAll,
+    getPlatformCapabilities: getPlatformCapabilities,
+    isWebOS: isWebOS,
+    PlayerController: PlayerController,
+    getCurrentPlayer: getCurrentPlayer,
+    getCurrentVideo: getCurrentVideo,
+    getPlayerVideoId: getPlayerVideoId,
+    dispatchNativeCommand: dispatchNativeCommand,
+    tryDispatchNativeCommand: tryDispatchNativeCommand,
+    nativeHost: nativeHost,
+    writeClientSetting: writeClientSetting,
+    getPairingInfo: getPairingInfo,
+    setPairingInfo: setPairingInfo,
+    formatClock: formatClock,
+    reportNonFatal: reportNonFatal,
+    isSafeModeActive: isSafeModeActive,
+    deArrowTitleFor: deArrowTitleFor,
+    getDeArrowData: getDeArrowData,
+    getOriginalTile: getOriginalTile,
+    formatDislikeCount: formatDislikeCount,
+    getCachedVoteData: getCachedVoteData,
+    fetchVoteData: fetchVoteData,
+    getCachedSponsorBlockSegments: getCachedSponsorBlockSegments,
+    fetchSponsorBlockSegments: fetchSponsorBlockSegments,
+  };
+
+  win.__AXOTUBE_RUNTIME__ = runtime;
+  if (!win.__AXOTUBE_CHUNKS__ || typeof win.__AXOTUBE_CHUNKS__ !== "object") {
+    win.__AXOTUBE_CHUNKS__ = {};
+  }
+  return runtime;
+}
+
+export function getRuntimeBridge(winOverride) {
+  var win =
+    winOverride !== undefined
+      ? winOverride
+      : typeof window !== "undefined"
+        ? window
+        : null;
+  return (win && win.__AXOTUBE_RUNTIME__) || null;
+}

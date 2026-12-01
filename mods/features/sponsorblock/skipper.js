@@ -10,7 +10,15 @@ import { isWatchPageActive } from "../../shared/ytSelectors.js";
 export var LEAD_S = 0.1;
 export var CHAIN_GAP_S = 0.25;
 export var MIN_MOVE_S = 0.25;
-export var END_CLAMP_S = 0.5;
+export var END_CLAMP_S = 1;
+export var END_AUTOPLAY_MARGIN_S = 1.5;
+export var END_AUTOPLAY_CATEGORIES = {
+  outro: true,
+  sponsor: true,
+  selfpromo: true,
+  interaction: true,
+  preview: true,
+};
 export var REARM_MARGIN_S = 1;
 export var NEAR_S = 1.5;
 export var SEEK_RETRY_MARGINS_S = [2, 5, 10];
@@ -86,8 +94,18 @@ export function computeJumpTarget(active, index, time, duration) {
     members.push(next);
     if (next.end > to) to = next.end;
   }
-  if (duration > 0 && to >= duration - END_CLAMP_S) {
-    to = Math.max(0, duration - END_CLAMP_S);
+  var hasEndAutoplayCategory = false;
+  for (var c = 0; c < members.length; c++) {
+    if (members[c] && END_AUTOPLAY_CATEGORIES[members[c].category]) {
+      hasEndAutoplayCategory = true;
+      break;
+    }
+  }
+  if (duration > 0) {
+    var clampThreshold = hasEndAutoplayCategory ? END_AUTOPLAY_MARGIN_S : END_CLAMP_S;
+    if (to >= duration - clampThreshold) {
+      to = Math.max(0, duration - END_CLAMP_S);
+    }
   }
   var keys = [];
   var uuids = [];

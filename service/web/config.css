@@ -36,6 +36,9 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .conn { font-size: 13px; color: var(--muted); padding: 5px 10px; border: 1px solid var(--line); border-radius: 999px; }
 .conn.ok { color: var(--ok); border-color: rgba(143, 214, 148, 0.35); }
 .conn.err { color: var(--err); border-color: rgba(255, 140, 140, 0.35); }
+.mode-toggle { display: inline-flex; border: 1px solid var(--line); border-radius: 999px; overflow: hidden; background: var(--surface); }
+.mode-toggle button { min-height: 36px; padding: 6px 12px; border: 0; background: transparent; color: var(--muted); font-size: 13px; cursor: pointer; }
+.mode-toggle button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); font-weight: 600; }
 .search { position: relative; display: flex; align-items: center; }
 .search input { width: min(320px, 60vw); min-height: 40px; padding: 8px 40px 8px 12px; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; }
 .kbd { position: absolute; right: 10px; font: 12px ui-monospace, monospace; color: var(--muted); border: 1px solid var(--line); border-radius: 4px; padding: 0 6px; }

@@ -1,11 +1,12 @@
 // Turns settings-manifest.json and the pages in service/web/ into generated schema,
-// UI metadata, and ES5 modules that the service loads.
+// UI metadata, and ES5 modules that the service and TV UI load.
 //
 // settings-manifest.json is the single source of truth:
-//   - config-schema.json         is generated from settings-manifest.json
-//   - service/web/config-ui.json is generated from settings-manifest.json
-//   - service/webConfigPage.js   embeds the generated schema and SRI hashes
-//   - service/diagnosticsPage.js is generated from service/web/diagnostics.html
+//   - config-schema.json                           is generated from settings-manifest.json
+//   - service/web/config-ui.json                   is generated from settings-manifest.json
+//   - mods/ui/settings/manifestSettings.generated.js is generated from settings-manifest.json
+//   - service/webConfigPage.js                     embeds the generated schema and SRI hashes
+//   - service/diagnosticsPage.js                   is generated from service/web/diagnostics.html
 //
 // Each page becomes an array of JSON string literals, joined with newlines, so the
 // generated file uses no template literals and parses on old engines.
@@ -25,6 +26,7 @@ const ROOT = path.resolve(__dirname, "..");
 const WEB = path.join(ROOT, "service", "web");
 const REPO = "TizenDroid/axotube";
 const MANIFEST_PATH = path.join(ROOT, "settings-manifest.json");
+const TV_SETTINGS_OUT = "mods/ui/settings/manifestSettings.generated.js";
 
 const PAGES = [
   { source: "service/web/config.html", out: "service/webConfigPage.js", name: "webConfigPage", schema: true, assets: true },
@@ -81,6 +83,7 @@ function generateConfigUi(manifest) {
     if (s.scale !== undefined) entry.scale = s.scale;
     if (s.step !== undefined) entry.step = s.step;
     if (s.advanced !== undefined) entry.advanced = s.advanced;
+    if (s.tier !== undefined) entry.tier = s.tier;
     if (s.options !== undefined) entry.options = s.options;
     if (s.suggestions !== undefined) entry.suggestions = s.suggestions;
     if (s.hiddenReason !== undefined) entry.hiddenReason = s.hiddenReason;
@@ -93,6 +96,115 @@ function generateConfigUi(manifest) {
     sections: manifest.sections,
     settings: settings,
   };
+}
+
+function tvSettingType(s) {
+  if (s.control === "select" || Array.isArray(s.enum)) return "enum";
+  if (s.type === "number" || s.control === "range") return "number";
+  if (s.type === "boolean") return "boolean";
+  return "string";
+}
+
+function orderedOptions(s) {
+  const out = {};
+  const opts = s.options && typeof s.options === "object" ? s.options : {};
+  if (Array.isArray(s.enum)) {
+    for (const val of s.enum) {
+      const k = String(val);
+      out[k] = Object.prototype.hasOwnProperty.call(opts, k) ? opts[k] : k;
+    }
+  }
+  for (const k of Object.keys(opts)) {
+    if (!Object.prototype.hasOwnProperty.call(out, k)) {
+      out[k] = opts[k];
+    }
+  }
+  return out;
+}
+
+function generateTvSettingsData(manifest) {
+  const sectionOrder = {};
+  const sections = (manifest.sections || []).map((sec, idx) => {
+    sectionOrder[sec.id] = idx;
+    const out = { id: sec.id, label: sec.label };
+    if (sec.description) out.description = sec.description;
+    return out;
+  });
+
+  const keys = Object.keys(manifest.settings || {}).filter((key) => {
+    const s = manifest.settings[key];
+    return s && !s.hidden && s.control !== "hidden";
+  });
+
+  keys.sort((a, b) => {
+    const sa = manifest.settings[a];
+    const sb = manifest.settings[b];
+    const secDiff = (sectionOrder[sa.section] ?? 999) - (sectionOrder[sb.section] ?? 999);
+    if (secDiff !== 0) return secDiff;
+    const ordA = typeof sa.order === "number" ? sa.order : 999;
+    const ordB = typeof sb.order === "number" ? sb.order : 999;
+    if (ordA !== ordB) return ordA - ordB;
+    return a < b ? -1 : a > b ? 1 : 0;
+  });
+
+  const settings = keys.map((key) => {
+    const s = manifest.settings[key];
+    const type = tvSettingType(s);
+    const entry = {
+      key: key,
+      section: s.section,
+      type: type,
+      label: s.label,
+    };
+    if (s.description) entry.description = s.description;
+    if (s.icon) entry.icon = s.icon;
+    if (type === "enum") {
+      entry.options = orderedOptions(s);
+    }
+    if (type === "number") {
+      if (typeof s.min === "number") entry.min = s.min;
+      if (typeof s.max === "number") entry.max = s.max;
+      if (typeof s.step === "number") entry.step = s.step;
+      if (s.unit !== undefined) entry.unit = s.unit;
+      if (typeof s.scale === "number") entry.scale = s.scale;
+    }
+    if (s.tier === "simple") entry.tier = "simple";
+    if (Array.isArray(s.platforms) && s.platforms.length) entry.platforms = s.platforms.slice();
+    if (s.requiresCapability) entry.requiresCapability = s.requiresCapability;
+    const deps = Array.isArray(s.dependsOn) && s.dependsOn.length
+      ? s.dependsOn
+      : Array.isArray(s.dependencies) && s.dependencies.length
+        ? s.dependencies
+        : null;
+    if (deps) entry.dependsOn = deps;
+    if (s.control && s.control !== "switch" && s.control !== "select" && s.control !== "range") {
+      entry.control = s.control;
+    }
+    return entry;
+  });
+
+  return {
+    sections: sections,
+    settings: settings,
+    themePresetColors: manifest.themePresetColors || {},
+  };
+}
+
+function escapeEs5Json(obj) {
+  return JSON.stringify(obj)
+    .split(String.fromCharCode(0x2028)).join("\\u2028")
+    .split(String.fromCharCode(0x2029)).join("\\u2029");
+}
+
+function generateTvSettingsModule(manifest) {
+  const data = generateTvSettingsData(manifest);
+  return [
+    "// Generated from settings-manifest.json by scripts/build-web-pages.cjs. Edit settings-manifest.json, not this file.",
+    "export var MANIFEST_SECTIONS = " + escapeEs5Json(data.sections) + ";",
+    "export var MANIFEST_SETTINGS = " + escapeEs5Json(data.settings) + ";",
+    "export var MANIFEST_THEME_COLORS = " + escapeEs5Json(data.themePresetColors) + ";",
+    "",
+  ].join("\n");
 }
 
 // A JS string literal that is valid ES5: U+2028 and U+2029 are escaped.
@@ -163,10 +275,12 @@ function main() {
   const uiObj = generateConfigUi(manifest);
   const schemaText = JSON.stringify(schemaObj, null, 2) + "\n";
   const uiText = JSON.stringify(uiObj, null, 2) + "\n";
+  const tvSettingsText = generateTvSettingsModule(manifest);
 
   const generatedFiles = [
     { rel: "config-schema.json", text: schemaText },
     { rel: "service/web/config-ui.json", text: uiText },
+    { rel: TV_SETTINGS_OUT, text: tvSettingsText },
   ];
 
   for (const gen of generatedFiles) {
@@ -206,11 +320,14 @@ module.exports = {
   render: render,
   PAGES: PAGES,
   ASSETS: ASSETS,
+  TV_SETTINGS_OUT: TV_SETTINGS_OUT,
   assetBase: assetBase,
   integrity: integrity,
   loadManifest: loadManifest,
   generateConfigSchema: generateConfigSchema,
   generateConfigUi: generateConfigUi,
+  generateTvSettingsData: generateTvSettingsData,
+  generateTvSettingsModule: generateTvSettingsModule,
 };
 
 if (require.main === module) main();

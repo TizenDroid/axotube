@@ -207,8 +207,24 @@ function scheduleBoundedSweeps(docOverride) {
   }
 }
 
+function syncAdBlockBodyClass(enabled, docOverride) {
+  const doc = getDoc(docOverride);
+  const body = doc && doc.body;
+  if (!body) return;
+  const cls = "axo-adblock-enabled";
+  if (body.classList && typeof body.classList.add === "function") {
+    if (enabled) body.classList.add(cls);
+    else body.classList.remove(cls);
+  } else if (typeof body.className === "string") {
+    const parts = body.className.split(/\s+/).filter(function (c) { return c && c !== cls; });
+    if (enabled) parts.push(cls);
+    body.className = parts.join(" ");
+  }
+}
+
 export function syncDomAdFallback(docOverride) {
   const enabled = !!configRead("enableAdBlock");
+  syncAdBlockBodyClass(enabled, docOverride);
   ensureFallbackStyle(enabled, docOverride);
   if (enabled) {
     scheduleBoundedSweeps(docOverride);

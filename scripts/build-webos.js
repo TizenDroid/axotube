@@ -69,8 +69,8 @@ function resolveModsDir(platform) {
 }
 
 const modsOutDir = resolveModsDir(TARGET_PLATFORM);
-const builtUserScript = path.join(modsOutDir, "userScript.js");
 const builtLegacy = path.join(modsOutDir, "userScript.legacy.js");
+const builtUserScript = builtLegacy;
 const builtModern = path.join(modsOutDir, "userScript.modern.js");
 if (!fs.existsSync(builtUserScript)) {
   fail("Build did not produce " + path.relative(ROOT, builtUserScript) + "; run `npm run build:mods` first");
@@ -139,10 +139,31 @@ servicePkg.version = VERSION;
 fs.writeFileSync(path.join(WEBOS_SERVICE_DIST, "package.json"), JSON.stringify(servicePkg, null, 2) + "\n", "utf8");
 fs.copyFileSync(serviceDescSrc, path.join(WEBOS_SERVICE_DIST, "services.json"));
 const destServiceIndex = path.join(WEBOS_SERVICE_DIST, "index.js");
-fs.copyFileSync(serviceIndexSrc, destServiceIndex);
+const npmCmd = process.platform === "win32" ? "npm.cmd" : "npm";
+execFileSync(npmCmd, ["run", "build", "--prefix", "service"], {
+  cwd: ROOT,
+  stdio: "inherit",
+  env: Object.assign({}, process.env, { AXOTUBE_SERVICE_TARGET: "webos" }),
+  shell: process.platform === "win32",
+});
+if (!fs.existsSync(destServiceIndex)) {
+  fail("Rollup build did not produce " + path.relative(ROOT, destServiceIndex));
+}
 const destWebConfigPage = path.join(WEBOS_SERVICE_DIST, "webConfigPage.js");
 fs.copyFileSync(builtWebConfigPage, destWebConfigPage);
+assertEs5(serviceIndexSrc);
 assertEs5(destServiceIndex);
 assertEs5(destWebConfigPage);
+const builtChunksDir = path.join(modsOutDir, "chunks");
+const webosServiceChunksDir = path.join(WEBOS_SERVICE_DIST, "chunks");
+const EXPECTED_CHUNKS = ["settings.js", "subtitles.js", "modals.js", "audio-mode.js"];
+fs.mkdirSync(webosServiceChunksDir, { recursive: true });
+for (const chunkName of EXPECTED_CHUNKS) {
+  const srcChunk = path.join(builtChunksDir, chunkName);
+  if (!fs.existsSync(srcChunk)) fail("Build did not produce " + path.relative(ROOT, srcChunk));
+  const dstChunk = path.join(webosServiceChunksDir, chunkName);
+  fs.copyFileSync(srcChunk, dstChunk);
+  assertEs5(dstChunk);
+}
 
 console.log("staged webOS companion service " + servicePkg.name + " " + VERSION + " -> webos/dist-service/");

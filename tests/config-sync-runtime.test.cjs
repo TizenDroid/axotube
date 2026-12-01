@@ -46,9 +46,9 @@ async function openService({ config = {}, revision = 0 } = {}) {
       staged = null;
     },
   };
-  const express = SERVICE_REQUIRE("express");
-  function testExpress() {
-    const app = express();
+  const httpRouter = SERVICE_REQUIRE("./httpRouter.js");
+  function testRouter() {
+    const app = httpRouter();
     const listen = app.listen.bind(app);
     app.listen = (_port, callback) => {
       server = listen(0, "127.0.0.1", callback);
@@ -56,7 +56,7 @@ async function openService({ config = {}, revision = 0 } = {}) {
     };
     return app;
   }
-  Object.assign(testExpress, express);
+  Object.assign(testRouter, httpRouter);
   const tizen = {
     systeminfo: {
       getCapability() {
@@ -74,7 +74,7 @@ async function openService({ config = {}, revision = 0 } = {}) {
   const context = {
     require(name) {
       if (name === "fs") return memoryFs;
-      if (name === "express") return testExpress;
+      if (name === "./httpRouter.js") return testRouter;
       if (name === "./webConfigPage.js") return { webConfigPage: "<html></html>" };
       if (name === "./routes/auth.js") {
         const authPath = path.join(ROOT, "service", "routes", "auth.js");
@@ -83,11 +83,15 @@ async function openService({ config = {}, revision = 0 } = {}) {
         vm.runInNewContext(fs.readFileSync(authPath, "utf8"), authCtx, { filename: authPath });
         return mod.exports;
       }
-      if (name === "@patrickkfkan/peer-dial") {
+      if (name === "./dialServer.js") {
         return {
-          Server: class {
-            start() {}
-          },
+          parseFormBody: SERVICE_REQUIRE("./dialServer.js").parseFormBody,
+          createDialServer: () => ({
+            startSsdp() {},
+            stopSsdp() {},
+            handleHttpRequest() { return false; },
+            getYouTubeApp() { return { state: "stopped", pid: null, additionalData: {} }; },
+          }),
         };
       }
       return SERVICE_REQUIRE(name);

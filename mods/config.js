@@ -3,8 +3,7 @@ import settingsManifest from "../settings-manifest.json";
 import configPolicy from "../shared/configPolicy.js";
 
 const CONFIG_KEY = settingsManifest.storageKey || "axotube:config:v2";
-const LEGACY_CONFIG_KEY = settingsManifest.legacyStorageKey || "ytaf-configuration";
-const CONFIG_VERSION = settingsManifest.schemaVersion || 2;
+const CONFIG_VERSION = settingsManifest.schemaVersion || 3;
 const nativeJSONParse = JSON.parse;
 const nativeJSONStringify = JSON.stringify;
 // Deep copy through the native JSON functions captured at load, so copies are
@@ -76,35 +75,18 @@ function hasExplicitKey(parsed, key) {
 function initConfig() {
   localConfig = clone(defaultConfig);
   try {
-    if (!window.localStorage) return;
-    if (window.localStorage[CONFIG_KEY]) {
-      try {
-        const parsed = nativeJSONParse(window.localStorage[CONFIG_KEY]);
-        if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-          const result = migrateConfigData(parsed);
-          applyMigratedData(result.data);
-          if (!hasExplicitKey(parsed, "enableFixedUI")) {
-            localConfig.enableFixedUI = defaultConfig.enableFixedUI;
-          }
-          if (result.migrated) tryPersistConfig();
-          return;
-        }
-      } catch (v2Err) {
-        console.warn("[AxoTube:config] Corrupt v2 config; falling back to legacy/defaults:", v2Err);
-      }
-    }
-    if (window.localStorage[LEGACY_CONFIG_KEY]) {
-      const legacyParsed = nativeJSONParse(window.localStorage[LEGACY_CONFIG_KEY]);
-      if (!legacyParsed || typeof legacyParsed !== "object" || Array.isArray(legacyParsed)) return;
-      const result = migrateConfigData(legacyParsed);
+    if (!window.localStorage || !window.localStorage[CONFIG_KEY]) return;
+    const parsed = nativeJSONParse(window.localStorage[CONFIG_KEY]);
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      const result = migrateConfigData(parsed);
       applyMigratedData(result.data);
-      if (!hasExplicitKey(legacyParsed, "enableFixedUI")) {
+      if (!hasExplicitKey(parsed, "enableFixedUI")) {
         localConfig.enableFixedUI = defaultConfig.enableFixedUI;
       }
-      tryPersistConfig();
+      if (result.migrated) tryPersistConfig();
     }
   } catch (err) {
-    console.warn("[AxoTube:config] Config read failed; using defaults:", err);
+    console.warn("[AxoTube:config] Corrupt or unreadable config; using defaults:", err);
   }
 }
 

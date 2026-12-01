@@ -5,7 +5,7 @@
  * order. The logic lives in the modules it imports:
  *
  *   ads/rules.js            recognition rules (pure)
- *   ads/responseAds.js      top-level ad fields and browse ad slots
+ *   ads/responseAds.js      top-level ad fields, browse ad slots, commerce predicates
  *   ads/player.js           player attestation / ad-break tracking
  *   ads/shelves.js          shelf and item processing, empty-shelf cleanup
  *   ads/fallback.js         bounded search for ad keys on large responses
@@ -22,7 +22,8 @@
  *
  * Guide filtering is registered alongside these filters in the response pipeline.
  * Per-renderer tree walks (avatars, HQ thumbnails, DeArrow, hideWatchedVideos,
- * and tile/shelf ad checks) execute in ONE single-pass AST visitor sweep.
+ * tile/shelf ad checks, and Super Thanks / shopping clutter pruning) execute in
+ * ONE single-pass AST visitor sweep.
  */
 import { configRead } from "../config.js";
 import { PatchSettings } from "../ui/customYTSettings.js";
@@ -43,7 +44,17 @@ import {
 } from "./ads/rules.js";
 import { runGuarded } from "./ads/breaker.js";
 import { bump, debugLog } from "./ads/stats.js";
-import { applyTopLevelAdFields, removeBrowseAdSlots, prunePlayerCommerceClutter } from "./ads/responseAds.js";
+import {
+  applyTopLevelAdFields,
+  removeBrowseAdSlots,
+  isSuperThanksItem,
+  isShoppingItem,
+  isAskAiItem,
+  isAiDisclosedVideo,
+  SHOPPING_RENDERER_KEYS,
+  SHOPPING_RENDERER_KEY_SET,
+  textMayHaveCommerceClutter,
+} from "./ads/responseAds.js";
 import { stripPlayerTracking } from "./ads/player.js";
 import { processShelves, decorateItems } from "./ads/shelves.js";
 import { boundedAdSearch, FALLBACK_MIN_TEXT_LENGTH } from "./ads/fallback.js";
@@ -52,6 +63,7 @@ import { applyStreamFormatFilter } from "./streamFormats.js";
 import { applyPlayerNotices, applySigninPromptFilter } from "./playerNotices.js";
 import { applySponsorBlockActions } from "./sponsorBlockActions.js";
 import { injectQueuedVideosShelf } from "./queuedVideosShelf.js";
+import { applySeparateWatchedShelf } from "./hideWatchedVideos.js";
 import { installPlaybackStringifyFix } from "./playbackContextStringify.js";
 import { installTelemetryHooks } from "./telemetry/hooks.js";
 
@@ -109,15 +121,6 @@ function filterYoutubeResponse(r, text) {
   const adsOn = flags.adBlock && scanAds;
 
   if (adsOn) runGuarded("topLevelAds", () => applyTopLevelAdFields(r));
-  const hideSuperThanks = !configRead("enableSuperThanksButton");
-  if (flags.adBlock || hideSuperThanks) {
-    runGuarded("commerceClutter", () => {
-      prunePlayerCommerceClutter(r, {
-        hideSuperThanks: hideSuperThanks,
-        hideShopping: flags.adBlock || hideSuperThanks,
-      });
-    });
-  }
   if (scanAds && flags.blockPlayerTracking) {
     runGuarded("playerTracking", () => stripPlayerTracking(r));
   }
@@ -130,6 +133,7 @@ function filterYoutubeResponse(r, text) {
     runGuarded("browse", () => {
       browseList.contents = applySigninPromptFilter(browseList.contents, "feedNudgeRenderer", flags);
       if (adsOn) browseList.contents = removeBrowseAdSlots(browseList.contents);
+      applySeparateWatchedShelf(browseList.contents, r);
       processShelves(browseList.contents, shelfOptions(flags, adsOn, true));
     });
   }
@@ -245,6 +249,60 @@ if (typeof registerNodeVisitor === "function") {
       shouldRun: function (_root, meta) {
         if (!configRead("enableAdBlock")) return false;
         if (meta && typeof meta.text === "string") return textMayHaveAds(meta.text);
+        return true;
+      },
+    },
+  );
+
+  // Single-pass AST visitor for Super Thanks, "View products" / QR affiliate timelyActions,
+  // shopping/QR overlays, "Ask" AI button, and AI-disclosed video pruning (priority 12).
+  let commerceHideSuperThanks = false;
+  let commerceHideShopping = false;
+  let commerceHideAskAi = true;
+  let commerceHideAiDisclosed = false;
+  registerNodeVisitor(
+    SHOPPING_RENDERER_KEYS.concat(["tileRenderer", "videoRenderer", "gridVideoRenderer", "compactVideoRenderer", "*"]),
+    function commerceClutterNodeVisitor(node, ctx) {
+      const key = ctx && ctx.key;
+      if (commerceHideShopping && key && SHOPPING_RENDERER_KEY_SET[key]) {
+        return REMOVE_NODE;
+      }
+      if (commerceHideShopping && Object.prototype.hasOwnProperty.call(node, "featuredProducts")) {
+        delete node.featuredProducts;
+      }
+      if (
+        commerceHideAiDisclosed &&
+        (key === "tileRenderer" || key === "videoRenderer" || key === "gridVideoRenderer" || key === "compactVideoRenderer") &&
+        isAiDisclosedVideo(node)
+      ) {
+        return REMOVE_NODE;
+      }
+      if (ctx && Array.isArray(ctx.parent)) {
+        if (
+          (commerceHideSuperThanks && isSuperThanksItem(node)) ||
+          (commerceHideShopping && isShoppingItem(node)) ||
+          (commerceHideAskAi && isAskAiItem(node)) ||
+          (commerceHideAiDisclosed && isAiDisclosedVideo(node))
+        ) {
+          return REMOVE_NODE;
+        }
+      }
+    },
+    {
+      name: "commerceClutter",
+      priority: 12,
+      shouldRun: function (_root, meta) {
+        const adBlock = !!configRead("enableAdBlock");
+        const hideSuperThanks = !configRead("enableSuperThanksButton");
+        const hideShopping = adBlock || hideSuperThanks;
+        const hideAskAi = configRead("hideAskAiButton") !== false;
+        const hideAiDisclosed = !!configRead("hideAiDisclosedVideos");
+        commerceHideSuperThanks = hideSuperThanks;
+        commerceHideShopping = hideShopping;
+        commerceHideAskAi = hideAskAi;
+        commerceHideAiDisclosed = hideAiDisclosed;
+        if (!hideSuperThanks && !hideShopping && !hideAskAi && !hideAiDisclosed) return false;
+        if (meta && typeof meta.text === "string") return textMayHaveCommerceClutter(meta.text);
         return true;
       },
     },

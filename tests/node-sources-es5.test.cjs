@@ -28,6 +28,7 @@ const FILES = [
   "service/routes/updates.js",
   "service/routes/diagnostics.js",
   "service/routes/preview.js",
+  "service/routes/qr.js",
   "service/diagnostics.js",
   "service/launchSettings.js",
   "service/webConfigPage.js",

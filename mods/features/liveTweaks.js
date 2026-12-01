@@ -163,63 +163,8 @@ function isWatchActive(d) {
 
 export function updateLiveDriftPill(video, depsOverride) {
   var d = resolveDeps(depsOverride);
-  var doc = d.document;
-  if (!doc) return null;
-
-  if (d.configRead("enableLiveEdgeSync") === false || !isWatchActive(d)) {
-    removeLiveDriftPill(doc);
-    return null;
-  }
-
-  var v = video || (typeof d.getCurrentVideo === "function" ? d.getCurrentVideo() : null);
-  if (!v || !isLiveStream(v, doc)) {
-    removeLiveDriftPill(doc);
-    return null;
-  }
-
-  var drift = getLiveEdgeDrift(v);
-  if (!(drift > LIVE_DRIFT_THRESHOLD_S)) {
-    removeLiveDriftPill(doc);
-    return null;
-  }
-
-  var secondsBehind = Math.round(drift);
-  var label = "LIVE -" + secondsBehind + "s";
-
-  var pill = typeof doc.getElementById === "function" ? doc.getElementById(LIVE_DRIFT_PILL_ID) : null;
-  if (!pill && typeof doc.createElement === "function") {
-    pill = doc.createElement("div");
-    pill.id = LIVE_DRIFT_PILL_ID;
-    pill.className = "axo-live-drift-pill";
-    if (pill.style) {
-      pill.style.position = "fixed";
-      pill.style.top = "24px";
-      pill.style.right = "28px";
-      pill.style.zIndex = "9998";
-      pill.style.padding = "5px 12px";
-      pill.style.borderRadius = "14px";
-      pill.style.backgroundColor = "rgba(204, 0, 0, 0.85)";
-      pill.style.color = "#ffffff";
-      pill.style.fontSize = "14px";
-      pill.style.fontWeight = "700";
-      pill.style.letterSpacing = "0.03em";
-      pill.style.cursor = "pointer";
-    }
-    pillClickHandler = function () {
-      jumpToLiveEdge(d);
-    };
-    if (typeof pill.addEventListener === "function") {
-      pill.addEventListener("click", pillClickHandler);
-    }
-    var host = doc.body || doc.documentElement;
-    if (host && typeof host.appendChild === "function") {
-      host.appendChild(pill);
-    }
-  }
-  if (pill && pill.textContent !== label) {
-    pill.textContent = label;
-  }
-  return pill;
+  if (d.document) removeLiveDriftPill(d.document);
+  return null;
 }
 
 // Seeks the active live stream to seekableEnd - 1s and updates the drift pill.

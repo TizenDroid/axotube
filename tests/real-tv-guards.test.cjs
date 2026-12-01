@@ -540,13 +540,13 @@ test("liveTweaks never mounts drift pill on Home live preview and removes it imm
   ctx.initLiveTweaks();
   assert.equal(env.doc.getElementById("axo-live-drift-pill"), null, "no drift pill on Home live preview");
 
-  // Enter Watch page -> pill mounts
+  // Enter Watch page -> no top-left/corner drift pill overlay is mounted
   env.setHash("#/watch?v=live1234567");
-  assert.ok(env.doc.getElementById("axo-live-drift-pill"), "drift pill mounts on Watch page");
+  assert.equal(env.doc.getElementById("axo-live-drift-pill"), null, "no drift pill overlay on Watch page");
 
-  // Leave Watch page -> pill immediately removed via hashchange
+  // Leave Watch page -> still no drift pill
   env.setHash("#/");
-  assert.equal(env.doc.getElementById("axo-live-drift-pill"), null, "drift pill removed on leaving #/watch");
+  assert.equal(env.doc.getElementById("axo-live-drift-pill"), null, "no drift pill on leaving #/watch");
 
   ctx.destroyLiveTweaks();
 });

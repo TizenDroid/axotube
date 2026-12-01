@@ -1,8 +1,11 @@
 // Samsung Tizen remote shortcut key registration & keydown handler.
+// Also handles Tizen 4 legacy dedicated Play (415) / Pause (19) keys via keyDispatcher.
 // ES5 / Chromium 47 safe.
 import { configRead } from "../../config.js";
 import { dispatchShortcutAction, isTextInputFocused } from "../shared/remoteShortcuts.js";
 import { registerKeyHandler, KEY_PRIORITIES } from "../../shared/keyDispatcher.js";
+import { isWatchPageActive, hasOpenOverlayInDom } from "../../shared/ytSelectors.js";
+import { getCurrentVideo } from "../../shared/playerLifecycle.js";
 
 export var TIZEN_REMOTE_KEYS = [
   "ColorF0Red",
@@ -13,6 +16,8 @@ export var TIZEN_REMOTE_KEYS = [
   "ChannelUp",
   "ChannelDown",
 ];
+
+export var TIZEN_LEGACY_MEDIA_KEYS = ["MediaPlay", "MediaPause"];
 
 export var TIZEN_KEYCODE_TO_SETTING = {
   403: "remoteKeyRed",
@@ -27,14 +32,32 @@ export var TIZEN_KEYCODE_TO_SETTING = {
 var initialized = false;
 var keydownListener = null;
 var unregisterKeys = null;
+var unregisterLegacyMediaKeys = null;
 var boundDoc = null;
 var boundWin = null;
 var registeredKeys = [];
+
+function registerLegacyMediaKeysOnDevice(dev) {
+  var anyRegistered = false;
+  if (!dev || typeof dev.registerKey !== "function") return false;
+  for (var i = 0; i < TIZEN_LEGACY_MEDIA_KEYS.length; i++) {
+    var mediaKey = TIZEN_LEGACY_MEDIA_KEYS[i];
+    try {
+      dev.registerKey(mediaKey);
+      registeredKeys.push(mediaKey);
+      anyRegistered = true;
+    } catch (e) {
+      // Missing legacy media keys on newer Samsung remotes must never throw.
+    }
+  }
+  return anyRegistered;
+}
 
 function registerKeysOnDevice(win) {
   registeredKeys = [];
   if (!win || !win.tizen || !win.tizen.tvinputdevice) return false;
   var dev = win.tizen.tvinputdevice;
+  var mainRegistered = false;
   if (typeof dev.registerKeyBatch === "function") {
     try {
       dev.registerKeyBatch(
@@ -43,24 +66,23 @@ function registerKeysOnDevice(win) {
         function () {},
       );
       registeredKeys = TIZEN_REMOTE_KEYS.slice();
-      return true;
+      mainRegistered = true;
     } catch (e) {
       // Fall back to per-key registration for older Tizen 4 sets.
     }
   }
-  if (typeof dev.registerKey === "function") {
-    var anyRegistered = false;
+  if (!mainRegistered && typeof dev.registerKey === "function") {
     for (var i = 0; i < TIZEN_REMOTE_KEYS.length; i++) {
       var key = TIZEN_REMOTE_KEYS[i];
       try {
         dev.registerKey(key);
         registeredKeys.push(key);
-        anyRegistered = true;
+        mainRegistered = true;
       } catch (e) {}
     }
-    return anyRegistered;
   }
-  return false;
+  var legacyRegistered = registerLegacyMediaKeysOnDevice(dev);
+  return mainRegistered || legacyRegistered;
 }
 
 function unregisterKeysOnDevice(win) {
@@ -98,6 +120,24 @@ export function initTizenRemoteShortcuts(deps) {
   var doc = d.document !== undefined ? d.document : typeof document !== "undefined" ? document : null;
   var readCfg = typeof d.configRead === "function" ? d.configRead : configRead;
   var dispatch = typeof d.dispatchShortcutAction === "function" ? d.dispatchShortcutAction : dispatchShortcutAction;
+  var checkWatchActive =
+    typeof d.isWatchPageActive === "function"
+      ? d.isWatchPageActive
+      : typeof isWatchPageActive === "function"
+        ? isWatchPageActive
+        : null;
+  var checkOverlayOpen =
+    typeof d.hasOpenOverlayInDom === "function"
+      ? d.hasOpenOverlayInDom
+      : typeof hasOpenOverlayInDom === "function"
+        ? hasOpenOverlayInDom
+        : null;
+  var getVideo =
+    typeof d.getCurrentVideo === "function"
+      ? d.getCurrentVideo
+      : typeof getCurrentVideo === "function"
+        ? getCurrentVideo
+        : null;
 
   if (!doc || typeof doc.addEventListener !== "function") return false;
 
@@ -122,6 +162,38 @@ export function initTizenRemoteShortcuts(deps) {
     return { handled: true };
   };
 
+  var legacyMediaHandler = function (event) {
+    if (!event) return false;
+    if (event.isTrusted === false) return false;
+    var code = typeof event.keyCode === "number" ? event.keyCode : typeof event.which === "number" ? event.which : 0;
+    var isPlay = code === 415 || event.key === "MediaPlay";
+    var isPause = code === 19 || event.key === "MediaPause";
+    if (!isPlay && !isPause) return false;
+    if (typeof checkWatchActive === "function" && !checkWatchActive(win, doc)) return false;
+    if (typeof checkOverlayOpen === "function" && checkOverlayOpen(doc)) return false;
+    var video = getVideo();
+    if (!video) return false;
+
+    if (isPlay) {
+      if (video.paused && typeof video.play === "function") {
+        try {
+          var p = video.play();
+          if (p && typeof p.catch === "function") p.catch(function () {});
+        } catch (e) {}
+      }
+      return { handled: true };
+    }
+    if (isPause) {
+      if (!video.paused && typeof video.pause === "function") {
+        try {
+          video.pause();
+        } catch (e) {}
+      }
+      return { handled: true };
+    }
+    return false;
+  };
+
   if (typeof registerKeyHandler === "function") {
     unregisterKeys = registerKeyHandler({
       id: "tizenRemoteShortcuts",
@@ -131,6 +203,17 @@ export function initTizenRemoteShortcuts(deps) {
       document: doc,
       target: doc,
       handler: keydownListener,
+    });
+    unregisterLegacyMediaKeys = registerKeyHandler({
+      id: "tizenLegacyMediaKeys",
+      priority: KEY_PRIORITIES ? KEY_PRIORITIES.PLAYER_WATCH : 60,
+      events: ["keydown"],
+      allowInTextInput: false,
+      allowUntrusted: false,
+      window: win,
+      document: doc,
+      target: doc,
+      handler: legacyMediaHandler,
     });
   } else {
     doc.addEventListener("keydown", keydownListener, true);
@@ -149,6 +232,12 @@ export function destroyTizenRemoteShortcuts() {
     try {
       boundDoc.removeEventListener("keydown", keydownListener, true);
     } catch (e) {}
+  }
+  if (typeof unregisterLegacyMediaKeys === "function") {
+    try {
+      unregisterLegacyMediaKeys();
+    } catch (e) {}
+    unregisterLegacyMediaKeys = null;
   }
   unregisterKeysOnDevice(boundWin);
   keydownListener = null;

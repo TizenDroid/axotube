@@ -70,49 +70,8 @@ export function showUndoToast(names, deps) {
   return true;
 }
 
-export function mountFullSponsorBadge(docOverride, deps) {
-  var d = deps || {};
-  var readCfg = typeof d.configRead === "function" ? d.configRead : configRead;
-  if (readCfg("enableSponsorBlockFullBadge") === false || !isOnWatchPage(d.window, docOverride)) {
-    unmountFullSponsorBadge(docOverride);
-    return null;
-  }
-  var doc = getDoc(docOverride);
-  if (!doc || typeof doc.createElement !== "function") return null;
-  var existing = typeof doc.getElementById === "function" ? doc.getElementById(FULL_BADGE_ID) : null;
-  if (existing) return existing;
-
-  var translate = typeof d.t === "function" ? d.t : t;
-  var label = translate("sponsorblock.badges.fullSponsor");
-  if (!label || label === "sponsorblock.badges.fullSponsor") {
-    label = "Sponsored Video";
-  }
-
-  var badge = doc.createElement("div");
-  badge.id = FULL_BADGE_ID;
-  badge.className = "axo-sb-full-badge";
-  badge.textContent = label;
-  if (badge.style) {
-    badge.style.position = "fixed";
-    badge.style.top = "24px";
-    badge.style.left = "28px";
-    badge.style.zIndex = "9998";
-    badge.style.padding = "5px 12px";
-    badge.style.borderRadius = "4px";
-    badge.style.backgroundColor = "rgba(0, 212, 0, 0.22)";
-    badge.style.border = "1px solid rgba(0, 212, 0, 0.65)";
-    badge.style.color = "#eaffea";
-    badge.style.fontSize = "14px";
-    badge.style.fontWeight = "600";
-    badge.style.letterSpacing = "0.02em";
-    badge.style.pointerEvents = "none";
-  }
-
-  var host = doc.body || doc.documentElement;
-  if (host && typeof host.appendChild === "function") {
-    host.appendChild(badge);
-    return badge;
-  }
+export function mountFullSponsorBadge(docOverride) {
+  unmountFullSponsorBadge(docOverride);
   return null;
 }
 
@@ -127,12 +86,7 @@ export function unmountFullSponsorBadge(docOverride) {
   return false;
 }
 
-export function syncFullSponsorBadge(hasFullSponsor, docOverride, deps) {
-  var d = deps || {};
-  var readCfg = typeof d.configRead === "function" ? d.configRead : configRead;
-  if (hasFullSponsor && readCfg("enableSponsorBlockFullBadge") !== false && isOnWatchPage(d.window, docOverride)) {
-    return mountFullSponsorBadge(docOverride, d);
-  }
+export function syncFullSponsorBadge(hasFullSponsor, docOverride) {
   unmountFullSponsorBadge(docOverride);
   return null;
 }

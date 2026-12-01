@@ -52,6 +52,14 @@ test("leaves a placeholder in place when no value is given for it", () => {
   assert.ok(t(withPlaceholder[0], {}).includes("{{version}}"));
 });
 
+test("supports optional defaultValue fallback with interpolation for missing keys", () => {
+  assert.equal(t("no.such.key", { defaultValue: "Fallback text" }), "Fallback text");
+  assert.equal(
+    t("no.such.key", { defaultValue: "Hello {{name}}", name: "AxoTube" }),
+    "Hello AxoTube",
+  );
+});
+
 test("returns the key itself for a missing key, as i18next did", () => {
   assert.equal(t("no.such.key"), "no.such.key");
   assert.equal(t("app"), "app", "an object node is not a string, so it is treated as missing");

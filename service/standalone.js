@@ -10,7 +10,7 @@ require("./service.js");
 
 // Keeps the core current through jsDelivr. Runs only when the loader started this
 // core, which is what provides the cache folder; a bare run has no cache to update.
-var nodeFetch = require("node-fetch");
+var nodeFetch = require("./httpClient.js");
 var serviceUpdater = require("./serviceUpdater.cjs");
 var diagnostics = require("./diagnostics.js");
 

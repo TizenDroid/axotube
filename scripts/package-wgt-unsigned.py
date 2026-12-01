@@ -29,6 +29,10 @@ FILES = (
     "userscript/userScript.legacy.js",
     "userscript/userScript.modern.js",
     "userscript/version.json",
+    "userscript/chunks/settings.js",
+    "userscript/chunks/subtitles.js",
+    "userscript/chunks/modals.js",
+    "userscript/chunks/audio-mode.js",
 )
 
 
@@ -59,7 +63,7 @@ def build(output: Path) -> None:
     # in the service and produce a WGT that installs but cannot start. The core is
     # the service; index.js is only the small loader that starts it.
     service = (STANDALONE / "service/dist/core.js").read_text(encoding="utf-8")
-    if len(service) < 200_000 or re.search(
+    if len(service) < 80_000 or re.search(
         r"require\(['\"](?:node-fetch|express|cors|@patrickkfkan/peer-dial)['\"]\)",
         service,
     ):

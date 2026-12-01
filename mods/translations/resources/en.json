@@ -59,7 +59,9 @@
       "notices": "Show SponsorBlock notices",
       "progressBar": "Show SponsorBlock bar segments",
       "undoSkip": "Undo SponsorBlock skip (5s Left/Back)",
-      "fullBadge": "Show full-video sponsor badge"
+      "fullBadge": "Show full-video sponsor badge",
+      "hideAskAiButton": "Hide \"Ask\" AI button",
+      "hideAiDisclosedVideos": "Hide AI-disclosed videos"
     },
     "playback": {
       "title": "Playback",
@@ -146,6 +148,24 @@
         "compactChat": "Compact live chat",
         "hideSuperChats": "Hide live SuperChats",
         "hidePolls": "Hide live chat polls"
+      },
+      "cinemaZoom": {
+        "title": "Cinema Zoom (Ultrawide)",
+        "subtitle": "Crop or stretch 21:9 letterboxed videos to fill the TV screen.",
+        "default": "Default",
+        "zoom": "Zoom (21:9)",
+        "stretch": "Stretch"
+      },
+      "startFromZero": "Always start videos from 0:00",
+      "goHomeOnVideoEnd": "Go Home when video ends",
+      "noTranslationAudio": "Always use original audio track",
+      "noTranslationTitles": "Show original untranslated titles",
+      "exactUploadDate": "Show exact upload date",
+      "sleepTimer": {
+        "title": "Sleep Timer",
+        "subtitle": "Pause playback automatically after a set duration or at the end of the current video.",
+        "cycle": "Sleep Timer",
+        "exitApp": "Exit app when sleep timer finishes"
       }
     },
     "playerControls": {
@@ -167,6 +187,13 @@
         "pipInsteadOfMini": "That button opens picture-in-picture instead of the mini player.",
         "paidPromotion": "Shows a notice on videos with paid promotion.",
         "onePress": "Remote-friendly controls: OK plays or pauses, left and right skip 10 seconds."
+      },
+      "numberKeys": {
+        "title": "Number key shortcuts (0–9)",
+        "subtitle": "Use remote digits 0–9 for quick navigation or percentage seeking.",
+        "off": "Off",
+        "navigation": "Navigation shortcuts (0–5)",
+        "seekPercent": "Seek percentage (0%–90%)"
       }
     },
     "browsing": {
@@ -204,16 +231,24 @@
         "sound": "Preview sound"
       },
       "hideWatched": {
-        "title": "Hide watched videos",
-        "subtitle": "Hides videos you have mostly watched.",
+        "title": "Watched videos",
+        "subtitle": "Dim, hide, or collect watched videos into a Rewatch shelf.",
         "on": "Hide watched videos",
+        "mode": {
+          "title": "Watched videos mode",
+          "subtitle": "Choose whether watched videos stay normal, dim & grayscale, or are hidden.",
+          "off": "Off",
+          "dim": "Dim & Grayscale",
+          "hide": "Hide"
+        },
         "threshold": {
           "title": "Watched threshold",
-          "subtitle": "Videos watched past this percentage are hidden."
+          "subtitle": "Videos watched past this percentage count as watched."
         },
+        "separateShelf": "Separate \"Watched / Rewatch\" shelf on Home",
         "pages": {
-          "title": "Hide on these pages",
-          "subtitle": "Pages where watched videos are hidden."
+          "title": "Pages scope",
+          "subtitle": "Pages where watched video rules apply (empty applies to all pages)."
         }
       },
       "shorts": "Show Shorts",
@@ -235,7 +270,8 @@
         "subtitle": "Selected items are hidden from the sidebar."
       },
       "hideChannels": "Hide channels from the sidebar",
-      "sortSubscriptions": "Sort subscriptions A to Z"
+      "sortSubscriptions": "Sort subscriptions A to Z",
+      "refreshFeed": "Refresh Feed"
     },
     "appearance": {
       "title": "Appearance",
@@ -317,8 +353,10 @@
           "bottomLeft": "Bottom left",
           "bottomRight": "Bottom right"
         },
-        "seconds": "Show seconds"
-      }
+        "seconds": "Show seconds",
+        "onlyWhenPaused": "Show clock only when paused"
+      },
+      "reducedThumbnailBrightness": "Reduced thumbnail brightness (Dark-Room Mode)"
     },
     "system": {
       "title": "System",
@@ -437,7 +475,12 @@
         "toggleAudioMode": "OLED Audio-Only Mode",
         "jumpToHighlight": "Jump to SponsorBlock highlight",
         "undoSponsorSkip": "Undo last SponsorBlock skip",
-        "jumpToLiveEdge": "Jump to live edge"
+        "jumpToLiveEdge": "Jump to live edge",
+        "cycleCinemaZoom": "Cycle Cinema Zoom",
+        "cycleLoop": "Cycle Video Loop",
+        "openShareQr": "Share Video (QR)",
+        "refreshFeed": "Refresh Feed",
+        "cycleSleepTimer": "Cycle Sleep Timer"
       }
     },
     "platformPacks": {
@@ -452,7 +495,8 @@
       },
       "webosPointerAutoHide": "Auto-hide Magic Remote pointer",
       "webosNativeToasts": "Show native LG webOS toasts",
-      "tizenSmartHubPreview": "Samsung Smart Hub preview suggestions"
+      "tizenSmartHubPreview": "Samsung Smart Hub preview suggestions",
+      "webosExperimentalSpeed": "Experimental playback speed controls"
     },
     "webos": {
       "title": "LG Magic Remote & webOS",
@@ -465,7 +509,16 @@
         "off": "Off"
       },
       "pointerAutoHide": "Auto-hide Magic Remote pointer",
-      "nativeToasts": "Show native LG webOS toasts"
+      "nativeToasts": "Show native LG webOS toasts",
+      "experimentalSpeed": "Experimental playback speed controls"
+    },
+    "mode": {
+      "title": "Settings mode",
+      "subtitle": "Simple shows core everyday controls. Advanced shows the full settings tree.",
+      "simple": "Simple",
+      "advanced": "Advanced",
+      "simpleHint": "Simple mode — tap to switch to Advanced",
+      "advancedHint": "Advanced mode — tap to switch to Simple"
     }
   },
   "welcomeMsg": {
@@ -524,7 +577,14 @@
     "speedControls": "Speed Controls",
     "previous": "Previous",
     "next": "Next",
-    "withAxotube": "with axotube"
+    "withAxotube": "with axotube",
+    "cinemaZoom": "Cinema Zoom",
+    "loop": "Loop",
+    "loopOff": "Loop: Off",
+    "loopSingle": "Loop: 1×",
+    "loopInfinite": "Loop: ∞",
+    "shareQr": "Share Video (QR)",
+    "sleepTimer": "Sleep Timer"
   },
   "toasts": {
     "queueAdded": "Video added to queue.",
@@ -590,10 +650,38 @@
     "queuePrev": "Playing previous video",
     "queueEmpty": "No queued video available",
     "audioModeDisabled": "OLED Audio-Only Mode is disabled",
-    "noSkipToUndo": "No recent skip to undo"
+    "noSkipToUndo": "No recent skip to undo",
+    "watchOnly": "Available while watching a video",
+    "feedTitle": "Feed",
+    "refreshingFeed": "Refreshing feed…"
   },
   "live": {
     "jumpedToEdge": "Jumped to live edge",
     "notLive": "Not watching a live stream"
+  },
+  "shareQr": {
+    "title": "Share Video",
+    "noVideo": "No active video to share",
+    "noTrackingNote": "Clean link · Zero tracking parameters",
+    "dismissHint": "Press Back or OK to close"
+  },
+  "numberKeys": {
+    "title": "Shortcut",
+    "home": "Home",
+    "search": "Search",
+    "subtitles": "Subtitles",
+    "statsForNerds": "Stats for Nerds",
+    "subscriptions": "Subscriptions",
+    "restarted": "Restarted (0:00)",
+    "seekTitle": "Seek"
+  },
+  "sleepTimer": {
+    "title": "Sleep Timer",
+    "off": "Off",
+    "minShort": "min",
+    "left": "left",
+    "endOfVideo": "End of current video",
+    "endedTitle": "Sleep Timer Ended",
+    "wakeHint": "Playback paused · Press any key to wake"
   }
 }

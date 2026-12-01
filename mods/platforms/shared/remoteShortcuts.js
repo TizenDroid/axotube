@@ -2,10 +2,13 @@
 // ES5 / Chromium 38-47 safe.
 import { configRead, configWrite } from "../../config.js";
 import { showToast } from "../../ui/ytUI.js";
-import { showVideoDetailsModal } from "../../features/videoDetailsModal.js";
-import { toggleAudioMode } from "../../features/audioMode.js";
+import { showVideoDetailsModal, openShareQrModal } from "../../chunks/modalsLazy.js";
+import { toggleAudioMode, cycleSleepTimer } from "../../chunks/audioModeLazy.js";
 import { jumpToHighlight, undoLastSkip } from "../../features/sponsorblock.js";
 import { jumpToLiveEdge } from "../../features/liveTweaks.js";
+import { cycleCinemaZoom } from "../../features/cinemaZoom.js";
+import { cycleLoopMode } from "../../features/videoLoop.js";
+import { tryDispatchNativeCommand } from "../../shared/nativeCommand.js";
 import {
   getCurrentPlayer,
   getCurrentVideo,
@@ -27,6 +30,11 @@ export var REMOTE_SHORTCUT_ACTIONS = [
   "jumpToHighlight",
   "undoSponsorSkip",
   "jumpToLiveEdge",
+  "cycleCinemaZoom",
+  "cycleLoop",
+  "openShareQr",
+  "refreshFeed",
+  "cycleSleepTimer",
 ];
 
 var previousNon2xSpeed = 1;
@@ -174,6 +182,57 @@ function togglePlayerSubtitles(player, readCfg) {
   }
 }
 
+export function refreshFeedAction(deps) {
+  var d = deps || {};
+  var win = d.window !== undefined ? d.window : typeof window !== "undefined" ? window : null;
+  var doc = d.document !== undefined ? d.document : typeof document !== "undefined" ? document : null;
+  var toast = typeof d.showToast === "function" ? d.showToast : showToast;
+  var translate = typeof d.t === "function" ? d.t : t;
+  var dispatchCmd =
+    typeof d.tryDispatchNativeCommand === "function"
+      ? d.tryDispatchNativeCommand
+      : tryDispatchNativeCommand;
+
+  var hash = win && win.location ? String(win.location.hash || "") : "";
+  var browseId = "FEtopics";
+  var browseMatch = /^#\/browse\/([^?&/#]+)/i.exec(hash);
+  if (browseMatch && browseMatch[1]) {
+    browseId = browseMatch[1];
+  }
+  var onWatch = isWatchActive(win, doc);
+  if (onWatch) {
+    browseId = "FEtopics";
+  }
+
+  var dispatched = false;
+  if (typeof dispatchCmd === "function") {
+    try {
+      var res = dispatchCmd({ browseEndpoint: { browseId: browseId } });
+      dispatched = !!(res && res.dispatched);
+    } catch (e) {}
+  }
+
+  if (!dispatched && win && win.location) {
+    if (onWatch) {
+      try {
+        win.location.hash = "#/";
+        dispatched = true;
+      } catch (e) {}
+    } else if (typeof win.location.reload === "function") {
+      try {
+        win.location.reload();
+        dispatched = true;
+      } catch (e) {}
+    }
+  }
+
+  toast(
+    tr(translate, "shortcuts.feedTitle", "Feed"),
+    tr(translate, "shortcuts.refreshingFeed", "Refreshing feed…"),
+  );
+  return dispatched;
+}
+
 export function dispatchShortcutAction(actionId, deps) {
   if (!actionId || actionId === "none") return false;
   var d = deps || {};
@@ -233,6 +292,42 @@ export function dispatchShortcutAction(actionId, deps) {
       ? d.jumpToLiveEdge
       : typeof jumpToLiveEdge === "function"
         ? jumpToLiveEdge
+        : function () {
+            return false;
+          };
+  var doCycleCinemaZoom =
+    typeof d.cycleCinemaZoom === "function"
+      ? d.cycleCinemaZoom
+      : typeof cycleCinemaZoom === "function"
+        ? cycleCinemaZoom
+        : function () {
+            return false;
+          };
+  var doCycleLoop =
+    typeof d.cycleLoopMode === "function"
+      ? d.cycleLoopMode
+      : typeof cycleLoopMode === "function"
+        ? cycleLoopMode
+        : function () {
+            return false;
+          };
+  var doCycleSleepTimer =
+    typeof d.cycleSleepTimer === "function"
+      ? d.cycleSleepTimer
+      : typeof cycleSleepTimer === "function"
+        ? cycleSleepTimer
+        : function () {
+            return false;
+          };
+  var doRefreshFeed =
+    typeof d.refreshFeedAction === "function"
+      ? d.refreshFeedAction
+      : refreshFeedAction;
+  var doOpenShareQr =
+    typeof d.openShareQrModal === "function"
+      ? d.openShareQrModal
+      : typeof openShareQrModal === "function"
+        ? openShareQrModal
         : function () {
             return false;
           };
@@ -430,6 +525,47 @@ export function dispatchShortcutAction(actionId, deps) {
       return false;
     }
     return !!doJumpLiveEdge();
+  }
+
+  if (actionId === "cycleCinemaZoom") {
+    if (!isWatchActive(d.window, d.document)) {
+      toast("Cinema Zoom", tr(translate, "shortcuts.watchOnly", "Available while watching a video"));
+      return false;
+    }
+    doCycleCinemaZoom(d);
+    return true;
+  }
+
+  if (actionId === "cycleLoop") {
+    if (!isWatchActive(d.window, d.document)) {
+      toast("Loop", tr(translate, "shortcuts.watchOnly", "Available while watching a video"));
+      return false;
+    }
+    doCycleLoop(d);
+    return true;
+  }
+
+  if (actionId === "openShareQr") {
+    var docForQr = d.document !== undefined ? d.document : typeof document !== "undefined" ? document : null;
+    if (typeof hasOpenOverlayInDom === "function" && hasOpenOverlayInDom(docForQr)) {
+      return false;
+    }
+    var playerForQr = getPlayer();
+    var qrDetails = resolveVideoDetails(playerForQr, d.window, docForQr);
+    if (!qrDetails || !qrDetails.videoId) {
+      toast("Share Video", tr(translate, "shareQr.noVideo", "No active video to share"));
+      return false;
+    }
+    return !!doOpenShareQr(qrDetails, { window: d.window, document: docForQr });
+  }
+
+  if (actionId === "refreshFeed") {
+    return !!doRefreshFeed(d);
+  }
+
+  if (actionId === "cycleSleepTimer") {
+    doCycleSleepTimer(d);
+    return true;
   }
 
   return false;

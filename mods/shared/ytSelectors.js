@@ -18,7 +18,9 @@ var OVERLAY_MODALS = [
   "ytlr-dialog-renderer",
   "[role='dialog']",
   "#axo-video-details-modal",
+  "#axotube-share-qr-modal",
   "#axo-audio-mode-overlay",
+  "#axo-sleep-timer-overlay",
   ".axo-settings-open",
 ];
 

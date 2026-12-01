@@ -76,7 +76,11 @@ function fakeFetch(url, opts) {
   return Promise.resolve(makeResponse(range ? 206 : 200, headers, body));
 }
 
-const fetchPath = require.resolve("node-fetch", { paths: [serviceDir] });
+const realHttpClient = require(path.join(serviceDir, "httpClient.js"));
+fakeFetch.fetch = fakeFetch;
+fakeFetch.createAbortController = realHttpClient.createAbortController;
+fakeFetch.decompressStream = realHttpClient.decompressStream;
+const fetchPath = require.resolve(path.join(serviceDir, "httpClient.js"));
 require.cache[fetchPath] = {
   id: fetchPath,
   filename: fetchPath,

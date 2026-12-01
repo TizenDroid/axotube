@@ -21,7 +21,7 @@ export function registerSettingsAction(actionName, handler) {
   }
 }
 
-export function createSettingsActionHandler(getNodes, showPanel) {
+export function createSettingsActionHandler(getNodes, showPanel, rebuildTree) {
   function applyAndRefresh(write, panelId, index) {
     write();
     if (panelId) showPanel(panelId, true, index);
@@ -53,6 +53,13 @@ export function createSettingsActionHandler(getNodes, showPanel) {
       case "SETTINGS_TOGGLE":
         applyAndRefresh(() => writeClientSetting(p.key, "boolValue", !configRead(p.key)), p.panel, p.index);
         return;
+      case "SETTINGS_TOGGLE_MODE": {
+        const nextMode = configRead("settingsMode") === "simple" ? "advanced" : "simple";
+        writeClientSetting("settingsMode", "stringValue", nextMode);
+        if (typeof rebuildTree === "function") rebuildTree();
+        showPanel(p.panel || "root", true, 0);
+        return;
+      }
       case "SETTINGS_SET":
         applyAndRefresh(() => writeClientSetting(p.key, p.valName, p.value), p.panel, p.index);
         return;

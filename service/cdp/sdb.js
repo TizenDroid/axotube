@@ -10,7 +10,7 @@
 // Strictly Node 4 ES5 (var, function expressions, Node 4.4-safe Buffer helpers).
 
 var net = require("net");
-var fetch = require("node-fetch");
+var fetch = require("../httpClient.js");
 
 var SDB_HOST = "127.0.0.1";
 var SDB_PORT = 26101;

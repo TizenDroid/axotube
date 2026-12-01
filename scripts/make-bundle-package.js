@@ -17,10 +17,15 @@ const rootManifest = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"),
 const NAME = rootManifest.bundlePackage;
 if (!NAME) throw new Error("Root package.json has no bundlePackage field");
 
-const files = ["userScript.js", "userScript.legacy.js", "userScript.modern.js", "early.js"];
-for (const f of files) {
-  if (!fs.existsSync(path.join(DIST, f))) {
-    throw new Error("Missing dist/" + f + ". Run npm run build first.");
+const files = [
+  ["userScript.js", "userScript.legacy.js"],
+  ["userScript.legacy.js", "userScript.legacy.js"],
+  ["userScript.modern.js", "userScript.modern.js"],
+  ["early.js", "early.js"],
+];
+for (const [, srcName] of files) {
+  if (!fs.existsSync(path.join(DIST, srcName))) {
+    throw new Error("Missing dist/" + srcName + ". Run npm run build first.");
   }
 }
 
@@ -42,11 +47,25 @@ const rootPkg = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf
 
 fs.rmSync(OUT, { recursive: true, force: true });
 fs.mkdirSync(path.join(OUT, "dist"), { recursive: true });
-for (const f of files) {
-  fs.copyFileSync(path.join(DIST, f), path.join(OUT, "dist", f));
+for (const [destName, srcName] of files) {
+  fs.copyFileSync(path.join(DIST, srcName), path.join(OUT, "dist", destName));
 }
 for (const f of serviceFiles) {
   fs.copyFileSync(f.from, path.join(OUT, "dist", f.to));
+}
+const acorn = require(path.join(ROOT, "mods", "node_modules", "acorn"));
+const distChunksDir = path.join(DIST, "chunks");
+const outChunksDir = path.join(OUT, "dist", "chunks");
+const expectedChunks = ["settings.js", "subtitles.js", "modals.js", "audio-mode.js"];
+fs.mkdirSync(outChunksDir, { recursive: true });
+for (const chunkName of expectedChunks) {
+  const srcChunk = path.join(distChunksDir, chunkName);
+  if (!fs.existsSync(srcChunk)) {
+    throw new Error("Missing dist/chunks/" + chunkName + ". Run npm run build first.");
+  }
+  const chunkText = fs.readFileSync(srcChunk, "utf8");
+  acorn.parse(chunkText, { ecmaVersion: 5 });
+  fs.writeFileSync(path.join(outChunksDir, chunkName), chunkText, "utf8");
 }
 
 // The published manifest must describe exactly the core that was copied.

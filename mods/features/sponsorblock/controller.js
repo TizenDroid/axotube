@@ -25,7 +25,7 @@ import {
   createLastSkippedRecord,
   isWithinUndoWallWindow,
 } from "./skipper.js";
-import { showSkipToast, showUndoToast, syncFullSponsorBadge, unmountFullSponsorBadge } from "./hud.js";
+import { showSkipToast, showUndoToast, unmountFullSponsorBadge } from "./hud.js";
 
 // While playing, the bar is checked from timeupdate at most this often (no timers).
 var BAR_REFRESH_MS = 1000;
@@ -42,7 +42,7 @@ var BAR_BASE_RULE =
   SLIDER_SELECTOR +
   "::after, " +
   CHAPTER_SELECTOR +
-  "::after { content: ''; position: absolute; top: 0; right: 0; bottom: 0; left: 0; pointer-events: none; opacity: 0.7; }";
+  "::after { content: ''; position: absolute; top: 0; right: 0; bottom: 0; left: 0; pointer-events: none; z-index: 1; opacity: 0.7; }";
 
 function isOnWatchPage() {
   var win = typeof window !== "undefined" ? window : null;
@@ -248,7 +248,6 @@ export class SponsorBlockHandler {
         return seg.key + ":" + seg.start + ":" + seg.end + ":" + seg.category;
       })
       .join(",");
-    syncFullSponsorBadge(this.hasFullSponsor && isOnWatchPage());
     this.redrawBar();
   }
 
@@ -357,7 +356,7 @@ export class SponsorBlockHandler {
     seek.attempt += 1;
     var target = seek.to + SEEK_RETRY_MARGINS_S[seek.attempt - 1];
     var duration = this.video ? this.video.duration : NaN;
-    if (duration > 0 && target > duration - END_CLAMP_S) target = duration - END_CLAMP_S;
+    if (duration > 0 && target > duration - END_CLAMP_S) target = Math.max(0, duration - END_CLAMP_S);
     if (!(target > seek.lastTarget + MIN_MOVE_S)) return false;
     seek.lastTarget = target;
     seek.issuedAt = Date.now();

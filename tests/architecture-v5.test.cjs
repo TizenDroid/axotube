@@ -69,20 +69,25 @@ test("settings-manifest.json is complete and synced with config-schema.json and 
   assert.equal(manifest.settings.userAgentProfile.requiresCapability, "supportsUserAgentOverride");
 });
 
-test("Config v2 migration converts legacy ytaf-configuration object into versioned axotube:config:v2 envelope", () => {
+test("Config v2->v3 migration upgrades axotube:config:v2 envelopes and drops legacy v1 ytaf-configuration key", () => {
   assert.equal(configPolicy.getConfigVersion(), 3);
   assert.equal(configPolicy.STORAGE_KEY, "axotube:config:v2");
-  assert.equal(configPolicy.LEGACY_STORAGE_KEY, "ytaf-configuration");
+  assert.equal(configPolicy.LEGACY_STORAGE_KEY, undefined);
 
-  const legacy = {
-    enableAdBlock: false,
-    videoSpeed: 1.5,
-    preferredVideoQuality: "1080p",
-    clockMode: "always",
-    invalidKey: "should-be-dropped",
-    dimmingTimeout: 999999, // out of range -> falls back to default
+  const v2Envelope = {
+    version: 2,
+    updatedAt: "2026-10-01T00:00:00.000Z",
+    data: {
+      enableAdBlock: false,
+      videoSpeed: 1.5,
+      preferredVideoQuality: "1080p",
+      clockMode: "always",
+      remoteKeyRed: "toggleSponsorBlock", // colliding v2 default -> migrated to "none"
+      invalidKey: "should-be-dropped",
+      dimmingTimeout: 999999, // out of range -> falls back to default
+    },
   };
-  const migrated = configPolicy.migrateConfigData(legacy);
+  const migrated = configPolicy.migrateConfigData(v2Envelope);
   assert.equal(migrated.version, 3);
   assert.equal(migrated.migrated, true);
   assert.equal(typeof migrated.updatedAt, "string");
@@ -90,10 +95,11 @@ test("Config v2 migration converts legacy ytaf-configuration object into version
   assert.equal(migrated.data.videoSpeed, 1.5);
   assert.equal(migrated.data.preferredVideoQuality, "1080p");
   assert.equal(migrated.data.clockMode, "always");
+  assert.equal(migrated.data.remoteKeyRed, "none");
   assert.equal(migrated.data.dimmingTimeout, 60);
   assert.equal(Object.prototype.hasOwnProperty.call(migrated.data, "invalidKey"), false);
 
-  // Already-v2 envelope is preserved without re-migrating
+  // Already-v3 envelope is preserved without re-migrating
   const secondPass = configPolicy.migrateConfigData({
     version: 3,
     updatedAt: "2026-11-29T00:00:00.000Z",

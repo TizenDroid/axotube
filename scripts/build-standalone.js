@@ -19,7 +19,7 @@ const ROOT = path.resolve(__dirname, "..");
 const STANDALONE = path.join(ROOT, "standalone");
 const SERVICE_DIST = path.join(STANDALONE, "service", "dist");
 const VERSION = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8")).version;
-const MIN_CORE_BYTES = 200 * 1000;
+const MIN_CORE_BYTES = 80 * 1000;
 
 function parsePlatformArg(argv, defaultPlatform) {
   for (let i = 0; i < argv.length; i++) {
@@ -74,8 +74,8 @@ function resolveModsDir(platform) {
 
 // 1. Page bundles (legacy ES5 + modern ES2020 + compat userScript.js + early.js).
 const modsOutDir = resolveModsDir(TARGET_PLATFORM);
-const builtUserScript = path.join(modsOutDir, "userScript.js");
 const builtUserScriptLegacy = path.join(modsOutDir, "userScript.legacy.js");
+const builtUserScript = builtUserScriptLegacy;
 const builtUserScriptModern = path.join(modsOutDir, "userScript.modern.js");
 const builtEarly = path.join(modsOutDir, "early.js");
 const builtService = path.join(ROOT, "dist", "service.js");
@@ -88,6 +88,18 @@ fs.copyFileSync(builtUserScript, path.join(STANDALONE, "userscript", "userScript
 fs.copyFileSync(builtUserScriptLegacy, path.join(STANDALONE, "userscript", "userScript.legacy.js"));
 fs.copyFileSync(builtUserScriptModern, path.join(STANDALONE, "userscript", "userScript.modern.js"));
 fs.copyFileSync(builtEarly, path.join(STANDALONE, "userscript", "early.js"));
+const builtChunksDir = path.join(modsOutDir, "chunks");
+const standaloneChunksDir = path.join(STANDALONE, "userscript", "chunks");
+const EXPECTED_CHUNKS = ["settings.js", "subtitles.js", "modals.js", "audio-mode.js"];
+fs.rmSync(standaloneChunksDir, { recursive: true, force: true });
+fs.mkdirSync(standaloneChunksDir, { recursive: true });
+for (const chunkName of EXPECTED_CHUNKS) {
+  const srcChunk = path.join(builtChunksDir, chunkName);
+  if (!fs.existsSync(srcChunk)) fail("Build did not produce " + path.relative(ROOT, srcChunk));
+  const dstChunk = path.join(standaloneChunksDir, chunkName);
+  fs.copyFileSync(srcChunk, dstChunk);
+  assertEs5(dstChunk);
+}
 fs.writeFileSync(
   path.join(STANDALONE, "userscript", "version.json"),
   JSON.stringify({ version: VERSION, platform: TARGET_PLATFORM }, null, 2) + "\n",

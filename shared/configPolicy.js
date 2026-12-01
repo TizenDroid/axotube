@@ -6,7 +6,6 @@ var settingsManifest = require("../settings-manifest.json");
 
 var CONFIG_SCHEMA_VERSION = settingsManifest.schemaVersion || 3;
 var STORAGE_KEY = settingsManifest.storageKey || "axotube:config:v2";
-var LEGACY_STORAGE_KEY = settingsManifest.legacyStorageKey || "ytaf-configuration";
 
 // Wave 2 v5 shipped colliding color-key defaults in schema v2. Users upgrading
 // from v2 who still carry those exact defaults are migrated to "none" (built-in).
@@ -105,8 +104,8 @@ function migrateV2ColorKeyCollisions(sourceVersion, targetData) {
   }
 }
 
-// Migrates raw parsed JSON (either an envelope { version, updatedAt, data } or
-// a legacy flat v1 ytaf-configuration object) into a canonical v3 envelope.
+// Migrates a parsed axotube:config:v2 envelope (or flat settings map) into a
+// canonical v3 envelope, applying v2->v3 color-key collision migration.
 function migrateConfigData(raw) {
   var data = getManifestDefaults();
   var nowIso = new Date().toISOString();
@@ -126,7 +125,7 @@ function migrateConfigData(raw) {
     !Array.isArray(raw.data);
 
   var source = isEnvelope ? raw.data : raw;
-  var sourceVersion = isEnvelope ? raw.version : 1;
+  var sourceVersion = isEnvelope ? raw.version : 2;
   var migrated = !isEnvelope || sourceVersion < CONFIG_SCHEMA_VERSION;
 
   var sourceKeys = Object.keys(source);
@@ -139,6 +138,13 @@ function migrateConfigData(raw) {
 
   applyMigratesFrom(source, data);
   migrateV2ColorKeyCollisions(sourceVersion, data);
+  // Migrate legacy enableHideWatchedVideos=true to watchedVideosMode="hide" when unset.
+  if (
+    source.enableHideWatchedVideos === true &&
+    !Object.prototype.hasOwnProperty.call(source, "watchedVideosMode")
+  ) {
+    data.watchedVideosMode = "hide";
+  }
 
   return {
     version: CONFIG_SCHEMA_VERSION,
@@ -154,5 +160,4 @@ module.exports = {
   migrateConfigData: migrateConfigData,
   getManifestDefaults: getManifestDefaults,
   STORAGE_KEY: STORAGE_KEY,
-  LEGACY_STORAGE_KEY: LEGACY_STORAGE_KEY,
 };

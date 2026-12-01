@@ -92,20 +92,47 @@ export function renderSponsorBlockOverlay(segments, duration, docOverride) {
     overlay = null;
   }
 
+  var hasChapters = false;
+  if (typeof container.querySelector === "function") {
+    try {
+      hasChapters = !!container.querySelector('[idomkey^="chapter-"]');
+    } catch (e) {}
+  }
+
   if (!overlay) {
     overlay = doc.createElement("div");
     overlay.id = OVERLAY_ID;
+    overlay.className = "axotube-sb-overlay";
     overlay.style.position = "absolute";
-    overlay.style.top = "0";
     overlay.style.right = "0";
     overlay.style.bottom = "0";
     overlay.style.left = "0";
     overlay.style.pointerEvents = "none";
-    overlay.style.zIndex = "2";
+    overlay.style.zIndex = "1";
+    overlay.style.overflow = "hidden";
     if (container.style && (!container.style.position || container.style.position === "static")) {
       container.style.position = "relative";
     }
     container.appendChild(overlay);
+  }
+
+  // Never replace, wipe, or obscure native chapter markers/labels.
+  // When chapter segments are present inside the progress bar container,
+  // align the SponsorBlock bar cleanly along the bottom strip beneath chapter ticks.
+  overlay.style.pointerEvents = "none";
+  overlay.style.zIndex = "1";
+  if (hasChapters) {
+    overlay.style.top = "auto";
+    overlay.style.height = "40%";
+    if (typeof overlay.setAttribute === "function") {
+      overlay.setAttribute("data-has-chapters", "true");
+    }
+  } else {
+    overlay.style.top = "0";
+    overlay.style.height = "";
+    if (typeof overlay.removeAttribute === "function") {
+      overlay.removeAttribute("data-has-chapters");
+    }
   }
 
   // Clear previous markers cleanly.

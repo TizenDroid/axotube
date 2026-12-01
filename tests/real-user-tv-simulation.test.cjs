@@ -804,22 +804,25 @@ test("Scenario 8: Full Teardown & Zero-Leak Re-Init clears all listeners and int
         };
       },
     };
-    const fakeExpress = () => fakeApp;
-    fakeExpress.json = () => () => {};
+    const fakeRouter = () => fakeApp;
+    fakeRouter.json = () => () => {};
+    fakeRouter.cors = () => () => {};
     let dialStopped = false;
     const mod = { exports: {} };
     const fakeRequire = (id) => {
       if (id === "./node4-compat.js") return {};
-      if (id === "@patrickkfkan/peer-dial") {
+      if (id === "./dialServer.js") {
         return {
-          Server: function () {
-            this.start = () => {};
-            this.stop = () => { dialStopped = true; };
-          },
+          parseFormBody: () => ({}),
+          createDialServer: () => ({
+            startSsdp: () => {},
+            stopSsdp: () => { dialStopped = true; },
+            handleHttpRequest: () => false,
+            getYouTubeApp: () => ({ state: "stopped", pid: null, additionalData: {} }),
+          }),
         };
       }
-      if (id === "express") return fakeExpress;
-      if (id === "cors") return () => () => {};
+      if (id === "./httpRouter.js") return fakeRouter;
       if (id === "fs") return { accessSync() {} };
       if (id === "os") return { tmpdir: () => "/tmp" };
       if (id === "crypto") return require("node:crypto");
@@ -843,6 +846,7 @@ test("Scenario 8: Full Teardown & Zero-Leak Re-Init clears all listeners and int
         };
       }
       if (id === "./routes/diagnostics.js") return { mountControlDiagnosticsRoutes() {} };
+      if (id === "./routes/qr.js") return { mountQrRoutes() {} };
       if (id === "./routes/preview.js") {
         return {
           createPreviewStore: () => ({}),

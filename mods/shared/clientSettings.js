@@ -26,5 +26,19 @@ export function writeClientSetting(itemName, valName, value) {
     }
     return false;
   }
+  if (itemName === "watchedVideosMode") {
+    const ok = configWrite("watchedVideosMode", value);
+    if (ok) configWrite("enableHideWatchedVideos", value === "hide");
+    return ok;
+  }
+  if (itemName === "enableHideWatchedVideos") {
+    const ok = configWrite("enableHideWatchedVideos", value);
+    if (ok) {
+      const currentMode = configRead("watchedVideosMode");
+      if (value === true && currentMode === "off") configWrite("watchedVideosMode", "hide");
+      else if (value === false && currentMode === "hide") configWrite("watchedVideosMode", "off");
+    }
+    return ok;
+  }
   return configWrite(itemName, value);
 }

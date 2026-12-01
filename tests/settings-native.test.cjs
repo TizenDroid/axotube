@@ -12,6 +12,7 @@ const chrome47 = require("./support/chrome47.cjs");
 
 const ROOT = path.resolve(__dirname, "..");
 const SOURCE = [
+  "mods/ui/settings/manifestSettings.generated.js",
   "mods/ui/settings/treeBuilder.js",
   "mods/ui/settings/renderers.js",
   "mods/ui/settings/actions.js",
@@ -120,6 +121,7 @@ test("the root holds the categories by purpose, with AxoTube, then Advanced and 
   // Copied into this realm: arrays built inside the vm context fail strict equality.
   const titles = Array.from(h.shown[0].rows, (r) => r.title).filter((t) => t !== undefined);
   assert.deepEqual(titles, [
+    "settings.mode.title",
     "settings.playback.title",
     "settings.playerControls.title",
     "settings.ads.title",

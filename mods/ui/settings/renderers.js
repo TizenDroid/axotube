@@ -49,6 +49,14 @@ export function rowFor(node, id, arrayKey, panelId, visibleIndex) {
     return buttonItem({ title: node.name }, { icon: node.icon }, [{ customAction: { action: node.action } }]);
   }
 
+  if (node.settingsModeToggle) {
+    return buttonItem(
+      { title: node.name, subtitle: node.hint },
+      { icon: node.icon },
+      settingCommand("SETTINGS_TOGGLE_MODE", { panel: panelId, index: rowIndex }),
+    );
+  }
+
   if (node.segment !== undefined) {
     const mode = segmentMode(node.segment);
     return buttonItem(

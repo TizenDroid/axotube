@@ -32,9 +32,11 @@ import "./features/codecPreference.js";
 // ── Core config & FeatureRegistry ────────────────────────────────────────────
 import { configRead, configChangeEmitter } from "./config.js";
 import { registerFeature, bootFeatures } from "./core/featureRegistry.js";
+import { installRuntimeBridge } from "./core/runtimeBridge.js";
 
 // ── Boot-stage modules ───────────────────────────────────────────────────────
 import "./features/adblock.js";
+import { initWatchedVideosDimmer, destroyWatchedVideosDimmer } from "./features/hideWatchedVideos.js";
 import "./features/featureTweaks.js";
 import "./features/hqThumbnailsFocusObserver.js";
 import "./features/continuationPrefetch.js";
@@ -42,13 +44,14 @@ import { initFocusPrefetch, destroyFocusPrefetch } from "./features/focusPrefetc
 import { initUI, destroyUI } from "./ui/ui.js";
 import "./ui/speedUI.js";
 import "./ui/theme.js";
-import "./ui/settings.js";
+import "./chunks/settingsLazy.js";
 import "./ui/disableWhosWatching.js";
 import "./features/updater.js";
 import "./features/enableFeatures.js";
 import "./features/castReceiver.js";
 import "./features/castDiscovery.js";
 import { initClock, destroyClock } from "./features/clock.js";
+import { initNumberKeyShortcuts, destroyNumberKeyShortcuts } from "./features/numberKeyShortcuts.js";
 import "./features/panelShrink.js";
 import "./ui/customUI.js";
 
@@ -63,18 +66,26 @@ import "./features/playbackRecovery.js";
 import "./features/preferredVideoQuality.js";
 import "./features/videoQueuing.js";
 import "./features/autoFrameRate.js";
-import { initAudioMode, destroyAudioMode } from "./features/audioMode.js";
+import { initAudioModeLazy, destroyAudioModeLazy, initSleepTimerLazy, destroySleepTimerLazy } from "./chunks/audioModeLazy.js";
 import { initLiveTweaks, destroyLiveTweaks } from "./features/liveTweaks.js";
+import { initCinemaZoom, destroyCinemaZoom } from "./features/cinemaZoom.js";
+import { initVideoLoop, destroyVideoLoop } from "./features/videoLoop.js";
+import { initPlaybackTweaks, destroyPlaybackTweaks } from "./features/playbackTweaks.js";
+import { initNoTranslation, destroyNoTranslation } from "./features/noTranslation.js";
+import { initExactUploadDate, destroyExactUploadDate } from "./features/exactUploadDate.js";
+// sleepTimer loaded lazily via ./chunks/audioModeLazy.js
 
 // ── Idle-stage modules ───────────────────────────────────────────────────────
-import "./features/videoDetailsModal.js";
+// videoDetailsModal loaded lazily via ./chunks/modalsLazy.js
 import "./features/webConfig.js";
 import { initStandaloneDiagnostics, destroyStandaloneDiagnostics } from "./features/standaloneDiagnostics.js";
 import "./features/pictureInPicture.js";
-import "./features/moreSubtitles.js";
+import { initMoreSubtitlesLazy, destroyMoreSubtitlesLazy } from "./chunks/subtitlesLazy.js";
+import { destroyShareQrModal } from "./chunks/modalsLazy.js";
 
 // ── 0. Record boot start for Crash-Loop Safe Mode Watchdog ───────────────────
 recordBootStart();
+installRuntimeBridge();
 var safeModeActive = isSafeModeActive();
 
 // ── 1. Pre-boot stage ────────────────────────────────────────────────────────
@@ -94,6 +105,7 @@ registerFeature({ id: "codecPreference", stage: "pre-boot", init: function () {}
 
 // ── 2. Boot stage ────────────────────────────────────────────────────────────
 registerFeature({ id: "adblock", stage: "boot", init: function () {} });
+registerFeature({ id: "watchedVideosDimmer", stage: "boot", init: initWatchedVideosDimmer, destroy: destroyWatchedVideosDimmer });
 registerFeature({ id: "featureTweaks", stage: "boot", init: function () {} });
 registerFeature({ id: "hqThumbnailsFocusObserver", stage: "boot", init: function () {} });
 registerFeature({ id: "continuationPrefetch", stage: "boot", init: function () {} });
@@ -132,6 +144,16 @@ registerFeature({
 });
 registerFeature({ id: "panelShrink", stage: "boot", init: function () {} });
 registerFeature({ id: "customUI", stage: "boot", init: function () {} });
+registerFeature({
+  id: "numberKeyShortcuts",
+  stage: "boot",
+  enabledWhen: function (ctx) {
+    var m = ctx.configRead("numberKeyMode");
+    return m === "navigation" || m === "seekPercent";
+  },
+  init: initNumberKeyShortcuts,
+  destroy: destroyNumberKeyShortcuts,
+});
 
 // ── 3. Player stage ──────────────────────────────────────────────────────────
 registerFeature({
@@ -180,8 +202,8 @@ registerFeature({
   id: "audioMode",
   stage: "player",
   enabledWhen: "enableAudioOnlyMode",
-  init: initAudioMode,
-  destroy: destroyAudioMode,
+  init: initAudioModeLazy,
+  destroy: destroyAudioModeLazy,
 });
 registerFeature({
   id: "liveTweaks",
@@ -196,6 +218,49 @@ registerFeature({
   },
   init: initLiveTweaks,
   destroy: destroyLiveTweaks,
+});
+registerFeature({
+  id: "cinemaZoom",
+  stage: "player",
+  init: initCinemaZoom,
+  destroy: destroyCinemaZoom,
+});
+registerFeature({
+  id: "videoLoop",
+  stage: "player",
+  init: initVideoLoop,
+  destroy: destroyVideoLoop,
+});
+registerFeature({
+  id: "playbackTweaks",
+  stage: "player",
+  enabledWhen: function (ctx) {
+    return !!(ctx.configRead("enableStartFromZero") || ctx.configRead("enableGoHomeOnVideoEnd"));
+  },
+  init: initPlaybackTweaks,
+  destroy: destroyPlaybackTweaks,
+});
+registerFeature({
+  id: "noTranslation",
+  stage: "player",
+  enabledWhen: function (ctx) {
+    return !!(ctx.configRead("enableNoTranslationAudio") || ctx.configRead("enableNoTranslationTitles"));
+  },
+  init: initNoTranslation,
+  destroy: destroyNoTranslation,
+});
+registerFeature({
+  id: "exactUploadDate",
+  stage: "player",
+  enabledWhen: "enableExactUploadDate",
+  init: initExactUploadDate,
+  destroy: destroyExactUploadDate,
+});
+registerFeature({
+  id: "sleepTimer",
+  stage: "player",
+  init: initSleepTimerLazy,
+  destroy: destroySleepTimerLazy,
 });
 
 // ── 4. Idle stage (deferred via requestIdleCallback / setTimeout 150ms) ──────
@@ -216,7 +281,8 @@ registerFeature({
   destroy: destroyStandaloneDiagnostics,
 });
 registerFeature({ id: "pictureInPicture", stage: "idle", init: function () {} });
-registerFeature({ id: "moreSubtitles", stage: "idle", init: function () {} });
+registerFeature({ id: "moreSubtitles", stage: "idle", init: initMoreSubtitlesLazy, destroy: destroyMoreSubtitlesLazy });
+registerFeature({ id: "shareQrModal", stage: "idle", init: function () {}, destroy: destroyShareQrModal });
 
 // ── Boot all stages ──────────────────────────────────────────────────────────
 bootFeatures({

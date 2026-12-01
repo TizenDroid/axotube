@@ -114,6 +114,7 @@
     "webosWheelAction": "seek",
     "enableWebosPointerAutoHide": true,
     "enableWebosNativeToasts": false,
+    "enableWebosExperimentalSpeed": false,
     "enableAudioOnlyMode": true,
     "audioModeShowClock": true,
     "audioModeDropVideoQuality": true,
@@ -124,7 +125,23 @@
     "enableCompactLiveChat": false,
     "hideLiveSuperChats": false,
     "hideLivePolls": false,
-    "enableAndroidHomeChannel": true
+    "enableAndroidHomeChannel": true,
+    "cinemaZoomMode": "default",
+    "enableStartFromZero": false,
+    "enableGoHomeOnVideoEnd": false,
+    "hideAskAiButton": true,
+    "hideAiDisclosedVideos": false,
+    "enableNoTranslationAudio": false,
+    "enableNoTranslationTitles": false,
+    "youtubeDataApiKey": "",
+    "enableExactUploadDate": false,
+    "numberKeyMode": "off",
+    "sleepTimerExitApp": false,
+    "clockOnlyWhenPaused": false,
+    "enableReducedThumbnailBrightness": false,
+    "watchedVideosMode": "off",
+    "separateWatchedShelf": false,
+    "settingsMode": "advanced"
   },
   "ranges": {
     "videoSpeed": [
@@ -263,7 +280,12 @@
       "toggleAudioMode",
       "jumpToHighlight",
       "undoSponsorSkip",
-      "jumpToLiveEdge"
+      "jumpToLiveEdge",
+      "cycleCinemaZoom",
+      "cycleLoop",
+      "openShareQr",
+      "refreshFeed",
+      "cycleSleepTimer"
     ],
     "remoteKeyGreen": [
       "none",
@@ -277,7 +299,12 @@
       "toggleAudioMode",
       "jumpToHighlight",
       "undoSponsorSkip",
-      "jumpToLiveEdge"
+      "jumpToLiveEdge",
+      "cycleCinemaZoom",
+      "cycleLoop",
+      "openShareQr",
+      "refreshFeed",
+      "cycleSleepTimer"
     ],
     "remoteKeyYellow": [
       "none",
@@ -291,7 +318,12 @@
       "toggleAudioMode",
       "jumpToHighlight",
       "undoSponsorSkip",
-      "jumpToLiveEdge"
+      "jumpToLiveEdge",
+      "cycleCinemaZoom",
+      "cycleLoop",
+      "openShareQr",
+      "refreshFeed",
+      "cycleSleepTimer"
     ],
     "remoteKeyBlue": [
       "none",
@@ -305,7 +337,12 @@
       "toggleAudioMode",
       "jumpToHighlight",
       "undoSponsorSkip",
-      "jumpToLiveEdge"
+      "jumpToLiveEdge",
+      "cycleCinemaZoom",
+      "cycleLoop",
+      "openShareQr",
+      "refreshFeed",
+      "cycleSleepTimer"
     ],
     "remoteKeyInfo": [
       "none",
@@ -319,7 +356,12 @@
       "toggleAudioMode",
       "jumpToHighlight",
       "undoSponsorSkip",
-      "jumpToLiveEdge"
+      "jumpToLiveEdge",
+      "cycleCinemaZoom",
+      "cycleLoop",
+      "openShareQr",
+      "refreshFeed",
+      "cycleSleepTimer"
     ],
     "remoteKeyChannelUp": [
       "none",
@@ -333,7 +375,12 @@
       "toggleAudioMode",
       "jumpToHighlight",
       "undoSponsorSkip",
-      "jumpToLiveEdge"
+      "jumpToLiveEdge",
+      "cycleCinemaZoom",
+      "cycleLoop",
+      "openShareQr",
+      "refreshFeed",
+      "cycleSleepTimer"
     ],
     "remoteKeyChannelDown": [
       "none",
@@ -347,12 +394,36 @@
       "toggleAudioMode",
       "jumpToHighlight",
       "undoSponsorSkip",
-      "jumpToLiveEdge"
+      "jumpToLiveEdge",
+      "cycleCinemaZoom",
+      "cycleLoop",
+      "openShareQr",
+      "refreshFeed",
+      "cycleSleepTimer"
     ],
     "webosWheelAction": [
       "seek",
       "volume",
       "off"
+    ],
+    "cinemaZoomMode": [
+      "default",
+      "zoom",
+      "stretch"
+    ],
+    "numberKeyMode": [
+      "off",
+      "navigation",
+      "seekPercent"
+    ],
+    "watchedVideosMode": [
+      "off",
+      "dim",
+      "hide"
+    ],
+    "settingsMode": [
+      "simple",
+      "advanced"
     ]
   },
   "themePresetColors": {

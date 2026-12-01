@@ -269,7 +269,7 @@ test("LAN API is paired while loopback and DIAL remain functional", () => {
     'app.post("/api/pair"',
     'app.use("/api", requireApiAuth)',
     'app.post("/api/command/ack"',
-    'prefix: "/dial"',
+    'dialServer.handleHttpRequest',
   ])
     has(src, text);
 });

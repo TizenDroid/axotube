@@ -1,0 +1,185 @@
+"use strict";
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const vm = require("node:vm");
+const acorn = require("acorn");
+const { blank, BLANK_IMPORT, BLANK_EXPORT, BLANK_EXPORT_LIST } = require("./support/module-source.cjs");
+const chrome47 = require("./support/chrome47.cjs");
+
+const ROOT = path.resolve(__dirname, "..");
+const read = (rel) => fs.readFileSync(path.join(ROOT, rel), "utf8");
+const buildPages = require(path.join(ROOT, "scripts", "build-web-pages.cjs"));
+
+const MANIFEST = JSON.parse(read("settings-manifest.json"));
+const SCHEMA = JSON.parse(read("config-schema.json"));
+
+function loadTreeBuilderWithGenerated(generatedSource, initialConfig = {}, capsOverride = null, webos = false) {
+  const config = Object.assign({ settingsMode: "advanced" }, initialConfig);
+  const hostWindow = { h5vcc: { tizentube: { GetVersion: () => "1.0", SetFrameRate() {} } } };
+  const source = [
+    generatedSource,
+    read("mods/ui/settings/treeBuilder.js"),
+  ].join("\n");
+
+  const ctx = chrome47.createContext({
+    t: (k) => k,
+    AXOTUBE_VERSION: "test",
+    configSchema: SCHEMA,
+    configRead: (k) => config[k],
+    writeClientSetting: () => true,
+    getSleepTimerLabel: () => "Off",
+    getPairingInfo: () => null,
+    getServiceStatus: () => ({ checked: true, service: null, proxy: null }),
+    refreshStatus: () => {},
+    window: hostWindow,
+    nativeHost: () => hostWindow.h5vcc.tizentube,
+    isWebOS: () => webos,
+    isSafeModeActive: () => false,
+    ...(capsOverride ? { getPlatformCapabilities: () => capsOverride } : {}),
+    console,
+  });
+
+  const stripped = source
+    .replace(BLANK_IMPORT, blank)
+    .replace(BLANK_EXPORT_LIST, blank)
+    .replace(BLANK_EXPORT, blank);
+  vm.runInContext(
+    stripped + "\n;globalThis.__api = { MANIFEST_SECTIONS, MANIFEST_SETTINGS, buildSettingsTree, renderManifestSetting, isSettingAllowed, areDependenciesMet };",
+    ctx,
+    { filename: "treeBuilder-sync-test.js" },
+  );
+  return { api: ctx.__api, config };
+}
+
+function collectRenderedKeys(nodes, out = new Set()) {
+  for (const node of nodes || []) {
+    if (!node) continue;
+    if (node.key !== undefined) out.add(node.key);
+    else if (node.arrayToEdit !== undefined) out.add(node.arrayToEdit);
+    else if (typeof node.value === "string" && !node.options && !node.action && !node.segment) out.add(node.value);
+    if (node.arrayToEdit === undefined && Array.isArray(node.options)) collectRenderedKeys(node.options, out);
+  }
+  return out;
+}
+
+test("manifestSettings.generated.js represents every non-hidden setting and skips hidden keys", () => {
+  const genSrc = read("mods/ui/settings/manifestSettings.generated.js");
+  // Strict ES5 parse check (stripping ES module `export ` prefix)
+  assert.doesNotThrow(
+    () => acorn.parse(genSrc.replace(/^export /gm, ""), { ecmaVersion: 5, sourceType: "script" }),
+    "manifestSettings.generated.js must be strict ES5 safe",
+  );
+
+  const h = loadTreeBuilderWithGenerated(genSrc);
+  const byKey = new Map(Array.from(h.api.MANIFEST_SETTINGS, (e) => [e.key, e]));
+
+  const expectedNonHidden = Object.entries(MANIFEST.settings)
+    .filter(([, s]) => !s.hidden && s.control !== "hidden")
+    .map(([k]) => k);
+  const expectedHidden = Object.entries(MANIFEST.settings)
+    .filter(([, s]) => s.hidden || s.control === "hidden")
+    .map(([k]) => k);
+
+  for (const key of expectedNonHidden) {
+    assert.ok(byKey.has(key), `non-hidden setting "${key}" must exist in MANIFEST_SETTINGS`);
+  }
+  for (const key of expectedHidden) {
+    assert.ok(!byKey.has(key), `hidden setting "${key}" must be excluded from MANIFEST_SETTINGS`);
+  }
+});
+
+test("treeBuilder.js automatically renders every standard non-hidden manifest setting", () => {
+  const genSrc = read("mods/ui/settings/manifestSettings.generated.js");
+  const allCaps = {
+    hasLocalProxy: true,
+    hasControlServer: true,
+    hasNativeUpdater: true,
+    hasDialCasting: true,
+    supportsUserAgentOverride: true,
+    hasHardwareBackKey: true,
+    supportsColorKeys: true,
+    supportsExtendedRemoteKeys: true,
+    supportsScreenWake: true,
+    supportsFrameRateSwitch: true,
+    supportsSystemPip: true,
+    supportsMagicRemote: true,
+    supportsNativeToast: true,
+    supportsSmartHubPreview: true,
+    supportsHomeChannel: true,
+  };
+  const h = loadTreeBuilderWithGenerated(genSrc, { settingsMode: "advanced" }, allCaps);
+  const renderedKeys = collectRenderedKeys(h.api.buildSettingsTree());
+
+  const standardControls = new Set(["switch", "select", "range"]);
+  for (const [key, s] of Object.entries(MANIFEST.settings)) {
+    if (s.hidden || s.control === "hidden" || key === "settingsMode") continue;
+    if (!standardControls.has(s.control)) continue;
+    assert.ok(renderedKeys.has(key), `treeBuilder.js must render non-hidden manifest setting "${key}"`);
+  }
+});
+
+test("adding new non-hidden settings to settings-manifest.json auto-generates and renders in TV tree", () => {
+  const cloned = JSON.parse(JSON.stringify(MANIFEST));
+  cloned.settings.enableSyntheticTestToggle = {
+    type: "boolean",
+    default: false,
+    section: "playback",
+    group: "Test",
+    order: 99,
+    label: "Synthetic test toggle",
+    description: "Verifies automatic TV toggle generation.",
+    control: "switch",
+    tier: "simple",
+  };
+  cloned.settings.syntheticTestEnum = {
+    type: "string",
+    default: "alpha",
+    section: "browse",
+    group: "Test",
+    order: 99,
+    label: "Synthetic test picker",
+    description: "Verifies automatic TV enum picker generation.",
+    control: "select",
+    enum: ["alpha", "beta"],
+    options: { alpha: "Alpha Mode", beta: "Beta Mode" },
+  };
+  cloned.settings.syntheticTestRange = {
+    type: "number",
+    default: 20,
+    section: "appearance",
+    group: "Test",
+    order: 99,
+    label: "Synthetic test range",
+    description: "Verifies automatic TV numeric range generation.",
+    control: "range",
+    min: 10,
+    max: 50,
+    step: 10,
+    unit: "%",
+    requiresCapability: "supportsScreenWake",
+    dependsOn: ["enableSyntheticTestToggle"],
+  };
+
+  const generatedSrc = buildPages.generateTvSettingsModule(cloned);
+  const h = loadTreeBuilderWithGenerated(generatedSrc, { settingsMode: "advanced", enableSyntheticTestToggle: false });
+  const advKeys = collectRenderedKeys(h.api.buildSettingsTree());
+  assert.ok(advKeys.has("enableSyntheticTestToggle"), "new boolean setting auto-rendered in Advanced tree");
+  assert.ok(advKeys.has("syntheticTestEnum"), "new enum setting auto-rendered in Advanced tree");
+  assert.ok(advKeys.has("syntheticTestRange"), "new range setting auto-rendered in Advanced tree");
+
+  // Simple mode auto-includes tier:'simple' synthetic toggle and excludes advanced-only synthetic enum
+  h.config.settingsMode = "simple";
+  const simpleKeys = collectRenderedKeys(h.api.buildSettingsTree());
+  assert.ok(simpleKeys.has("enableSyntheticTestToggle"), "tier:simple setting auto-rendered in Simple mode");
+  assert.ok(!simpleKeys.has("syntheticTestEnum"), "advanced-only setting excluded from Simple mode");
+
+  // Capability gating and dependency evaluation
+  const rangeEntry = Array.from(h.api.MANIFEST_SETTINGS).find((e) => e.key === "syntheticTestRange");
+  assert.equal(h.api.isSettingAllowed(rangeEntry, { supportsScreenWake: false }), false);
+  assert.equal(h.api.isSettingAllowed(rangeEntry, { supportsScreenWake: true }), true);
+  assert.equal(h.api.areDependenciesMet(rangeEntry), false);
+  h.config.enableSyntheticTestToggle = true;
+  assert.equal(h.api.areDependenciesMet(rangeEntry), true);
+});

@@ -1,0 +1,320 @@
+"use strict";
+
+// Zero-dependency strict-ES5 HTTP/HTTPS fetch client for Node 4.4.3+.
+// Supports redirects, timeouts, AbortSignal, streaming, gzip/deflate decompression,
+// and .text() / .json() / .buffer() helpers.
+
+var http = require("http");
+var https = require("https");
+var URL = require("url");
+var zlib = require("zlib");
+
+var MAX_REDIRECTS = 10;
+var MAX_HEADER_SIZE = 5 * 1024 * 1024;
+
+function toBuffer(value) {
+  if (Buffer.isBuffer(value)) return value;
+  var s = String(value);
+  if (typeof Buffer.from === "function") {
+    try {
+      return Buffer.from(s, "utf8");
+    } catch (e) {}
+  }
+  return new Buffer(s, "utf8");
+}
+
+function createAbortError() {
+  var err = new Error("The operation was aborted.");
+  err.name = "AbortError";
+  err.code = "ABORT_ERR";
+  return err;
+}
+
+function createAbortController() {
+  var listeners = [];
+  var signal = {
+    aborted: false,
+    addEventListener: function (type, fn) {
+      if (type === "abort" && typeof fn === "function") listeners.push(fn);
+    },
+    removeEventListener: function (type, fn) {
+      var idx = listeners.indexOf(fn);
+      if (idx !== -1) listeners.splice(idx, 1);
+    }
+  };
+  return {
+    signal: signal,
+    abort: function () {
+      if (signal.aborted) return;
+      signal.aborted = true;
+      var copy = listeners.slice();
+      for (var i = 0; i < copy.length; i++) {
+        try {
+          copy[i]();
+        } catch (e) {}
+      }
+    }
+  };
+}
+
+function buildHeadersApi(incomingHeaders) {
+  var rawMap = {};
+  var keys = Object.keys(incomingHeaders || {});
+  for (var i = 0; i < keys.length; i++) {
+    var k = keys[i];
+    var lower = k.toLowerCase();
+    var val = incomingHeaders[k];
+    if (Array.isArray(val)) {
+      rawMap[lower] = val.map(String);
+    } else if (val !== undefined && val !== null) {
+      rawMap[lower] = [String(val)];
+    }
+  }
+  return {
+    get: function (name) {
+      var arr = rawMap[String(name || "").toLowerCase()];
+      if (!arr || !arr.length) return null;
+      return arr.join(", ");
+    },
+    raw: function () {
+      return rawMap;
+    }
+  };
+}
+
+function collectStream(stream) {
+  return new Promise(function (resolve, reject) {
+    if (!stream) {
+      resolve(new Buffer(0));
+      return;
+    }
+    var chunks = [];
+    var settled = false;
+    stream.on("data", function (chunk) {
+      chunks.push(Buffer.isBuffer(chunk) ? chunk : toBuffer(chunk));
+    });
+    stream.on("end", function () {
+      if (settled) return;
+      settled = true;
+      resolve(Buffer.concat(chunks));
+    });
+    stream.on("error", function (err) {
+      if (settled) return;
+      settled = true;
+      reject(err);
+    });
+  });
+}
+
+function decompressStream(incoming, contentEncoding) {
+  var enc = String(contentEncoding || "").toLowerCase().trim();
+  if (enc === "gzip" || enc === "x-gzip") {
+    var gunzip = zlib.createGunzip();
+    incoming.on("error", function (err) { gunzip.emit("error", err); });
+    return incoming.pipe(gunzip);
+  }
+  if (enc === "deflate") {
+    var inflate = zlib.createInflate();
+    incoming.on("error", function (err) { inflate.emit("error", err); });
+    return incoming.pipe(inflate);
+  }
+  return incoming;
+}
+
+function isRedirectStatus(status) {
+  return status === 301 || status === 302 || status === 303 || status === 307 || status === 308;
+}
+
+function httpFetch(targetUrl, options) {
+  var opts = options || {};
+  var redirectMode = opts.redirect || "follow";
+  var decompress = opts.decompress !== false;
+  var signal = opts.signal || null;
+
+  function doRequest(currentUrl, method, headers, body, redirectsLeft) {
+    return new Promise(function (resolve, reject) {
+      if (signal && signal.aborted) {
+        reject(createAbortError());
+        return;
+      }
+
+      var parsed = URL.parse(currentUrl);
+      if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+        reject(new Error("Unsupported protocol: " + parsed.protocol));
+        return;
+      }
+
+      var isHttps = parsed.protocol === "https:";
+      var transport = isHttps ? https : http;
+      var reqHeaders = {};
+      var hKeys = Object.keys(headers || {});
+      for (var i = 0; i < hKeys.length; i++) {
+        reqHeaders[hKeys[i]] = headers[hKeys[i]];
+      }
+
+      var bodyBuf = body !== undefined && body !== null ? toBuffer(body) : null;
+      if (bodyBuf !== null) {
+        var hasContentLength = false;
+        for (var j = 0; j < hKeys.length; j++) {
+          if (hKeys[j].toLowerCase() === "content-length") {
+            hasContentLength = true;
+            break;
+          }
+        }
+        if (!hasContentLength) reqHeaders["content-length"] = String(bodyBuf.length);
+      }
+
+      var reqOpts = {
+        protocol: parsed.protocol,
+        hostname: parsed.hostname,
+        port: parsed.port || (isHttps ? 443 : 80),
+        path: parsed.path || "/",
+        method: method,
+        headers: reqHeaders,
+        maxHeaderSize: MAX_HEADER_SIZE
+      };
+
+      if (opts.agent) {
+        var agentProto = opts.agent.protocol;
+        if (!agentProto || agentProto === parsed.protocol) {
+          reqOpts.agent = opts.agent;
+        }
+      }
+
+      var settled = false;
+      var req = null;
+      var incomingRef = null;
+
+      function cleanupAbort() {
+        if (signal && typeof signal.removeEventListener === "function") {
+          signal.removeEventListener("abort", onAbort);
+        }
+      }
+
+      function onAbort() {
+        if (req) {
+          try { req.abort(); } catch (e) {}
+        }
+        if (incomingRef && typeof incomingRef.destroy === "function") {
+          try { incomingRef.destroy(); } catch (e) {}
+        }
+        if (!settled) {
+          settled = true;
+          cleanupAbort();
+          reject(createAbortError());
+        }
+      }
+
+      if (signal && typeof signal.addEventListener === "function") {
+        signal.addEventListener("abort", onAbort);
+      }
+
+      req = transport.request(reqOpts, function (res) {
+        incomingRef = res;
+        var status = res.statusCode || 0;
+        var location = res.headers && res.headers.location;
+
+        if (redirectMode === "follow" && isRedirectStatus(status) && location && redirectsLeft > 0) {
+          res.resume();
+          cleanupAbort();
+          settled = true;
+          var nextUrl = URL.resolve(currentUrl, location);
+          var nextParsed = URL.parse(nextUrl);
+          var nextHeaders = {};
+          var sameHost =
+            String(nextParsed.host || "").toLowerCase() === String(parsed.host || "").toLowerCase();
+          for (var k = 0; k < hKeys.length; k++) {
+            var lowerKey = hKeys[k].toLowerCase();
+            if (!sameHost && (lowerKey === "authorization" || lowerKey === "cookie")) continue;
+            if (lowerKey === "host" || lowerKey === "content-length") continue;
+            nextHeaders[hKeys[k]] = headers[hKeys[k]];
+          }
+          var nextMethod = method;
+          var nextBody = bodyBuf;
+          if (status === 303 || ((status === 301 || status === 302) && method === "POST")) {
+            nextMethod = "GET";
+            nextBody = null;
+          }
+          doRequest(nextUrl, nextMethod, nextHeaders, nextBody, redirectsLeft - 1).then(resolve, reject);
+          return;
+        }
+
+        if (settled) return;
+        settled = true;
+
+        var headersApi = buildHeadersApi(res.headers);
+        var noBody = method === "HEAD" || status === 204 || status === 304;
+        var contentEncoding = res.headers && res.headers["content-encoding"];
+        var bodyStream = noBody
+          ? res
+          : (decompress ? decompressStream(res, contentEncoding) : res);
+
+        res.on("end", cleanupAbort);
+        res.on("close", cleanupAbort);
+
+        var responseObj = {
+          status: status,
+          statusText: res.statusMessage || "",
+          ok: status >= 200 && status < 300,
+          url: currentUrl,
+          headers: headersApi,
+          body: bodyStream,
+          rawIncoming: res,
+          abort: function () {
+            try { req.abort(); } catch (e) {}
+            try { res.destroy(); } catch (e) {}
+          },
+          buffer: function () {
+            return collectStream(bodyStream);
+          },
+          text: function () {
+            return collectStream(bodyStream).then(function (buf) {
+              return buf.toString("utf8");
+            });
+          },
+          json: function () {
+            return responseObj.text().then(function (text) {
+              return JSON.parse(text);
+            });
+          }
+        };
+
+        resolve(responseObj);
+      });
+
+      if (typeof opts.timeout === "number" && opts.timeout > 0) {
+        req.setTimeout(opts.timeout, function () {
+          try { req.abort(); } catch (e) {}
+          if (!settled) {
+            settled = true;
+            cleanupAbort();
+            var err = new Error("network timeout at: " + currentUrl);
+            err.code = "ETIMEDOUT";
+            reject(err);
+          }
+        });
+      }
+
+      req.on("error", function (err) {
+        if (settled) return;
+        settled = true;
+        cleanupAbort();
+        reject(err);
+      });
+
+      if (bodyBuf !== null && bodyBuf.length > 0) {
+        req.write(bodyBuf);
+      }
+      req.end();
+    });
+  }
+
+  var initialMethod = String(opts.method || "GET").toUpperCase();
+  return doRequest(String(targetUrl), initialMethod, opts.headers || {}, opts.body, MAX_REDIRECTS);
+}
+
+httpFetch.fetch = httpFetch;
+httpFetch.createAbortController = createAbortController;
+httpFetch.decompressStream = decompressStream;
+
+module.exports = httpFetch;

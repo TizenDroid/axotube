@@ -1,9 +1,13 @@
 // On-screen clock. Off by default. clockMode decides when it shows:
 //   "always"      on every screen
 //   "notPlaying"  only when no video is playing (paused, ended, or not on a video)
+// When clockOnlyWhenPaused is enabled (and the clock is active), the clock hides
+// during active watch-page playback and appears immediately when paused, when an
+// overlay/controls menu is open, or when off the watch page.
 import { configRead, configChangeEmitter } from "../config.js";
 import { getCurrentPlayer, getCurrentVideo } from "../shared/playerLifecycle.js";
 import { formatClock } from "../shared/clockFormat.js";
+import { hasOpenOverlayInDom } from "../shared/ytSelectors.js";
 
 const CLOCK_ID = "axo-clock";
 const STYLE_ID = "axo-clock-style";
@@ -38,6 +42,7 @@ let timer = null;
 let startTimerId = null;
 let timerSeconds = false;
 let initialized = false;
+let overlayObserver = null;
 
 function ensureStyle() {
   if (document.getElementById(STYLE_ID)) return;
@@ -66,11 +71,44 @@ function isVideoPlaying() {
   return !!(video && !video.paused && !video.ended);
 }
 
-function shouldShow() {
+function isClockEnabled() {
   const mode = configRead("clockMode");
+  if (mode === "always" || mode === "notPlaying") return true;
+  if (mode === "off") return false;
+  return configRead("enableClock") === true;
+}
+
+function isOverlayOrControlsVisible() {
+  if (typeof hasOpenOverlayInDom === "function") {
+    try {
+      if (hasOpenOverlayInDom(document)) return true;
+    } catch (e) {}
+  }
+  if (typeof document !== "undefined" && document && typeof document.querySelector === "function") {
+    try {
+      const controls = document.querySelector(
+        ".ytLrWatchDefaultControlsVisible, ytlr-player-controls:not(.zylon-hidden):not([aria-hidden='true']), .html5-video-player:not(.ytp-autohide) .ytp-chrome-bottom",
+      );
+      if (controls && (!controls.style || (controls.style.display !== "none" && controls.style.visibility !== "hidden"))) {
+        return true;
+      }
+    } catch (e) {}
+  }
+  return false;
+}
+
+function shouldShow() {
+  if (!isClockEnabled()) return false;
+  const mode = configRead("clockMode");
+  const onlyWhenPaused = !!configRead("clockOnlyWhenPaused");
+  if (onlyWhenPaused) {
+    if (!onWatchRoute()) return true;
+    if (isOverlayOrControlsVisible()) return true;
+    return !isVideoPlaying();
+  }
   if (mode === "always") return true;
   if (mode === "notPlaying") return !isVideoPlaying();
-  return false;
+  return true;
 }
 
 function stopTimer() {
@@ -102,6 +140,37 @@ function removeNode() {
   stopTimer();
   if (node && node.parentNode) node.parentNode.removeChild(node);
   node = null;
+}
+
+function disconnectOverlayObserver() {
+  if (overlayObserver) {
+    try {
+      overlayObserver.disconnect();
+    } catch (e) {}
+    overlayObserver = null;
+  }
+}
+
+function syncOverlayObserver() {
+  const needObserver = initialized && isClockEnabled() && !!configRead("clockOnlyWhenPaused");
+  if (!needObserver) {
+    disconnectOverlayObserver();
+    return;
+  }
+  if (overlayObserver) return;
+  if (typeof MutationObserver !== "function" || !document.body) return;
+  try {
+    overlayObserver = new MutationObserver(() => {
+      syncClock();
+    });
+    overlayObserver.observe(document.body, {
+      childList: true,
+      attributes: true,
+      attributeFilter: ["class", "style", "aria-hidden"],
+    });
+  } catch (e) {
+    overlayObserver = null;
+  }
 }
 
 function render() {
@@ -139,7 +208,15 @@ function onHashChange() {
 
 function onConfigChange(event) {
   const key = event.detail && event.detail.key;
-  if (key === "clockMode" || key === "clockFormat" || key === "clockPosition" || key === "clockShowSeconds") {
+  if (
+    key === "clockMode" ||
+    key === "enableClock" ||
+    key === "clockOnlyWhenPaused" ||
+    key === "clockFormat" ||
+    key === "clockPosition" ||
+    key === "clockShowSeconds"
+  ) {
+    syncOverlayObserver();
     syncClock();
   }
 }
@@ -151,11 +228,13 @@ function start() {
     startTimerId = setTimeout(start, 250);
     return;
   }
+  syncOverlayObserver();
   syncClock();
 }
 
 export function initClock() {
   if (initialized) {
+    syncOverlayObserver();
     syncClock();
     return;
   }
@@ -173,16 +252,24 @@ export function initClock() {
 
 export function destroyClock() {
   if (!initialized) {
+    disconnectOverlayObserver();
     removeNode();
     removeStyle();
     return;
   }
   initialized = false;
+  disconnectOverlayObserver();
   MEDIA_EVENTS.forEach((type) => {
-    document.removeEventListener(type, syncClock, true);
+    if (typeof document.removeEventListener === "function") {
+      document.removeEventListener(type, syncClock, true);
+    }
   });
-  window.removeEventListener("hashchange", onHashChange);
-  configChangeEmitter.removeEventListener("configChange", onConfigChange);
+  if (typeof window.removeEventListener === "function") {
+    window.removeEventListener("hashchange", onHashChange);
+  }
+  if (configChangeEmitter && typeof configChangeEmitter.removeEventListener === "function") {
+    configChangeEmitter.removeEventListener("configChange", onConfigChange);
+  }
   removeNode();
   removeStyle();
 }

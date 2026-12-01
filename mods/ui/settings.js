@@ -6,14 +6,25 @@ import { buildSettingsTree } from "./settings/treeBuilder.js";
 import { ROOT_ID, registerNodes, renderPanel } from "./settings/renderers.js";
 import { registerSettingsAction, createSettingsActionHandler } from "./settings/actions.js";
 
-let nodes = new Map();
+let nodes = null;
 let tree = null;
 
-function showPanel(id, update, selectedIndex) {
-  renderPanel(id, update, selectedIndex, tree, nodes);
+function ensureNodes() {
+  if (!nodes) nodes = new Map();
+  return nodes;
 }
 
-const dispatchSettingsAction = createSettingsActionHandler(() => nodes, showPanel);
+function showPanel(id, update, selectedIndex) {
+  renderPanel(id, update, selectedIndex, tree, ensureNodes());
+}
+
+function rebuildTree() {
+  tree = buildSettingsTree();
+  nodes = new Map();
+  registerNodes(tree, ROOT_ID, nodes);
+}
+
+const dispatchSettingsAction = createSettingsActionHandler(ensureNodes, showPanel, rebuildTree);
 
 // Handles the SETTINGS_* custom actions dispatched by the settings rows.
 export function handleSettingsAction(action, parameters) {

@@ -1,7 +1,11 @@
 // This is only used for more subtitles feature, as adding polyfill for Intl.DisplayNames makes the user script way too big and slow to load.
 // Taken from @formatjs/intl-displaynames/locale-data/en.js
 
-export default {
+let _cachedLanguageNames = null;
+
+export function getLanguageNames() {
+  if (_cachedLanguageNames) return _cachedLanguageNames;
+  _cachedLanguageNames = {
   language: {
     standard: {
       long: {
@@ -970,4 +974,8 @@ export default {
       ZZ: "Unknown Region",
     },
   },
-};
+  };
+  return _cachedLanguageNames;
+}
+
+export default getLanguageNames;

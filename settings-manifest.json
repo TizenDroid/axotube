@@ -64,7 +64,8 @@
         "advertising",
         "adblock",
         "commercials"
-      ]
+      ],
+      "tier": "simple"
     },
     "blockPlayerAdTracking": {
       "type": "boolean",
@@ -170,7 +171,8 @@
         "sponsors",
         "segments",
         "skip"
-      ]
+      ],
+      "tier": "simple"
     },
     "enableSponsorBlockToasts": {
       "type": "boolean",
@@ -463,7 +465,8 @@
         "quality",
         "hd",
         "qhd"
-      ]
+      ],
+      "tier": "simple"
     },
     "enableDeArrowTitles": {
       "type": "boolean",
@@ -576,7 +579,8 @@
         "preset",
         "colour",
         "color"
-      ]
+      ],
+      "tier": "simple"
     },
     "textTheme": {
       "type": "string",
@@ -847,7 +851,8 @@
       "searchAliases": [
         "shorts",
         "short videos"
-      ]
+      ],
+      "tier": "simple"
     },
     "dontCheckUpdateUntil": {
       "type": "number",
@@ -1022,7 +1027,8 @@
       ],
       "searchAliases": [
         "speed button"
-      ]
+      ],
+      "tier": "simple"
     },
     "enablePatchingVideoPlayer": {
       "type": "boolean",
@@ -1092,7 +1098,8 @@
         "preview",
         "hover",
         "scrub"
-      ]
+      ],
+      "tier": "simple"
     },
     "previewLengthSeconds": {
       "type": "number",
@@ -1191,15 +1198,16 @@
       "default": false,
       "section": "browse",
       "group": "Watched videos",
-      "order": 6,
+      "order": 106,
       "label": "Hide watched videos",
       "description": "Hide videos you have mostly watched on the pages chosen below.",
-      "control": "switch",
+      "control": "hidden",
       "searchAliases": [
         "watched",
         "seen",
         "hide"
-      ]
+      ],
+      "hiddenReason": "Superseded by Watched videos mode (watchedVideosMode). Kept for backward compatibility."
     },
     "hideWatchedVideosThreshold": {
       "type": "number",
@@ -1215,10 +1223,16 @@
       "step": 1,
       "unit": "%",
       "dependencies": [
-        "enableHideWatchedVideos"
+        {
+          "key": "watchedVideosMode",
+          "notValue": "off"
+        }
       ],
       "dependsOn": [
-        "enableHideWatchedVideos"
+        {
+          "key": "watchedVideosMode",
+          "notValue": "off"
+        }
       ],
       "searchAliases": [
         "percent",
@@ -1230,21 +1244,28 @@
       "default": [],
       "section": "browse",
       "group": "Watched videos",
-      "order": 8,
-      "label": "Pages to hide watched videos on",
-      "description": "Add pages such as home, search, subscriptions or history.",
+      "order": 9,
+      "label": "Pages scope",
+      "description": "Optional list of pages (e.g. home, search, subscriptions, channels). Leave empty to apply on all pages.",
       "control": "tags",
       "suggestions": [
         "home",
         "search",
         "subscriptions",
+        "channels",
         "history"
       ],
       "dependencies": [
-        "enableHideWatchedVideos"
+        {
+          "key": "watchedVideosMode",
+          "notValue": "off"
+        }
       ],
       "dependsOn": [
-        "enableHideWatchedVideos"
+        {
+          "key": "watchedVideosMode",
+          "notValue": "off"
+        }
       ],
       "searchAliases": [
         "pages",
@@ -1424,7 +1445,8 @@
         "subtitles",
         "captions",
         "cc"
-      ]
+      ],
+      "tier": "simple"
     },
     "autoSubtitleLanguage": {
       "type": "string",
@@ -2026,7 +2048,12 @@
         "toggleAudioMode": "OLED Audio-Only Mode",
         "jumpToHighlight": "Jump to SponsorBlock highlight",
         "undoSponsorSkip": "Undo last SponsorBlock skip",
-        "jumpToLiveEdge": "Jump to live edge"
+        "jumpToLiveEdge": "Jump to live edge",
+        "cycleCinemaZoom": "Cycle Cinema Zoom",
+        "cycleLoop": "Cycle Video Loop",
+        "openShareQr": "Share Video (QR)",
+        "refreshFeed": "Refresh Feed",
+        "cycleSleepTimer": "Cycle Sleep Timer"
       },
       "enum": [
         "none",
@@ -2040,7 +2067,12 @@
         "toggleAudioMode",
         "jumpToHighlight",
         "undoSponsorSkip",
-        "jumpToLiveEdge"
+        "jumpToLiveEdge",
+        "cycleCinemaZoom",
+        "cycleLoop",
+        "openShareQr",
+        "refreshFeed",
+        "cycleSleepTimer"
       ],
       "requiresCapability": "supportsColorKeys",
       "searchAliases": [
@@ -2075,7 +2107,12 @@
         "toggleAudioMode": "OLED Audio-Only Mode",
         "jumpToHighlight": "Jump to SponsorBlock highlight",
         "undoSponsorSkip": "Undo last SponsorBlock skip",
-        "jumpToLiveEdge": "Jump to live edge"
+        "jumpToLiveEdge": "Jump to live edge",
+        "cycleCinemaZoom": "Cycle Cinema Zoom",
+        "cycleLoop": "Cycle Video Loop",
+        "openShareQr": "Share Video (QR)",
+        "refreshFeed": "Refresh Feed",
+        "cycleSleepTimer": "Cycle Sleep Timer"
       },
       "enum": [
         "none",
@@ -2089,7 +2126,12 @@
         "toggleAudioMode",
         "jumpToHighlight",
         "undoSponsorSkip",
-        "jumpToLiveEdge"
+        "jumpToLiveEdge",
+        "cycleCinemaZoom",
+        "cycleLoop",
+        "openShareQr",
+        "refreshFeed",
+        "cycleSleepTimer"
       ],
       "requiresCapability": "supportsColorKeys",
       "searchAliases": [
@@ -2124,7 +2166,12 @@
         "toggleAudioMode": "OLED Audio-Only Mode",
         "jumpToHighlight": "Jump to SponsorBlock highlight",
         "undoSponsorSkip": "Undo last SponsorBlock skip",
-        "jumpToLiveEdge": "Jump to live edge"
+        "jumpToLiveEdge": "Jump to live edge",
+        "cycleCinemaZoom": "Cycle Cinema Zoom",
+        "cycleLoop": "Cycle Video Loop",
+        "openShareQr": "Share Video (QR)",
+        "refreshFeed": "Refresh Feed",
+        "cycleSleepTimer": "Cycle Sleep Timer"
       },
       "enum": [
         "none",
@@ -2138,7 +2185,12 @@
         "toggleAudioMode",
         "jumpToHighlight",
         "undoSponsorSkip",
-        "jumpToLiveEdge"
+        "jumpToLiveEdge",
+        "cycleCinemaZoom",
+        "cycleLoop",
+        "openShareQr",
+        "refreshFeed",
+        "cycleSleepTimer"
       ],
       "requiresCapability": "supportsColorKeys",
       "searchAliases": [
@@ -2173,7 +2225,12 @@
         "toggleAudioMode": "OLED Audio-Only Mode",
         "jumpToHighlight": "Jump to SponsorBlock highlight",
         "undoSponsorSkip": "Undo last SponsorBlock skip",
-        "jumpToLiveEdge": "Jump to live edge"
+        "jumpToLiveEdge": "Jump to live edge",
+        "cycleCinemaZoom": "Cycle Cinema Zoom",
+        "cycleLoop": "Cycle Video Loop",
+        "openShareQr": "Share Video (QR)",
+        "refreshFeed": "Refresh Feed",
+        "cycleSleepTimer": "Cycle Sleep Timer"
       },
       "enum": [
         "none",
@@ -2187,7 +2244,12 @@
         "toggleAudioMode",
         "jumpToHighlight",
         "undoSponsorSkip",
-        "jumpToLiveEdge"
+        "jumpToLiveEdge",
+        "cycleCinemaZoom",
+        "cycleLoop",
+        "openShareQr",
+        "refreshFeed",
+        "cycleSleepTimer"
       ],
       "requiresCapability": "supportsColorKeys",
       "searchAliases": [
@@ -2222,7 +2284,12 @@
         "toggleAudioMode": "OLED Audio-Only Mode",
         "jumpToHighlight": "Jump to SponsorBlock highlight",
         "undoSponsorSkip": "Undo last SponsorBlock skip",
-        "jumpToLiveEdge": "Jump to live edge"
+        "jumpToLiveEdge": "Jump to live edge",
+        "cycleCinemaZoom": "Cycle Cinema Zoom",
+        "cycleLoop": "Cycle Video Loop",
+        "openShareQr": "Share Video (QR)",
+        "refreshFeed": "Refresh Feed",
+        "cycleSleepTimer": "Cycle Sleep Timer"
       },
       "enum": [
         "none",
@@ -2236,7 +2303,12 @@
         "toggleAudioMode",
         "jumpToHighlight",
         "undoSponsorSkip",
-        "jumpToLiveEdge"
+        "jumpToLiveEdge",
+        "cycleCinemaZoom",
+        "cycleLoop",
+        "openShareQr",
+        "refreshFeed",
+        "cycleSleepTimer"
       ],
       "requiresCapability": "supportsExtendedRemoteKeys",
       "searchAliases": [
@@ -2270,7 +2342,12 @@
         "toggleAudioMode": "OLED Audio-Only Mode",
         "jumpToHighlight": "Jump to SponsorBlock highlight",
         "undoSponsorSkip": "Undo last SponsorBlock skip",
-        "jumpToLiveEdge": "Jump to live edge"
+        "jumpToLiveEdge": "Jump to live edge",
+        "cycleCinemaZoom": "Cycle Cinema Zoom",
+        "cycleLoop": "Cycle Video Loop",
+        "openShareQr": "Share Video (QR)",
+        "refreshFeed": "Refresh Feed",
+        "cycleSleepTimer": "Cycle Sleep Timer"
       },
       "enum": [
         "none",
@@ -2284,7 +2361,12 @@
         "toggleAudioMode",
         "jumpToHighlight",
         "undoSponsorSkip",
-        "jumpToLiveEdge"
+        "jumpToLiveEdge",
+        "cycleCinemaZoom",
+        "cycleLoop",
+        "openShareQr",
+        "refreshFeed",
+        "cycleSleepTimer"
       ],
       "requiresCapability": "supportsExtendedRemoteKeys",
       "searchAliases": [
@@ -2320,7 +2402,12 @@
         "toggleAudioMode": "OLED Audio-Only Mode",
         "jumpToHighlight": "Jump to SponsorBlock highlight",
         "undoSponsorSkip": "Undo last SponsorBlock skip",
-        "jumpToLiveEdge": "Jump to live edge"
+        "jumpToLiveEdge": "Jump to live edge",
+        "cycleCinemaZoom": "Cycle Cinema Zoom",
+        "cycleLoop": "Cycle Video Loop",
+        "openShareQr": "Share Video (QR)",
+        "refreshFeed": "Refresh Feed",
+        "cycleSleepTimer": "Cycle Sleep Timer"
       },
       "enum": [
         "none",
@@ -2334,7 +2421,12 @@
         "toggleAudioMode",
         "jumpToHighlight",
         "undoSponsorSkip",
-        "jumpToLiveEdge"
+        "jumpToLiveEdge",
+        "cycleCinemaZoom",
+        "cycleLoop",
+        "openShareQr",
+        "refreshFeed",
+        "cycleSleepTimer"
       ],
       "requiresCapability": "supportsExtendedRemoteKeys",
       "searchAliases": [
@@ -2467,6 +2559,28 @@
         "webos"
       ]
     },
+    "enableWebosExperimentalSpeed": {
+      "type": "boolean",
+      "default": false,
+      "section": "interface",
+      "group": "LG webOS",
+      "order": 53,
+      "label": "Experimental playback speed controls",
+      "description": "Enable playback speed menu, shortcuts, and 2x hold on LG webOS (off by default because some webOS firmware versions have playbackRate issues).",
+      "control": "switch",
+      "requiresCapability": "supportsMagicRemote",
+      "searchAliases": [
+        "webos",
+        "lg",
+        "speed",
+        "playback rate",
+        "experimental",
+        "2x"
+      ],
+      "platforms": [
+        "webos"
+      ]
+    },
     "enableAudioOnlyMode": {
       "type": "boolean",
       "default": true,
@@ -2483,7 +2597,8 @@
         "blackout",
         "burn in",
         "music"
-      ]
+      ],
+      "tier": "simple"
     },
     "audioModeShowClock": {
       "type": "boolean",
@@ -2678,6 +2793,339 @@
       ],
       "platforms": [
         "android"
+      ]
+    },
+    "cinemaZoomMode": {
+      "type": "string",
+      "default": "default",
+      "section": "playback",
+      "group": "Playback",
+      "order": 28,
+      "label": "Cinema Zoom (Ultrawide)",
+      "description": "Crop or stretch 21:9 letterboxed videos to fill the TV screen.",
+      "control": "select",
+      "options": {
+        "default": "Default",
+        "zoom": "Zoom (21:9)",
+        "stretch": "Stretch"
+      },
+      "enum": [
+        "default",
+        "zoom",
+        "stretch"
+      ],
+      "searchAliases": [
+        "cinema",
+        "zoom",
+        "ultrawide",
+        "crop",
+        "aspect",
+        "stretch",
+        "21:9"
+      ],
+      "tier": "simple"
+    },
+    "enableStartFromZero": {
+      "type": "boolean",
+      "default": false,
+      "section": "playback",
+      "group": "Playback",
+      "order": 29,
+      "label": "Always start videos from 0:00",
+      "description": "Automatically seek back to 0:00 once when a video resumes from a previous watch timestamp.",
+      "control": "switch",
+      "searchAliases": [
+        "start from zero",
+        "beginning",
+        "restart",
+        "resume",
+        "timestamp"
+      ]
+    },
+    "enableGoHomeOnVideoEnd": {
+      "type": "boolean",
+      "default": false,
+      "section": "playback",
+      "group": "Playback",
+      "order": 30,
+      "label": "Go Home when video ends",
+      "description": "Navigate back to the Home screen when a video finishes (skipped when looping, in a playlist, or with queued videos).",
+      "control": "switch",
+      "searchAliases": [
+        "go home",
+        "minimize",
+        "video end",
+        "end screen",
+        "recommendations",
+        "autoplay"
+      ]
+    },
+    "hideAskAiButton": {
+      "type": "boolean",
+      "default": true,
+      "section": "ads",
+      "group": "Ad & clutter filtering",
+      "order": 25,
+      "label": "Hide \"Ask\" AI button",
+      "description": "Hide YouTube's AI Ask button in player controls and watch actions.",
+      "control": "switch",
+      "searchAliases": [
+        "ask",
+        "ai",
+        "sparkles",
+        "chat"
+      ]
+    },
+    "hideAiDisclosedVideos": {
+      "type": "boolean",
+      "default": false,
+      "section": "ads",
+      "group": "Ad & clutter filtering",
+      "order": 26,
+      "label": "Hide AI-disclosed videos",
+      "description": "Hide videos carrying YouTube's altered or synthetic content disclosure.",
+      "control": "switch",
+      "searchAliases": [
+        "ai",
+        "synthetic",
+        "altered",
+        "slop"
+      ]
+    },
+    "enableNoTranslationAudio": {
+      "type": "boolean",
+      "default": false,
+      "section": "playback",
+      "group": "Language & translations",
+      "order": 40,
+      "label": "Always use original audio track",
+      "description": "Automatically switch away from auto-dubbed audio tracks to the original audio.",
+      "control": "switch",
+      "searchAliases": [
+        "audio",
+        "dub",
+        "dubbed",
+        "translation",
+        "original"
+      ]
+    },
+    "enableNoTranslationTitles": {
+      "type": "boolean",
+      "default": false,
+      "section": "playback",
+      "group": "Language & translations",
+      "order": 41,
+      "label": "Show original untranslated titles",
+      "description": "Fetch and display the video's original untranslated title on the Watch page.",
+      "control": "switch",
+      "searchAliases": [
+        "title",
+        "translation",
+        "original",
+        "oembed"
+      ]
+    },
+    "youtubeDataApiKey": {
+      "type": "string",
+      "default": "",
+      "section": "system",
+      "group": "Advanced",
+      "order": 99,
+      "label": "YouTube Data API v3 key",
+      "description": "Optional API key for fetching original video titles and descriptions.",
+      "control": "hidden",
+      "hiddenReason": "Optional advanced API key configured via Web Config or storage, not shown in TV menu."
+    },
+    "enableExactUploadDate": {
+      "type": "boolean",
+      "default": false,
+      "section": "playback",
+      "group": "Player display",
+      "order": 42,
+      "label": "Show exact upload date",
+      "description": "Display the exact upload date (e.g. Mar 14, 2026) below the video title.",
+      "control": "switch",
+      "searchAliases": [
+        "date",
+        "upload",
+        "publish",
+        "timestamp"
+      ]
+    },
+    "numberKeyMode": {
+      "type": "string",
+      "default": "off",
+      "section": "interface",
+      "group": "Remote shortcuts",
+      "order": 28,
+      "label": "Number key shortcuts (0–9)",
+      "description": "Use remote number keys 0–9 for quick navigation or seeking to 0%–90% of a video.",
+      "control": "select",
+      "options": {
+        "off": "Off",
+        "navigation": "Navigation shortcuts (0–5)",
+        "seekPercent": "Seek percentage (0%–90%)"
+      },
+      "enum": [
+        "off",
+        "navigation",
+        "seekPercent"
+      ],
+      "searchAliases": [
+        "number keys",
+        "digits",
+        "0-9",
+        "seek percent",
+        "shortcuts",
+        "remote"
+      ],
+      "tier": "simple"
+    },
+    "sleepTimerExitApp": {
+      "type": "boolean",
+      "default": false,
+      "section": "playback",
+      "group": "Sleep timer",
+      "order": 43,
+      "label": "Exit app when sleep timer finishes",
+      "description": "Close AxoTube after pausing playback when the sleep timer expires, instead of showing a dark sleep overlay.",
+      "control": "switch",
+      "searchAliases": [
+        "sleep",
+        "timer",
+        "exit",
+        "shutdown",
+        "bedtime"
+      ],
+      "tier": "simple"
+    },
+    "clockOnlyWhenPaused": {
+      "type": "boolean",
+      "default": false,
+      "section": "interface",
+      "group": "Clock",
+      "order": 16,
+      "label": "Show clock only when paused",
+      "description": "Hide the clock during active video playback and show it immediately when paused, in menus, or off the watch page.",
+      "control": "switch",
+      "dependencies": [
+        {
+          "key": "clockMode",
+          "notValue": "off"
+        }
+      ],
+      "dependsOn": [
+        {
+          "key": "clockMode",
+          "notValue": "off"
+        }
+      ],
+      "searchAliases": [
+        "clock",
+        "paused",
+        "time",
+        "hide while playing"
+      ]
+    },
+    "enableReducedThumbnailBrightness": {
+      "type": "boolean",
+      "default": false,
+      "section": "appearance",
+      "group": "Appearance",
+      "order": 18,
+      "label": "Reduced thumbnail brightness (Dark-Room Mode)",
+      "description": "Slightly dim video thumbnails for comfortable dark-room browsing while keeping the focused tile crisp.",
+      "control": "switch",
+      "searchAliases": [
+        "dark room",
+        "dim",
+        "thumbnails",
+        "brightness",
+        "night"
+      ]
+    },
+    "watchedVideosMode": {
+      "type": "string",
+      "default": "off",
+      "section": "browse",
+      "group": "Watched videos",
+      "order": 6,
+      "tier": "simple",
+      "label": "Watched videos",
+      "description": "Choose whether to show watched videos normally, dim and grayscale them, or hide them.",
+      "control": "select",
+      "options": {
+        "off": "Off",
+        "dim": "Dim & Grayscale",
+        "hide": "Hide"
+      },
+      "enum": [
+        "off",
+        "dim",
+        "hide"
+      ],
+      "searchAliases": [
+        "watched",
+        "seen",
+        "hide",
+        "dim",
+        "grayscale"
+      ]
+    },
+    "separateWatchedShelf": {
+      "type": "boolean",
+      "default": false,
+      "section": "browse",
+      "group": "Watched videos",
+      "order": 8,
+      "label": "Separate \"Watched / Rewatch\" shelf on Home",
+      "description": "Collect watched videos from Home shelves into a dedicated \"Watched / Rewatch\" shelf.",
+      "control": "switch",
+      "dependencies": [
+        {
+          "key": "watchedVideosMode",
+          "notValue": "off"
+        }
+      ],
+      "dependsOn": [
+        {
+          "key": "watchedVideosMode",
+          "notValue": "off"
+        }
+      ],
+      "searchAliases": [
+        "watched",
+        "rewatch",
+        "shelf",
+        "home",
+        "continue"
+      ]
+    },
+    "settingsMode": {
+      "type": "string",
+      "default": "advanced",
+      "section": "system",
+      "group": "Interface",
+      "order": 0,
+      "tier": "simple",
+      "label": "Settings mode",
+      "description": "Simple shows only the core everyday settings. Advanced shows every option.",
+      "control": "select",
+      "options": {
+        "simple": "Simple",
+        "advanced": "Advanced"
+      },
+      "enum": [
+        "simple",
+        "advanced"
+      ],
+      "searchAliases": [
+        "simple",
+        "advanced",
+        "mode",
+        "easy",
+        "basic",
+        "beginner"
       ]
     }
   },

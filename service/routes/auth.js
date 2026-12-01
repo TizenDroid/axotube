@@ -38,15 +38,25 @@ function safeTokenEqual(a, b) {
   return diff === 0;
 }
 
-function suppliedToken(req) {
-  var auth = String((req && typeof req.get === "function" ? req.get("authorization") : "") || "");
-  if (auth.indexOf("Bearer ") === 0) return auth.slice(7).trim();
-  return String((req && typeof req.get === "function" ? req.get("x-axotube-token") : "") || "").trim();
+function readHeader(req, name) {
+  if (!req) return "";
+  if (typeof req.get === "function") return String(req.get(name) || "");
+  if (req.headers) {
+    var val = req.headers[String(name || "").toLowerCase()];
+    if (Array.isArray(val)) return String(val[0] || "");
+    if (val !== undefined && val !== null) return String(val);
+  }
+  return "";
 }
 
-function getLanWebConfigUrls(port) {
-  var targetPort = port || 8090;
-  var urls = [];
+function suppliedToken(req) {
+  var auth = readHeader(req, "authorization");
+  if (auth.indexOf("Bearer ") === 0) return auth.slice(7).trim();
+  return readHeader(req, "x-axotube-token").trim();
+}
+
+function getLanAddresses() {
+  var addrs = [];
   try {
     var interfaces = os.networkInterfaces();
     var names = Object.keys(interfaces);
@@ -57,12 +67,21 @@ function getLanWebConfigUrls(port) {
         var family = entry && entry.family;
         if (!entry || entry.internal || (family !== "IPv4" && family !== 4)) continue;
         if (!entry.address) continue;
-        var url = "http://" + entry.address + ":" + targetPort;
-        if (urls.indexOf(url) === -1) urls.push(url);
+        if (addrs.indexOf(entry.address) === -1) addrs.push(entry.address);
       }
     }
   } catch (err) {
     // Ignore network interface inspection failures.
+  }
+  return addrs;
+}
+
+function getLanWebConfigUrls(port) {
+  var targetPort = port || 8090;
+  var addrs = getLanAddresses();
+  var urls = [];
+  for (var i = 0; i < addrs.length; i++) {
+    urls.push("http://" + addrs[i] + ":" + targetPort);
   }
   return urls;
 }
@@ -195,6 +214,7 @@ module.exports = {
   isLoopback: isLoopback,
   safeTokenEqual: safeTokenEqual,
   suppliedToken: suppliedToken,
+  getLanAddresses: getLanAddresses,
   getLanWebConfigUrls: getLanWebConfigUrls,
   createPairRateLimiter: createPairRateLimiter,
   createAuthMiddleware: createAuthMiddleware,

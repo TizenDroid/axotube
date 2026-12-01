@@ -29,6 +29,10 @@
   <div class="brand"><span class="brand-name">axotube</span><span class="brand-sub">Config</span></div>
   <div class="topbar-tools">
     <span id="conn" class="conn" role="status">Pairing required</span>
+    <div id="modeToggle" class="mode-toggle" role="group" aria-label="Settings mode" hidden>
+      <button id="modeSimpleBtn" type="button" data-settings-mode="simple" aria-pressed="false">Simple</button>
+      <button id="modeAdvancedBtn" type="button" data-settings-mode="advanced" aria-pressed="true">Advanced</button>
+    </div>
     <label class="search">
       <span class="visually-hidden">Search settings</span>
       <input id="search" type="search" placeholder="Search settings" autocomplete="off" />

@@ -2,96 +2,32 @@
 // Automatically adds user's local language to subtitle auto-translate menu if not present
 
 import { configRead } from "../config.js";
-import languages from "../translations/language-names.js";
+import { getLanguageNames } from "../translations/language-names.js";
 
-const LANGUAGE_CODES = [
-  "af",
-  "sq",
-  "am",
-  "ar",
-  "hy",
-  "as",
-  "az",
-  "eu",
-  "be",
-  "bn",
-  "bs",
-  "bg",
-  "my",
-  "ca",
-  "zh-CN",
-  "zh-TW",
-  "zh-HK",
-  "hr",
-  "cs",
-  "da",
-  "nl",
-  "en",
-  "et",
-  "fil",
-  "fi",
-  "fr",
-  "gl",
-  "ka",
-  "de",
-  "el",
-  "gu",
-  "he",
-  "hi",
-  "hu",
-  "is",
-  "id",
-  "ga",
-  "it",
-  "ja",
-  "kn",
-  "kk",
-  "km",
-  "ko",
-  "ky",
-  "lo",
-  "lv",
-  "lt",
-  "mk",
-  "ms",
-  "ml",
-  "mt",
-  "mr",
-  "mn",
-  "ne",
-  "no",
-  "or",
-  "fa",
-  "pl",
-  "pt",
-  "pa",
-  "ro",
-  "ru",
-  "sr",
-  "si",
-  "sk",
-  "sl",
-  "es",
-  "sw",
-  "sv",
-  "ta",
-  "te",
-  "th",
-  "tr",
-  "uk",
-  "ur",
-  "uz",
-  "vi",
-  "cy",
-  "yi",
-  "yo",
-  "zu",
-];
+let _cachedLanguageCodes = null;
+let _cachedComprehensiveList = null;
+
+function getLanguageCodes() {
+  if (_cachedLanguageCodes) return _cachedLanguageCodes;
+  _cachedLanguageCodes = [
+    "af", "sq", "am", "ar", "hy", "as", "az", "eu", "be", "bn", "bs", "bg", "my",
+    "ca", "zh-CN", "zh-TW", "zh-HK", "hr", "cs", "da", "nl", "en", "et", "fil",
+    "fi", "fr", "gl", "ka", "de", "el", "gu", "he", "hi", "hu", "is", "id", "ga",
+    "it", "ja", "kn", "kk", "km", "ko", "ky", "lo", "lv", "lt", "mk", "ms", "ml",
+    "mt", "mr", "mn", "ne", "no", "or", "fa", "pl", "pt", "pa", "ro", "ru", "sr",
+    "si", "sk", "sl", "es", "sw", "sv", "ta", "te", "th", "tr", "uk", "ur", "uz",
+    "vi", "cy", "yi", "yo", "zu",
+  ];
+  return _cachedLanguageCodes;
+}
 
 export function getComprehensiveLanguageList() {
+  if (_cachedComprehensiveList) return _cachedComprehensiveList;
+  const codes = getLanguageCodes();
   try {
+    const languages = getLanguageNames();
     const map = {};
-    LANGUAGE_CODES.forEach((code) => {
+    codes.forEach((code) => {
       if (code.includes("-")) {
         const [lang, region] = code.split("-");
         const languageName = languages.language.standard.long[lang] || code;
@@ -101,10 +37,11 @@ export function getComprehensiveLanguageList() {
         map[code] = languages.language.standard.long[code] || code;
       }
     });
+    _cachedComprehensiveList = map;
     return map;
   } catch (e) {
     const fallback = {};
-    LANGUAGE_CODES.forEach((c) => (fallback[c] = c));
+    codes.forEach((c) => (fallback[c] = c));
     return fallback;
   }
 }
@@ -112,6 +49,7 @@ export function getComprehensiveLanguageList() {
 export function getCountryLanguage(countryCode) {
   if (!countryCode) return null;
   try {
+    const languages = getLanguageNames();
     const region = String(countryCode).toUpperCase();
     const zhRegionMap = { CN: "zh-CN", TW: "zh-TW", HK: "zh-HK", SG: "zh-CN" };
     if (zhRegionMap[region]) {

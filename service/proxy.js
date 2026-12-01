@@ -2,11 +2,11 @@
 
 // axotube standalone content proxy (127.0.0.1:8081). Built into the standalone
 // bundle together with service.js by service/rollup.config.mjs.
-var express = require("express");
-var app = express();
+var httpRouter = require("./httpRouter.js");
+var app = httpRouter();
 var PORT = 8081;
 var UPSTREAM_TIMEOUT_MS = 10000;
-var fetch = require("node-fetch");
+var fetch = require("./httpClient.js");
 var https = require("https");
 var upstreamAgent = new https.Agent({ keepAlive: true, keepAliveMsecs: 15000, maxSockets: 16 });
 var URL = require("url");
@@ -82,29 +82,49 @@ function fetchUpstream(url, options, retriesLeft) {
   });
 }
 
-// Node 4 has no AbortController, and node-fetch 2 accepts a signal only when its prototype
-// constructor is named AbortSignal.
-var AbortSignalType = new Function(
-  "return function AbortSignal() { this.aborted = false; this.listeners = []; };"
-)();
-AbortSignalType.prototype.addEventListener = function (type, fn) {
-  if (type === "abort") this.listeners.push(fn);
-};
-AbortSignalType.prototype.removeEventListener = function (type, fn) {
-  var index = this.listeners.indexOf(fn);
-  if (index !== -1) this.listeners.splice(index, 1);
-};
+// Determines whether an upstream response requires buffering and text rewriting.
+// Images, video/audio chunks, fonts, binary blobs, redirects, and empty responses
+// are streamed directly (proxyRes.pipe(res)) with zero in-memory buffering.
+function shouldRewriteResponse(contentType, statusCode, method) {
+  var m = String(method || "GET").toUpperCase();
+  if (m === "HEAD" || statusCode === 204 || statusCode === 304) return false;
+  if (typeof statusCode === "number" && statusCode >= 300 && statusCode < 400) return false;
+  var ct = String(contentType || "").toLowerCase();
+  if (!ct) return false;
+  return (
+    ct.indexOf("text/html") !== -1 ||
+    ct.indexOf("application/json") !== -1 ||
+    ct.indexOf("javascript") !== -1 ||
+    ct.indexOf("text/css") !== -1
+  );
+}
 
-function createUpstreamAbort() {
-  var signal = new AbortSignalType();
-  return {
-    signal: signal,
-    abort: function () {
-      if (signal.aborted) return;
-      signal.aborted = true;
-      signal.listeners.slice().forEach(function (fn) { fn(); });
+function readDecompressedText(response) {
+  var encoding = response.headers && typeof response.headers.get === "function"
+    ? response.headers.get("content-encoding")
+    : "";
+  if (response.body && response.rawIncoming && typeof fetch.decompressStream === "function") {
+    var stream = fetch.decompressStream(response.body, encoding);
+    return new Promise(function (resolve, reject) {
+      var chunks = [];
+      stream.on("data", function (c) { chunks.push(c); });
+      stream.on("end", function () { resolve(Buffer.concat(chunks).toString("utf8")); });
+      stream.on("error", reject);
+    });
+  }
+  if (typeof response.text === "function") {
+    return response.text();
+  }
+  return new Promise(function (resolve, reject) {
+    if (!response.body) {
+      resolve("");
+      return;
     }
-  };
+    var chunks = [];
+    response.body.on("data", function (c) { chunks.push(c); });
+    response.body.on("end", function () { resolve(Buffer.concat(chunks).toString("utf8")); });
+    response.body.on("error", reject);
+  });
 }
 
 function logSuspiciousMedia(req, targetUrl, response) {
@@ -159,7 +179,12 @@ function bundlesChanged() {
   }
 }
 
-bundleServe.mountBundleRoutes(app, bundleUpdater);
+bundleServe.mountBundleRoutes(app, bundleUpdater, {
+  chunkDirs: [
+    path.join(BUNDLED_DIR, "chunks"),
+    path.join(__dirname, "..", "dist", "chunks")
+  ]
+});
 updateRoutes.mountUpdateRoutes(app, {
   bundleUpdater: bundleUpdater,
   diagnostics: diagnostics,
@@ -283,37 +308,67 @@ app.all("*", function (req, res) {
   var targetUrl = URL.format(parsedTarget);
   authTracker.rememberYoutubeAuthorization(req, parsedTarget);
   var hasBody = ["POST", "PUT", "PATCH"].indexOf(req.method) !== -1;
+  var upstreamAbort = fetch.createAbortController();
+  var activeUpstreamBody = null;
+  var clientAborted = false;
+
+  function onClientAbort() {
+    if (res.finished || clientAborted) return;
+    clientAborted = true;
+    upstreamAbort.abort();
+    if (activeUpstreamBody) {
+      try {
+        if (typeof activeUpstreamBody.unpipe === "function") activeUpstreamBody.unpipe(res);
+      } catch (e) {}
+      try {
+        if (typeof activeUpstreamBody.destroy === "function") activeUpstreamBody.destroy();
+      } catch (e) {}
+    }
+  }
+
+  req.on("close", onClientAbort);
+  res.on("close", onClientAbort);
+  res.on("error", onClientAbort);
+
   var fetchOptions = {
     method: req.method,
     headers: authTracker.buildUpstreamHeaders(req, parsedTarget, isCorsBypass),
     body: hasBody ? req.rawBody : undefined,
     redirect: "manual",
     timeout: UPSTREAM_TIMEOUT_MS,
-    agent: upstreamAgent
+    agent: upstreamAgent,
+    signal: upstreamAbort.signal,
+    decompress: false
   };
-
-  var upstreamAbort = createUpstreamAbort();
-  fetchOptions.signal = upstreamAbort.signal;
-  res.on("close", function () {
-    if (!res.finished) upstreamAbort.abort();
-  });
 
   fetchUpstream(targetUrl, fetchOptions, 1)
     .then(function (response) {
+      if (clientAborted || res.finished) {
+        if (response.body && typeof response.body.destroy === "function") {
+          try { response.body.destroy(); } catch (e) {}
+        }
+        return;
+      }
+
       logSuspiciousMedia(req, targetUrl, response);
+      var contentType = response.headers.get("content-type") || "";
+      var needsRewrite = shouldRewriteResponse(contentType, response.status, req.method);
+
       res.status(req.method === "OPTIONS" ? 200 : response.status);
       var rawHeaders = response.headers.raw();
       Object.keys(rawHeaders).forEach(function (key) {
         var lower = key.toLowerCase();
         var skip = {
-          "content-encoding": true,
-          "content-length": true,
           "transfer-encoding": true,
           "content-security-policy": true,
           "alt-svc": true,
           "access-control-allow-origin": true,
           connection: true
         };
+        if (needsRewrite) {
+          skip["content-encoding"] = true;
+          skip["content-length"] = true;
+        }
         if (skip[lower]) return;
         if (lower === "set-cookie") {
           if (isCorsBypass) return;
@@ -340,15 +395,9 @@ app.all("*", function (req, res) {
       });
       authHeaders.applyCors(req, res);
 
-      var contentType = response.headers.get("content-type") || "";
-      var textLike =
-        contentType.indexOf("text/html") !== -1 ||
-        contentType.indexOf("application/json") !== -1 ||
-        contentType.indexOf("javascript") !== -1 ||
-        contentType.indexOf("text/css") !== -1;
-
-      if (!textLike) {
+      if (!needsRewrite) {
         if (response.body) {
+          activeUpstreamBody = response.body;
           response.body.on("error", function () {
             if (!res.finished) res.end();
           });
@@ -359,7 +408,8 @@ app.all("*", function (req, res) {
         return;
       }
 
-      return response.text().then(function (text) {
+      return readDecompressedText(response).then(function (text) {
+        if (clientAborted || res.finished) return;
         if (!isCorsBypass && req.url.indexOf("/tv") === 0 && req.url.indexOf("/tv_config") === -1) {
           var selectedBundle = bundleServe.selectUserScriptBundle(req.headers["user-agent"], bundleUpdater);
           text = rewrite.injectPageBundles(text, {
@@ -373,6 +423,7 @@ app.all("*", function (req, res) {
       });
     })
     .catch(function (error) {
+      if (clientAborted || (error && error.name === "AbortError")) return;
       console.error("Proxy Error for [" + targetUrl + "]: " + error);
       if (!res.headersSent) res.status(502).send("Proxy Connection Broken");
     });
@@ -449,6 +500,7 @@ module.exports = {
   server: server,
   stop: stop,
   close: stop,
+  shouldRewriteResponse: shouldRewriteResponse,
   parseCorsTarget: authHeaders.parseCorsTarget,
   isAllowedCorsTarget: authHeaders.isAllowedCorsTarget,
   isPrivateHostname: authHeaders.isPrivateHostname,

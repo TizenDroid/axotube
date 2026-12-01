@@ -2,7 +2,7 @@ import css from "./ui.css";
 import { configRead, configChangeEmitter } from "../config.js";
 import updateStyle from "./theme.js";
 import { showToast } from "./ytUI.js";
-import modernUI from "./settings.js";
+import modernUI from "../chunks/settingsLazy.js";
 import resolveCommand, { patchResolveCommand } from "../resolveCommand.js";
 import { pipToFullscreen } from "../features/pictureInPicture.js";
 import getCommandExecutor from "./customCommandExecution.js";
@@ -48,6 +48,19 @@ function applyReducedMotionBody() {
     document.body.classList.toggle("axotube-reduced-motion", isReducedMotion());
   } catch (e) {
     console.warn("[AxoTube:ui] Reduced motion apply failed:", e);
+  }
+}
+
+export function applyReducedThumbnailBrightness(docOverride) {
+  try {
+    var doc = docOverride !== undefined ? docOverride : typeof document !== "undefined" ? document : null;
+    if (!doc || !doc.body || !doc.body.classList) return false;
+    var enabled = !!configRead("enableReducedThumbnailBrightness");
+    doc.body.classList.toggle("axo-dim-thumbnails", enabled);
+    return enabled;
+  } catch (e) {
+    console.warn("[AxoTube:ui] Reduced thumbnail brightness apply failed:", e);
+    return false;
   }
 }
 
@@ -100,6 +113,7 @@ function execute_once_dom_loaded() {
   initialized = true;
 
   applyReducedMotionBody();
+  applyReducedThumbnailBrightness();
 
   const existingStyle = document.querySelector("style[nonce]");
   if (existingStyle) {
@@ -265,6 +279,10 @@ function handleConfigChange(e) {
     applyReducedMotionFlags();
   }
 
+  if (key === "enableReducedThumbnailBrightness") {
+    applyReducedThumbnailBrightness();
+  }
+
   if (key === "enableScreenDimming") {
     if (configRead("enableScreenDimming")) armDimmingTimer();
     else clearDimmingTimer();
@@ -304,6 +322,11 @@ export function initUI() {
 export function destroyUI() {
   initialized = false;
   clearDimmingTimer();
+  try {
+    if (typeof document !== "undefined" && document.body && document.body.classList) {
+      document.body.classList.remove("axo-dim-thumbnails");
+    }
+  } catch (e) {}
 
   if (welcomeToastTimer !== null) {
     clearTimeout(welcomeToastTimer);

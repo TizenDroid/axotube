@@ -94,7 +94,8 @@ function resetFrameRate() {
   }
 }
 
-function cancelPendingResume() {
+function cancelPendingResume(event) {
+  if (event && event.isTrusted === false) return;
   if (resumeTimer !== null) clearTimeout(resumeTimer);
   resumeTimer = null;
   if (pendingResume) {
