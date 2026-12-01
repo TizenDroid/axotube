@@ -10,10 +10,19 @@ import { t } from "../translations/t.js";
 import AXOTUBE_VERSION from "../version.js";
 import { watchNativeResolverPatches } from "../shared/nativeCommand.js";
 import { isReducedMotion, isLowMemory } from "../shared/performanceMode.js";
+import { isTextInputActive } from "../shared/ytSelectors.js";
+import { registerKeyHandler, KEY_PRIORITIES } from "../shared/keyDispatcher.js";
 
 let initialized = false;
 let keyTimeout = null;
 let screenIsDimmed = false;
+let unregisterKeys = null;
+let fallbackKeyHandler = null;
+let uiMutationObserver = null;
+let domReadyListener = null;
+let initIntervalId = null;
+let welcomeToastTimer = null;
+let configListener = null;
 
 function applyReducedMotionFlags() {
   try {
@@ -129,6 +138,13 @@ function execute_once_dom_loaded() {
     if (configRead("enableScreenDimming")) armDimmingTimer();
 
     if (evt.keyCode == 404 && evt.type === "keydown") {
+      if (evt.isTrusted === false) return false;
+      if (typeof isTextInputActive === "function" && isTextInputActive(evt, document)) return false;
+      const greenOverride = configRead("remoteKeyGreen");
+      if (greenOverride && greenOverride !== "none") return false;
+      if (typeof evt.preventDefault === "function") evt.preventDefault();
+      if (typeof evt.stopImmediatePropagation === "function") evt.stopImmediatePropagation();
+      if (typeof evt.stopPropagation === "function") evt.stopPropagation();
       try {
         patchResolveCommand();
       } catch (e) {
@@ -139,6 +155,7 @@ function execute_once_dom_loaded() {
       } catch (e) {
         console.error("[AxoTube:ui] Settings open failed:", e);
       }
+      return { handled: true };
     } else if (evt.keyCode == 39 && evt.type === "keydown") {
       if (document.querySelector("ytlr-search-text-box > .zylon-focus") && window.isPipPlaying) {
         try {
@@ -150,14 +167,27 @@ function execute_once_dom_loaded() {
         }
       }
     }
-    return true;
+    return false;
   };
 
-  document.addEventListener("keydown", eventHandler, true);
-  document.addEventListener("keypress", eventHandler, true);
-  document.addEventListener("keyup", eventHandler, true);
+  if (typeof registerKeyHandler === "function") {
+    unregisterKeys = registerKeyHandler({
+      id: "ui",
+      priority: KEY_PRIORITIES ? KEY_PRIORITIES.OVERLAY_UI : 30,
+      events: ["keydown", "keypress", "keyup"],
+      allowInTextInput: true,
+      allowUntrusted: true,
+      handler: eventHandler,
+    });
+  } else {
+    fallbackKeyHandler = eventHandler;
+    document.addEventListener("keydown", fallbackKeyHandler, true);
+    document.addEventListener("keypress", fallbackKeyHandler, true);
+    document.addEventListener("keyup", fallbackKeyHandler, true);
+  }
 
-  setTimeout(() => {
+  welcomeToastTimer = setTimeout(() => {
+    welcomeToastTimer = null;
     if (configRead("showWelcomeToast")) {
       showToast(t("welcomeMsg.title"), `${t("welcomeMsg.subtitle")} · v${AXOTUBE_VERSION}`);
     }
@@ -189,11 +219,11 @@ function execute_once_dom_loaded() {
 
   if (configRead("enableFixedUI") && !isLowMemory() && !isReducedMotion()) {
     try {
-      const observer = new MutationObserver(() => {
+      uiMutationObserver = new MutationObserver(() => {
         const body = document.body;
         if (body?.classList.contains("app-quality-root")) body.classList.remove("app-quality-root");
       });
-      observer.observe(document.body, { attributes: true, attributeFilter: ["class"] });
+      uiMutationObserver.observe(document.body, { attributes: true, attributeFilter: ["class"] });
     } catch (e) {
       console.warn("[AxoTube:ui] UI quality observer failed:", e);
     }
@@ -219,17 +249,6 @@ function checkInitialization() {
   }
 }
 
-if (document.readyState === "loading") {
-  document.addEventListener("DOMContentLoaded", checkInitialization);
-}
-
-let initAttempts = 0;
-const initInterval = setInterval(() => {
-  initAttempts += 1;
-  checkInitialization();
-  if (initialized || initAttempts >= 100) clearInterval(initInterval);
-}, 100);
-
 const THEME_KEYS = {
   routeColor: true,
   routeBackgroundUrl: true,
@@ -237,7 +256,7 @@ const THEME_KEYS = {
   textTheme: true,
 };
 
-configChangeEmitter.addEventListener("configChange", (e) => {
+function handleConfigChange(e) {
   const key = e.detail?.key;
   if (THEME_KEYS[key]) updateStyle();
 
@@ -250,4 +269,78 @@ configChangeEmitter.addEventListener("configChange", (e) => {
     if (configRead("enableScreenDimming")) armDimmingTimer();
     else clearDimmingTimer();
   }
-});
+}
+
+export function initUI() {
+  if (initialized) return;
+
+  if (typeof document !== "undefined") {
+    if (document.readyState === "loading" && !domReadyListener) {
+      domReadyListener = checkInitialization;
+      document.addEventListener("DOMContentLoaded", domReadyListener);
+    } else {
+      checkInitialization();
+    }
+  }
+
+  if (!initialized && initIntervalId === null) {
+    let initAttempts = 0;
+    initIntervalId = setInterval(() => {
+      initAttempts += 1;
+      checkInitialization();
+      if (initialized || initAttempts >= 100) {
+        clearInterval(initIntervalId);
+        initIntervalId = null;
+      }
+    }, 100);
+  }
+
+  if (!configListener && configChangeEmitter && typeof configChangeEmitter.addEventListener === "function") {
+    configListener = handleConfigChange;
+    configChangeEmitter.addEventListener("configChange", configListener);
+  }
+}
+
+export function destroyUI() {
+  initialized = false;
+  clearDimmingTimer();
+
+  if (welcomeToastTimer !== null) {
+    clearTimeout(welcomeToastTimer);
+    welcomeToastTimer = null;
+  }
+  if (initIntervalId !== null) {
+    clearInterval(initIntervalId);
+    initIntervalId = null;
+  }
+  if (domReadyListener && typeof document !== "undefined" && typeof document.removeEventListener === "function") {
+    document.removeEventListener("DOMContentLoaded", domReadyListener);
+    domReadyListener = null;
+  }
+  if (typeof unregisterKeys === "function") {
+    try {
+      unregisterKeys();
+    } catch (e) {}
+    unregisterKeys = null;
+  }
+  if (fallbackKeyHandler && typeof document !== "undefined" && typeof document.removeEventListener === "function") {
+    document.removeEventListener("keydown", fallbackKeyHandler, true);
+    document.removeEventListener("keypress", fallbackKeyHandler, true);
+    document.removeEventListener("keyup", fallbackKeyHandler, true);
+    fallbackKeyHandler = null;
+  }
+  if (uiMutationObserver) {
+    try {
+      uiMutationObserver.disconnect();
+    } catch (e) {}
+    uiMutationObserver = null;
+  }
+  if (configListener && configChangeEmitter && typeof configChangeEmitter.removeEventListener === "function") {
+    configChangeEmitter.removeEventListener("configChange", configListener);
+    configListener = null;
+  }
+}
+
+export const destroy = destroyUI;
+
+initUI();

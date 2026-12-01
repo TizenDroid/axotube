@@ -413,7 +413,13 @@ function loadLiveTweaks(opts = {}) {
   const toasts = [];
   let currentVideo = opts.video || null;
 
+  const win = {
+    location: { hash: "#/watch?v=live123", href: "https://www.youtube.com/tv#/watch?v=live123" },
+    addEventListener() {},
+    removeEventListener() {},
+  };
   const ctx = chrome47.createContext({
+    window: win,
     document: doc,
     configRead: (k) => config[k],
     configChangeEmitter: configEmitter,

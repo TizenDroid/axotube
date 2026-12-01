@@ -99,7 +99,7 @@ test("Pass 2: mods/config.js preserves browser enableFixedUI on partial v2 confi
   );
   assert.equal(fallback.api.configRead("enableSponsorBlock"), false);
   const persisted = JSON.parse(fallback.store["axotube:config:v2"]);
-  assert.equal(persisted.version, 2);
+  assert.equal(persisted.version, 3);
   assert.equal(persisted.data.enableSponsorBlock, false);
 });
 

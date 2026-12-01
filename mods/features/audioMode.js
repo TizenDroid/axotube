@@ -8,6 +8,9 @@
 import { configRead, configChangeEmitter } from "../config.js";
 import { PlayerController, getCurrentPlayer } from "../shared/playerLifecycle.js";
 import { formatClock } from "../shared/clockFormat.js";
+import { isWatchPageActive } from "../shared/ytSelectors.js";
+import { showToast } from "../ui/ytUI.js";
+import { registerKeyHandler, KEY_PRIORITIES } from "../shared/keyDispatcher.js";
 
 export var AUDIO_MODE_OVERLAY_ID = "axo-audio-mode-overlay";
 export var AUDIO_MODE_HUD_ID = "axo-audio-mode-hud";
@@ -65,12 +68,27 @@ var clockTimer = null;
 var positionIndex = 0;
 var keydownTarget = null;
 var keydownHandler = null;
+var keyupSwallowTarget = null;
+var keyupSwallowHandler = null;
+var unregisterKeys = null;
+var pendingWakeCode = 0;
 var savedQuality = null;
 var qualityDropped = false;
 var qualityPlayer = null;
 var unsubVideoChange = null;
 var boundConfigEmitter = null;
 var configListener = null;
+var boundHashWindow = null;
+var hashChangeListener = null;
+
+function isWatchActive(d) {
+  if (typeof isWatchPageActive === "function") {
+    return isWatchPageActive(d.window, d.document);
+  }
+  if (!d.window || !d.window.location) return false;
+  var hash = String(d.window.location.hash || "");
+  return /^#\/watch(?:[?&]|$)/i.test(hash) && /[?&]v=[^&]+/.test(hash);
+}
 
 function resolveDeps(deps) {
   var d = deps || activeDeps || initDeps || {};
@@ -99,6 +117,12 @@ function resolveDeps(deps) {
         ? d.clearInterval
         : typeof clearInterval === "function"
           ? clearInterval
+          : null,
+    showToast:
+      typeof d.showToast === "function"
+        ? d.showToast
+        : typeof showToast === "function"
+          ? showToast
           : null,
     now: typeof d.now === "function" ? d.now : function () { return new Date(); },
   };
@@ -248,6 +272,7 @@ function mountHud(deps) {
   applyHudPosition();
   updateHudContent(d);
 
+  clearTimers(d);
   if (d.setInterval) {
     driftTimer = d.setInterval(function () {
       if (!active || !hudEl) return;
@@ -353,7 +378,20 @@ function restoreVideoQuality(deps) {
   }
 }
 
+function stopAudioModeEvent(evt) {
+  if (!evt) return;
+  if (typeof evt.preventDefault === "function") evt.preventDefault();
+  if (typeof evt.stopImmediatePropagation === "function") {
+    evt.stopImmediatePropagation();
+  }
+  if (typeof evt.stopPropagation === "function") {
+    evt.stopPropagation();
+  }
+}
+
 function attachKeydownCapture(deps) {
+  detachKeydownCapture();
+  pendingWakeCode = 0;
   var target =
     deps.window && typeof deps.window.addEventListener === "function"
       ? deps.window
@@ -362,19 +400,72 @@ function attachKeydownCapture(deps) {
         : null;
   if (!target) return;
 
+  if (typeof registerKeyHandler === "function") {
+    unregisterKeys = registerKeyHandler({
+      id: "audioMode",
+      priority: typeof KEY_PRIORITIES !== "undefined" && KEY_PRIORITIES ? KEY_PRIORITIES.AUDIO_MODE : 20,
+      events: ["keydown", "keyup"],
+      allowInTextInput: true,
+      allowUntrusted: false,
+      window: deps.window,
+      document: deps.document,
+      target: target,
+      handler: function onAudioModeKeyEvent(evt) {
+        if (!evt) return false;
+        if (evt.type === "keyup") {
+          if (pendingWakeCode) {
+            var upCode = evt.keyCode || evt.which || 0;
+            if (upCode === pendingWakeCode) {
+              pendingWakeCode = 0;
+              if (!active) {
+                detachKeydownCapture();
+              }
+              return { handled: true };
+            }
+          }
+          return false;
+        }
+        if (evt.type !== "keydown") return false;
+        if (!active) {
+          pendingWakeCode = 0;
+          detachKeydownCapture();
+          return false;
+        }
+        if (evt.isTrusted === false) return false;
+        if (isPassthroughKey(evt)) {
+          return false;
+        }
+        pendingWakeCode = evt.keyCode || evt.which || 0;
+        stopAudioModeEvent(evt);
+        exitAudioMode();
+        return { handled: true };
+      },
+    });
+    return;
+  }
+
   keydownTarget = target;
   keydownHandler = function onAudioModeKeyDown(evt) {
     if (!active) return;
+    if (evt && evt.isTrusted === false) return;
     if (isPassthroughKey(evt)) {
       return;
     }
-    if (evt) {
-      if (typeof evt.preventDefault === "function") evt.preventDefault();
-      if (typeof evt.stopImmediatePropagation === "function") {
-        evt.stopImmediatePropagation();
-      } else if (typeof evt.stopPropagation === "function") {
-        evt.stopPropagation();
-      }
+    var wakeCode = evt ? (evt.keyCode || evt.which || 0) : 0;
+    stopAudioModeEvent(evt);
+    if (wakeCode && target && typeof target.addEventListener === "function") {
+      keyupSwallowTarget = target;
+      keyupSwallowHandler = function (upEvt) {
+        var upCode = upEvt ? (upEvt.keyCode || upEvt.which || 0) : 0;
+        if (upCode !== wakeCode) return;
+        stopAudioModeEvent(upEvt);
+        if (typeof target.removeEventListener === "function") {
+          try { target.removeEventListener("keyup", keyupSwallowHandler, true); } catch (e) {}
+        }
+        keyupSwallowTarget = null;
+        keyupSwallowHandler = null;
+      };
+      target.addEventListener("keyup", keyupSwallowHandler, true);
     }
     exitAudioMode();
   };
@@ -383,6 +474,12 @@ function attachKeydownCapture(deps) {
 }
 
 function detachKeydownCapture() {
+  if (typeof unregisterKeys === "function") {
+    try {
+      unregisterKeys();
+    } catch (e) {}
+    unregisterKeys = null;
+  }
   if (keydownTarget && keydownHandler && typeof keydownTarget.removeEventListener === "function") {
     try {
       keydownTarget.removeEventListener("keydown", keydownHandler, true);
@@ -390,6 +487,13 @@ function detachKeydownCapture() {
   }
   keydownTarget = null;
   keydownHandler = null;
+  if (keyupSwallowTarget && keyupSwallowHandler && typeof keyupSwallowTarget.removeEventListener === "function") {
+    try {
+      keyupSwallowTarget.removeEventListener("keyup", keyupSwallowHandler, true);
+    } catch (e) {}
+  }
+  keyupSwallowTarget = null;
+  keyupSwallowHandler = null;
 }
 
 export function isAudioModeActive() {
@@ -400,6 +504,14 @@ export function enterAudioMode(deps) {
   if (active) return true;
   var d = resolveDeps(deps);
   if (d.configRead("enableAudioOnlyMode") === false) {
+    return false;
+  }
+  if (!isWatchActive(d)) {
+    if (typeof d.showToast === "function") {
+      try {
+        d.showToast("OLED Audio-Only Mode", "Start playing a video first");
+      } catch (e) {}
+    }
     return false;
   }
   var doc = d.document;
@@ -450,11 +562,16 @@ export function enterAudioMode(deps) {
 }
 
 export function exitAudioMode(deps) {
-  if (!active && !overlayEl) return false;
+  if (!active && !overlayEl) {
+    clearTimers(deps);
+    return false;
+  }
   var d = resolveDeps(deps);
 
   active = false;
-  detachKeydownCapture();
+  if (!pendingWakeCode) {
+    detachKeydownCapture();
+  }
   unmountHud(d);
 
   if (overlayEl && overlayEl.parentNode && typeof overlayEl.parentNode.removeChild === "function") {
@@ -513,13 +630,27 @@ export function initAudioMode(deps) {
     boundConfigEmitter.addEventListener("configChange", configListener);
   }
 
+  if (d.window && typeof d.window.addEventListener === "function") {
+    boundHashWindow = d.window;
+    hashChangeListener = function onAudioModeHashChange() {
+      if (active && !isWatchActive(activeDeps || d)) {
+        exitAudioMode(activeDeps || d);
+      }
+    };
+    boundHashWindow.addEventListener("hashchange", hashChangeListener, false);
+  }
+
   return true;
 }
 
 export function destroyAudioMode() {
+  var teardownDeps = activeDeps || initDeps;
+  pendingWakeCode = 0;
   if (active || overlayEl) {
-    exitAudioMode(activeDeps || initDeps);
+    exitAudioMode(teardownDeps);
   }
+  clearTimers(teardownDeps);
+  detachKeydownCapture();
   if (typeof unsubVideoChange === "function") {
     try {
       unsubVideoChange();
@@ -538,6 +669,14 @@ export function destroyAudioMode() {
   }
   boundConfigEmitter = null;
   configListener = null;
+
+  if (boundHashWindow && hashChangeListener && typeof boundHashWindow.removeEventListener === "function") {
+    try {
+      boundHashWindow.removeEventListener("hashchange", hashChangeListener, false);
+    } catch (e) {}
+  }
+  boundHashWindow = null;
+  hashChangeListener = null;
 
   initDeps = null;
   initialized = false;

@@ -7,17 +7,18 @@ import { isWebOS, getWebOSVersion } from "../../shared/webos.js";
 // lightweight and ES5/Chrome 38-47 safe.
 // Initialized explicitly by mods/platforms/webos/index.js.
 
-const CAST_PATH = "/wake_cast_core";
-let initialized = false;
+var CAST_PATH = "/wake_cast_core";
+var initialized = false;
+var patchedWindow = null;
 
 /**
  * Whether `url` ends its path with `/wake_cast_core` (followed by end of string, `?`, or `#`).
  */
 export function isCastWakeUp(url) {
   if (typeof url !== "string") return false;
-  const at = url.indexOf(CAST_PATH);
+  var at = url.indexOf(CAST_PATH);
   if (at === -1) return false;
-  const next = url.charCodeAt(at + CAST_PATH.length);
+  var next = url.charCodeAt(at + CAST_PATH.length);
   return isNaN(next) || next === 63 /* ? */ || next === 35; /* # */
 }
 
@@ -25,10 +26,10 @@ export function isCastWakeUp(url) {
  * Returns true when running inside the LG webOS TV Simulator rather than a real TV.
  */
 export function isWebOSSimulator(win, nav) {
-  const w = win !== undefined ? win : typeof window !== "undefined" ? window : null;
-  const n = nav !== undefined ? nav : typeof navigator !== "undefined" ? navigator : null;
+  var w = win !== undefined ? win : typeof window !== "undefined" ? window : null;
+  var n = nav !== undefined ? nav : typeof navigator !== "undefined" ? navigator : null;
   if (w && w.webOSSystem && w.webOSSystem.isSimulated) return true;
-  const ua = n && typeof n.userAgent === "string" ? n.userAgent : "";
+  var ua = n && typeof n.userAgent === "string" ? n.userAgent : "";
   if (/simulator/i.test(ua)) return true;
   return false;
 }
@@ -38,13 +39,13 @@ export function isWebOSSimulator(win, nav) {
  * other requests pass through untouched.
  */
 export function initBlockWebOSCast(win) {
-  const w = win !== undefined ? win : typeof window !== "undefined" ? window : null;
+  var w = win !== undefined ? win : typeof window !== "undefined" ? window : null;
   if (!w || typeof w.fetch !== "function") return false;
-  const original = w.fetch;
+  var original = w.fetch;
   if (original.__axoCastBlocked) return true;
 
-  const wrapped = function (resource, init) {
-    let url;
+  var wrapped = function (resource, init) {
+    var url;
     if (typeof resource === "string") {
       url = resource;
     } else if (resource && typeof resource === "object" && typeof resource.url === "string") {
@@ -61,7 +62,9 @@ export function initBlockWebOSCast(win) {
     return original.call(w, resource, init);
   };
   wrapped.__axoCastBlocked = true;
+  wrapped.__axoOriginalFetch = original;
   w.fetch = wrapped;
+  patchedWindow = w;
   return true;
 }
 
@@ -79,3 +82,27 @@ export function initWebOSCastBlock(win) {
   }
   return initBlockWebOSCast(win);
 }
+
+/**
+ * Restores `window.fetch` if wrapped by initBlockWebOSCast and resets init state.
+ */
+export function destroyWebOSCastBlock(win) {
+  var w = win !== undefined ? win : patchedWindow || (typeof window !== "undefined" ? window : null);
+  var restored = false;
+  if (w && w.fetch && w.fetch.__axoCastBlocked && typeof w.fetch.__axoOriginalFetch === "function") {
+    try {
+      w.fetch = w.fetch.__axoOriginalFetch;
+      restored = true;
+    } catch (e) {}
+  }
+  if (win === undefined || w === patchedWindow) {
+    patchedWindow = null;
+  }
+  var wasInit = initialized;
+  if (win === undefined) {
+    initialized = false;
+  }
+  return restored || wasInit;
+}
+
+export var destroy = destroyWebOSCastBlock;

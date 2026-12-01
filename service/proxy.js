@@ -177,12 +177,39 @@ function notify(text) {
 }
 
 var CHECK_RETRY_DELAYS_MS = [30 * 1000, 2 * 60 * 1000, 10 * 60 * 1000];
+var proxyStopped = false;
+var bundleRetryTimer = null;
+var bundleCheckTimer = null;
+
+function clearProxyTimers() {
+  if (bundleRetryTimer !== null) {
+    clearTimeout(bundleRetryTimer);
+    bundleRetryTimer = null;
+  }
+  if (bundleCheckTimer !== null) {
+    clearInterval(bundleCheckTimer);
+    bundleCheckTimer = null;
+  }
+}
+
 function checkWithRetry(attempt) {
+  if (proxyStopped) return Promise.resolve();
   return bundleUpdater.check().then(function () {
+    if (proxyStopped) return;
     bundlesChanged();
     if (!bundleUpdater.status().error) return;
     if (attempt < CHECK_RETRY_DELAYS_MS.length) {
-      setTimeout(function () { checkWithRetry(attempt + 1); }, CHECK_RETRY_DELAYS_MS[attempt]);
+      if (bundleRetryTimer !== null) {
+        clearTimeout(bundleRetryTimer);
+        bundleRetryTimer = null;
+      }
+      bundleRetryTimer = setTimeout(function () {
+        bundleRetryTimer = null;
+        if (!proxyStopped) checkWithRetry(attempt + 1);
+      }, CHECK_RETRY_DELAYS_MS[attempt]);
+      if (bundleRetryTimer && typeof bundleRetryTimer.unref === "function") {
+        bundleRetryTimer.unref();
+      }
     } else {
       notify("Could not check for AxoTube updates. Restart the app to try again.");
     }
@@ -192,7 +219,13 @@ function checkWithRetry(attempt) {
 var firstBundleCheck = checkWithRetry(0);
 var firstBundleCheckDone = false;
 firstBundleCheck.then(function () { firstBundleCheckDone = true; });
-setInterval(function () { bundleUpdater.check().then(bundlesChanged); }, BUNDLE_CHECK_INTERVAL_MS);
+bundleCheckTimer = setInterval(function () {
+  if (proxyStopped) return;
+  bundleUpdater.check().then(bundlesChanged);
+}, BUNDLE_CHECK_INTERVAL_MS);
+if (bundleCheckTimer && typeof bundleCheckTimer.unref === "function") {
+  bundleCheckTimer.unref();
+}
 
 app.use(function (req, res, next) {
   if (firstBundleCheckDone || req.url.indexOf("/tv") !== 0 || req.url.indexOf("/tv_config") !== -1) {
@@ -368,9 +401,54 @@ server.on("error", function (err) {
   }
 });
 
+function onExit() {
+  proxyStopped = true;
+  clearProxyTimers();
+}
+
+function stop(callback) {
+  proxyStopped = true;
+  clearProxyTimers();
+  try {
+    process.removeListener("SIGTERM", onSignal);
+    process.removeListener("SIGINT", onSignal);
+    process.removeListener("exit", onExit);
+  } catch (e) {}
+  if (upstreamAgent && typeof upstreamAgent.destroy === "function") {
+    try {
+      upstreamAgent.destroy();
+    } catch (e) {}
+  }
+  if (server && typeof server.close === "function") {
+    try {
+      server.close(function () {
+        if (typeof callback === "function") callback();
+      });
+      return;
+    } catch (e) {}
+  }
+  if (typeof callback === "function") callback();
+}
+
+function onSignal() {
+  var exitTimer = setTimeout(function () { process.exit(0); }, 250);
+  if (exitTimer && typeof exitTimer.unref === "function") exitTimer.unref();
+  stop(function () {
+    clearTimeout(exitTimer);
+    process.exit(0);
+  });
+}
+
+process.once("SIGTERM", onSignal);
+process.once("SIGINT", onSignal);
+process.once("exit", onExit);
+
 module.exports = {
   app: app,
   PORT: PORT,
+  server: server,
+  stop: stop,
+  close: stop,
   parseCorsTarget: authHeaders.parseCorsTarget,
   isAllowedCorsTarget: authHeaders.isAllowedCorsTarget,
   isPrivateHostname: authHeaders.isPrivateHostname,

@@ -315,6 +315,7 @@ test("audioMode passes through ALL TV & browser media keyCodes (447/448/449/173/
     audioModeDropVideoQuality: true,
   };
   const win = new FakeEventTarget();
+  win.location = { hash: "#/watch?v=aud001", href: "https://www.youtube.com/tv#/watch?v=aud001" };
   const doc = new FakeEventTarget();
   doc.body = new FakeElement("body");
   doc.documentElement = new FakeElement("html");

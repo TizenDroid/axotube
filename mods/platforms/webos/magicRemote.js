@@ -5,8 +5,9 @@
 import { configRead } from "../../config.js";
 import { showToast } from "../../ui/ytUI.js";
 import { getCurrentVideo, PlayerController } from "../../shared/playerLifecycle.js";
-import { hasOpenOverlayInDom } from "../../shared/ytSelectors.js";
+import { hasOpenOverlayInDom, isWatchPageActive, isTextInputActive } from "../../shared/ytSelectors.js";
 import { dispatchShortcutAction, isTextInputFocused } from "../shared/remoteShortcuts.js";
+import { registerKeyHandler, KEY_PRIORITIES } from "../../shared/keyDispatcher.js";
 
 export var WEBOS_CURSOR_HIDDEN_CLASS = "axo-webos-cursor-hidden";
 export var WEBOS_POINTER_HIDE_MS = 3000;
@@ -32,14 +33,17 @@ var wheelListener = null;
 var auxClickListener = null;
 var mouseDownListener = null;
 var keydownListener = null;
+var unregisterKeys = null;
 var controllerUnsubs = [];
 var controllerOverlayOpen = false;
 
-function isWatchPage(win) {
+function isWatchPage(win, doc) {
+  if (typeof isWatchPageActive === "function") {
+    return isWatchPageActive(win, doc);
+  }
   if (!win || !win.location) return false;
-  var href = String(win.location.href || "");
   var hash = String(win.location.hash || "");
-  return href.indexOf("watch") !== -1 || hash.indexOf("watch") !== -1;
+  return /^#\/watch(?:[?&]|$)/i.test(hash) && /[?&]v=[^&]+/.test(hash);
 }
 
 function isOverlayOpen(doc) {
@@ -97,13 +101,17 @@ export function initWebOSMagicRemote(deps) {
 
   function scheduleCursorHide() {
     clearHideTimer();
-    if (!readCfg("enableWebosPointerAutoHide")) {
+    if (!readCfg("enableWebosPointerAutoHide") || !isWatchPage(win, doc) || isOverlayOpen(doc)) {
       setCursorHidden(doc, false);
       return;
     }
     cursorHideTimer = setTimer(function () {
       cursorHideTimer = null;
       if (!readCfg("enableWebosPointerAutoHide")) return;
+      if (!isWatchPage(win, doc) || isOverlayOpen(doc)) {
+        setCursorHidden(doc, false);
+        return;
+      }
       var video = getVideo();
       if (video && !video.paused && !video.ended) {
         setCursorHidden(doc, true);
@@ -145,7 +153,7 @@ export function initWebOSMagicRemote(deps) {
       scheduleCursorHide();
     } else {
       clearHideTimer();
-      if (readCfg("enableWebosPointerAutoHide")) {
+      if (readCfg("enableWebosPointerAutoHide") && isWatchPage(win, doc) && !isOverlayOpen(doc)) {
         setCursorHidden(doc, true);
       }
     }
@@ -158,7 +166,7 @@ export function initWebOSMagicRemote(deps) {
 
   wheelListener = function (event) {
     if (!event) return;
-    if (!isWatchPage(win) || isOverlayOpen(doc)) return;
+    if (!isWatchPage(win, doc) || isOverlayOpen(doc)) return;
     var action = readCfg("webosWheelAction");
     if (!action || action === "off") return;
 
@@ -198,7 +206,7 @@ export function initWebOSMagicRemote(deps) {
 
   function handleMiddleClick(event) {
     if (!event || event.button !== 1) return;
-    if (!isWatchPage(win) || isOverlayOpen(doc)) return;
+    if (!isWatchPage(win, doc) || isOverlayOpen(doc)) return;
     var now = nowFn();
     if (now - lastMiddleClickAt < 300) return;
     lastMiddleClickAt = now;
@@ -211,15 +219,19 @@ export function initWebOSMagicRemote(deps) {
   mouseDownListener = handleMiddleClick;
 
   keydownListener = function (event) {
-    if (!event) return;
-    if (isTextInputFocused(doc)) return;
+    if (!event) return false;
+    if (event.isTrusted === false) return false;
+    if (typeof isTextInputActive === "function" && isTextInputActive(event, doc)) return false;
+    if (isTextInputFocused(doc)) return false;
     var settingKey = WEBOS_COLOR_KEY_TO_SETTING[event.keyCode];
-    if (!settingKey) return;
+    if (!settingKey) return false;
     var actionId = readCfg(settingKey);
-    if (!actionId || actionId === "none") return;
+    if (!actionId || actionId === "none") return false;
     if (typeof event.preventDefault === "function") event.preventDefault();
+    if (typeof event.stopImmediatePropagation === "function") event.stopImmediatePropagation();
     if (typeof event.stopPropagation === "function") event.stopPropagation();
     dispatch(actionId);
+    return { handled: true };
   };
 
   doc.addEventListener("cursorStateChange", cursorStateListener, false);
@@ -227,7 +239,19 @@ export function initWebOSMagicRemote(deps) {
   doc.addEventListener("wheel", wheelListener, false);
   doc.addEventListener("auxclick", auxClickListener, false);
   doc.addEventListener("mousedown", mouseDownListener, false);
-  doc.addEventListener("keydown", keydownListener, true);
+  if (typeof registerKeyHandler === "function") {
+    unregisterKeys = registerKeyHandler({
+      id: "webosMagicRemote",
+      priority: KEY_PRIORITIES ? KEY_PRIORITIES.SHORTCUTS : 50,
+      events: ["keydown"],
+      window: win,
+      document: doc,
+      target: doc,
+      handler: keydownListener,
+    });
+  } else {
+    doc.addEventListener("keydown", keydownListener, true);
+  }
   return true;
 }
 
@@ -246,6 +270,12 @@ export function destroyWebOSMagicRemote() {
     cursorHideTimer = null;
   }
   boundClearTimer = null;
+  if (typeof unregisterKeys === "function") {
+    try {
+      unregisterKeys();
+    } catch (e) {}
+    unregisterKeys = null;
+  }
   if (boundDoc && typeof boundDoc.removeEventListener === "function") {
     try {
       if (cursorStateListener) boundDoc.removeEventListener("cursorStateChange", cursorStateListener, false);
@@ -253,7 +283,9 @@ export function destroyWebOSMagicRemote() {
       if (wheelListener) boundDoc.removeEventListener("wheel", wheelListener, false);
       if (auxClickListener) boundDoc.removeEventListener("auxclick", auxClickListener, false);
       if (mouseDownListener) boundDoc.removeEventListener("mousedown", mouseDownListener, false);
-      if (keydownListener) boundDoc.removeEventListener("keydown", keydownListener, true);
+      if (keydownListener && typeof registerKeyHandler !== "function") {
+        boundDoc.removeEventListener("keydown", keydownListener, true);
+      }
     } catch (e) {}
   }
   setCursorHidden(boundDoc, false);

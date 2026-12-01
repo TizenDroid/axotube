@@ -16,6 +16,13 @@ import { speedSettings } from "./ui/speedUI.js";
 import { showToast, buttonItem } from "./ui/ytUI.js";
 import checkForUpdates, { applyUpdate } from "./features/updater.js";
 import { dispatchNativeCommand, registerNativeResolverPatcher } from "./shared/nativeCommand.js";
+import { reportNonFatal } from "./shared/diagTelemetry.js";
+
+function reportErr(tag, err) {
+  if (typeof reportNonFatal === "function") {
+    reportNonFatal(tag, err);
+  }
+}
 
 export default function resolveCommand(cmd, _) {
   return dispatchNativeCommand(cmd, _);
@@ -33,7 +40,9 @@ export function findFunction(funcName) {
         return window._yttv[key][funcName];
       }
     }
-  } catch (err) {}
+  } catch (err) {
+    reportErr("resolveCommand:findFunction", err);
+  }
 }
 
 export function patchResolveCommand() {
@@ -105,17 +114,48 @@ function patchNativeResolverInstance(instance) {
           cmd.openPopupAction.popup.overlaySectionRenderer.overlay.overlayTwoPanelRenderer
             .actionPanel.overlayPanelRenderer.content.overlayPanelItemListRenderer.items;
         if (!Array.isArray(items)) return ogResolve.call(this, cmd, _);
+        const speedIcons = ["SLOW_MOTION_VIDEO", "SPEED", "PLAYBACK_SPEED"];
+        let speedItemFound = false;
         for (const item of items) {
-          if (item?.compactLinkRenderer?.icon?.iconType === "SLOW_MOTION_VIDEO") {
+          const iconType = item?.compactLinkRenderer?.icon?.iconType;
+          if (iconType && speedIcons.indexOf(iconType) !== -1) {
+            speedItemFound = true;
             if (item.compactLinkRenderer.subtitle)
               item.compactLinkRenderer.subtitle.simpleText = t("player.withAxotube");
+            delete item.compactLinkRenderer.navigationEndpoint;
             item.compactLinkRenderer.serviceEndpoint = {
               clickTrackingParams: "null",
               signalAction: {
-                customAction: { action: "AXO_SPEED_SETTINGS_SHOW", parameters: [] },
+                customAction: {
+                  action: "AXO_SPEED_SETTINGS_SHOW",
+                  parameters: { fromPlaybackSettings: true },
+                },
               },
             };
           }
+        }
+
+        if (!speedItemFound && configRead("enableSpeedControlsButton") !== false) {
+          const currentSpeed = configRead("videoSpeed") || 1;
+          items.splice(
+            Math.min(1, items.length),
+            0,
+            buttonItem(
+              {
+                title: t("player.speedControls") || "Playback Speed",
+                subtitle: `${currentSpeed}x`,
+              },
+              { icon: "SLOW_MOTION_VIDEO" },
+              [
+                {
+                  customAction: {
+                    action: "AXO_SPEED_SETTINGS_SHOW",
+                    parameters: { fromPlaybackSettings: true },
+                  },
+                },
+              ],
+            ),
+          );
         }
 
         items.splice(
@@ -140,6 +180,7 @@ function patchNativeResolverInstance(instance) {
           );
         }
       } catch (err) {
+        reportErr("resolveCommand:playbackSettingsPatch", err);
         console.warn("[AxoTube:resolveCommand] Playback settings patch failed:", err);
       }
     } else if (cmd?.watchEndpoint?.videoId) {
@@ -194,6 +235,7 @@ function patchNativeResolverInstance(instance) {
     instance.resolveCommand = patchedResolve;
     return instance.resolveCommand === patchedResolve;
   } catch (e) {
+    reportErr("resolveCommand:patchAssign", e);
     return false;
   }
 }
@@ -224,7 +266,7 @@ function customAction(action, parameters) {
       handleSettingsAction(action, parameters);
       break;
     case "AXO_SPEED_SETTINGS_SHOW":
-      speedSettings();
+      speedSettings(parameters);
       break;
     case "UPDATE_REMIND_LATER":
       configWrite("dontCheckUpdateUntil", parameters);

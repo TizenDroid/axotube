@@ -3,7 +3,7 @@
 import { configRead } from "../../config.js";
 import { showToast } from "../../ui/ytUI.js";
 import { t } from "../../translations/t.js";
-import { hasOpenOverlayInDom } from "../../shared/ytSelectors.js";
+import { hasOpenOverlayInDom, isWatchPageActive, isTextInputActive } from "../../shared/ytSelectors.js";
 import { voteOnSegment } from "./fetcher.js";
 import { joinNames, isWithinUndoWallWindow } from "./skipper.js";
 
@@ -13,6 +13,21 @@ export var KEY_BACK = 10009;
 
 function getDoc(docOverride) {
   return docOverride !== undefined ? docOverride : typeof document !== "undefined" ? document : null;
+}
+
+function getWin(winOverride) {
+  return winOverride !== undefined ? winOverride : typeof window !== "undefined" ? window : null;
+}
+
+function isOnWatchPage(winOverride, docOverride) {
+  var win = getWin(winOverride);
+  var doc = getDoc(docOverride);
+  if (typeof isWatchPageActive === "function") {
+    return isWatchPageActive(win, doc);
+  }
+  if (!win || !win.location) return false;
+  var hash = String(win.location.hash || "");
+  return /^#\/watch(?:[?&]|$)/i.test(hash) && /[?&]v=[^&]+/.test(hash);
 }
 
 export function isOverlayOpen(docOverride) {
@@ -58,7 +73,7 @@ export function showUndoToast(names, deps) {
 export function mountFullSponsorBadge(docOverride, deps) {
   var d = deps || {};
   var readCfg = typeof d.configRead === "function" ? d.configRead : configRead;
-  if (readCfg("enableSponsorBlockFullBadge") === false) {
+  if (readCfg("enableSponsorBlockFullBadge") === false || !isOnWatchPage(d.window, docOverride)) {
     unmountFullSponsorBadge(docOverride);
     return null;
   }
@@ -115,7 +130,7 @@ export function unmountFullSponsorBadge(docOverride) {
 export function syncFullSponsorBadge(hasFullSponsor, docOverride, deps) {
   var d = deps || {};
   var readCfg = typeof d.configRead === "function" ? d.configRead : configRead;
-  if (hasFullSponsor && readCfg("enableSponsorBlockFullBadge") !== false) {
+  if (hasFullSponsor && readCfg("enableSponsorBlockFullBadge") !== false && isOnWatchPage(d.window, docOverride)) {
     return mountFullSponsorBadge(docOverride, d);
   }
   unmountFullSponsorBadge(docOverride);
@@ -130,10 +145,12 @@ export function handleUndoKeyPress(event, handler, deps) {
   var readCfg = typeof d.configRead === "function" ? d.configRead : configRead;
   var code = event.keyCode;
   if (code !== KEY_BACK && code !== KEY_LEFT) return false;
+  if (typeof isTextInputActive === "function" && isTextInputActive(event, d.document)) return false;
+  if (!isOnWatchPage(d.window, d.document)) return false;
+  if (isOverlayOpen(d.document)) return false;
 
   if (code === KEY_LEFT) {
     if (readCfg("enableSponsorBlockUndoSkip") === false) return false;
-    if (isOverlayOpen(d.document)) return false;
     var lastRec = handler.lastSkippedSegment || null;
     if (!isWithinUndoWallWindow(lastRec, typeof d.now === "function" ? d.now() : Date.now())) {
       return false;

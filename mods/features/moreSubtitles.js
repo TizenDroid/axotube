@@ -206,9 +206,20 @@ function patchSubtitleMenu() {
   if (isPatched) return true;
   if (!document.querySelector(".html5-video-player") || !window._yttv) return false;
 
-  const yttvInstance = Object.values(window._yttv).find(
-    (obj) => obj && obj.instance && typeof obj.instance.resolveCommand === "function",
-  );
+  let yttvInstance = null;
+  try {
+    for (const key in window._yttv) {
+      try {
+        const obj = window._yttv[key];
+        if (obj && obj.instance && typeof obj.instance.resolveCommand === "function") {
+          yttvInstance = obj;
+          break;
+        }
+      } catch (e) {}
+    }
+  } catch (e) {
+    yttvInstance = null;
+  }
   if (!yttvInstance) return false;
   if (yttvInstance.instance.resolveCommand.isPatchedBySubtitleLocalization) {
     isPatched = true;

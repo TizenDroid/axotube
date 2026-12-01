@@ -16,22 +16,7 @@ const ROOT = path.resolve(__dirname, "..");
 const cdp = require(path.join(ROOT, "service", "cdp", "cdp.js"));
 const lock = require(path.join(ROOT, "tests", "support", "port-lock.cjs"));
 
-function loadPlaywright() {
-  const candidates = [process.env.PLAYWRIGHT_PATH, "playwright", "/opt/npm-tools/node_modules/playwright"];
-  for (const c of candidates) {
-    if (!c) continue;
-    try {
-      return require(c);
-    } catch (e) {
-      // try the next location
-    }
-  }
-  return null;
-}
-
-const pw = loadPlaywright();
-const chromePath = pw ? pw.chromium.executablePath() : null;
-const SKIP = chromePath && fs.existsSync(chromePath) ? false : "Playwright Chromium not installed";
+const { pw, chromePath, skip: SKIP } = require("./support/playwright-env.cjs").getPlaywrightEnv();
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 

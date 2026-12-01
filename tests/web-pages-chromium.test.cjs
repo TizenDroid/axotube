@@ -12,22 +12,7 @@ const ROOT = path.resolve(__dirname, "..");
 const { webConfigPage } = require(path.join(ROOT, "service", "webConfigPage.js"));
 const { diagnosticsPage } = require(path.join(ROOT, "service", "diagnosticsPage.js"));
 
-function loadPlaywright() {
-  const candidates = [process.env.PLAYWRIGHT_PATH, "playwright", "/opt/npm-tools/node_modules/playwright"];
-  for (const c of candidates) {
-    if (!c) continue;
-    try {
-      return require(c);
-    } catch (e) {
-      // next location
-    }
-  }
-  return null;
-}
-
-const pw = loadPlaywright();
-const chromePath = pw ? pw.chromium.executablePath() : null;
-const SKIP = chromePath && fs.existsSync(chromePath) ? false : "Playwright Chromium not installed";
+const { pw, chromePath, skip: SKIP } = require("./support/playwright-env.cjs").getPlaywrightEnv();
 
 const DIAG = {
   service: { version: "1.31.3", node: "v4.4.4", uptimeSeconds: 42 },

@@ -4,6 +4,7 @@
 // Subscribes to PlayerController instead of attaching redundant <video> listeners.
 import { configRead, configChangeEmitter } from "../config.js";
 import { getCurrentPlayer, PlayerController } from "../shared/playerLifecycle.js";
+import { isWatchPageActive } from "../shared/ytSelectors.js";
 
 let label = null;
 let labelObserver = null;
@@ -24,7 +25,12 @@ function secondsToTime(totalSeconds) {
 }
 
 function isWatchPage() {
-  return /#\/watch/.test(location.hash || "");
+  var win = typeof window !== "undefined" ? window : null;
+  var doc = typeof document !== "undefined" ? document : null;
+  if (typeof isWatchPageActive === "function") {
+    return isWatchPageActive(win, doc);
+  }
+  return /#\/watch/.test((win && win.location && win.location.hash) || "");
 }
 
 function findLabel() {

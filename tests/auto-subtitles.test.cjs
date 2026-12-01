@@ -28,7 +28,13 @@ function load(config, opts) {
           },
         }
       : undefined;
+  const fakeWin = {
+    location: { hash: "#/watch?v=testvid", href: "https://www.youtube.com/tv#/watch?v=testvid" },
+    addEventListener() {},
+    removeEventListener() {},
+  };
   const mod = new Function(
+    "window",
     "configRead",
     "configChangeEmitter",
     "getCurrentPlayer",
@@ -37,6 +43,7 @@ function load(config, opts) {
     "debugLog",
     SOURCE + "\nreturn { tryEnable, chooseTrack, isAsrTrack };",
   )(
+    fakeWin,
     (k) => config[k],
     emitter,
     () => sandbox.player,

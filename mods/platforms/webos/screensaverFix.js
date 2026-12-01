@@ -102,12 +102,14 @@ function isShortsPlaying() {
 }
 
 let initialized = false;
+let cleanupFns = [];
 
 export function initWebOSScreensaverFix() {
   if (initialized || !isWebOS() || typeof window === "undefined" || typeof document === "undefined") {
     return false;
   }
   initialized = true;
+  cleanupFns = [];
   if (debugLogsOn()) {
     console.log("[AxoTube:screensaver] enabling LG webOS screensaver fix");
   }
@@ -126,6 +128,7 @@ export function initWebOSScreensaverFix() {
   let rafPending = false;
   let rafTargetVideo = null;
   let videoMountObs = null;
+  let pageObs = null;
 
   const scheduleStyleFix = function (video) {
     rafTargetVideo = video;
@@ -139,7 +142,7 @@ export function initWebOSScreensaverFix() {
       rafPending = false;
       const v = rafTargetVideo;
       rafTargetVideo = null;
-      if (!v || !isNodeConnected(v) || lastPageType !== "WATCH") return;
+      if (!initialized || !v || !isNodeConnected(v) || lastPageType !== "WATCH") return;
       if (isPlayerHidden(v)) return;
       if (screenSize.w === "0px" || screenSize.h === "0px") {
         readScreenSize();
@@ -249,6 +252,7 @@ export function initWebOSScreensaverFix() {
   }
 
   function updateState() {
+    if (!initialized) return;
     const pageType = classifyPage();
     if (pageType === lastPageType) {
       if (pageType !== "WATCH") return;
@@ -263,17 +267,20 @@ export function initWebOSScreensaverFix() {
   }
 
   function startPageObservers() {
-    if (typeof MutationObserver === "function" && document.body) {
-      const pageObs = new MutationObserver(updateState);
+    if (!initialized) return;
+    if (typeof MutationObserver === "function" && document.body && !pageObs) {
+      pageObs = new MutationObserver(updateState);
       pageObs.observe(document.body, { attributes: true, attributeFilter: ["class"] });
     }
     updateState();
   }
 
   window.addEventListener("hashchange", updateState);
+  let domReadyAdded = false;
   if (document.body) {
     startPageObservers();
   } else {
+    domReadyAdded = true;
     document.addEventListener("DOMContentLoaded", startPageObservers);
   }
 
@@ -321,5 +328,39 @@ export function initWebOSScreensaverFix() {
 
   document.addEventListener("pause", onPause, true);
   document.addEventListener("playing", onPlaying, true);
+
+  cleanupFns.push(function () {
+    if (typeof window.removeEventListener === "function") {
+      window.removeEventListener("resize", readScreenSize);
+      window.removeEventListener("hashchange", updateState);
+    }
+    if (typeof document.removeEventListener === "function") {
+      if (domReadyAdded) document.removeEventListener("DOMContentLoaded", startPageObservers);
+      document.removeEventListener("pause", onPause, true);
+      document.removeEventListener("playing", onPlaying, true);
+    }
+    if (pageObs) {
+      pageObs.disconnect();
+      pageObs = null;
+    }
+    unbindVideo();
+    setShortsKeepAlive(false);
+    cancelPendingCheck();
+  });
+
   return true;
 }
+
+export function destroyWebOSScreensaverFix() {
+  if (!initialized) return false;
+  initialized = false;
+  for (let i = 0; i < cleanupFns.length; i++) {
+    try {
+      cleanupFns[i]();
+    } catch (e) {}
+  }
+  cleanupFns = [];
+  return true;
+}
+
+export const destroy = destroyWebOSScreensaverFix;

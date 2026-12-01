@@ -53,7 +53,7 @@ function loadFeatureRegistry(winOverrides) {
 
 test("settings-manifest.json is complete and synced with config-schema.json and config-ui.json", () => {
   const manifest = JSON.parse(read("settings-manifest.json"));
-  assert.equal(manifest.schemaVersion, 2);
+  assert.equal(manifest.schemaVersion, 3);
   assert.equal(manifest.storageKey, "axotube:config:v2");
   assert.equal(manifest.legacyStorageKey, "ytaf-configuration");
   assert.ok(Array.isArray(manifest.sections) && manifest.sections.length >= 7);
@@ -70,7 +70,7 @@ test("settings-manifest.json is complete and synced with config-schema.json and 
 });
 
 test("Config v2 migration converts legacy ytaf-configuration object into versioned axotube:config:v2 envelope", () => {
-  assert.equal(configPolicy.getConfigVersion(), 2);
+  assert.equal(configPolicy.getConfigVersion(), 3);
   assert.equal(configPolicy.STORAGE_KEY, "axotube:config:v2");
   assert.equal(configPolicy.LEGACY_STORAGE_KEY, "ytaf-configuration");
 
@@ -83,7 +83,7 @@ test("Config v2 migration converts legacy ytaf-configuration object into version
     dimmingTimeout: 999999, // out of range -> falls back to default
   };
   const migrated = configPolicy.migrateConfigData(legacy);
-  assert.equal(migrated.version, 2);
+  assert.equal(migrated.version, 3);
   assert.equal(migrated.migrated, true);
   assert.equal(typeof migrated.updatedAt, "string");
   assert.equal(migrated.data.enableAdBlock, false);
@@ -95,12 +95,12 @@ test("Config v2 migration converts legacy ytaf-configuration object into version
 
   // Already-v2 envelope is preserved without re-migrating
   const secondPass = configPolicy.migrateConfigData({
-    version: 2,
+    version: 3,
     updatedAt: "2026-11-29T00:00:00.000Z",
     data: migrated.data,
   });
   assert.equal(secondPass.migrated, false);
-  assert.equal(secondPass.version, 2);
+  assert.equal(secondPass.version, 3);
   assert.equal(secondPass.updatedAt, "2026-11-29T00:00:00.000Z");
   assert.equal(secondPass.data.videoSpeed, 1.5);
 });

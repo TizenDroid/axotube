@@ -12,21 +12,7 @@ const ROOT = path.resolve(__dirname, "..");
 const lock = require(path.join(ROOT, "tests", "support", "port-lock.cjs"));
 const { diagnosticsPage } = require(path.join(ROOT, "service", "diagnosticsPage.js"));
 
-function loadPlaywright() {
-  const candidates = [process.env.PLAYWRIGHT_PATH, "playwright", "/opt/npm-tools/node_modules/playwright"];
-  for (const c of candidates) {
-    if (!c) continue;
-    try {
-      return require(c);
-    } catch (e) {
-      // next location
-    }
-  }
-  return null;
-}
-const pw = loadPlaywright();
-const chromePath = pw ? pw.chromium.executablePath() : null;
-const SKIP = chromePath && fs.existsSync(chromePath) ? false : "Playwright Chromium not installed";
+const { pw, chromePath, skip: SKIP } = require("./support/playwright-env.cjs").getPlaywrightEnv();
 
 // The stub proxy on 8081: health with a version, launch answers, and the pages.
 // healthStatus 503 keeps the splash waiting on the health check (it never opens YouTube).

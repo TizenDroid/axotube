@@ -17,22 +17,7 @@ const cdp = require(path.join(ROOT, "service", "cdp", "cdp.js"));
 const sdb = require(path.join(ROOT, "service", "cdp", "sdb.js"));
 const launcher = require(path.join(ROOT, "service", "cdp", "launcher.js"));
 
-function loadPlaywright() {
-  const candidates = [process.env.PLAYWRIGHT_PATH, "playwright", "/opt/npm-tools/node_modules/playwright"];
-  for (const c of candidates) {
-    if (!c) continue;
-    try {
-      return require(c);
-    } catch (e) {
-      // try the next location
-    }
-  }
-  return null;
-}
-
-const pw = loadPlaywright();
-const chromePath = pw ? pw.chromium.executablePath() : null;
-const SKIP = chromePath && fs.existsSync(chromePath) ? false : "Playwright Chromium not installed";
+const { pw, chromePath, skip: SKIP } = require("./support/playwright-env.cjs").getPlaywrightEnv();
 const USERSCRIPT_DIR = path.join(ROOT, "standalone", "userscript");
 const REAL_BUNDLES = fs.existsSync(path.join(USERSCRIPT_DIR, "userScript.js"));
 

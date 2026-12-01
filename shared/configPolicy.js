@@ -4,9 +4,18 @@
 // purpose: both runtimes run it as written.
 var settingsManifest = require("../settings-manifest.json");
 
-var CONFIG_SCHEMA_VERSION = settingsManifest.schemaVersion || 2;
+var CONFIG_SCHEMA_VERSION = settingsManifest.schemaVersion || 3;
 var STORAGE_KEY = settingsManifest.storageKey || "axotube:config:v2";
 var LEGACY_STORAGE_KEY = settingsManifest.legacyStorageKey || "ytaf-configuration";
+
+// Wave 2 v5 shipped colliding color-key defaults in schema v2. Users upgrading
+// from v2 who still carry those exact defaults are migrated to "none" (built-in).
+var V2_COLLIDING_COLOR_KEY_DEFAULTS = {
+  remoteKeyRed: "toggleSponsorBlock",
+  remoteKeyGreen: "toggle2xSpeed",
+  remoteKeyYellow: "openVideoDetails",
+  remoteKeyBlue: "toggleForceEnglishSubtitles",
+};
 
 function cloneValue(val) {
   if (Array.isArray(val)) return val.slice();
@@ -85,8 +94,19 @@ function applyMigratesFrom(sourceObj, targetData) {
   }
 }
 
-// Migrates raw parsed JSON (either a v2 envelope { version, updatedAt, data } or
-// a legacy flat v1 ytaf-configuration object) into a canonical v2 envelope.
+function migrateV2ColorKeyCollisions(sourceVersion, targetData) {
+  if (sourceVersion >= 3) return;
+  var keys = Object.keys(V2_COLLIDING_COLOR_KEY_DEFAULTS);
+  for (var i = 0; i < keys.length; i++) {
+    var key = keys[i];
+    if (targetData[key] === V2_COLLIDING_COLOR_KEY_DEFAULTS[key]) {
+      targetData[key] = "none";
+    }
+  }
+}
+
+// Migrates raw parsed JSON (either an envelope { version, updatedAt, data } or
+// a legacy flat v1 ytaf-configuration object) into a canonical v3 envelope.
 function migrateConfigData(raw) {
   var data = getManifestDefaults();
   var nowIso = new Date().toISOString();
@@ -118,6 +138,7 @@ function migrateConfigData(raw) {
   }
 
   applyMigratesFrom(source, data);
+  migrateV2ColorKeyCollisions(sourceVersion, data);
 
   return {
     version: CONFIG_SCHEMA_VERSION,

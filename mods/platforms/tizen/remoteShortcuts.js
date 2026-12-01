@@ -2,6 +2,7 @@
 // ES5 / Chromium 47 safe.
 import { configRead } from "../../config.js";
 import { dispatchShortcutAction, isTextInputFocused } from "../shared/remoteShortcuts.js";
+import { registerKeyHandler, KEY_PRIORITIES } from "../../shared/keyDispatcher.js";
 
 export var TIZEN_REMOTE_KEYS = [
   "ColorF0Red",
@@ -25,6 +26,7 @@ export var TIZEN_KEYCODE_TO_SETTING = {
 
 var initialized = false;
 var keydownListener = null;
+var unregisterKeys = null;
 var boundDoc = null;
 var boundWin = null;
 var registeredKeys = [];
@@ -106,24 +108,44 @@ export function initTizenRemoteShortcuts(deps) {
   registerKeysOnDevice(win);
 
   keydownListener = function (event) {
-    if (!event) return;
-    if (isTextInputFocused(doc)) return;
+    if (!event) return false;
+    if (event.isTrusted === false) return false;
+    if (isTextInputFocused(doc)) return false;
     var settingKey = TIZEN_KEYCODE_TO_SETTING[event.keyCode];
-    if (!settingKey) return;
+    if (!settingKey) return false;
     var actionId = readCfg(settingKey);
-    if (!actionId || actionId === "none") return;
+    if (!actionId || actionId === "none") return false;
     if (typeof event.preventDefault === "function") event.preventDefault();
+    if (typeof event.stopImmediatePropagation === "function") event.stopImmediatePropagation();
     if (typeof event.stopPropagation === "function") event.stopPropagation();
     dispatch(actionId);
+    return { handled: true };
   };
 
-  doc.addEventListener("keydown", keydownListener, true);
+  if (typeof registerKeyHandler === "function") {
+    unregisterKeys = registerKeyHandler({
+      id: "tizenRemoteShortcuts",
+      priority: KEY_PRIORITIES ? KEY_PRIORITIES.SHORTCUTS : 50,
+      events: ["keydown"],
+      window: win,
+      document: doc,
+      target: doc,
+      handler: keydownListener,
+    });
+  } else {
+    doc.addEventListener("keydown", keydownListener, true);
+  }
   return true;
 }
 
 export function destroyTizenRemoteShortcuts() {
   if (!initialized) return false;
-  if (boundDoc && keydownListener && typeof boundDoc.removeEventListener === "function") {
+  if (typeof unregisterKeys === "function") {
+    try {
+      unregisterKeys();
+    } catch (e) {}
+    unregisterKeys = null;
+  } else if (boundDoc && keydownListener && typeof boundDoc.removeEventListener === "function") {
     try {
       boundDoc.removeEventListener("keydown", keydownListener, true);
     } catch (e) {}

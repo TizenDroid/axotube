@@ -368,8 +368,9 @@ var dialServer = new dial.Server({
   }
 });
 
-setInterval(function () {
-  if (typeof tizen === "undefined") return;
+var serviceStopped = false;
+var appContextTimer = setInterval(function () {
+  if (serviceStopped || typeof tizen === "undefined") return;
   try {
     tizen.application.getAppsContext(function (appsContext) {
       var tbPackageId = tizenGetPackageId();
@@ -392,6 +393,7 @@ setInterval(function () {
     console.warn("App context check failed:", err.message);
   }
 }, 5000);
+if (appContextTimer && typeof appContextTimer.unref === "function") appContextTimer.unref();
 
 var CAST_RESTART_MIN_INTERVAL_MS = 15000;
 var CAST_RESTART_GAP_MS = 2000;
@@ -450,6 +452,7 @@ app.use(function (err, req, res, next) {
 
 var lastWakeTick = Date.now();
 var wakeTimer = setInterval(function () {
+  if (serviceStopped) return;
   var now = Date.now();
   var gap = now - lastWakeTick;
   lastWakeTick = now;
@@ -475,10 +478,71 @@ if (global.isAxoTubeStandalone) {
   queueToast("AxoTube service is running");
 }
 
+function clearServiceTimers() {
+  if (appContextTimer !== null) {
+    clearInterval(appContextTimer);
+    appContextTimer = null;
+  }
+  if (wakeTimer !== null) {
+    clearInterval(wakeTimer);
+    wakeTimer = null;
+  }
+  if (castRestartTimer !== null) {
+    clearTimeout(castRestartTimer);
+    castRestartTimer = null;
+  }
+}
+
+function onExit() {
+  serviceStopped = true;
+  clearServiceTimers();
+}
+
+function stop(callback) {
+  serviceStopped = true;
+  clearServiceTimers();
+  try {
+    process.removeListener("SIGTERM", onSignal);
+    process.removeListener("SIGINT", onSignal);
+    process.removeListener("exit", onExit);
+  } catch (e) {}
+  if (dialStarted) {
+    dialStarted = false;
+    try {
+      dialServer.stop();
+    } catch (e) {}
+  }
+  if (dialListener && typeof dialListener.close === "function") {
+    try {
+      dialListener.close(function () {
+        if (typeof callback === "function") callback();
+      });
+      return;
+    } catch (e) {}
+  }
+  if (typeof callback === "function") callback();
+}
+
+function onSignal() {
+  var exitTimer = setTimeout(function () { process.exit(0); }, 250);
+  if (exitTimer && typeof exitTimer.unref === "function") exitTimer.unref();
+  stop(function () {
+    clearTimeout(exitTimer);
+    process.exit(0);
+  });
+}
+
+process.once("SIGTERM", onSignal);
+process.once("SIGINT", onSignal);
+process.once("exit", onExit);
+
 if (typeof module !== "undefined" && module.exports) {
 module.exports = {
   app: app,
   PORT: PORT,
+  server: dialListener,
+  stop: stop,
+  close: stop,
   validatePreviewPayload: previewRoutes.validatePreviewPayload,
   loadPreviewStore: previewRoutes.loadPreviewStore,
   sanitizeConfig: configRoutes.sanitizeConfig,

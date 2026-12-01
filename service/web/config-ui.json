@@ -1559,13 +1559,13 @@
     },
     "remoteKeyRed": {
       "label": "Red button action",
-      "description": "Action triggered when pressing the Red button on your TV remote.",
+      "description": "Action triggered when pressing the Red button on your TV remote. Default uses AxoTube's built-in Diagnostics action.",
       "section": "interface",
       "group": "Remote shortcuts",
       "order": 40,
       "control": "select",
       "options": {
-        "none": "None",
+        "none": "Default (Built-in)",
         "toggleSponsorBlock": "Toggle SponsorBlock",
         "toggle2xSpeed": "Toggle 2x speed",
         "openVideoDetails": "Open Video Details",
@@ -1587,13 +1587,13 @@
     },
     "remoteKeyGreen": {
       "label": "Green button action",
-      "description": "Action triggered when pressing the Green button on your TV remote.",
+      "description": "Action triggered when pressing the Green button on your TV remote. Default opens AxoTube Settings.",
       "section": "interface",
       "group": "Remote shortcuts",
       "order": 41,
       "control": "select",
       "options": {
-        "none": "None",
+        "none": "Default (Built-in)",
         "toggleSponsorBlock": "Toggle SponsorBlock",
         "toggle2xSpeed": "Toggle 2x speed",
         "openVideoDetails": "Open Video Details",
@@ -1615,13 +1615,13 @@
     },
     "remoteKeyYellow": {
       "label": "Yellow button action",
-      "description": "Action triggered when pressing the Yellow button on your TV remote.",
+      "description": "Action triggered when pressing the Yellow button on your TV remote. Default keeps built-in behavior.",
       "section": "interface",
       "group": "Remote shortcuts",
       "order": 42,
       "control": "select",
       "options": {
-        "none": "None",
+        "none": "Default (Built-in)",
         "toggleSponsorBlock": "Toggle SponsorBlock",
         "toggle2xSpeed": "Toggle 2x speed",
         "openVideoDetails": "Open Video Details",
@@ -1643,13 +1643,13 @@
     },
     "remoteKeyBlue": {
       "label": "Blue button action",
-      "description": "Action triggered when pressing the Blue button on your TV remote.",
+      "description": "Action triggered when pressing the Blue button on your TV remote. Default opens Playback Speed (or retries playback on error).",
       "section": "interface",
       "group": "Remote shortcuts",
       "order": 43,
       "control": "select",
       "options": {
-        "none": "None",
+        "none": "Default (Built-in)",
         "toggleSponsorBlock": "Toggle SponsorBlock",
         "toggle2xSpeed": "Toggle 2x speed",
         "openVideoDetails": "Open Video Details",

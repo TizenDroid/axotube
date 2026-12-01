@@ -7,7 +7,9 @@ import { isWebOS, hasLaunchTarget, handleWebOSLaunch } from "../../shared/webos.
 // tile again) carries no target and should leave current playback untouched.
 // Initialized explicitly by mods/platforms/webos/index.js.
 
-let initialized = false;
+var initialized = false;
+var boundDocument = null;
+var relaunchListener = null;
 
 export function initWebOSRelaunch() {
   if (initialized) return false;
@@ -15,20 +17,33 @@ export function initWebOSRelaunch() {
     return false;
   }
   initialized = true;
-  document.addEventListener(
-    "webOSRelaunch",
-    (evt) => {
-      const detail = evt && evt.detail;
-      if (hasLaunchTarget(detail)) {
-        if (debugLogsOn()) {
-          console.log("[AxoTube:webosRelaunch] navigating to launch target", detail);
-        }
-        handleWebOSLaunch(detail);
-      } else if (debugLogsOn()) {
-        console.log("[AxoTube:webosRelaunch] plain relaunch; staying on current page");
+  boundDocument = document;
+  relaunchListener = function onWebOSRelaunch(evt) {
+    var detail = evt && evt.detail;
+    if (hasLaunchTarget(detail)) {
+      if (debugLogsOn()) {
+        console.log("[AxoTube:webosRelaunch] navigating to launch target", detail);
       }
-    },
-    true,
-  );
+      handleWebOSLaunch(detail);
+    } else if (debugLogsOn()) {
+      console.log("[AxoTube:webosRelaunch] plain relaunch; staying on current page");
+    }
+  };
+  boundDocument.addEventListener("webOSRelaunch", relaunchListener, true);
   return true;
 }
+
+export function destroyWebOSRelaunch() {
+  if (!initialized && !relaunchListener) return false;
+  if (boundDocument && relaunchListener && typeof boundDocument.removeEventListener === "function") {
+    try {
+      boundDocument.removeEventListener("webOSRelaunch", relaunchListener, true);
+    } catch (e) {}
+  }
+  boundDocument = null;
+  relaunchListener = null;
+  initialized = false;
+  return true;
+}
+
+export var destroy = destroyWebOSRelaunch;

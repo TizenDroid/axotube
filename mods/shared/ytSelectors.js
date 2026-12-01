@@ -18,6 +18,7 @@ var OVERLAY_MODALS = [
   "ytlr-dialog-renderer",
   "[role='dialog']",
   "#axo-video-details-modal",
+  "#axo-audio-mode-overlay",
   ".axo-settings-open",
 ];
 
@@ -26,6 +27,7 @@ var YT_SELECTORS = {
   player: [".html5-video-player", "ytlr-player", "#ytlr-player__player-container-player"],
   playerContainer: ["ytlr-player-container", "#ytlr-player__player-container"],
   watchPage: ["ytlr-watch-default", "ytlr-player-page", "ytlr-watch-metadata"],
+  inlinePreview: ["ytlr-inline-preview-player", "#inline-preview-player"],
   progressBar: [
     'ytlr-multi-markers-player-bar-renderer [idomkey="progress-bar"]',
     'ytlr-progress-bar [idomkey="slider"]',
@@ -215,6 +217,158 @@ function hasOpenOverlayInDom(doc) {
   return false;
 }
 
+function isNodeHiddenInTree(win, doc, el) {
+  var node = el;
+  var depth = 0;
+  while (node && node !== doc && depth < 12) {
+    if (node.nodeType && node.nodeType !== 1) break;
+    if (isSelfClosingOrHidden(node) || hasClass(node, "zylon-hidden")) return true;
+    if (win && typeof win.getComputedStyle === "function") {
+      try {
+        var st = win.getComputedStyle(node);
+        if (st && (st.display === "none" || st.visibility === "hidden")) return true;
+      } catch (e) {}
+    }
+    node = node.parentNode;
+    depth += 1;
+  }
+  return false;
+}
+
+function hasVisibleFocusedElement(win, doc, selector, tagFallback) {
+  if (!doc) return false;
+  var i;
+  if (typeof doc.querySelectorAll === "function") {
+    try {
+      var focusedNodes = doc.querySelectorAll(selector);
+      if (focusedNodes && focusedNodes.length) {
+        for (i = 0; i < focusedNodes.length; i++) {
+          if (focusedNodes[i] && !isNodeHiddenInTree(win, doc, focusedNodes[i])) {
+            return true;
+          }
+        }
+      }
+    } catch (e) {}
+  }
+  if (typeof doc.querySelector === "function") {
+    try {
+      var direct = doc.querySelector(selector);
+      if (direct && !isNodeHiddenInTree(win, doc, direct)) {
+        return true;
+      }
+    } catch (e) {}
+    if (tagFallback) {
+      try {
+        var fallback = doc.querySelector(tagFallback);
+        if (fallback && hasClass(fallback, "zylon-focus") && !isNodeHiddenInTree(win, doc, fallback)) {
+          return true;
+        }
+      } catch (e) {}
+    }
+  }
+  return false;
+}
+
+function hasActiveInlinePreview(win, doc) {
+  if (!doc || typeof doc.querySelector !== "function") return false;
+  var preview = null;
+  var selectors = YT_SELECTORS.inlinePreview;
+  for (var i = 0; i < selectors.length; i++) {
+    try {
+      var candidate = doc.querySelector(selectors[i]);
+      if (candidate && !isNodeHiddenInTree(win, doc, candidate)) {
+        preview = candidate;
+        break;
+      }
+    } catch (e) {}
+  }
+  if (!preview) return false;
+  if (hasClass(preview, "zylon-focus")) return true;
+  if (typeof preview.querySelector === "function") {
+    try {
+      if (preview.querySelector(".zylon-focus")) return true;
+    } catch (e) {}
+    try {
+      var previewVideo = preview.querySelector("video");
+      if (previewVideo && !previewVideo.paused && !previewVideo.ended) return true;
+    } catch (e) {}
+  }
+  // If an inline preview player is visible and no visible watch page root exists, treat as preview.
+  var watchNodes = queryAll("watchPage", doc);
+  for (var j = 0; j < watchNodes.length; j++) {
+    if (!isNodeHiddenInTree(win, doc, watchNodes[j])) {
+      return false;
+    }
+  }
+  return true;
+}
+
+// Canonical Real-TV watch-page detector (ES5 / Chromium 38-47 safe).
+// Returns true ONLY when:
+//   - location.hash matches /^#\/watch(?:[?&]|$)/i AND contains [?&]v=[^&]+
+//   - NOT on Shorts (ytlr-shorts-page.zylon-focus)
+//   - NOT on visible focused Browse/Search (ytlr-browse-page.zylon-focus / ytlr-search-page.zylon-focus)
+//   - NOT on an active Home/Browse inline preview (ytlr-inline-preview-player / #inline-preview-player)
+function isWatchPageActive(win, doc) {
+  var w = win !== undefined ? win : typeof window !== "undefined" ? window : null;
+  var d =
+    doc !== undefined
+      ? doc
+      : w && w.document
+        ? w.document
+        : typeof document !== "undefined"
+          ? document
+          : null;
+  if (!w || !w.location) return false;
+  var hash = "";
+  try {
+    hash = String(w.location.hash || "");
+  } catch (e) {
+    return false;
+  }
+  if (!/^#\/watch(?:[?&]|$)/i.test(hash) || !/[?&]v=[^&]+/.test(hash)) {
+    return false;
+  }
+  if (!d) return true;
+  if (hasVisibleFocusedElement(w, d, "ytlr-shorts-page.zylon-focus", "ytlr-shorts-page")) {
+    return false;
+  }
+  if (hasVisibleFocusedElement(w, d, "ytlr-browse-page.zylon-focus", "ytlr-browse-page")) {
+    return false;
+  }
+  if (hasVisibleFocusedElement(w, d, "ytlr-search-page.zylon-focus", "ytlr-search-page")) {
+    return false;
+  }
+  if (hasVisibleFocusedElement(w, d, "ytlr-inline-preview-player.zylon-focus", "ytlr-inline-preview-player")) {
+    return false;
+  }
+  if (hasVisibleFocusedElement(w, d, "#inline-preview-player.zylon-focus", "#inline-preview-player")) {
+    return false;
+  }
+  if (hasActiveInlinePreview(w, d)) {
+    return false;
+  }
+  return true;
+}
+
+function isTextInputElement(el) {
+  if (!el) return false;
+  var tag = "";
+  try {
+    tag = String(el.tagName || "").toUpperCase();
+  } catch (e) {}
+  if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return true;
+  if (el.isContentEditable) return true;
+  return false;
+}
+
+function isTextInputActive(event, doc) {
+  if (event && event.target && isTextInputElement(event.target)) return true;
+  var d = resolveRoot(doc);
+  if (d && d.activeElement && isTextInputElement(d.activeElement)) return true;
+  return false;
+}
+
 function checkSelectorHealth(doc) {
   var container = resolveRoot(doc);
   var results = {};
@@ -268,5 +422,7 @@ export {
   queryAll,
   isElementClosingOrHidden,
   hasOpenOverlayInDom,
+  isWatchPageActive,
+  isTextInputActive,
   checkSelectorHealth,
 };

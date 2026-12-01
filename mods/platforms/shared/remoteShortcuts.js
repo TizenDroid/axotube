@@ -12,6 +12,7 @@ import {
   getPlayerVideoId,
 } from "../../shared/playerLifecycle.js";
 import { t } from "../../translations/t.js";
+import { isWatchPageActive, hasOpenOverlayInDom, queryOne } from "../../shared/ytSelectors.js";
 
 export var REMOTE_SHORTCUT_ACTIONS = [
   "none",
@@ -49,8 +50,60 @@ export function isTextInputFocused(docOverride) {
   return false;
 }
 
-function resolveVideoDetails(player, winOverride) {
+function isWatchActive(winOverride, docOverride) {
   var win = winOverride !== undefined ? winOverride : typeof window !== "undefined" ? window : null;
+  var doc = docOverride !== undefined ? docOverride : typeof document !== "undefined" ? document : null;
+  if (typeof isWatchPageActive === "function") {
+    return isWatchPageActive(win, doc);
+  }
+  if (!win || !win.location) return false;
+  var hash = String(win.location.hash || "");
+  return /^#\/watch(?:[?&]|$)/i.test(hash) && /[?&]v=[^&]+/.test(hash);
+}
+
+function resolveFocusedTileDetails(docOverride) {
+  var doc = docOverride !== undefined ? docOverride : typeof document !== "undefined" ? document : null;
+  if (!doc) return null;
+  var tile = null;
+  if (typeof queryOne === "function") {
+    tile = queryOne("focusedTile", doc);
+  } else if (typeof doc.querySelector === "function") {
+    try {
+      tile = doc.querySelector("ytlr-tile-renderer.zylon-focus");
+    } catch (e) {}
+  }
+  if (!tile) return null;
+  var videoId = "";
+  var title = "";
+  var channel = "";
+  if (typeof tile.getAttribute === "function") {
+    videoId =
+      tile.getAttribute("data-video-id") ||
+      tile.getAttribute("content-id") ||
+      tile.getAttribute("video-id") ||
+      "";
+    title = tile.getAttribute("aria-label") || tile.getAttribute("title") || "";
+  }
+  if (!videoId && tile.dataset && tile.dataset.videoId) {
+    videoId = tile.dataset.videoId;
+  }
+  if (!videoId && tile.__data && tile.__data.contentId) {
+    videoId = tile.__data.contentId;
+  }
+  if (!videoId) return null;
+  return {
+    videoId: videoId,
+    title: title,
+    channel: channel,
+  };
+}
+
+function resolveVideoDetails(player, winOverride, docOverride) {
+  var win = winOverride !== undefined ? winOverride : typeof window !== "undefined" ? window : null;
+  var doc = docOverride !== undefined ? docOverride : typeof document !== "undefined" ? document : null;
+  if (!isWatchActive(win, doc)) {
+    return resolveFocusedTileDetails(doc);
+  }
   var videoId = null;
   var title = "";
   var channel = "";
@@ -197,6 +250,10 @@ export function dispatchShortcutAction(actionId, deps) {
   }
 
   if (actionId === "toggle2xSpeed") {
+    if (!isWatchActive(d.window, d.document)) {
+      toast("Playback Speed", tr(translate, "shortcuts.watchOnly", "Available while watching a video"));
+      return false;
+    }
     var video = getVideo();
     var currentSpeed = Number(readCfg("videoSpeed")) || 1;
     if (video && typeof video.playbackRate === "number" && video.playbackRate > 0) {
@@ -220,8 +277,12 @@ export function dispatchShortcutAction(actionId, deps) {
   }
 
   if (actionId === "openVideoDetails") {
+    var docForDetails = d.document !== undefined ? d.document : typeof document !== "undefined" ? document : null;
+    if (typeof hasOpenOverlayInDom === "function" && hasOpenOverlayInDom(docForDetails)) {
+      return false;
+    }
     var playerForDetails = getPlayer();
-    var details = resolveVideoDetails(playerForDetails, d.window);
+    var details = resolveVideoDetails(playerForDetails, d.window, docForDetails);
     if (!details) {
       toast(
         "Video Details",
@@ -247,6 +308,13 @@ export function dispatchShortcutAction(actionId, deps) {
   }
 
   if (actionId === "toggleSubtitles") {
+    if (!isWatchActive(d.window, d.document)) {
+      toast(
+        "Subtitles",
+        tr(translate, "shortcuts.subtitlesUnavailable", "No subtitles available"),
+      );
+      return false;
+    }
     var playerForSub = getPlayer();
     var subResult = togglePlayerSubtitles(playerForSub, readCfg);
     if (!subResult.ok) {
@@ -325,10 +393,24 @@ export function dispatchShortcutAction(actionId, deps) {
   }
 
   if (actionId === "jumpToHighlight") {
+    if (!isWatchActive(d.window, d.document)) {
+      toast(
+        "SponsorBlock",
+        tr(translate, "sponsorblock.toasts.noHighlight", "No highlight found for this video"),
+      );
+      return false;
+    }
     return !!doJumpHighlight();
   }
 
   if (actionId === "undoSponsorSkip") {
+    if (!isWatchActive(d.window, d.document)) {
+      toast(
+        "SponsorBlock",
+        tr(translate, "shortcuts.noSkipToUndo", "No recent skip to undo"),
+      );
+      return false;
+    }
     var undone = !!doUndoSkip();
     if (!undone) {
       toast(
@@ -340,6 +422,13 @@ export function dispatchShortcutAction(actionId, deps) {
   }
 
   if (actionId === "jumpToLiveEdge") {
+    if (!isWatchActive(d.window, d.document)) {
+      toast(
+        "Live",
+        tr(translate, "live.notLive", "Not watching a live stream"),
+      );
+      return false;
+    }
     return !!doJumpLiveEdge();
   }
 

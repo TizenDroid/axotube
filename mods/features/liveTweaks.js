@@ -5,7 +5,7 @@
 // ES5 / Chromium 38-47 safe.
 import { configRead, configChangeEmitter } from "../config.js";
 import { PlayerController, getCurrentVideo } from "../shared/playerLifecycle.js";
-import { queryOne, isElementClosingOrHidden } from "../shared/ytSelectors.js";
+import { queryOne, isElementClosingOrHidden, isWatchPageActive } from "../shared/ytSelectors.js";
 import { showToast } from "../ui/ytUI.js";
 import { t } from "../translations/t.js";
 
@@ -22,10 +22,13 @@ var unsubs = [];
 var configListener = null;
 var boundConfigEmitter = null;
 var pillClickHandler = null;
+var hashChangeListener = null;
+var boundWindow = null;
 
 function resolveDeps(deps) {
   var d = deps || activeDeps || {};
   return {
+    window: d.window !== undefined ? d.window : typeof window !== "undefined" ? window : null,
     document: d.document !== undefined ? d.document : typeof document !== "undefined" ? document : null,
     configRead: typeof d.configRead === "function" ? d.configRead : configRead,
     configChangeEmitter:
@@ -149,12 +152,21 @@ export function removeLiveDriftPill(docOverride) {
   return false;
 }
 
+function isWatchActive(d) {
+  if (typeof isWatchPageActive === "function") {
+    return isWatchPageActive(d.window, d.document);
+  }
+  if (!d.window || !d.window.location) return false;
+  var hash = String(d.window.location.hash || "");
+  return /^#\/watch(?:[?&]|$)/i.test(hash) && /[?&]v=[^&]+/.test(hash);
+}
+
 export function updateLiveDriftPill(video, depsOverride) {
   var d = resolveDeps(depsOverride);
   var doc = d.document;
   if (!doc) return null;
 
-  if (d.configRead("enableLiveEdgeSync") === false) {
+  if (d.configRead("enableLiveEdgeSync") === false || !isWatchActive(d)) {
     removeLiveDriftPill(doc);
     return null;
   }
@@ -214,6 +226,12 @@ export function updateLiveDriftPill(video, depsOverride) {
 export function jumpToLiveEdge(depsOverride) {
   var d = resolveDeps(depsOverride);
   var doc = d.document;
+  if (!isWatchActive(d)) {
+    var notWatchLiveMsg = d.t("live.notLive");
+    if (!notWatchLiveMsg || notWatchLiveMsg === "live.notLive") notWatchLiveMsg = "Not watching a live stream";
+    d.showToast(d.t("app.name") || "axotube", notWatchLiveMsg);
+    return false;
+  }
   var video = typeof d.getCurrentVideo === "function" ? d.getCurrentVideo() : null;
   if (!video && doc) {
     video =
@@ -297,6 +315,18 @@ export function initLiveTweaks(deps) {
     boundConfigEmitter.addEventListener("configChange", configListener);
   }
 
+  if (d.window && typeof d.window.addEventListener === "function") {
+    boundWindow = d.window;
+    hashChangeListener = function () {
+      if (!isWatchActive(d)) {
+        removeLiveDriftPill(d.document);
+      } else {
+        updateLiveDriftPill(null, d);
+      }
+    };
+    boundWindow.addEventListener("hashchange", hashChangeListener, false);
+  }
+
   updateLiveDriftPill(null, d);
   return true;
 }
@@ -317,6 +347,14 @@ export function destroyLiveTweaks() {
   }
   boundConfigEmitter = null;
   configListener = null;
+
+  if (boundWindow && hashChangeListener && typeof boundWindow.removeEventListener === "function") {
+    try {
+      boundWindow.removeEventListener("hashchange", hashChangeListener, false);
+    } catch (e) {}
+  }
+  boundWindow = null;
+  hashChangeListener = null;
 
   var doc = activeDeps && activeDeps.document;
   removeLiveDriftPill(doc);

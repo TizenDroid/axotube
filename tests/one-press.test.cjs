@@ -46,7 +46,7 @@ function build({ controlsShown = false, playing = true, duration = 600, start = 
   });
   ctx.window = win;
   const src = fs.readFileSync(path.join(ROOT, "mods/features/onePressMode.js"), "utf8")
-    .replace(BLANK_IMPORT, blank);
+    .replace(BLANK_IMPORT, blank).replace(BLANK_EXPORT, blank).replace(BLANK_EXPORT_LIST, blank);
   vm.runInContext(src, ctx, { filename: "onePressMode.js" });
 
   const fire = (type, code, target) => {

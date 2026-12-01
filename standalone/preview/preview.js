@@ -2,7 +2,8 @@
 //
 // Dedicated Tizen background service required by Samsung's
 // <tizen:metadata key="http://samsung.com/tv/metadata/use.preview" value="bg_service"/>.
-// Reads preview-data.json written by StandaloneService, publishes it via
+// Reads preview-data.json written by StandaloneService (or fetches it from
+// 127.0.0.1:8090/axotube/preview.json), publishes it via
 // webapis.preview.setPreviewData() (with 16:9 -> 4:3 hqdefault fallback and
 // Samsung's 10-minute throttle guard), and exits cleanly so Tizen never kills it.
 //
@@ -10,12 +11,17 @@
 "use strict";
 
 var fs = require("fs");
+var os = require("os");
 var path = require("path");
 var http = require("http");
 
 var PREVIEW_FILE = "preview-data.json";
 var STATE_FILE = "preview-published.json";
 var MIN_GAP_MS = 10 * 60 * 1000;
+
+var publishedThisRun = false;
+var startFallbackTimer = null;
+var exitTimer = null;
 
 function report(level, message) {
   try {
@@ -46,6 +52,11 @@ function candidates() {
   var idx = parts.indexOf("apps");
   var pkg = idx !== -1 && parts[idx + 1] ? parts[idx + 1] : "axotubeapp";
   var out = [];
+  if (typeof os.tmpdir === "function") {
+    try {
+      out.push(path.join(os.tmpdir(), PREVIEW_FILE));
+    } catch (e) {}
+  }
   if (process.env.HOME) {
     out.push(path.join(process.env.HOME, "apps_rw", pkg, "data", PREVIEW_FILE));
   }
@@ -56,18 +67,55 @@ function candidates() {
   return out;
 }
 
-function readPreview() {
+function readPreviewFromDisk() {
   var list = candidates();
   for (var i = 0; i < list.length; i++) {
     try {
       var raw = fs.readFileSync(list[i], "utf8");
       var data = JSON.parse(raw);
-      if (data && data.sections && data.sections.length !== undefined) {
-        return { data: data, raw: raw, file: list[i] };
+      if (data && data.sections && data.sections.length > 0) {
+        return { data: data, raw: raw, dir: path.dirname(list[i]), source: list[i] };
       }
     } catch (e) {}
   }
   return null;
+}
+
+function fetchPreviewFromService(cb) {
+  var done = false;
+  function finish(val) {
+    if (done) return;
+    done = true;
+    cb(val);
+  }
+  try {
+    var req = http.get(
+      { host: "127.0.0.1", port: 8090, path: "/axotube/preview.json", timeout: 3000 },
+      function (res) {
+        var chunks = "";
+        res.setEncoding("utf8");
+        res.on("data", function (chunk) { chunks += chunk; });
+        res.on("end", function () {
+          try {
+            var data = JSON.parse(chunks);
+            if (data && data.sections && data.sections.length > 0) {
+              var stateDir = typeof os.tmpdir === "function" ? os.tmpdir() : __dirname;
+              finish({ data: data, raw: JSON.stringify(data), dir: stateDir, source: "http://127.0.0.1:8090/axotube/preview.json" });
+              return;
+            }
+          } catch (e) {}
+          finish(null);
+        });
+      }
+    );
+    req.on("error", function () { finish(null); });
+    req.setTimeout(3000, function () {
+      try { req.abort(); } catch (e) {}
+      finish(null);
+    });
+  } catch (e) {
+    finish(null);
+  }
 }
 
 function readState(dir) {
@@ -91,7 +139,9 @@ function fallbackRaw(raw) {
 }
 
 function exitSoon() {
-  setTimeout(function () {
+  if (exitTimer) clearTimeout(exitTimer);
+  exitTimer = setTimeout(function () {
+    exitTimer = null;
     try {
       if (typeof tizen !== "undefined" && tizen.application) {
         tizen.application.getCurrentApplication().exit();
@@ -100,22 +150,9 @@ function exitSoon() {
   }, 1500);
 }
 
-function publish(trigger) {
-  var hasPreview =
-    typeof webapis !== "undefined" &&
-    webapis &&
-    webapis.preview &&
-    typeof webapis.preview.setPreviewData === "function";
-
-  if (!hasPreview) {
-    report("ERROR", "webapis.preview is not available (trigger=" + trigger + ")");
-    exitSoon();
-    return;
-  }
-
-  var stored = readPreview();
+function publishStored(stored, trigger) {
   if (!stored) {
-    report("INFO", "no preview-data.json stored yet (trigger=" + trigger + ")");
+    report("INFO", "no preview data available yet (trigger=" + trigger + ")");
     exitSoon();
     return;
   }
@@ -125,9 +162,13 @@ function publish(trigger) {
     var tiles = stored.data.sections[i] && stored.data.sections[i].tiles;
     if (tiles && tiles.length) tileCount += tiles.length;
   }
+  if (tileCount === 0) {
+    report("INFO", "preview data has 0 tiles (trigger=" + trigger + ")");
+    exitSoon();
+    return;
+  }
 
-  var dir = path.dirname(stored.file);
-  var state = readState(dir);
+  var state = readState(stored.dir);
   var sinceMs = Date.now() - Number(state.at || 0);
 
   if (state.raw === stored.raw && trigger === "app") {
@@ -145,8 +186,8 @@ function publish(trigger) {
       webapis.preview.setPreviewData(
         rawPayload,
         function () {
-          writeState(dir, stored.raw);
-          report("INFO", "published " + stored.data.sections.length + " sections, " + tileCount + " tiles" + label + " (trigger=" + trigger + ")");
+          writeState(stored.dir, stored.raw);
+          report("INFO", "published " + stored.data.sections.length + " sections, " + tileCount + " tiles from " + stored.source + label + " (trigger=" + trigger + ")");
           exitSoon();
         },
         function (err) {
@@ -175,7 +216,44 @@ function publish(trigger) {
   );
 }
 
-module.exports.onStart = function () {};
+function publish(trigger) {
+  if (publishedThisRun) return;
+  publishedThisRun = true;
+  if (startFallbackTimer) {
+    clearTimeout(startFallbackTimer);
+    startFallbackTimer = null;
+  }
+
+  var hasPreview =
+    typeof webapis !== "undefined" &&
+    webapis &&
+    webapis.preview &&
+    typeof webapis.preview.setPreviewData === "function";
+
+  if (!hasPreview) {
+    report("ERROR", "webapis.preview is not available (trigger=" + trigger + ")");
+    exitSoon();
+    return;
+  }
+
+  var diskStored = readPreviewFromDisk();
+  if (diskStored) {
+    publishStored(diskStored, trigger);
+    return;
+  }
+
+  fetchPreviewFromService(function (httpStored) {
+    publishStored(httpStored, trigger);
+  });
+}
+
+module.exports.onStart = function () {
+  // Some Tizen 4 firmware launches call onStart without onRequest; wait briefly
+  // for onRequest, then publish directly if it didn't fire.
+  startFallbackTimer = setTimeout(function () {
+    publish("start");
+  }, 500);
+};
 
 module.exports.onRequest = function () {
   var trigger = "system";
@@ -191,4 +269,13 @@ module.exports.onRequest = function () {
   publish(trigger);
 };
 
-module.exports.onExit = function () {};
+module.exports.onExit = function () {
+  if (startFallbackTimer) {
+    clearTimeout(startFallbackTimer);
+    startFallbackTimer = null;
+  }
+  if (exitTimer) {
+    clearTimeout(exitTimer);
+    exitTimer = null;
+  }
+};

@@ -39,7 +39,7 @@ import "./features/featureTweaks.js";
 import "./features/hqThumbnailsFocusObserver.js";
 import "./features/continuationPrefetch.js";
 import { initFocusPrefetch, destroyFocusPrefetch } from "./features/focusPrefetch.js";
-import "./ui/ui.js";
+import { initUI, destroyUI } from "./ui/ui.js";
 import "./ui/speedUI.js";
 import "./ui/theme.js";
 import "./ui/settings.js";
@@ -57,7 +57,7 @@ import { initSponsorBlock, destroySponsorBlock } from "./features/sponsorblock.j
 import { initReturnDislike, destroyReturnDislike } from "./features/returnDislike.js";
 import "./features/remainingTime.js";
 import { initPauseOnBlur, destroyPauseOnBlur } from "./features/pauseOnBlur.js";
-import "./features/onePressMode.js";
+import { initOnePressMode, destroyOnePressMode } from "./features/onePressMode.js";
 import { initAutoSubtitles, destroyAutoSubtitles } from "./features/autoSubtitles.js";
 import "./features/playbackRecovery.js";
 import "./features/preferredVideoQuality.js";
@@ -69,7 +69,7 @@ import { initLiveTweaks, destroyLiveTweaks } from "./features/liveTweaks.js";
 // ── Idle-stage modules ───────────────────────────────────────────────────────
 import "./features/videoDetailsModal.js";
 import "./features/webConfig.js";
-import "./features/standaloneDiagnostics.js";
+import { initStandaloneDiagnostics, destroyStandaloneDiagnostics } from "./features/standaloneDiagnostics.js";
 import "./features/pictureInPicture.js";
 import "./features/moreSubtitles.js";
 
@@ -106,7 +106,7 @@ registerFeature({
   init: initFocusPrefetch,
   destroy: destroyFocusPrefetch,
 });
-registerFeature({ id: "ui", stage: "boot", init: function () {} });
+registerFeature({ id: "ui", stage: "boot", init: initUI, destroy: destroyUI });
 registerFeature({ id: "speedUI", stage: "boot", init: function () {} });
 registerFeature({ id: "theme", stage: "boot", init: function () {} });
 registerFeature({ id: "settings", stage: "boot", safeModeEssential: true, init: function () {} });
@@ -156,7 +156,13 @@ registerFeature({
   init: initPauseOnBlur,
   destroy: destroyPauseOnBlur,
 });
-registerFeature({ id: "onePressMode", stage: "player", init: function () {} });
+registerFeature({
+  id: "onePressMode",
+  stage: "player",
+  enabledWhen: "enableOnePressMode",
+  init: initOnePressMode,
+  destroy: destroyOnePressMode,
+});
 registerFeature({
   id: "autoSubtitles",
   stage: "player",
@@ -206,7 +212,8 @@ registerFeature({
   stage: "idle",
   requiresCapability: "hasLocalProxy",
   safeModeEssential: true,
-  init: function () {},
+  init: initStandaloneDiagnostics,
+  destroy: destroyStandaloneDiagnostics,
 });
 registerFeature({ id: "pictureInPicture", stage: "idle", init: function () {} });
 registerFeature({ id: "moreSubtitles", stage: "idle", init: function () {} });

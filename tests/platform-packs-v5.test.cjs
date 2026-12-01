@@ -140,6 +140,7 @@ test("shared remoteShortcuts dispatches all 8 customizable actions and shows toa
   };
 
   const deps = {
+    window: { location: { hash: "#/watch?v=vid123", href: "https://www.youtube.com/tv#/watch?v=vid123" } },
     configRead: (k) => cfg[k],
     configWrite: (k, v) => {
       cfg[k] = v;

@@ -1,5 +1,7 @@
 // Long-press video menu.
 import { configRead, cloneJSON } from "../config.js";
+import { isWatchPageActive } from "../shared/ytSelectors.js";
+import { reportNonFatal } from "../shared/diagTelemetry.js";
 import {
   longPressData,
   queueMenuItem,
@@ -92,7 +94,19 @@ function hasSignalAction(items, actionName) {
   );
 }
 
+function isWatchContext() {
+  const win = typeof window !== "undefined" ? window : null;
+  const doc = typeof document !== "undefined" ? document : null;
+  if (typeof isWatchPageActive === "function") {
+    return isWatchPageActive(win, doc);
+  }
+  if (!win || !win.location) return false;
+  const hash = String(win.location.hash || "");
+  return /^#\/watch(?:[?&]|$)/i.test(hash) && /[?&]v=[^&]+/.test(hash);
+}
+
 function appendWave2Actions(menuItems) {
+  if (!isWatchContext()) return;
   if (!Array.isArray(menuItems)) return;
   if (configRead("enableSponsorBlock") !== false) {
     if (
@@ -126,60 +140,68 @@ function appendWave2Actions(menuItems) {
 
 export function addLongPress(items) {
   if (!configRead("enableLongPress")) return;
+  if (!Array.isArray(items)) return;
 
   for (const item of items) {
-    if (!item.tileRenderer) continue;
-    if (item.tileRenderer.style !== "TILE_STYLE_YTLR_DEFAULT") continue;
-    if (!item.tileRenderer.contentId || !item.tileRenderer.onSelectCommand?.watchEndpoint) continue;
+    try {
+      if (!item || !item.tileRenderer) continue;
+      if (item.tileRenderer.style !== "TILE_STYLE_YTLR_DEFAULT") continue;
+      if (!item.tileRenderer.contentId || !item.tileRenderer.onSelectCommand?.watchEndpoint) continue;
 
-    // YouTube's own long-press command carries its menu ("Not interested",
-    // "Go to channel", ...). Never replace it: when we can read its item list,
-    // append Add to Queue, Video Details, and Wave 2 actions to it.
-    if (item.tileRenderer.onLongPressCommand) {
-      const existingItems =
-        item.tileRenderer.onLongPressCommand?.showMenuCommand?.menu?.menuRenderer?.items;
-      if (Array.isArray(existingItems)) {
-        if (!hasQueueItem(existingItems)) {
-          existingItems.push(queueMenuItem(makeQueuePayload(item)));
+      // YouTube's own long-press command carries its menu ("Not interested",
+      // "Go to channel", ...). Never replace it: when we can read its item list,
+      // append Add to Queue, Video Details, and Wave 2 actions to it.
+      if (item.tileRenderer.onLongPressCommand) {
+        const existingItems =
+          item.tileRenderer.onLongPressCommand?.showMenuCommand?.menu?.menuRenderer?.items;
+        if (Array.isArray(existingItems)) {
+          if (!hasQueueItem(existingItems)) {
+            existingItems.push(queueMenuItem(makeQueuePayload(item)));
+          }
+          if (typeof videoDetailsMenuItem === "function" && !hasSignalAction(existingItems, "AXO_VIDEO_DETAILS")) {
+            existingItems.push(videoDetailsMenuItem(makeVideoDetailsPayload(item)));
+          }
+          if (
+            isWatchContext() &&
+            typeof audioModeMenuItem === "function" &&
+            configRead("enableAudioOnlyMode") !== false &&
+            !hasSignalAction(existingItems, "AXO_TOGGLE_AUDIO_MODE")
+          ) {
+            existingItems.push(audioModeMenuItem());
+          }
+          appendWave2Actions(existingItems);
         }
-        if (typeof videoDetailsMenuItem === "function" && !hasSignalAction(existingItems, "AXO_VIDEO_DETAILS")) {
-          existingItems.push(videoDetailsMenuItem(makeVideoDetailsPayload(item)));
-        }
-        if (
-          typeof audioModeMenuItem === "function" &&
-          configRead("enableAudioOnlyMode") !== false &&
-          !hasSignalAction(existingItems, "AXO_TOGGLE_AUDIO_MODE")
-        ) {
-          existingItems.push(audioModeMenuItem());
-        }
-        appendWave2Actions(existingItems);
+        continue;
       }
-      continue;
+
+      // Decide from the source tile first: deep-cloning is the expensive part, and
+      // most tiles that reach here are rejected by one of these checks.
+      const tileMetadata = item.tileRenderer.metadata?.tileMetadataRenderer;
+      if (!tileMetadata) continue;
+      if (!item.tileRenderer.header?.tileHeaderRenderer?.thumbnail?.thumbnails) continue;
+      const subtitleNode = tileMetadata.lines?.[0]?.lineRenderer?.items?.[0]?.lineItemRenderer?.text;
+      if (!subtitleNode) continue;
+      const subtitle = subtitleNode.runs?.[0]?.text || subtitleNode.simpleText || "";
+
+      const copiedItem = makeQueuePayload(item);
+      const details = makeVideoDetailsPayload(item);
+      const data = longPressData({
+        videoId: copiedItem.tileRenderer.contentId,
+        thumbnails: copiedItem.tileRenderer.header.tileHeaderRenderer.thumbnail.thumbnails,
+        title: readTextNode(tileMetadata.title),
+        subtitle,
+        watchEndpointData: copiedItem.tileRenderer.onSelectCommand.watchEndpoint,
+        item: copiedItem,
+        details,
+      });
+      const builtItems = data?.showMenuCommand?.menu?.menuRenderer?.items;
+      appendWave2Actions(builtItems);
+      item.tileRenderer.onLongPressCommand = data;
+    } catch (err) {
+      if (typeof reportNonFatal === "function") {
+        reportNonFatal("longPressMenu:addLongPress", err);
+      }
     }
-
-    // Decide from the source tile first: deep-cloning is the expensive part, and
-    // most tiles that reach here are rejected by one of these checks.
-    const tileMetadata = item.tileRenderer.metadata?.tileMetadataRenderer;
-    if (!tileMetadata) continue;
-    if (!item.tileRenderer.header?.tileHeaderRenderer?.thumbnail?.thumbnails) continue;
-    const subtitleNode = tileMetadata.lines?.[0]?.lineRenderer?.items?.[0]?.lineItemRenderer?.text;
-    if (!subtitleNode) continue;
-    const subtitle = subtitleNode.runs?.[0]?.text || subtitleNode.simpleText || "";
-
-    const copiedItem = makeQueuePayload(item);
-    const details = makeVideoDetailsPayload(item);
-    const data = longPressData({
-      videoId: copiedItem.tileRenderer.contentId,
-      thumbnails: copiedItem.tileRenderer.header.tileHeaderRenderer.thumbnail.thumbnails,
-      title: readTextNode(tileMetadata.title),
-      subtitle,
-      watchEndpointData: copiedItem.tileRenderer.onSelectCommand.watchEndpoint,
-      item: copiedItem,
-      details,
-    });
-    const builtItems = data?.showMenuCommand?.menu?.menuRenderer?.items;
-    appendWave2Actions(builtItems);
-    item.tileRenderer.onLongPressCommand = data;
   }
 }
 

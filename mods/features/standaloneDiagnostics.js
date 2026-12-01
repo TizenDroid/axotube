@@ -1,10 +1,17 @@
 // The red key opens the standalone app's diagnostics page on the proxy. It does
 // nothing in the normal Tizen module, where there is no proxy to ask.
 // Also surfaces per-feature boot timings, error summaries, Safe Mode watchdog state,
-// and YouTube TV DOM selector health.
-import { checkSelectorHealth } from "../shared/ytSelectors.js";
+// non-fatal diagnostic telemetry, and YouTube TV DOM selector health.
+import { configRead } from "../config.js";
+import { checkSelectorHealth, hasOpenOverlayInDom, isTextInputActive } from "../shared/ytSelectors.js";
+import { isAudioModeActive } from "./audioMode.js";
+import { registerKeyHandler, KEY_PRIORITIES } from "../shared/keyDispatcher.js";
+import { getDiagErrors } from "../shared/diagTelemetry.js";
 
 var KEY_RED = 403;
+var initialized = false;
+var unregisterKeys = null;
+var fallbackKeyDown = null;
 
 function proxyBase() {
   if (window.__axotubeProxyUrl) return window.__axotubeProxyUrl;
@@ -18,6 +25,12 @@ function getBootMetricsSummary() {
     typeof checkSelectorHealth === "function"
       ? checkSelectorHealth()
       : window.__AXOTUBE_SELECTOR_HEALTH__ || null;
+  var nonFatalErrors =
+    typeof getDiagErrors === "function"
+      ? getDiagErrors()
+      : Array.isArray(window.__axotubeDiagErrors)
+        ? window.__axotubeDiagErrors.slice()
+        : [];
   var summary = {
     total: list.length,
     ok: 0,
@@ -26,6 +39,7 @@ function getBootMetricsSummary() {
     deferred: 0,
     totalDurationMs: 0,
     errors: [],
+    nonFatalErrors: nonFatalErrors,
     features: list,
     selectorHealth: selectorHealth,
     safeMode: Boolean(
@@ -49,12 +63,63 @@ function getBootMetricsSummary() {
   return summary;
 }
 
-window.__AXOTUBE_GET_DIAGNOSTICS_SUMMARY__ = getBootMetricsSummary;
+if (typeof window !== "undefined") {
+  window.__AXOTUBE_GET_DIAGNOSTICS_SUMMARY__ = getBootMetricsSummary;
+}
 
-window.addEventListener("keydown", function (event) {
-  if (event.keyCode !== KEY_RED) return;
+function onDiagnosticsKeyDown(event) {
+  if (!event || event.keyCode !== KEY_RED) return false;
+  if (event.isTrusted === false) return false;
+  if (typeof isAudioModeActive === "function" && isAudioModeActive()) return false;
+  if (typeof isTextInputActive === "function" && isTextInputActive(event, document)) return false;
+  if (typeof hasOpenOverlayInDom === "function" && hasOpenOverlayInDom(document)) return false;
+  var redOverride = typeof configRead === "function" ? configRead("remoteKeyRed") : null;
+  if (redOverride && redOverride !== "none") return false;
   var base = proxyBase();
-  if (!base) return;
-  event.stopPropagation();
+  if (!base) return false;
+  if (typeof event.preventDefault === "function") event.preventDefault();
+  if (typeof event.stopImmediatePropagation === "function") event.stopImmediatePropagation();
+  if (typeof event.stopPropagation === "function") event.stopPropagation();
   location.href = base + "/axotube/diagnostics";
-}, true);
+  return { handled: true };
+}
+
+export function initStandaloneDiagnostics() {
+  if (initialized) return;
+  initialized = true;
+  if (typeof window !== "undefined") {
+    window.__AXOTUBE_GET_DIAGNOSTICS_SUMMARY__ = getBootMetricsSummary;
+  }
+  if (typeof registerKeyHandler === "function") {
+    unregisterKeys = registerKeyHandler({
+      id: "standaloneDiagnostics",
+      priority: KEY_PRIORITIES ? KEY_PRIORITIES.SHORTCUTS : 50,
+      events: ["keydown"],
+      handler: onDiagnosticsKeyDown,
+    });
+  } else if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+    fallbackKeyDown = onDiagnosticsKeyDown;
+    window.addEventListener("keydown", fallbackKeyDown, true);
+  }
+}
+
+export function destroyStandaloneDiagnostics() {
+  if (!initialized) return;
+  initialized = false;
+  if (typeof unregisterKeys === "function") {
+    try {
+      unregisterKeys();
+    } catch (e) {}
+    unregisterKeys = null;
+  }
+  if (fallbackKeyDown && typeof window !== "undefined" && typeof window.removeEventListener === "function") {
+    window.removeEventListener("keydown", fallbackKeyDown, true);
+    fallbackKeyDown = null;
+  }
+}
+
+export var destroy = destroyStandaloneDiagnostics;
+
+if (typeof window === "undefined" || !window.__AXOTUBE_REGISTRY_MANAGED__) {
+  initStandaloneDiagnostics();
+}

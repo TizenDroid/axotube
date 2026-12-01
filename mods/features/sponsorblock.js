@@ -5,6 +5,8 @@
 // Preserves all legacy exports and full destroy() cleanup.
 import { configRead, configChangeEmitter } from "../config.js";
 import { getCurrentVideo, watchVideo, PlayerController } from "../shared/playerLifecycle.js";
+import { isWatchPageActive } from "../shared/ytSelectors.js";
+import { registerKeyHandler, KEY_PRIORITIES } from "../shared/keyDispatcher.js";
 import {
   voteOnSegment,
   getOrCreateSponsorBlockUserId,
@@ -28,26 +30,49 @@ var undoneKeyCode = 0;
 var sbInitialized = false;
 var sbDomReadyListener = null;
 var sbUnsubs = [];
+var unregisterKeys = null;
+var fallbackKeyListeners = false;
 
 function onSponsorBlockKeyDown(event) {
   var handler = window.sponsorblock;
-  if (!handler || !handleUndoKeyPress(event, handler)) return;
+  if (!handler || !handleUndoKeyPress(event, handler)) return false;
   undoneKeyCode = event.keyCode;
-  event.preventDefault();
-  event.stopPropagation();
-  event.stopImmediatePropagation();
+  if (typeof event.preventDefault === "function") event.preventDefault();
+  if (typeof event.stopPropagation === "function") event.stopPropagation();
+  if (typeof event.stopImmediatePropagation === "function") event.stopImmediatePropagation();
+  return { handled: true };
 }
 
 function onSponsorBlockKeyUp(event) {
-  if (!undoneKeyCode || (event.keyCode !== KEY_BACK && event.keyCode !== KEY_LEFT)) return;
-  if (event.keyCode !== undoneKeyCode) return;
+  if (!undoneKeyCode || (event.keyCode !== KEY_BACK && event.keyCode !== KEY_LEFT)) return false;
+  if (event.keyCode !== undoneKeyCode) return false;
   undoneKeyCode = 0;
-  event.preventDefault();
-  event.stopPropagation();
-  event.stopImmediatePropagation();
+  if (typeof event.preventDefault === "function") event.preventDefault();
+  if (typeof event.stopPropagation === "function") event.stopPropagation();
+  if (typeof event.stopImmediatePropagation === "function") event.stopImmediatePropagation();
+  return { handled: true };
+}
+
+function onSponsorBlockKeyEvent(event) {
+  if (!event) return false;
+  if (event.type === "keydown") return onSponsorBlockKeyDown(event);
+  if (event.type === "keyup") return onSponsorBlockKeyUp(event);
+  return false;
+}
+
+function isWatchActive() {
+  var win = typeof window !== "undefined" ? window : null;
+  var doc = typeof document !== "undefined" ? document : null;
+  if (typeof isWatchPageActive === "function") {
+    return isWatchPageActive(win, doc);
+  }
+  if (!win || !win.location) return false;
+  var hash = String(win.location.hash || "");
+  return /^#\/watch(?:[?&]|$)/i.test(hash) && /[?&]v=[^&]+/.test(hash);
 }
 
 function currentVideoID() {
+  if (!isWatchActive()) return null;
   var match = /[?&]v=([^&]+)/.exec(location.hash);
   return match ? match[1] : null;
 }
@@ -101,8 +126,19 @@ export function initSponsorBlock() {
     return;
   }
   sbInitialized = true;
-  window.addEventListener("keydown", onSponsorBlockKeyDown, true);
-  window.addEventListener("keyup", onSponsorBlockKeyUp, true);
+  if (typeof registerKeyHandler === "function") {
+    unregisterKeys = registerKeyHandler({
+      id: "sponsorblock",
+      priority: KEY_PRIORITIES ? KEY_PRIORITIES.SHORTCUTS + 5 : 55,
+      events: ["keydown", "keyup"],
+      allowUntrusted: true,
+      handler: onSponsorBlockKeyEvent,
+    });
+  } else {
+    window.addEventListener("keydown", onSponsorBlockKeyDown, true);
+    window.addEventListener("keyup", onSponsorBlockKeyUp, true);
+    fallbackKeyListeners = true;
+  }
   window.addEventListener("hashchange", syncSponsorBlockForCurrentRoute, false);
   configChangeEmitter.addEventListener("configChange", onSponsorBlockConfigChange);
   if (typeof watchVideo === "function") {
@@ -137,8 +173,17 @@ export function destroySponsorBlock() {
     } catch (e) {}
   }
   sbUnsubs = [];
-  window.removeEventListener("keydown", onSponsorBlockKeyDown, true);
-  window.removeEventListener("keyup", onSponsorBlockKeyUp, true);
+  if (typeof unregisterKeys === "function") {
+    try {
+      unregisterKeys();
+    } catch (e) {}
+    unregisterKeys = null;
+  }
+  if (fallbackKeyListeners) {
+    window.removeEventListener("keydown", onSponsorBlockKeyDown, true);
+    window.removeEventListener("keyup", onSponsorBlockKeyUp, true);
+    fallbackKeyListeners = false;
+  }
   window.removeEventListener("hashchange", syncSponsorBlockForCurrentRoute, false);
   configChangeEmitter.removeEventListener("configChange", onSponsorBlockConfigChange);
   if (sbDomReadyListener) {

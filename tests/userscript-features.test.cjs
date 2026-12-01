@@ -48,7 +48,7 @@ test("the retry only arms on the error overlay or a video error, and blue retrie
 
 // The red key: run the module's own listener against a stub window.
 function runDiagnosticsKey(href, port, extra) {
-  const src = read("mods/features/standaloneDiagnostics.js").replace(/^\s*import\s+[^;]+;\s*$/gm, "");
+  const src = read("mods/features/standaloneDiagnostics.js").replace(/^\s*import\s+[^;]+;\s*$/gm, "").replace(/^\s*export\s+(?=(?:function|var|let|const)\b)/gm, "");
   const listeners = [];
   const location = { href: href, port: port, hostname: "127.0.0.1", protocol: "http:" };
   const sandbox = {

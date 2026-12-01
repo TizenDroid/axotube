@@ -1,4 +1,6 @@
 import { nativeHost, getHostBridge } from "../shared/nativeHost.js";
+import { isWatchPageActive } from "../shared/ytSelectors.js";
+import { reportNonFatal } from "../shared/diagTelemetry.js";
 import { configRead, configChangeEmitter } from "../config.js";
 import {
   getCurrentPlayer,
@@ -23,8 +25,21 @@ let unsubscribers = [];
 let onHashChange = null;
 let onConfigChange = null;
 
+function reportErr(tag, err) {
+  if (typeof reportNonFatal === "function") {
+    reportNonFatal(tag, err);
+  }
+}
+
 function isWatchRoute() {
-  return window.location.href.indexOf("watch") !== -1;
+  var win = typeof window !== "undefined" ? window : null;
+  var doc = typeof document !== "undefined" ? document : null;
+  if (typeof isWatchPageActive === "function") {
+    return isWatchPageActive(win, doc);
+  }
+  if (!win || !win.location) return false;
+  var hash = String(win.location.hash || "");
+  return /^#\/watch(?:[?&]|$)/i.test(hash) && /[?&]v=[^&]+/.test(hash);
 }
 
 function getFrameRateApi() {
@@ -48,7 +63,9 @@ function getFrameRateApi() {
           bridge.setPreferredRefreshRate(rate);
         };
       }
-    } catch (e) {}
+    } catch (e) {
+      reportErr("autoFrameRate:getFrameRateApi", e);
+    }
   }
   return null;
 }
@@ -61,6 +78,7 @@ function resetFrameRate() {
       SetFrameRate.call(nativeHost(), 0);
       frameRateForced = false;
     } catch (e) {
+      reportErr("autoFrameRate:resetFrameRate", e);
       console.warn("[AxoTube:autoFrameRate] Failed to reset auto frame rate:", e);
     }
     return;
@@ -71,6 +89,7 @@ function resetFrameRate() {
     setFrameRate(0);
     frameRateForced = false;
   } catch (e) {
+    reportErr("autoFrameRate:resetFrameRate", e);
     console.warn("[AxoTube:autoFrameRate] Failed to reset auto frame rate:", e);
   }
 }
@@ -144,6 +163,7 @@ function handlePlaybackStart() {
       }
     }
   } catch (e) {
+    reportErr("autoFrameRate:handlePlaybackStart", e);
     console.error("[AxoTube:autoFrameRate] Error in auto frame rate handling:", e);
   }
 }
@@ -183,6 +203,7 @@ function schedulePausedResume(video, player, delay) {
       const playback = video.play();
       if (playback && typeof playback.catch === "function") playback.catch(() => {});
     } catch (e) {
+      reportErr("autoFrameRate:resumeAfterSwitch", e);
       console.warn("[AxoTube:autoFrameRate] Failed to resume after frame rate switch:", e);
     }
   }, delay);

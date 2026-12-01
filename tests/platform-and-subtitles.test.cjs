@@ -81,11 +81,13 @@ function loadPauseOnBlur(initialConfig) {
       return state.hidden;
     },
     querySelector: (sel) => {
+      if (sel.includes("shorts-page") || sel.includes("browse-page") || sel.includes("search-page") || sel.includes("inline-preview-player")) return null;
       if (state.domPanels !== null && sel.includes("engagement-panel")) return state.domPanels[0] || null;
       if (state.domPopups !== null && sel.includes("popup-container")) return state.domPopups[0] || null;
       return state.openDomOverlay ? { querySelector: () => null } : null;
     },
     querySelectorAll: (sel) => {
+      if (sel.includes("shorts-page") || sel.includes("browse-page") || sel.includes("search-page") || sel.includes("inline-preview-player")) return [];
       if (state.domPanels !== null && sel.includes("engagement-panel")) return state.domPanels;
       if (state.domPopups !== null && sel.includes("popup-container")) return state.domPopups;
       return state.openDomOverlay ? [{ querySelector: () => null }] : [];
@@ -97,6 +99,7 @@ function loadPauseOnBlur(initialConfig) {
   };
 
   const fakeWin = {
+    location: { hash: "#/watch?v=vid1", href: "https://www.youtube.com/tv#/watch?v=vid1" },
     addEventListener: (type, fn) => {
       winListeners[type] = winListeners[type] || [];
       winListeners[type].push(fn);

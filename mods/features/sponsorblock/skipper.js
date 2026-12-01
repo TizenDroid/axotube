@@ -4,6 +4,7 @@
 import { configRead } from "../../config.js";
 import { showToast } from "../../ui/ytUI.js";
 import { t } from "../../translations/t.js";
+import { isWatchPageActive } from "../../shared/ytSelectors.js";
 
 // Times are in media seconds.
 export var LEAD_S = 0.1;
@@ -189,6 +190,16 @@ export function jumpToHighlight(handlerOverride, deps) {
     (typeof window !== "undefined" && window.sponsorblock ? window.sponsorblock : null);
 
   if (readCfg("enableSponsorBlockHighlight") === false) {
+    return false;
+  }
+
+  var win = d.window !== undefined ? d.window : typeof window !== "undefined" ? window : null;
+  var doc = d.document !== undefined ? d.document : typeof document !== "undefined" ? document : null;
+  if (typeof isWatchPageActive === "function" && !isWatchPageActive(win, doc)) {
+    toast(
+      translate("app.name") || "axotube",
+      translate("sponsorblock.toasts.noHighlight") || "No highlight found for this video",
+    );
     return false;
   }
 

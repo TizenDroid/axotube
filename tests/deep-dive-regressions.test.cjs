@@ -25,7 +25,7 @@ test("release metadata stays synchronized with the root version", () => {
 test("remote input does not write screen opacity when dimming is already inactive", () => {
   const src = read("mods/ui/ui.js");
   has(src, "let screenIsDimmed = false");
-  const handler = between(src, "const eventHandler = (evt) => {", "return true;");
+  const handler = between(src, "const eventHandler = (evt) => {", "return false;\n  };");
   assert.ok(!handler.includes("else clearDimmingTimer()"));
 });
 
@@ -179,7 +179,7 @@ test("CI builds fresh distributables and publishes them for release sync", () =>
 
 test("enabling screen dimming through config arms the inactivity timer immediately", () => {
   const src = read("mods/ui/ui.js");
-  const listener = between(src, 'configChangeEmitter.addEventListener("configChange"', "});");
+  const listener = between(src, "function handleConfigChange(e)", "\n}\n");
   has(listener, 'key === "enableScreenDimming"');
   has(listener, "armDimmingTimer()");
   has(listener, "clearDimmingTimer()");

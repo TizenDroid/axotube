@@ -3,6 +3,7 @@
 // settle window, undo exemption, and chapter-aware CSS progress-bar rendering).
 import { configRead } from "../../config.js";
 import { getCurrentVideo } from "../../shared/playerLifecycle.js";
+import { isWatchPageActive } from "../../shared/ytSelectors.js";
 import { OVERLAY_ID, renderSponsorBlockOverlay, clearSponsorBlockOverlay } from "../sponsorBlockBar.js";
 import { segmentCache, colorOf, modeOf, normalize, requestSegments } from "./fetcher.js";
 import {
@@ -42,6 +43,17 @@ var BAR_BASE_RULE =
   "::after, " +
   CHAPTER_SELECTOR +
   "::after { content: ''; position: absolute; top: 0; right: 0; bottom: 0; left: 0; pointer-events: none; opacity: 0.7; }";
+
+function isOnWatchPage() {
+  var win = typeof window !== "undefined" ? window : null;
+  var doc = typeof document !== "undefined" ? document : null;
+  if (typeof isWatchPageActive === "function") {
+    return isWatchPageActive(win, doc);
+  }
+  if (!win || !win.location) return false;
+  var hash = String(win.location.hash || "");
+  return /^#\/watch(?:[?&]|$)/i.test(hash) && /[?&]v=[^&]+/.test(hash);
+}
 
 function setSegmentStyle(css) {
   var style = document.getElementById(STYLE_ID);
@@ -236,7 +248,7 @@ export class SponsorBlockHandler {
         return seg.key + ":" + seg.start + ":" + seg.end + ":" + seg.category;
       })
       .join(",");
-    syncFullSponsorBadge(this.hasFullSponsor);
+    syncFullSponsorBadge(this.hasFullSponsor && isOnWatchPage());
     this.redrawBar();
   }
 
@@ -279,6 +291,10 @@ export class SponsorBlockHandler {
   tick() {
     var video = this.video;
     if (this.destroyed || !video) return;
+    if (!isOnWatchPage()) {
+      unmountFullSponsorBadge();
+      return;
+    }
     this.refreshBar();
     if (video.paused) return;
     if (video.seeking && Date.now() - this.seekIssuedAt < SEEK_STUCK_MS) return;
@@ -449,7 +465,7 @@ export class SponsorBlockHandler {
 
   redrawBar() {
     if (this.destroyed) return;
-    if (configRead("enableSponsorBlockBar") === false) {
+    if (configRead("enableSponsorBlockBar") === false || !isOnWatchPage()) {
       this.barKey = null;
       this.barCss = "";
       setSegmentStyle("");

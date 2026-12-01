@@ -95,6 +95,7 @@ function makeAudioModeEnv(configOverrides = {}) {
   );
 
   const win = new FakeEventTarget();
+  win.location = { hash: "#/watch?v=vid12345678", href: "https://www.youtube.com/tv#/watch?v=vid12345678" };
   const doc = new FakeEventTarget();
   doc.body = new FakeElement("body");
   doc.documentElement = new FakeElement("html");

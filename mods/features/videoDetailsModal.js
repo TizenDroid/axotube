@@ -12,6 +12,8 @@ import {
   overlayPanelItemListRenderer,
   buttonItem,
 } from "../ui/ytUI.js";
+import { isTextInputActive } from "../shared/ytSelectors.js";
+import { registerKeyHandler, KEY_PRIORITIES } from "../shared/keyDispatcher.js";
 import { deArrowTitleFor, getDeArrowData, getOriginalTile } from "./deArrow.js";
 import {
   formatDislikeCount,
@@ -60,14 +62,22 @@ function attachDismissListeners(seq, winOverride) {
   clearDismissListeners();
   const win = winOverride !== undefined ? winOverride : typeof window !== "undefined" ? window : null;
   if (!win || typeof win.addEventListener !== "function") return;
+  const doc = win.document || (typeof document !== "undefined" ? document : null);
   const onKeyDown = function (event) {
     if (!isModalOpen || seq !== activeModalSeq) {
       clearDismissListeners();
-      return;
+      return false;
     }
+    if (!event || event.isTrusted === false) return false;
+    if (typeof isTextInputActive === "function" && isTextInputActive(event, doc)) return false;
     if (isBackKeyEvent(event)) {
+      if (typeof event.preventDefault === "function") event.preventDefault();
+      if (typeof event.stopImmediatePropagation === "function") event.stopImmediatePropagation();
+      if (typeof event.stopPropagation === "function") event.stopPropagation();
       dismissVideoDetailsModal();
+      return { handled: true };
     }
+    return false;
   };
   const onHashChange = function () {
     if (!isModalOpen || seq !== activeModalSeq) {
@@ -76,11 +86,32 @@ function attachDismissListeners(seq, winOverride) {
     }
     dismissVideoDetailsModal();
   };
-  win.addEventListener("keydown", onKeyDown, true);
+
+  let unregisterKeys = null;
+  if (typeof registerKeyHandler === "function") {
+    unregisterKeys = registerKeyHandler({
+      id: "videoDetailsModal",
+      priority: KEY_PRIORITIES ? KEY_PRIORITIES.MODAL : 10,
+      events: ["keydown"],
+      window: win,
+      document: doc,
+      handler: onKeyDown,
+    });
+  } else {
+    win.addEventListener("keydown", onKeyDown, true);
+  }
   win.addEventListener("hashchange", onHashChange, false);
+
   detachDismissListeners = function () {
-    if (typeof win.removeEventListener === "function") {
+    if (typeof unregisterKeys === "function") {
+      try {
+        unregisterKeys();
+      } catch (e) {}
+      unregisterKeys = null;
+    } else if (typeof win.removeEventListener === "function") {
       win.removeEventListener("keydown", onKeyDown, true);
+    }
+    if (typeof win.removeEventListener === "function") {
       win.removeEventListener("hashchange", onHashChange, false);
     }
   };

@@ -1,12 +1,17 @@
 import { configRead } from "../config.js";
 import { getCurrentPlayer, getCurrentVideo } from "../shared/playerLifecycle.js";
 import { showToast } from "../ui/ytUI.js";
+import { hasOpenOverlayInDom, isWatchPageActive, isTextInputActive } from "../shared/ytSelectors.js";
+import { isWithinUndoWallWindow } from "./sponsorblock/skipper.js";
+import { isAudioModeActive } from "./audioMode.js";
+import { registerKeyHandler, KEY_PRIORITIES } from "../shared/keyDispatcher.js";
+import { reportNonFatal } from "../shared/diagTelemetry.js";
 
 // One-press remote mode. On the watch page, with the controls hidden:
-//   OK tap (< 350ms)    toggles play/pause (only while focus is on the player).
-//   OK hold (>= 350ms)  plays at 2x speed while held (if playing), showing a
+//   OK tap (< 650ms)    toggles play/pause (only while focus is on the player).
+//   OK hold (>= 650ms)  plays at 2x speed while held (if playing), showing a
 //                       brief 2x indicator, and restores the prior rate on
-//                       keyup or window blur.
+//                       keyup, hashchange, or window blur.
 //   Left / right tap    seeks. Presses that follow each other within the
 //                       streak window stack: 10s, then 30s, then 60s, and the
 //                       target keeps moving from where the last press aimed.
@@ -18,8 +23,8 @@ import { showToast } from "../ui/ytUI.js";
 //
 // Leanback keeps its normal behaviour whenever the press is not ours: the
 // controls are visible (arrows move the progress bar), focus is on a tile, or
-// Shorts are showing. When the press is ours, its keydown and keyup are both
-// stopped in the capture phase, so leanback never sees half a press.
+// Shorts / Home inline previews are showing. When the press is ours, its keydown
+// and keyup are both stopped in the capture phase, so leanback never sees half a press.
 
 const KEY_OK = 13;
 const KEY_LEFT = 37;
@@ -31,7 +36,7 @@ const PROGRESSIVE_SEEK_STEPS_S = [5, 15, 30, 60];
 const STREAK_WINDOW_MS = 1000;
 const MIN_PRESS_MS = 100;
 const HOLD_MS = 1000;
-const OK_HOLD_MS = 350;
+const OK_HOLD_MS = 650;
 const HOLD_RATE = 2;
 const REWIND_TICK_MS = 300;
 const SPEED_BADGE_ID = "axotube-hold-2x-indicator";
@@ -49,6 +54,16 @@ let pendingTarget = null;
 // Progressive seek acceleration state (5 -> 15 -> 30 -> 60s).
 let accelDir = 0;
 let accelIndex = 0;
+
+let initialized = false;
+let unregisterKeys = null;
+let fallbackListenersAttached = false;
+
+function reportErr(tag, err) {
+  if (typeof reportNonFatal === "function") {
+    reportNonFatal(tag, err);
+  }
+}
 
 function resetProgressiveSeek() {
   accelDir = 0;
@@ -77,7 +92,9 @@ function showHoldSpeedIndicator(visible) {
   if (typeof showToast === "function") {
     try {
       showToast("2x", "");
-    } catch (e) {}
+    } catch (e) {
+      reportErr("onePressMode:showToast", e);
+    }
   }
   if (typeof document.createElement !== "function" || !document.body) return;
   let badge = typeof document.getElementById === "function" ? document.getElementById(SPEED_BADGE_ID) : null;
@@ -104,10 +121,36 @@ function showHoldSpeedIndicator(visible) {
   }
 }
 
+function isInsideInlinePreview(el) {
+  let node = el;
+  let depth = 0;
+  const doc = typeof document !== "undefined" ? document : null;
+  while (node && node !== doc && depth < 12) {
+    const tag = node.tagName ? String(node.tagName).toUpperCase() : "";
+    if (tag === "YTLR-INLINE-PREVIEW-PLAYER" || node.id === "inline-preview-player") {
+      return true;
+    }
+    node = node.parentNode;
+    depth += 1;
+  }
+  return false;
+}
+
 function isWatching() {
-  if (!/[?&]v=[^&]+/.test(window.location.hash || "")) return false;
-  const shorts = document.querySelector("ytlr-shorts-page");
-  if (shorts && shorts.classList && shorts.classList.contains("zylon-focus")) return false;
+  if (typeof isAudioModeActive === "function" && isAudioModeActive()) return false;
+  if (typeof isWatchPageActive === "function") {
+    if (!isWatchPageActive(window, document)) return false;
+  } else {
+    const hash = window.location.hash || "";
+    if (!/^#\/watch(?:[?&]|$)/i.test(hash) || !/[?&]v=[^&]+/.test(hash)) return false;
+    const shorts = document.querySelector("ytlr-shorts-page");
+    if (shorts && shorts.classList && shorts.classList.contains("zylon-focus")) return false;
+    const browse = document.querySelector("ytlr-browse-page, ytlr-search-page");
+    if (browse && browse.classList && browse.classList.contains("zylon-focus") && !isHiddenByAncestor(browse)) {
+      return false;
+    }
+  }
+  if (typeof hasOpenOverlayInDom === "function" && hasOpenOverlayInDom(document)) return false;
   return true;
 }
 
@@ -123,7 +166,12 @@ function isHiddenByAncestor(el) {
 
 function controlsVisible() {
   for (let i = 0; i < CONTROL_SELECTORS.length; i++) {
-    const el = document.querySelector(CONTROL_SELECTORS[i]);
+    let el = null;
+    try {
+      el = document.querySelector(CONTROL_SELECTORS[i]);
+    } catch (e) {
+      reportErr("onePressMode:controlsSelector", e);
+    }
     if (!el || isHiddenByAncestor(el)) continue;
     const style = window.getComputedStyle(el);
     if (
@@ -147,12 +195,40 @@ function focusIsOnTile(target) {
 // belongs to that element and must not seek or pause this video. This is what
 // keeps arrows working in menus and OK from pausing while you browse.
 function focusIsOutsidePlayer() {
-  const focused = document.querySelectorAll(".zylon-focus");
+  let focused = [];
+  try {
+    focused = document.querySelectorAll(".zylon-focus");
+  } catch (e) {
+    reportErr("onePressMode:focusSelector", e);
+    return false;
+  }
   for (let i = 0; i < focused.length; i++) {
     const el = focused[i];
     if (isHiddenByAncestor(el)) continue;
     const inPlayer = el.closest && el.closest("ytlr-player-page, ytlr-player-actions-container, ytlr-progress-bar");
     if (!inPlayer) return true;
+  }
+  return false;
+}
+
+function canExecutePlayerAction(target) {
+  if (!isWatching()) return false;
+  if (isInsideInlinePreview(target)) return false;
+  const activeEl = typeof document !== "undefined" ? document.activeElement : null;
+  if (isInsideInlinePreview(activeEl)) return false;
+  const video = getCurrentVideo();
+  if (video && isInsideInlinePreview(video)) return false;
+  if (focusIsOnTile(target) || focusIsOutsidePlayer() || controlsVisible()) return false;
+  return true;
+}
+
+function isSponsorBlockUndoActive() {
+  if (configRead("enableSponsorBlock") === false) return false;
+  if (configRead("enableSponsorBlockUndoSkip") === false) return false;
+  const sb = typeof window !== "undefined" ? window.sponsorblock : null;
+  if (!sb || !sb.lastSkippedSegment) return false;
+  if (typeof isWithinUndoWallWindow === "function") {
+    return isWithinUndoWallWindow(sb.lastSkippedSegment, Date.now());
   }
   return false;
 }
@@ -163,7 +239,9 @@ function togglePlayback(video) {
   try {
     const state = player && player.getPlayerStateObject && player.getPlayerStateObject();
     if (state && typeof state.isPlaying === "boolean") playing = state.isPlaying;
-  } catch (e) {}
+  } catch (e) {
+    reportErr("onePressMode:getPlayerState", e);
+  }
 
   try {
     if (player && typeof (playing ? player.pauseVideo : player.playVideo) === "function") {
@@ -171,7 +249,9 @@ function togglePlayback(video) {
       else player.playVideo();
       return;
     }
-  } catch (e) {}
+  } catch (e) {
+    reportErr("onePressMode:togglePlayback", e);
+  }
 
   if (playing) video.pause();
   else video.play();
@@ -184,7 +264,9 @@ function setRate(video, rate) {
       player.setPlaybackRate(rate);
       return;
     }
-  } catch (e) {}
+  } catch (e) {
+    reportErr("onePressMode:setPlaybackRate", e);
+  }
   video.playbackRate = rate;
 }
 
@@ -201,9 +283,9 @@ function seekTo(video, t) {
 }
 
 function stopPress(event) {
-  event.preventDefault();
-  event.stopPropagation();
-  event.stopImmediatePropagation();
+  if (typeof event.preventDefault === "function") event.preventDefault();
+  if (typeof event.stopPropagation === "function") event.stopPropagation();
+  if (typeof event.stopImmediatePropagation === "function") event.stopImmediatePropagation();
 }
 
 function tapStep(dir, now) {
@@ -217,6 +299,10 @@ function tapStep(dir, now) {
 function startProgressiveSeekTicker(entry, dir) {
   resetProgressiveSeek();
   entry.ticker = setInterval(() => {
+    if (!canExecutePlayerAction(typeof document !== "undefined" ? document.activeElement : null)) {
+      onBlur();
+      return;
+    }
     const v = getCurrentVideo();
     if (!v) return;
     pendingTarget = null;
@@ -229,7 +315,14 @@ function onOkHoldStart(video) {
   const entry = held[KEY_OK];
   if (!entry) return;
   entry.timer = null;
-  if (!video || video.paused) return;
+  if (
+    !canExecutePlayerAction(typeof document !== "undefined" ? document.activeElement : null) ||
+    !video ||
+    video.paused
+  ) {
+    showHoldSpeedIndicator(false);
+    return;
+  }
   entry.okHoldActive = true;
   entry.rateBefore = video.playbackRate || 1;
   setRate(video, HOLD_RATE);
@@ -240,6 +333,10 @@ function onHoldStart(code, video) {
   const entry = held[code];
   if (!entry) return;
   entry.timer = null;
+  if (!canExecutePlayerAction(typeof document !== "undefined" ? document.activeElement : null)) {
+    showHoldSpeedIndicator(false);
+    return;
+  }
   if (code === KEY_RIGHT) {
     if (!video) return;
     if (video.paused) {
@@ -263,7 +360,11 @@ function releaseEntry(code, entry, triggerShortOk) {
   }
   if (entry.okHoldActive) {
     showHoldSpeedIndicator(false);
-  } else if (code === KEY_OK && triggerShortOk) {
+  } else if (
+    code === KEY_OK &&
+    triggerShortOk &&
+    canExecutePlayerAction(typeof document !== "undefined" ? document.activeElement : null)
+  ) {
     const v = getCurrentVideo();
     if (v) togglePlayback(v);
   }
@@ -274,26 +375,30 @@ function releaseEntry(code, entry, triggerShortOk) {
 }
 
 function onKeyDown(event) {
+  if (!event || event.isTrusted === false) return false;
   const code = event.keyCode;
-  if (code !== KEY_OK && code !== KEY_LEFT && code !== KEY_RIGHT) return;
-  if (!configRead("enableOnePressMode") || !isWatching()) return;
+  if (code !== KEY_OK && code !== KEY_LEFT && code !== KEY_RIGHT) return false;
+  if (typeof isTextInputActive === "function" && isTextInputActive(event, document)) return false;
+  if (!configRead("enableOnePressMode")) return false;
   // Leanback owns the press in these cases, so it is not stopped here.
-  if (focusIsOnTile(event.target) || focusIsOutsidePlayer() || controlsVisible()) return;
+  if (!canExecutePlayerAction(event.target)) return false;
+  // Yield Left key to SponsorBlock during its 5s Undo Skip window so we don't seek -10s on top of Undo.
+  if (code === KEY_LEFT && isSponsorBlockUndoActive()) return false;
 
   const video = getCurrentVideo();
-  if (!video) return;
+  if (!video) return false;
 
   // Auto-repeat while the key is already down: the hold is running, nothing new.
   if (held[code]) {
     stopPress(event);
-    return;
+    return { handled: true };
   }
 
   const now = Date.now();
   // Contact bounce right after a press is not a new press.
   if (lastDownAt[code] !== undefined && now - lastDownAt[code] < MIN_PRESS_MS) {
     stopPress(event);
-    return;
+    return { handled: true };
   }
   lastDownAt[code] = now;
 
@@ -317,17 +422,28 @@ function onKeyDown(event) {
 
   handledKeys[code] = true;
   stopPress(event);
+  return { handled: true };
 }
 
 function onKeyUp(event) {
+  if (!event) return false;
   const code = event.keyCode;
-  if (!handledKeys[code]) return;
+  if (!handledKeys[code]) return false;
   delete handledKeys[code];
   stopPress(event);
 
   const entry = held[code];
   delete held[code];
   releaseEntry(code, entry, true);
+  if (code === KEY_OK) showHoldSpeedIndicator(false);
+  return { handled: true };
+}
+
+function onKeyEvent(event) {
+  if (!event) return false;
+  if (event.type === "keydown") return onKeyDown(event);
+  if (event.type === "keyup") return onKeyUp(event);
+  return false;
 }
 
 function onBlur() {
@@ -339,6 +455,7 @@ function onBlur() {
     delete handledKeys[code];
     releaseEntry(code, entry, false);
   }
+  showHoldSpeedIndicator(false);
   resetProgressiveSeek();
   streakDir = 0;
   streakCount = 0;
@@ -351,9 +468,61 @@ function onVisibilityChange() {
   }
 }
 
-window.addEventListener("keydown", onKeyDown, true);
-window.addEventListener("keyup", onKeyUp, true);
-window.addEventListener("blur", onBlur, false);
-if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
-  document.addEventListener("visibilitychange", onVisibilityChange, false);
+export function initOnePressMode() {
+  if (initialized) return;
+  initialized = true;
+
+  if (typeof registerKeyHandler === "function") {
+    unregisterKeys = registerKeyHandler({
+      id: "onePressMode",
+      priority: KEY_PRIORITIES ? KEY_PRIORITIES.PLAYER_WATCH : 60,
+      events: ["keydown", "keyup"],
+      handler: onKeyEvent,
+    });
+  } else if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+    window.addEventListener("keydown", onKeyDown, true);
+    window.addEventListener("keyup", onKeyUp, true);
+    fallbackListenersAttached = true;
+  }
+
+  if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+    window.addEventListener("blur", onBlur, false);
+    window.addEventListener("hashchange", onBlur, false);
+  }
+  if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
+    document.addEventListener("visibilitychange", onVisibilityChange, false);
+  }
+}
+
+export function destroyOnePressMode() {
+  if (!initialized) return;
+  initialized = false;
+  onBlur();
+
+  if (typeof unregisterKeys === "function") {
+    try {
+      unregisterKeys();
+    } catch (e) {
+      reportErr("onePressMode:unregisterKeys", e);
+    }
+    unregisterKeys = null;
+  }
+  if (fallbackListenersAttached && typeof window !== "undefined" && typeof window.removeEventListener === "function") {
+    window.removeEventListener("keydown", onKeyDown, true);
+    window.removeEventListener("keyup", onKeyUp, true);
+    fallbackListenersAttached = false;
+  }
+  if (typeof window !== "undefined" && typeof window.removeEventListener === "function") {
+    window.removeEventListener("blur", onBlur, false);
+    window.removeEventListener("hashchange", onBlur, false);
+  }
+  if (typeof document !== "undefined" && typeof document.removeEventListener === "function") {
+    document.removeEventListener("visibilitychange", onVisibilityChange, false);
+  }
+}
+
+export const destroy = destroyOnePressMode;
+
+if (typeof window === "undefined" || !window.__AXOTUBE_REGISTRY_MANAGED__) {
+  initOnePressMode();
 }

@@ -1,11 +1,5 @@
 "use strict";
 
-var fs = require("fs");
-var path = require("path");
-var os = require("os");
-
-// Ask Tizen to run axotubeapp.PreviewService so Samsung's Smart Hub row is
-// published promptly (the system also does this on its own schedule).
 function triggerPreviewService() {
   if (typeof tizen === "undefined" || !tizen || !tizen.application || typeof tizen.application.launchAppControl !== "function") {
     return;
@@ -25,6 +19,11 @@ function triggerPreviewService() {
     );
   } catch (e) {}
 }
+
+var fs = require("fs");
+var path = require("path");
+var os = require("os");
+var diagnostics = require("../diagnostics.js");
 
 var MAX_PREVIEW_SECTIONS = 20;
 var MAX_PREVIEW_TILES_TOTAL = 100;
@@ -112,6 +111,16 @@ function createPreviewStore(storeDir) {
 function mountPreviewRoutes(app, previewStore, requireApiAuth) {
   // Samsung Smart Hub Preview suggestions cache (served to Tizen preview background service).
   app.post("/axotube/preview/event", function (req, res) {
+    var body = req && req.body && typeof req.body === "object" ? req.body : {};
+    var level = String(body.level || "INFO").toUpperCase();
+    var msg = String(body.message || "").slice(0, 500);
+    if (msg) {
+      if (level === "ERROR") console.warn(msg);
+      else console.log(msg);
+      if (diagnostics && typeof diagnostics.record === "function") {
+        diagnostics.record(level === "ERROR" ? "error" : "info", "preview", msg);
+      }
+    }
     res.json({ ok: true });
   });
 
@@ -129,6 +138,7 @@ function mountPreviewRoutes(app, previewStore, requireApiAuth) {
       res.status(503).json({ ok: false, error: "Unable to save preview data" });
       return;
     }
+    triggerPreviewService();
     res.json({ ok: true, tileCount: validated.tileCount });
   });
 }

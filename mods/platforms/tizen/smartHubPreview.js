@@ -23,6 +23,7 @@ var collectedSuggestions = [];
 var collectedIds = {};
 var lastPublishAt = 0;
 var lastPublishedSignature = "";
+var publishTimer = null;
 
 function resolveDeps(deps) {
   var d = deps || activeDeps || {};
@@ -152,7 +153,19 @@ export function extractVideoSuggestion(node, typeKey) {
   var title = "";
   var subtitle = "";
 
-  if (typeKey === "tileRenderer" || node.metadata) {
+  if (typeKey === "lockupViewModel" || (node.metadata && node.metadata.lockupMetadataViewModel)) {
+    var lm = node.metadata && node.metadata.lockupMetadataViewModel;
+    var cmdWatch = node.rendererContext && node.rendererContext.commandContext && node.rendererContext.commandContext.onTap && node.rendererContext.commandContext.onTap.innertubeCommand && node.rendererContext.commandContext.onTap.innertubeCommand.watchEndpoint;
+    videoId = node.contentId || (cmdWatch && cmdWatch.videoId) || "";
+    title = (lm && lm.title && (typeof lm.title.content === "string" ? lm.title.content : readText(lm.title))) || readText(node.title);
+    var rows = lm && lm.metadata && lm.metadata.contentMetadataViewModel && lm.metadata.contentMetadataViewModel.metadataRows;
+    if (Array.isArray(rows) && rows.length > 0) {
+      var parts = rows[0] && rows[0].metadataParts;
+      if (Array.isArray(parts) && parts.length > 0 && parts[0] && parts[0].text) {
+        subtitle = typeof parts[0].text.content === "string" ? parts[0].text.content : readText(parts[0].text);
+      }
+    }
+  } else if (typeKey === "tileRenderer" || node.metadata) {
     var watchEp = node.onSelectCommand && node.onSelectCommand.watchEndpoint;
     videoId = (watchEp && watchEp.videoId) || node.contentId || "";
     var meta = node.metadata && node.metadata.tileMetadataRenderer;
@@ -454,11 +467,28 @@ export function initTizenSmartHubPreview(deps) {
   collectedIds = {};
   lastPublishAt = 0;
   lastPublishedSignature = "";
+  if (publishTimer) {
+    clearTimeout(publishTimer);
+    publishTimer = null;
+  }
 
   // 1. Register lightweight single-pass responsePipeline visitor
   if (typeof d.registerNodeVisitor === "function") {
+    function schedulePublish() {
+      if (collectedSuggestions.length >= MAX_PREVIEW_TILES) {
+        if (publishTimer) { clearTimeout(publishTimer); publishTimer = null; }
+        publishSmartHubPreview({}, d);
+        return;
+      }
+      if (publishTimer) return;
+      publishTimer = setTimeout(function () {
+        publishTimer = null;
+        if (!initialized) return;
+        publishSmartHubPreview({}, d);
+      }, 400);
+    }
     unregisterVisitor = d.registerNodeVisitor(
-      ["tileRenderer", "videoRenderer", "gridVideoRenderer"],
+      ["tileRenderer", "videoRenderer", "gridVideoRenderer", "lockupViewModel"],
       function visitPreviewTile(node, ctx) {
         if (d.configRead("enableTizenSmartHubPreview") === false) return;
         if (collectedSuggestions.length >= MAX_PREVIEW_TILES) return;
@@ -466,9 +496,7 @@ export function initTizenSmartHubPreview(deps) {
         if (!item || collectedIds[item.videoId]) return;
         collectedIds[item.videoId] = true;
         collectedSuggestions.push(item);
-        if (collectedSuggestions.length === 1 || collectedSuggestions.length >= MAX_PREVIEW_TILES) {
-          publishSmartHubPreview({}, d);
-        }
+        schedulePublish();
       },
       {
         name: "tizenSmartHubPreview",
@@ -541,6 +569,11 @@ export function initTizenSmartHubPreview(deps) {
 
 export function destroyTizenSmartHubPreview() {
   if (!initialized) return false;
+
+  if (publishTimer) {
+    clearTimeout(publishTimer);
+    publishTimer = null;
+  }
 
   if (typeof unregisterVisitor === "function") {
     try {

@@ -7,9 +7,9 @@ import {
   hasLaunchTarget,
   handleWebOSLaunch,
 } from "../../shared/webos.js";
-import { initWebOSRelaunch } from "./relaunch.js";
-import { initWebOSCastBlock, isWebOSSimulator } from "./castBlock.js";
-import { initWebOSScreensaverFix } from "./screensaverFix.js";
+import { initWebOSRelaunch, destroyWebOSRelaunch } from "./relaunch.js";
+import { initWebOSCastBlock, destroyWebOSCastBlock, isWebOSSimulator } from "./castBlock.js";
+import { initWebOSScreensaverFix, destroyWebOSScreensaverFix } from "./screensaverFix.js";
 import { initWebOSMagicRemote, destroyWebOSMagicRemote } from "./magicRemote.js";
 import {
   initWebOSLunaBridge,
@@ -64,13 +64,18 @@ export function init() {
   return true;
 }
 
-export function destroy() {
+export function destroyWebOSPlatform() {
   if (!initialized) return false;
+  destroyWebOSRelaunch();
+  destroyWebOSCastBlock();
+  destroyWebOSScreensaverFix();
   destroyWebOSMagicRemote();
   destroyWebOSLunaBridge();
   initialized = false;
   return true;
 }
+
+export var destroy = destroyWebOSPlatform;
 
 export {
   getWebOSVersion,
@@ -98,6 +103,7 @@ var webosPlatform = {
   showLunaToast: showLunaToast,
   init: init,
   destroy: destroy,
+  destroyWebOSPlatform: destroyWebOSPlatform,
 };
 
 export default webosPlatform;

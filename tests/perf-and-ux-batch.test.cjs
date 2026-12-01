@@ -555,11 +555,11 @@ test("onePressMode: progressive seek acceleration escalates 5 -> 15 -> 30 -> 60 
 
 test("onePressMode: Hold-OK (>= 350ms) sets 2x speed with indicator and restores prior rate on keyup & blur", () => {
   const r = loadOnePress({ playing: true, rate: 1.25 });
-  assert.equal(r.exports.OK_HOLD_MS, 350);
+  assert.equal(r.exports.OK_HOLD_MS, 650);
 
-  // Hold OK for 400ms while playing -> 2x speed, does NOT pause
+  // Hold OK for 700ms while playing -> 2x speed, does NOT pause
   r.fire("keydown", 13);
-  r.advance(400);
+  r.advance(700);
   assert.equal(r.video.playbackRate, 2);
   assert.equal(r.video.paused, false);
   assert.ok(r.toasts.some((t) => t.title === "2x"), "should show 2x indicator");
@@ -572,7 +572,7 @@ test("onePressMode: Hold-OK (>= 350ms) sets 2x speed with indicator and restores
   // Hold OK again, then window blur -> immediately restores 1.25x rate
   r.advance(200);
   r.fire("keydown", 13);
-  r.advance(400);
+  r.advance(700);
   assert.equal(r.video.playbackRate, 2);
   r.fire("blur");
   assert.equal(r.video.playbackRate, 1.25, "blur must immediately restore saved playbackRate");
@@ -890,10 +890,10 @@ test("onePressMode (Pass 2): visibilitychange (document.hidden = true) immediate
     { filename: "mods/features/onePressMode.js" },
   );
 
-  // Hold OK >= 350ms -> 2x
+  // Hold OK >= 650ms -> 2x
   const downEv = { keyCode: 13, preventDefault() {}, stopPropagation() {}, stopImmediatePropagation() {} };
   for (const l of winListeners.keydown || []) l.fn(downEv);
-  const end = now + 400;
+  const end = now + 700;
   for (;;) {
     let next = null;
     for (const [id, t] of timers) if (t.at <= end && (!next || t.at < next.t.at)) next = { id, t };

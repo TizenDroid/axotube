@@ -5,6 +5,8 @@
 import { t } from "../translations/t.js";
 import { showToast } from "../ui/ytUI.js";
 import { PlayerController } from "../shared/playerLifecycle.js";
+import { isWatchPageActive, hasOpenOverlayInDom, isTextInputActive } from "../shared/ytSelectors.js";
+import { registerKeyHandler, KEY_PRIORITIES } from "../shared/keyDispatcher.js";
 
 const KEY_BLUE = 406;
 const CHECK_DELAY_MS = 500;
@@ -16,6 +18,8 @@ let startTimer = null;
 let destroyed = false;
 let bodyObserver = null;
 let unsubVideoChange = null;
+let unregisterKeys = null;
+let fallbackKeyAttached = false;
 
 function currentSeconds() {
   const video = document.querySelector("video");
@@ -44,8 +48,20 @@ function errorVisible() {
   return !!el && el.offsetWidth > 0 && el.offsetHeight > 0;
 }
 
+function isWatchActive() {
+  var win = typeof window !== "undefined" ? window : null;
+  var doc = typeof document !== "undefined" ? document : null;
+  var loc = (win && win.location) || (typeof location !== "undefined" ? location : null);
+  var effectiveWin = win && win.location ? win : loc ? { location: loc, getComputedStyle: win && win.getComputedStyle } : null;
+  if (typeof isWatchPageActive === "function") {
+    return isWatchPageActive(effectiveWin, doc);
+  }
+  var hash = (loc && loc.hash) || "";
+  return /^#\/watch(?:[?&]|$)/i.test(hash) && /[?&]v=[^&]+/.test(hash);
+}
+
 function arm() {
-  if (retryArmed) return;
+  if (retryArmed || !isWatchActive()) return;
   retryArmed = true;
   showToast(t("app.name"), t("playback.retryPrompt", { time: formatTime(currentSeconds()) }), null);
 }
@@ -70,7 +86,8 @@ function scheduleCheck() {
 // The error overlay exists only on the watch page, so the whole-page observer runs only there.
 function syncBodyObserver() {
   if (!document.body) return;
-  const onWatch = /#\/watch/.test(location.hash || "");
+  const onWatch = isWatchActive();
+  if (!onWatch) retryArmed = false;
   if (onWatch && !bodyObserver) {
     bodyObserver = new MutationObserver(scheduleCheck);
     bodyObserver.observe(document.body, { childList: true, subtree: true });
@@ -85,14 +102,25 @@ function syncBodyObserver() {
 }
 
 function onErrorEvent(event) {
-  if (event.target && event.target.tagName === "VIDEO") arm();
+  if (event.target && event.target.tagName === "VIDEO" && isWatchActive()) arm();
 }
 
 function onKeyDownEvent(event) {
-  if (event.keyCode === KEY_BLUE && retryArmed) {
+  if (event && event.keyCode === KEY_BLUE && retryArmed) {
+    if (event.isTrusted === false) return false;
+    if (!isWatchActive()) {
+      retryArmed = false;
+      return false;
+    }
+    if (typeof isTextInputActive === "function" && isTextInputActive(event, document)) return false;
+    if (typeof hasOpenOverlayInDom === "function" && hasOpenOverlayInDom(document)) return false;
+    if (typeof event.preventDefault === "function") event.preventDefault();
+    if (typeof event.stopImmediatePropagation === "function") event.stopImmediatePropagation();
     event.stopPropagation();
     retry();
+    return { handled: true };
   }
+  return false;
 }
 
 function start() {
@@ -117,6 +145,25 @@ function start() {
   }
 }
 
+export function initPlaybackRecovery() {
+  destroyed = false;
+  if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
+    document.addEventListener("error", onErrorEvent, true);
+  }
+  if (typeof registerKeyHandler === "function") {
+    unregisterKeys = registerKeyHandler({
+      id: "playbackRecovery",
+      priority: KEY_PRIORITIES ? KEY_PRIORITIES.RECOVERY : 40,
+      events: ["keydown"],
+      handler: onKeyDownEvent,
+    });
+  } else if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+    window.addEventListener("keydown", onKeyDownEvent, true);
+    fallbackKeyAttached = true;
+  }
+  start();
+}
+
 export function destroyPlaybackRecovery() {
   destroyed = true;
   retryArmed = false;
@@ -138,9 +185,18 @@ export function destroyPlaybackRecovery() {
     } catch (e) {}
     unsubVideoChange = null;
   }
+  if (typeof unregisterKeys === "function") {
+    try {
+      unregisterKeys();
+    } catch (e) {}
+    unregisterKeys = null;
+  }
   if (typeof window !== "undefined" && window && typeof window.removeEventListener === "function") {
     window.removeEventListener("hashchange", syncBodyObserver);
-    window.removeEventListener("keydown", onKeyDownEvent, true);
+    if (fallbackKeyAttached) {
+      window.removeEventListener("keydown", onKeyDownEvent, true);
+      fallbackKeyAttached = false;
+    }
   }
   if (typeof document !== "undefined" && document && typeof document.removeEventListener === "function") {
     document.removeEventListener("error", onErrorEvent, true);
@@ -149,8 +205,4 @@ export function destroyPlaybackRecovery() {
 
 export const destroy = destroyPlaybackRecovery;
 
-// A media error on the video element is the same failure from the other side.
-document.addEventListener("error", onErrorEvent, true);
-window.addEventListener("keydown", onKeyDownEvent, true);
-
-start();
+initPlaybackRecovery();

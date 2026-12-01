@@ -426,7 +426,7 @@
       "channelDown": "Channel Down",
       "chooseAction": "Select an action for this button",
       "actions": {
-        "none": "None",
+        "none": "Default (Built-in)",
         "toggleSponsorBlock": "Toggle SponsorBlock",
         "toggle2xSpeed": "Toggle 2x speed",
         "openVideoDetails": "Open Video Details",

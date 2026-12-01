@@ -13,16 +13,7 @@ const ROOT = path.resolve(__dirname, "..");
 const { webConfigPage } = require(path.join(ROOT, "service", "webConfigPage.js"));
 const WEB_DIR = path.join(ROOT, "service", "web");
 
-function loadPlaywright() {
-  for (const c of [process.env.PLAYWRIGHT_PATH, "playwright", "/opt/npm-tools/node_modules/playwright"]) {
-    if (!c) continue;
-    try { return require(c); } catch (e) { /* next */ }
-  }
-  return null;
-}
-const pw = loadPlaywright();
-const chromePath = pw ? pw.chromium.executablePath() : null;
-const SKIP = chromePath && fs.existsSync(chromePath) ? false : "Playwright Chromium not installed";
+const { pw, chromePath, skip: SKIP } = require("./support/playwright-env.cjs").getPlaywrightEnv();
 
 const CDN = /^https:\/\/cdn\.jsdelivr\.net\/gh\/TizenDroid\/axotube@v[^/]+\/service\/web\/([\w.-]+)$/;
 

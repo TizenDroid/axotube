@@ -47,7 +47,7 @@ function upgradeThumbnailQuality(element) {
     }
   }
 
-  if (!currentUrl || !currentUrl.includes("i.ytimg.com/vi/")) return;
+  if (!currentUrl || currentUrl.indexOf("i.ytimg.com/vi/") === -1) return;
 
   let videoId = extractVideoIdFromThumbnailUrl(currentUrl);
   if (!videoId) return;

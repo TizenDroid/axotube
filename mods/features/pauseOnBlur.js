@@ -15,8 +15,10 @@ import {
   watchVideoId,
   PlayerController,
 } from "../shared/playerLifecycle.js";
-import { hasOpenOverlayInDom } from "../shared/ytSelectors.js";
+import { hasOpenOverlayInDom, isWatchPageActive } from "../shared/ytSelectors.js";
 import { isOverlayOpenCommand, isOverlayCloseCommand } from "./overlayState.js";
+import { isAudioModeActive } from "./audioMode.js";
+import { registerKeyHandler, KEY_PRIORITIES } from "../shared/keyDispatcher.js";
 
 const RESUME_DELAY_MS = 120;
 const KEY_RESUME_DELAY_MS = 150;
@@ -24,11 +26,13 @@ const KEY_RESUME_DELAY_MS = 150;
 let pausedByAxoTube = false;
 let pausedVideoId = null;
 let resumeTimer = null;
+let overlayTransitionUntil = 0;
 let initialized = false;
 let onConfigChange = null;
 let onPlaying = null;
 let onVisibilityChange = null;
 let onKeyDown = null;
+let unregisterKeys = null;
 let controllerUnsubs = [];
 
 function activeVideoId() {
@@ -98,6 +102,17 @@ function resumePlayback() {
   return false;
 }
 
+function isWatchActive() {
+  var win = typeof window !== "undefined" ? window : null;
+  var doc = typeof document !== "undefined" ? document : null;
+  if (typeof isWatchPageActive === "function") {
+    return isWatchPageActive(win, doc);
+  }
+  if (!win || !win.location) return false;
+  var hash = String(win.location.hash || "");
+  return /^#\/watch(?:[?&]|$)/i.test(hash) && /[?&]v=[^&]+/.test(hash);
+}
+
 function isDomOverlayOpen() {
   if (typeof document === "undefined" || !document) return false;
   if (typeof hasOpenOverlayInDom === "function") {
@@ -121,6 +136,7 @@ function clearAutoPauseState() {
 
 function markPausedByAxoTube() {
   cancelResumeCheck();
+  if (!isWatchActive()) return false;
   if (pausePlayback()) {
     pausedByAxoTube = true;
     pausedVideoId = activeVideoId();
@@ -129,13 +145,29 @@ function markPausedByAxoTube() {
   return false;
 }
 
+function isOverlayTransitionActive() {
+  return overlayTransitionUntil > 0 && Date.now() < overlayTransitionUntil;
+}
+
+export function markOverlayTransition(durationMs) {
+  const ms = typeof durationMs === "number" && durationMs > 0 ? durationMs : 300;
+  cancelResumeCheck();
+  overlayTransitionUntil = Date.now() + ms;
+}
+
 function scheduleAutoResume(delayMs) {
   if (!configRead("enableAutoResumeOnMenuClose") || !pausedByAxoTube) return;
+  if (isOverlayTransitionActive()) return;
   cancelResumeCheck();
   resumeTimer = setTimeout(function () {
     resumeTimer = null;
     if (!configRead("enableAutoResumeOnMenuClose") || !pausedByAxoTube) return;
+    if (isOverlayTransitionActive()) return;
     if (typeof document !== "undefined" && document && document.hidden) return;
+    if (!isWatchActive()) {
+      clearAutoPauseState();
+      return;
+    }
     if (isDomOverlayOpen()) return;
     const currentId = activeVideoId();
     if (pausedVideoId && currentId && currentId !== pausedVideoId) {
@@ -162,6 +194,7 @@ export function handleOverlayCommand(cmd) {
     if (typeof PlayerController !== "undefined" && PlayerController && typeof PlayerController.notifyOverlayState === "function") {
       PlayerController.notifyOverlayState(false, "command");
     }
+    if (isOverlayTransitionActive()) return;
     if (!configRead("enableAutoResumeOnMenuClose") || !pausedByAxoTube) return;
     scheduleAutoResume(RESUME_DELAY_MS);
   }
@@ -252,8 +285,21 @@ export function initPauseOnBlur() {
     };
     window.addEventListener("visibilitychange", onVisibilityChange, true);
 
-    onKeyDown = function (event) {
-      if (!pausedByAxoTube || !configRead("enableAutoResumeOnMenuClose")) return;
+    const handlePauseOnBlurKeyDown = function (event) {
+      if (typeof isAudioModeActive === "function" && isAudioModeActive()) return false;
+      if (
+        typeof document !== "undefined" &&
+        document &&
+        typeof document.getElementById === "function" &&
+        document.getElementById("axo-audio-mode-overlay")
+      ) {
+        return false;
+      }
+      if (!pausedByAxoTube || !configRead("enableAutoResumeOnMenuClose")) return false;
+      if (!isWatchActive()) {
+        clearAutoPauseState();
+        return false;
+      }
       const code = event ? event.keyCode || event.which : 0;
       const key = event && event.key;
       if (
@@ -267,13 +313,28 @@ export function initPauseOnBlur() {
       ) {
         scheduleAutoResume(KEY_RESUME_DELAY_MS);
       }
+      return false;
     };
-    window.addEventListener("keydown", onKeyDown, true);
+
+    if (typeof registerKeyHandler === "function") {
+      unregisterKeys = registerKeyHandler({
+        id: "pauseOnBlur",
+        priority: KEY_PRIORITIES ? KEY_PRIORITIES.OVERLAY_UI : 30,
+        events: ["keydown"],
+        allowInTextInput: true,
+        allowUntrusted: true,
+        handler: handlePauseOnBlurKeyDown,
+      });
+    } else {
+      onKeyDown = handlePauseOnBlurKeyDown;
+      window.addEventListener("keydown", onKeyDown, true);
+    }
   }
 }
 
 export function destroyPauseOnBlur() {
   initialized = false;
+  overlayTransitionUntil = 0;
   clearAutoPauseState();
   for (let i = 0; i < controllerUnsubs.length; i++) {
     try {
@@ -288,6 +349,12 @@ export function destroyPauseOnBlur() {
   if (onPlaying && typeof document !== "undefined" && document && typeof document.removeEventListener === "function") {
     document.removeEventListener("playing", onPlaying, true);
     onPlaying = null;
+  }
+  if (typeof unregisterKeys === "function") {
+    try {
+      unregisterKeys();
+    } catch (e) {}
+    unregisterKeys = null;
   }
   if (typeof window !== "undefined" && window && typeof window.removeEventListener === "function") {
     if (onVisibilityChange) {
