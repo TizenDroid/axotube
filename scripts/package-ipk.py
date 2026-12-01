@@ -116,16 +116,29 @@ def build_ipk(
 
     mtime = int(time.time())
 
-    # Collect all files under input_dir with normalized POSIX paths.
-    file_paths = sorted(p for p in input_dir.rglob("*") if p.is_file())
-    app_prefix = f"./usr/palm/applications/{app_id}"
+    # Collect app files under input_dir with normalized POSIX paths matching `ares-package`:
+    #   - No leading `./` on tar paths and no `.` root directory entry.
+    #   - Ship only `webOSUserScripts/userScript.js` in the IPK (avoid duplicating the 570 KB
+    #     legacy bundle or exposing ES2020 `userScript.modern.js` to older webOS auto-injectors).
+    #   - Include `usr/palm/packages/<app_id>/packageinfo.json` required by webOS `appinstalld2`.
+    skip_rel_paths = {
+        "webOSUserScripts/userScript.legacy.js",
+        "webOSUserScripts/userScript.modern.js",
+    }
+    file_paths = sorted(
+        p for p in input_dir.rglob("*")
+        if p.is_file() and p.relative_to(input_dir).as_posix() not in skip_rel_paths
+    )
+    app_prefix = f"usr/palm/applications/{app_id}"
+    pkg_prefix = f"usr/palm/packages/{app_id}"
 
     dir_set = {
-        "./",
-        "./usr/",
-        "./usr/palm/",
-        "./usr/palm/applications/",
-        f"{app_prefix}/",
+        "usr",
+        "usr/palm",
+        "usr/palm/applications",
+        "usr/palm/packages",
+        app_prefix,
+        pkg_prefix,
     }
     data_files = []
     total_bytes = 0
@@ -135,27 +148,33 @@ def build_ipk(
         cur = app_prefix
         for part in parent_parts:
             cur = f"{cur}/{part}"
-            dir_set.add(f"{cur}/")
+            dir_set.add(cur)
         payload = fp.read_bytes()
         total_bytes += len(payload)
         data_files.append((f"{app_prefix}/{rel_posix}", payload, 0o644))
 
-    data_entries = [(d, None, 0o755) for d in sorted(dir_set)] + data_files
+    packageinfo_bytes = (
+        json.dumps({"id": app_id, "version": version, "app": app_id}, indent=2) + "\n"
+    ).encode("utf-8")
+    total_bytes += len(packageinfo_bytes)
+    data_files.append((f"{pkg_prefix}/packageinfo.json", packageinfo_bytes, 0o644))
+
+    data_entries = [(d, None, 0o755) for d in sorted(dir_set)] + sorted(data_files, key=lambda x: x[0])
     data_tar_gz = _make_tar_gz(data_entries, mtime)
 
-    installed_size_kb = max(1, (total_bytes + 1023) // 1024)
     control_text = (
         f"Package: {app_id}\n"
         f"Version: {version}\n"
         f"Section: misc\n"
         f"Priority: optional\n"
         f"Architecture: all\n"
-        f"Installed-Size: {installed_size_kb}\n"
-        f"Maintainer: {vendor}\n"
+        f"Installed-Size: {total_bytes}\n"
+        f"Maintainer: {vendor} <nobody@example.com>\n"
         f"Description: {title} - YouTube TV client for LG webOS\n"
         f"webOS-Package-Format-Version: 2\n"
+        f"webOS-Packager-Version: x.y.x\n"
     ).encode("utf-8")
-    control_tar_gz = _make_tar_gz([("./control", control_text, 0o644)], mtime)
+    control_tar_gz = _make_tar_gz([("control", control_text, 0o644)], mtime)
 
     debian_binary = b"2.0\n"
 

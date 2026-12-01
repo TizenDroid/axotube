@@ -1,6 +1,6 @@
 {
   "id": "org.axotube.tv",
-  "version": "1.55.1",
+  "version": "1.55.2",
   "vendor": "AxoTube",
   "type": "web",
   "main": "index.html",

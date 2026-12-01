@@ -317,25 +317,42 @@ test("end-to-end scripts/build-webos.js + scripts/package-ipk.py produces valid 
     assert.equal(members["debian-binary"].toString("ascii"), "2.0\n");
 
     const controlEntries = parseTarEntries(zlib.gunzipSync(members["control.tar.gz"]));
-    assert.ok(controlEntries["./control"], "control.tar.gz contains ./control");
-    const controlText = controlEntries["./control"].toString("utf8");
+    assert.ok(controlEntries["control"], "control.tar.gz contains control (ares-package format)");
+    const controlText = controlEntries["control"].toString("utf8");
     assert.ok(controlText.endsWith("\n"), "control file ends with trailing newline");
     assert.ok(controlText.includes("Package: org.axotube.tv\n"));
     assert.ok(controlText.includes("Architecture: all\n"));
     assert.ok(controlText.includes("webOS-Package-Format-Version: 2\n"));
+    assert.ok(controlText.includes("webOS-Packager-Version: x.y.x\n"));
 
     const dataEntries = parseTarEntries(zlib.gunzipSync(members["data.tar.gz"]));
     for (const rel of [
-      "./usr/palm/applications/org.axotube.tv/appinfo.json",
-      "./usr/palm/applications/org.axotube.tv/index.html",
-      "./usr/palm/applications/org.axotube.tv/index.js",
-      "./usr/palm/applications/org.axotube.tv/icon.png",
-      "./usr/palm/applications/org.axotube.tv/largeIcon.png",
-      "./usr/palm/applications/org.axotube.tv/splash.png",
-      "./usr/palm/applications/org.axotube.tv/webOSUserScripts/userScript.js",
+      "usr/palm/applications/org.axotube.tv/appinfo.json",
+      "usr/palm/applications/org.axotube.tv/index.html",
+      "usr/palm/applications/org.axotube.tv/index.js",
+      "usr/palm/applications/org.axotube.tv/icon.png",
+      "usr/palm/applications/org.axotube.tv/largeIcon.png",
+      "usr/palm/applications/org.axotube.tv/splash.png",
+      "usr/palm/applications/org.axotube.tv/webOSUserScripts/userScript.js",
+      "usr/palm/packages/org.axotube.tv/packageinfo.json",
     ]) {
       assert.ok(dataEntries[rel] && dataEntries[rel].length > 0, `data.tar.gz contains ${rel}`);
     }
+    assert.equal(
+      dataEntries["usr/palm/applications/org.axotube.tv/webOSUserScripts/userScript.legacy.js"],
+      undefined,
+      "IPK omits duplicate userScript.legacy.js"
+    );
+    assert.equal(
+      dataEntries["usr/palm/applications/org.axotube.tv/webOSUserScripts/userScript.modern.js"],
+      undefined,
+      "IPK omits userScript.modern.js so older webOS does not auto-inject ES2020"
+    );
+    const pkgInfo = JSON.parse(
+      dataEntries["usr/palm/packages/org.axotube.tv/packageinfo.json"].toString("utf8")
+    );
+    assert.equal(pkgInfo.id, "org.axotube.tv");
+    assert.equal(pkgInfo.app, "org.axotube.tv");
 
     const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
     const expectedSha = crypto.createHash("sha256").update(ipkBytes).digest("hex");
