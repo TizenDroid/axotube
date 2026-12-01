@@ -7,7 +7,7 @@ const path = require("node:path");
 const http = require("node:http");
 const zlib = require("node:zlib");
 const { Readable } = require("node:stream");
-const acorn = require("acorn");
+const acorn = require(path.resolve(__dirname, "..", "service", "node_modules", "acorn"));
 
 const ROOT = path.resolve(__dirname, "..");
 const SERVICE_DIR = path.join(ROOT, "service");

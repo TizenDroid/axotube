@@ -4,7 +4,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
-const acorn = require("acorn");
+const acorn = require(path.resolve(__dirname, "..", "service", "node_modules", "acorn"));
 const { blank, BLANK_IMPORT, BLANK_EXPORT, BLANK_EXPORT_LIST } = require("./support/module-source.cjs");
 const chrome47 = require("./support/chrome47.cjs");
 

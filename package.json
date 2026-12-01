@@ -38,8 +38,5 @@
     "check:version": "node scripts/sync-version.cjs --check",
     "version": "node scripts/sync-version.cjs"
   },
-  "bundlePackage": "axotube",
-  "devDependencies": {
-    "acorn": "^8.19.0"
-  }
+  "bundlePackage": "axotube"
 }
