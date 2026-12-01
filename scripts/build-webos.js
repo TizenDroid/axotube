@@ -39,7 +39,7 @@ function fail(message) {
 }
 
 function assertEcma(file, ecmaVersion) {
-  const acorn = require(path.join(ROOT, "mods", "node_modules", "acorn"));
+  const acorn = require(path.join(ROOT, "scripts", "lib", "load-acorn.cjs"))();
   try {
     acorn.parse(fs.readFileSync(file, "utf8"), { ecmaVersion: ecmaVersion });
   } catch (err) {

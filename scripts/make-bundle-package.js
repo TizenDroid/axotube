@@ -56,23 +56,7 @@ for (const f of serviceFiles) {
 // The bundle-publish job downloads prebuilt bundles without running npm ci, so
 // acorn may be absent there. The build job already parses every chunk; degrade
 // to a warning instead of failing the publish step.
-function loadAcorn() {
-  const candidates = [
-    path.join(ROOT, "mods", "node_modules", "acorn"),
-    path.join(ROOT, "service", "node_modules", "acorn"),
-    "acorn",
-  ];
-  for (const candidate of candidates) {
-    try {
-      return require(candidate);
-    } catch (err) {
-      if (err.code !== "MODULE_NOT_FOUND") throw err;
-    }
-  }
-  return null;
-}
-
-const acorn = loadAcorn();
+const acorn = require(path.join(ROOT, "scripts", "lib", "load-acorn.cjs"))({ optional: true });
 if (!acorn) {
   console.warn("acorn is not installed; skipping the ES5 chunk parse (the build job verifies it).");
 }

@@ -70,7 +70,8 @@ if (typeof webConfigPage !== 'string' || !webConfigPage.includes('<html')) {
   throw new Error('service/webConfigPage.js did not export the phone page');
 }
 fs.writeFileSync(path.join(target, 'webConfigPage.html'), webConfigPage);
-const acorn = require(path.join(root, 'mods', 'node_modules', 'acorn'));
+const acorn = require(path.join(root, 'scripts', 'lib', 'load-acorn.cjs'))({ optional: true });
+if (!acorn) console.warn('acorn is not installed; skipping the ES5 chunk parse (the build job verifies it).');
 const chunksSrcDir = path.join(modsOutDir, 'chunks');
 const chunksTargetDir = path.join(__dirname, 'app', 'src', 'main', 'assets', 'chunks');
 const requiredChunks = ['settings.js', 'subtitles.js', 'modals.js', 'audio-mode.js', 'watch.js', 'no-translation.js'];
@@ -83,14 +84,14 @@ for (const chunkName of requiredChunks) {
     throw new Error('Built chunk missing: ' + path.relative(root, srcFile));
   }
   const chunkText = fs.readFileSync(srcFile, 'utf8');
-  acorn.parse(chunkText, { ecmaVersion: 5 });
+  if (acorn) acorn.parse(chunkText, { ecmaVersion: 5 });
   fs.writeFileSync(path.join(chunksTargetDir, chunkName), chunkText, 'utf8');
 }
 for (const chunkName of optionalChunks) {
   const srcFile = path.join(chunksSrcDir, chunkName);
   if (!fs.existsSync(srcFile)) continue;
   const chunkText = fs.readFileSync(srcFile, 'utf8');
-  acorn.parse(chunkText, { ecmaVersion: 5 });
+  if (acorn) acorn.parse(chunkText, { ecmaVersion: 5 });
   fs.writeFileSync(path.join(chunksTargetDir, chunkName), chunkText, 'utf8');
 }
 console.log(
