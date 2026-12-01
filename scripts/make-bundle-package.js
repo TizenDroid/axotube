@@ -53,7 +53,32 @@ for (const [destName, srcName] of files) {
 for (const f of serviceFiles) {
   fs.copyFileSync(f.from, path.join(OUT, "dist", f.to));
 }
-const acorn = require(path.join(ROOT, "mods", "node_modules", "acorn"));
+// The bundle-publish job downloads prebuilt bundles without running npm ci, so
+// acorn may be absent there. The build job already parses every chunk; degrade
+// to a warning instead of failing the publish step.
+function loadAcorn() {
+  const candidates = [
+    path.join(ROOT, "mods", "node_modules", "acorn"),
+    path.join(ROOT, "service", "node_modules", "acorn"),
+    "acorn",
+  ];
+  for (const candidate of candidates) {
+    try {
+      return require(candidate);
+    } catch (err) {
+      if (err.code !== "MODULE_NOT_FOUND") throw err;
+    }
+  }
+  return null;
+}
+
+const acorn = loadAcorn();
+if (!acorn) {
+  console.warn("acorn is not installed; skipping the ES5 chunk parse (the build job verifies it).");
+}
+const verifyEs5 = (text) => {
+  if (acorn) acorn.parse(text, { ecmaVersion: 5 });
+};
 const distChunksDir = path.join(DIST, "chunks");
 const outChunksDir = path.join(OUT, "dist", "chunks");
 const requiredChunks = ["settings.js", "subtitles.js", "modals.js", "audio-mode.js", "watch.js", "no-translation.js"];
@@ -65,14 +90,14 @@ for (const chunkName of requiredChunks) {
     throw new Error("Missing dist/chunks/" + chunkName + ". Run npm run build first.");
   }
   const chunkText = fs.readFileSync(srcChunk, "utf8");
-  acorn.parse(chunkText, { ecmaVersion: 5 });
+  verifyEs5(chunkText);
   fs.writeFileSync(path.join(outChunksDir, chunkName), chunkText, "utf8");
 }
 for (const chunkName of optionalChunks) {
   const srcChunk = path.join(distChunksDir, chunkName);
   if (!fs.existsSync(srcChunk)) continue;
   const chunkText = fs.readFileSync(srcChunk, "utf8");
-  acorn.parse(chunkText, { ecmaVersion: 5 });
+  verifyEs5(chunkText);
   fs.writeFileSync(path.join(outChunksDir, chunkName), chunkText, "utf8");
 }
 
