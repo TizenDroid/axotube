@@ -70,6 +70,9 @@ jobs:
       - name: Stage Android fallback bundles
         run: node android/copy-bundles.cjs
 
+      - name: Assemble CDN bundle package
+        run: node scripts/build-bundle-package.js
+
       - name: Run regression tests (against the fresh build)
         env:
           AXOTUBE_SKIP_PLAYWRIGHT: '1'
