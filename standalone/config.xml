@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <widget xmlns:tizen="http://tizen.org/ns/widgets" xmlns="http://www.w3.org/ns/widgets"
-    id="https://axotube.github.io" version="1.58.0" viewmodes="maximized">
+    id="https://axotube.github.io" version="1.58.1" viewmodes="maximized">
     <access origin="*" subdomains="true"></access>
     <tizen:allow-navigation>localhost 127.0.0.1 youtube.com *.youtube.com google.com *.google.com accounts.google.com</tizen:allow-navigation>
     <tizen:content-security-policy>default-src * 'unsafe-inline' 'unsafe-eval' data: blob:; script-src * 'unsafe-inline' 'unsafe-eval' data: blob:</tizen:content-security-policy>
@@ -66,13 +66,13 @@
     </tizen:app-control>
     <tizen:profile name="tv-samsung" />
     <tizen:service
-        id="axotubeapp.StandaloneService" auto-restart="true">
+        id="axotubeapp.StandaloneService">
         <tizen:content src="service/dist/index.js" />
         <tizen:name>StandaloneService</tizen:name>
         <tizen:description>StandaloneService</tizen:description>
     </tizen:service>
     <tizen:service
-        id="axotubeapp.PreviewService">
+        id="axotubeapp.PreviewService" auto-restart="false">
         <tizen:content src="preview/preview.js" />
         <tizen:name>PreviewService</tizen:name>
         <tizen:description>Smart Hub Preview</tizen:description>

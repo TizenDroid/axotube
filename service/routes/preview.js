@@ -1,32 +1,177 @@
 "use strict";
 
-function triggerPreviewService() {
-  if (typeof tizen === "undefined" || !tizen || !tizen.application || typeof tizen.application.launchAppControl !== "function") {
-    return;
-  }
-  try {
-    var appId = tizen.application.getCurrentApplication().appInfo.id || "";
-    var pkgId = appId.split(".")[0] || "axotubeapp";
-    tizen.application.launchAppControl(
-      new tizen.ApplicationControl(
-        "http://tizen.org/appcontrol/operation/service",
-        null, null, null,
-        [new tizen.ApplicationControlData("caller", ["ForegroundApp"])]
-      ),
-      pkgId + ".PreviewService",
-      function () {},
-      function () {}
-    );
-  } catch (e) {}
-}
-
 var fs = require("fs");
 var path = require("path");
 var os = require("os");
 var diagnostics = require("../diagnostics.js");
 
+var PREVIEW_FILE = "preview-data.json";
+var PUBLISHED_STATE_FILE = "preview-published.json";
+var PREVIEW_MIN_GAP_MS = 10 * 60 * 1000 + 15000;
 var MAX_PREVIEW_SECTIONS = 20;
 var MAX_PREVIEW_TILES_TOTAL = 100;
+
+var _previewPublishTimer = null;
+
+function recordPreviewLog(level, msg) {
+  if (level === "error" || level === "warn") console.warn("[Preview] " + msg);
+  else console.log("[Preview] " + msg);
+  if (diagnostics && typeof diagnostics.record === "function") {
+    diagnostics.record(level, "preview", "[Preview] " + msg);
+  }
+}
+
+function getTizenPackageId() {
+  if (typeof tizen === "undefined" || !tizen || !tizen.application) return "";
+  try {
+    if (typeof tizen.application.getAppInfo === "function") {
+      var info = tizen.application.getAppInfo();
+      if (info && info.packageId) return String(info.packageId);
+      if (info && info.id) return String(info.id).split(".")[0];
+    }
+  } catch (e) {}
+  try {
+    if (typeof tizen.application.getCurrentApplication === "function") {
+      var app = tizen.application.getCurrentApplication();
+      var appInfo = app && app.appInfo;
+      if (appInfo && appInfo.packageId) return String(appInfo.packageId);
+      if (appInfo && appInfo.id) return String(appInfo.id).split(".")[0];
+    }
+  } catch (e) {}
+  return "";
+}
+
+function mkdirpSync(dir) {
+  var normalized = String(dir || "").split("\\").join("/");
+  var parts = normalized.split("/");
+  var built = normalized.charAt(0) === "/" ? "" : ".";
+  for (var i = 0; i < parts.length; i++) {
+    if (!parts[i]) continue;
+    built = built ? built + "/" + parts[i] : "/" + parts[i];
+    try {
+      if (!fs.existsSync(built)) fs.mkdirSync(built);
+    } catch (e) {}
+  }
+}
+
+function persistentDirCandidates(fallbackDir) {
+  var out = [];
+  var pkg = getTizenPackageId();
+  if (!pkg) {
+    var parts = String(__dirname).split("\\").join("/").split("/");
+    var idx = parts.indexOf("apps");
+    if (idx !== -1 && parts[idx + 1]) pkg = parts[idx + 1];
+  }
+  if (pkg) {
+    if (process.env.HOME) {
+      out.push(path.join(process.env.HOME, "apps_rw", pkg, "data"));
+    }
+    out.push(path.join("/opt/usr/home/owner/apps_rw", pkg, "data"));
+    out.push(path.join("/home/owner/apps_rw", pkg, "data"));
+    out.push(path.join("/opt/usr/apps", pkg, "data"));
+  }
+  if (fallbackDir && out.indexOf(fallbackDir) === -1) {
+    out.push(fallbackDir);
+  }
+  var tmp = os.tmpdir();
+  if (tmp && out.indexOf(tmp) === -1) {
+    out.push(tmp);
+  }
+  return out;
+}
+
+function resolvePersistentPreviewDir(fallbackDir) {
+  var list = persistentDirCandidates(fallbackDir);
+  // First prefer a candidate that already has preview-data.json
+  for (var i = 0; i < list.length; i++) {
+    try {
+      if (fs.existsSync(path.join(list[i], PREVIEW_FILE))) {
+        fs.accessSync(list[i], fs.W_OK);
+        return list[i];
+      }
+    } catch (e) {}
+  }
+  // Next prefer the first writable persistent candidate (apps_rw before fallback/tmp)
+  for (var j = 0; j < list.length; j++) {
+    try {
+      mkdirpSync(list[j]);
+      fs.accessSync(list[j], fs.W_OK);
+      return list[j];
+    } catch (e) {}
+  }
+  return fallbackDir || os.tmpdir();
+}
+
+function lastPreviewPublishAt(dir) {
+  if (!dir) return 0;
+  try {
+    var raw = fs.readFileSync(path.join(dir, PUBLISHED_STATE_FILE), "utf8");
+    var at = Number(JSON.parse(raw).at);
+    return isFinite(at) ? at : 0;
+  } catch (e) {
+    return 0;
+  }
+}
+
+function launchPreviewService() {
+  if (
+    typeof tizen === "undefined" ||
+    !tizen ||
+    !tizen.application ||
+    typeof tizen.application.launchAppControl !== "function"
+  ) {
+    recordPreviewLog("info", "tizen.application.launchAppControl unavailable (non-Tizen host)");
+    return false;
+  }
+  var pkgId = getTizenPackageId() || "axotubeapp";
+  var serviceId = pkgId + ".PreviewService";
+  try {
+    tizen.application.launchAppControl(
+      new tizen.ApplicationControl(
+        "http://tizen.org/appcontrol/operation/pick",
+        null,
+        "image/jpeg",
+        null,
+        [new tizen.ApplicationControlData("caller", ["ForegroundApp"])]
+      ),
+      serviceId,
+      function () {
+        recordPreviewLog("info", "launched " + serviceId);
+      },
+      function (err) {
+        var msg = err && err.message ? err.message : String(err);
+        recordPreviewLog("error", "launchAppControl(" + serviceId + ") failed: " + msg);
+      }
+    );
+    return true;
+  } catch (e) {
+    recordPreviewLog(
+      "error",
+      "launchAppControl(" + serviceId + ") threw: " + (e && e.message ? e.message : String(e))
+    );
+    return false;
+  }
+}
+
+function schedulePreviewPublish(storeDir) {
+  if (_previewPublishTimer) return;
+  var waitMs = Math.max(0, lastPreviewPublishAt(storeDir) + PREVIEW_MIN_GAP_MS - Date.now());
+  if (!waitMs) {
+    launchPreviewService();
+    return;
+  }
+  recordPreviewLog(
+    "info",
+    "row updated; scheduling PreviewService in " + Math.round(waitMs / 1000) + "s (Samsung 10-min window)"
+  );
+  _previewPublishTimer = setTimeout(function () {
+    _previewPublishTimer = null;
+    launchPreviewService();
+  }, waitMs);
+  if (_previewPublishTimer && typeof _previewPublishTimer.unref === "function") {
+    _previewPublishTimer.unref();
+  }
+}
 
 function validatePreviewPayload(body) {
   if (!body || typeof body !== "object" || Array.isArray(body) || !Array.isArray(body.sections)) {
@@ -73,6 +218,7 @@ function loadPreviewStore(previewPath) {
 function savePreviewStore(previewPath, data) {
   var tmpPath = previewPath + ".tmp";
   try {
+    mkdirpSync(path.dirname(previewPath));
     var body = JSON.stringify(data);
     fs.writeFileSync(tmpPath, body, { encoding: "utf8", mode: 384 });
     fs.renameSync(tmpPath, previewPath);
@@ -87,11 +233,12 @@ function savePreviewStore(previewPath, data) {
 }
 
 function createPreviewStore(storeDir) {
-  var dir = storeDir || os.tmpdir();
-  var previewPath = path.join(dir, "preview-data.json");
+  var dir = resolvePersistentPreviewDir(storeDir);
+  var previewPath = path.join(dir, PREVIEW_FILE);
   var cached = loadPreviewStore(previewPath);
 
   return {
+    dir: dir,
     path: previewPath,
     get: function () {
       return cached || { sections: [] };
@@ -138,7 +285,8 @@ function mountPreviewRoutes(app, previewStore, requireApiAuth) {
       res.status(503).json({ ok: false, error: "Unable to save preview data" });
       return;
     }
-    triggerPreviewService();
+    recordPreviewLog("info", "saved " + validated.tileCount + " tiles to " + previewStore.path);
+    schedulePreviewPublish(previewStore.dir || path.dirname(previewStore.path));
     res.json({ ok: true, tileCount: validated.tileCount });
   });
 }

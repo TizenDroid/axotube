@@ -52,17 +52,17 @@ function candidates() {
   var idx = parts.indexOf("apps");
   var pkg = idx !== -1 && parts[idx + 1] ? parts[idx + 1] : "axotubeapp";
   var out = [];
-  if (typeof os.tmpdir === "function") {
-    try {
-      out.push(path.join(os.tmpdir(), PREVIEW_FILE));
-    } catch (e) {}
-  }
   if (process.env.HOME) {
     out.push(path.join(process.env.HOME, "apps_rw", pkg, "data", PREVIEW_FILE));
   }
   out.push(path.join("/opt/usr/home/owner/apps_rw", pkg, "data", PREVIEW_FILE));
   out.push(path.join("/home/owner/apps_rw", pkg, "data", PREVIEW_FILE));
   out.push(path.join("/opt/usr/apps", pkg, "data", PREVIEW_FILE));
+  if (typeof os.tmpdir === "function") {
+    try {
+      out.push(path.join(os.tmpdir(), PREVIEW_FILE));
+    } catch (e) {}
+  }
   out.push(path.join(__dirname, "..", "service", "dist", PREVIEW_FILE));
   return out;
 }

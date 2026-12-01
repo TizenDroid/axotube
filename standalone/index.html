@@ -282,8 +282,8 @@
                 try {
                     tizen.application.launchAppControl(
                         new tizen.ApplicationControl(
-                            "http://tizen.org/appcontrol/operation/service",
-                            null, null, null,
+                            "http://tizen.org/appcontrol/operation/pick",
+                            null, "image/jpeg", null,
                             [new tizen.ApplicationControlData("caller", ["ForegroundApp"])]
                         ),
                         pkgId + ".PreviewService",
