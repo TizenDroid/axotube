@@ -38,7 +38,7 @@ function run({ profile, userAgent, tizen }) {
   return { status: win.__axotubeUserAgent.status, reloads, set: win.set };
 }
 
-const ANDROID_TV = "Mozilla/5.0 (Linux; Android 12; Android TV) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36 CrKey/1.56.500000";
+const ANDROID_TV = "Mozilla/5.0 (SMART-TV; LINUX; Tizen 7.0) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 TV Safari/537.36";
 
 test("Android: auto is the Android TV agent, and the page reports it", () => {
   assert.deepEqual(run({ profile: "auto", userAgent: ANDROID_TV }), { status: "applied", reloads: 0, set: undefined });

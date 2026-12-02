@@ -100,18 +100,47 @@ const appinfo = JSON.parse(fs.readFileSync(appinfoPath, "utf8"));
 appinfo.version = VERSION;
 fs.writeFileSync(path.join(WEBOS_DIST, "appinfo.json"), JSON.stringify(appinfo, null, 2) + "\n", "utf8");
 
+// Inline all 6 chunks into webOSUserScripts/userScript*.js so LG webOS never fails
+// to open Settings or watch features due to YouTube's strict HTTPS CSP or mixed-content
+// blocking <script src="http://127.0.0.1:8090/chunks/..."> on https://www.youtube.com/tv.
+const WEBOS_INLINE_CHUNKS = [
+  "settings",
+  "subtitles",
+  "modals",
+  "audio-mode",
+  "watch",
+  "no-translation",
+];
+function inlineWebosChunks(mainBundlePath) {
+  const chunksDir = path.join(modsOutDir, "chunks");
+  const parts = [
+    "window.__AXOTUBE_CHUNKS__ = window.__AXOTUBE_CHUNKS__ || {};",
+  ];
+  for (let i = 0; i < WEBOS_INLINE_CHUNKS.length; i++) {
+    const name = WEBOS_INLINE_CHUNKS[i];
+    const chunkPath = path.join(chunksDir, name + ".js");
+    if (!fs.existsSync(chunkPath)) {
+      fail("Missing webOS chunk for inlining: " + path.relative(ROOT, chunkPath));
+    }
+    assertEs5(chunkPath);
+    parts.push("/* --- webos inline chunk: " + name + " --- */\n" + fs.readFileSync(chunkPath, "utf8").trim() + ";");
+  }
+  parts.push("/* --- main bundle --- */\n" + fs.readFileSync(mainBundlePath, "utf8").trim() + ";");
+  return parts.join("\n\n") + "\n";
+}
+
 const destUserScript = path.join(WEBOS_DIST, "webOSUserScripts", "userScript.js");
-fs.copyFileSync(builtUserScript, destUserScript);
+fs.writeFileSync(destUserScript, inlineWebosChunks(builtUserScript), "utf8");
 assertEs5(destUserScript);
 
 if (fs.existsSync(builtLegacy)) {
   const destLegacy = path.join(WEBOS_DIST, "webOSUserScripts", "userScript.legacy.js");
-  fs.copyFileSync(builtLegacy, destLegacy);
+  fs.writeFileSync(destLegacy, inlineWebosChunks(builtLegacy), "utf8");
   assertEs5(destLegacy);
 }
 if (fs.existsSync(builtModern)) {
   const destModern = path.join(WEBOS_DIST, "webOSUserScripts", "userScript.modern.js");
-  fs.copyFileSync(builtModern, destModern);
+  fs.writeFileSync(destModern, inlineWebosChunks(builtModern), "utf8");
   assertEcma(destModern, 2020);
 }
 

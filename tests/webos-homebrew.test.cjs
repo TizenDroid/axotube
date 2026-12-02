@@ -18,7 +18,7 @@ const LG_WEBOS_UA =
 const TV_UA =
   "Mozilla/5.0 (SMART-TV; LINUX; Tizen 4.0) AppleWebKit/537.3 (KHTML, like Gecko) SamsungBrowser/2.1 TV Safari/537.3";
 const ANDROID_TV_UA =
-  "Mozilla/5.0 (Linux; Android 12; Android TV) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36 CrKey/1.56.500000";
+  "Mozilla/5.0 (SMART-TV; LINUX; Tizen 7.0) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 TV Safari/537.36";
 
 function runIndexJs(launchParams) {
   const src = fs.readFileSync(path.join(ROOT, "webos", "index.js"), "utf8");

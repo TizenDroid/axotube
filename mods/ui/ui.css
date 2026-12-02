@@ -174,43 +174,50 @@ body.axotube-reduced-motion .html5-video-player {
   will-change: auto !important;
 }
 
-/* Watch-page suggestion / Up Next tile readability over video frames */
+/* Watch-page suggestion / Up Next section below player: unified full-section dark backdrop */
 
 ytlr-watch-next-shelf,
 ytlr-pivot-shelf-renderer,
+ytlr-pivot-renderer,
+ytlr-watch-default ytlr-pivot-renderer,
+ytlr-watch-default ytlr-section-list-renderer,
+ytlr-watch-default [idomkey="pivot"],
 ytlr-watch-metadata + ytlr-shelf-renderer,
+ytlr-player-page ytlr-section-list-renderer,
 ytlr-player-page ytlr-shelf-renderer,
-ytlr-watch-default ytlr-shelf-renderer {
-  background-color: rgba(0, 0, 0, 0.78) !important;
+ytlr-watch-default ytlr-shelf-renderer,
+ytlr-watch-default .ytLrWatchDefaultPivot,
+ytlr-watch-next-results-renderer,
+.ytLrPivotShelfRendererHost,
+.ytLrWatchNextShelfHost {
+  background-color: #0b0b0b !important;
   background-image: linear-gradient(
-    to top,
-    rgba(0, 0, 0, 0.95) 0%,
-    rgba(0, 0, 0, 0.85) 65%,
-    rgba(0, 0, 0, 0.45) 100%
+    to bottom,
+    rgba(0, 0, 0, 0.92) 0%,
+    rgba(11, 11, 11, 0.98) 18%,
+    #0b0b0b 100%
   ) !important;
+  width: 100% !important;
+  box-sizing: border-box !important;
 }
 
 ytlr-watch-next-shelf ytlr-tile-metadata-renderer,
 ytlr-watch-next-shelf .ytLrTileMetadataRendererHost,
 ytlr-pivot-shelf-renderer ytlr-tile-metadata-renderer,
 ytlr-pivot-shelf-renderer .ytLrTileMetadataRendererHost,
-ytlr-watch-metadata ytlr-tile-metadata-renderer,
-ytlr-watch-metadata .ytLrTileMetadataRendererHost,
-ytlr-player-page ytlr-tile-metadata-renderer,
-ytlr-player-page .ytLrTileMetadataRendererHost,
+ytlr-pivot-renderer ytlr-tile-metadata-renderer,
 ytlr-watch-default ytlr-tile-metadata-renderer,
-ytlr-watch-default .ytLrTileMetadataRendererHost {
-  background-color: #000000 !important;
-  background-image: none !important;
-  padding: 8px 10px !important;
-  border-radius: 0 0 8px 8px !important;
-  box-sizing: border-box !important;
+ytlr-player-page ytlr-tile-metadata-renderer {
+  background: transparent !important;
+  background-color: transparent !important;
 }
 
 ytlr-watch-next-shelf ytlr-tile-renderer [idomkey="title"],
 ytlr-watch-next-shelf ytlr-tile-renderer .ytLrTileMetadataRendererTitle,
 ytlr-pivot-shelf-renderer ytlr-tile-renderer [idomkey="title"],
 ytlr-pivot-shelf-renderer ytlr-tile-renderer .ytLrTileMetadataRendererTitle,
+ytlr-pivot-renderer ytlr-tile-renderer [idomkey="title"],
+ytlr-pivot-renderer ytlr-tile-renderer .ytLrTileMetadataRendererTitle,
 ytlr-watch-metadata ytlr-tile-renderer [idomkey="title"],
 ytlr-watch-metadata ytlr-tile-renderer .ytLrTileMetadataRendererTitle,
 ytlr-player-page ytlr-tile-renderer [idomkey="title"],
@@ -219,6 +226,7 @@ ytlr-watch-default ytlr-tile-renderer [idomkey="title"],
 ytlr-watch-default ytlr-tile-renderer .ytLrTileMetadataRendererTitle,
 ytlr-watch-next-shelf ytlr-tile-renderer yt-formatted-string,
 ytlr-pivot-shelf-renderer ytlr-tile-renderer yt-formatted-string,
+ytlr-pivot-renderer ytlr-tile-renderer yt-formatted-string,
 ytlr-watch-default ytlr-tile-renderer yt-formatted-string {
   background: transparent !important;
   background-color: transparent !important;
@@ -235,6 +243,7 @@ ytlr-watch-default ytlr-tile-renderer yt-formatted-string {
 
 ytlr-watch-next-shelf ytlr-tile-metadata-renderer ytlr-line-renderer,
 ytlr-pivot-shelf-renderer ytlr-tile-metadata-renderer ytlr-line-renderer,
+ytlr-pivot-renderer ytlr-tile-metadata-renderer ytlr-line-renderer,
 ytlr-player-page ytlr-tile-metadata-renderer ytlr-line-renderer,
 ytlr-watch-default ytlr-tile-metadata-renderer ytlr-line-renderer {
   background: transparent !important;

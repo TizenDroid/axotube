@@ -52,10 +52,11 @@ public final class MainActivity extends Activity {
     private static final String TV_USER_AGENT =
             "Mozilla/5.0 (SMART-TV; LINUX; Tizen 4.0) AppleWebKit/537.3 "
                     + "(KHTML, like Gecko) SamsungBrowser/2.1 TV Safari/537.3";
-    // What an Android TV sends (Chromecast / Google TV family). YouTube serves its TV layout to it.
+    // Interactive Smart TV agent with modern Chrome (no CrKey token, which puts YouTube TV into
+    // Cast-only "You can cast now" receiver mode and blocks the interactive Home UI).
     static final String ANDROID_TV_USER_AGENT =
-            "Mozilla/5.0 (Linux; Android 12; Android TV) AppleWebKit/537.36 "
-                    + "(KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36 CrKey/1.56.500000";
+            "Mozilla/5.0 (SMART-TV; LINUX; Tizen 7.0) AppleWebKit/537.36 "
+                    + "(KHTML, like Gecko) Chrome/125.0.0.0 TV Safari/537.36";
     private LocalProxy server;
     private ControlServer control;
     private volatile DialServer dial;
