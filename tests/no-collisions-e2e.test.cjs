@@ -764,7 +764,10 @@ test("E2E: Three-Dots without native speed injects Speed item, dispatches POPUP_
     { filename: "resolveCommand.js" },
   );
 
-  // 1. User opens Three-Dots playback-settings (no native speed item!) while video is playing
+  // 1. User opens Three-Dots playback-settings (no native speed item!) while video is playing.
+  // The floating player bar owns Speed when it is enabled, so disable it here to
+  // exercise the Three-Dots fallback path.
+  env.cfg.enablePatchingVideoPlayer = false;
   assert.equal(env.video.paused, false);
   const playbackSettingsCmd = {
     openPopupAction: {
@@ -802,6 +805,20 @@ test("E2E: Three-Dots without native speed injects Speed item, dispatches POPUP_
       .actionPanel.overlayPanelRenderer.content.overlayPanelItemListRenderer.items;
   const speedItem = items.find((i) => i.compactLinkRenderer?.icon?.iconType === "SLOW_MOTION_VIDEO");
   assert.ok(speedItem, "Speed item must be injected into playback-settings when native speed item is absent");
+
+  // With the player bar enabled again, Speed must leave the Three-Dots menu because
+  // the bar carries it instead.
+  delete env.cfg.enablePatchingVideoPlayer;
+  const barCmd = JSON.parse(JSON.stringify(playbackSettingsCmd));
+  nativeInstance.resolveCommand(barCmd);
+  const barItems =
+    barCmd.openPopupAction.popup.overlaySectionRenderer.overlay.overlayTwoPanelRenderer.actionPanel
+      .overlayPanelRenderer.content.overlayPanelItemListRenderer.items;
+  assert.equal(
+    barItems.some((i) => i.compactLinkRenderer?.icon?.iconType === "SLOW_MOTION_VIDEO"),
+    false,
+    "Speed item must move to the player bar when it is enabled",
+  );
 
   // 2. User clicks the injected Speed item
   env.clearActions();
@@ -884,6 +901,7 @@ test("E2E: longPressMenu does NOT inject watch-only actions onto Home tiles, and
   const homeActions = runLongPressAt("#/");
   assert.deepEqual(homeActions, ["ADD_TO_QUEUE", "AXO_VIDEO_DETAILS"]);
 
+  // Live-edge jump now lives on the player bar / remote shortcuts, not the long-press menu.
   const watchActions = runLongPressAt("#/watch?v=dQw4w9WgXcQ");
   assert.deepEqual(watchActions, [
     "ADD_TO_QUEUE",
@@ -892,6 +910,5 @@ test("E2E: longPressMenu does NOT inject watch-only actions onto Home tiles, and
     "AXO_SB_JUMP_HIGHLIGHT",
     "AXO_SB_UPVOTE",
     "AXO_SB_DOWNVOTE",
-    "AXO_JUMP_TO_LIVE_EDGE",
   ]);
 });

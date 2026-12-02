@@ -746,6 +746,7 @@
     "loopInfinite": "Loop: ∞",
     "shareQr": "Share Video (QR)",
     "sleepTimer": "Sleep Timer",
+    "audioOnlyMode": "Audio-Only Mode",
     "chapters": "Chapters"
   },
   "toasts": {
