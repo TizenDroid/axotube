@@ -23,7 +23,7 @@ const EN = JSON.parse(
   fs.readFileSync(path.join(ROOT, "mods/translations/resources/en.json"), "utf8"),
 );
 
-function harness(initial = {}, pairing = null, status = { checked: true, service: { version: "2.0", launchDebugger: false, bundle: null }, proxy: null }) {
+function harness(initial = {}, pairing = null, status = { checked: true, service: { version: "2.0", launchDebugger: false, bundle: null }, proxy: null }, extraCtx = {}) {
   const launchWrites = [];
   const toasts = [];
   const hostLocation = { href: "" };
@@ -86,7 +86,9 @@ function harness(initial = {}, pairing = null, status = { checked: true, service
     nativeHost: () => hostWindow.h5vcc.tizentube,
     isWebOS: () => false,
     isSafeModeActive: () => false,
+    getSleepTimerLabel: () => "Off",
     console,
+    ...extraCtx,
   });
   let src = SOURCE.replace(BLANK_IMPORT, blank)
     .replace(/^export default /m, blank)
@@ -107,13 +109,12 @@ function open(h, title) {
   return last(h).rows;
 }
 
-// Web config now lives inside the AxoTube panel: open that, then Web config.
+// Phone Sync & QR is pinned directly at the top of the root panel.
 function openWebConfig(h) {
-  open(h, "settings.axotube.title");
   return open(h, "settings.webConfig.title");
 }
 
-test("the root holds the categories by purpose, with AxoTube, then Advanced and About last", () => {
+test("the root pins Settings Mode and Phone Sync & QR at the top, followed by 8 sections and About last", () => {
   const h = harness();
   h.api.modernUI();
   assert.equal(h.shown.length, 1);
@@ -122,17 +123,18 @@ test("the root holds the categories by purpose, with AxoTube, then Advanced and 
   const titles = Array.from(h.shown[0].rows, (r) => r.title).filter((t) => t !== undefined);
   assert.deepEqual(titles, [
     "settings.mode.title",
-    "settings.playback.title",
-    "settings.playerControls.title",
-    "settings.ads.title",
-    "settings.browsing.title",
-    "settings.home.title",
-    "settings.appearance.title",
-    "settings.axotube.title",
-    "settings.advanced.title",
+    "settings.webConfig.title",
+    "settings.sections.playback.title",
+    "settings.sections.ads.title",
+    "settings.sections.browse.title",
+    "settings.sections.subtitles.title",
+    "settings.sections.remote.title",
+    "settings.sections.appearance.title",
+    "settings.sections.account.title",
+    "settings.sections.system.title",
     "settings.about.title",
   ]);
-  open(h, "settings.browsing.title");
+  open(h, "settings.sections.browse.title");
   assert.equal(h.shown.length, 2);
   assert.equal(h.shown[1].update, false, "submenu is pushed so Back works");
   assert.notEqual(h.shown[1].id, h.shown[0].id, "submenu has its own unique id");
@@ -141,23 +143,22 @@ test("the root holds the categories by purpose, with AxoTube, then Advanced and 
 test("a toggle inside a submenu writes once and refreshes that panel in place", () => {
   const h = harness();
   h.api.modernUI();
-  const rows = open(h, "settings.ads.title");
+  const rows = open(h, "settings.sections.ads.title");
   const adblock = rows.find((r) => action(r)?.parameters?.key === "enableAdBlock");
-  assert.ok(adblock, "ad block toggle present under Ads & sponsors");
+  assert.ok(adblock, "ad block toggle present under Ads & SponsorBlock");
   h.api.handleSettingsAction(action(adblock).action, action(adblock).parameters);
   assert.deepEqual(h.writes, [{ k: "enableAdBlock", valName: "boolValue", value: false }]);
   assert.equal(last(h).update, true, "refresh updates the modal in place");
-  // The ads row is no longer first (phone sync is), so its panel id is its position in the root.
-  const adsIndex = h.shown[0].rows.findIndex((r) => r.title === "settings.ads.title");
+  const adsIndex = h.shown[0].rows.findIndex((r) => r.title === "settings.sections.ads.title");
   assert.equal(last(h).id, `axo-settings:root.${adsIndex}`, "same unique id as the panel it refreshes");
 });
 
 test("stepper steps the value and clamps to the schema range", () => {
-  const h = harness();
+  const h = harness({ enablePreviews: true });
   h.api.modernUI();
-  open(h, "settings.browsing.title");
-  open(h, "settings.browsing.previews.title");
-  const length = last(h).rows.find((r) => r.title === "settings.browsing.previews.length");
+  open(h, "settings.sections.browse.title");
+  open(h, "settings.submenus.hoverPreviews.title");
+  const length = last(h).rows.find((r) => r.title === "Preview length");
   assert.ok(length, "preview length row present");
   h.api.handleSettingsAction("SETTINGS_OPEN", action(length).parameters);
   const stepPanel = last(h).rows;
@@ -176,7 +177,8 @@ test("stepper steps the value and clamps to the schema range", () => {
 test("a segment type cycles skip automatically, show a skip button, then off", () => {
   const h = harness({ enableSponsorBlockIntro: true, sponsorBlockManualSkips: [] });
   h.api.modernUI();
-  open(h, "settings.ads.title");
+  open(h, "settings.sections.ads.title");
+  open(h, "settings.submenus.sponsorBlock.title");
   open(h, "settings.ads.segmentTypes.title");
   const press = (rowTitle) => {
     const row = last(h).rows.find((r) => r.title === rowTitle);
@@ -388,7 +390,8 @@ test("opening a panel with a refresh draws it again once the check answers", () 
 test("launch mode shows the stored choice and a click writes it through the service", () => {
   const h = harness({}, null, { checked: true, service: { version: "2", launchDebugger: false, bundle: null }, proxy: null });
   h.api.modernUI();
-  open(h, "settings.advanced.title");
+  open(h, "settings.sections.system.title");
+  open(h, "settings.submenus.tvExtras.title");
   const rows = open(h, "settings.advanced.launch.title");
   const proxy = rows.find((r) => r.title === "settings.advanced.launch.proxy");
   const debuggerRow = rows.find((r) => r.title === "settings.advanced.launch.debugger");
@@ -407,7 +410,8 @@ test("launch mode shows the stored choice and a click writes it through the serv
 test("the user agent radio shows auto as the Samsung agent and writes android when picked", () => {
   const h = harness({ userAgentProfile: "auto" });
   h.api.modernUI();
-  open(h, "settings.advanced.title");
+  open(h, "settings.sections.system.title");
+  open(h, "settings.submenus.tvExtras.title");
   const rows = open(h, "settings.advanced.userAgent.title");
   const samsung = rows.find((r) => r.title === "settings.advanced.userAgent.samsung");
   const phone = rows.find((r) => r.title === "settings.advanced.userAgent.android");
@@ -423,10 +427,205 @@ test("the user agent radio shows auto as the Samsung agent and writes android wh
 test("the diagnostics shortcut opens the proxy's diagnostics page", () => {
   const h = harness();
   h.api.modernUI();
-  const rows = open(h, "settings.advanced.title");
+  const rows = open(h, "settings.sections.system.title");
   const row = rows.find((r) => r.title === "settings.advanced.diagnostics.title");
   const cmd = row.commands[0].customAction;
   assert.equal(cmd.action, "SETTINGS_OPEN_DIAGNOSTICS");
   h.api.handleSettingsAction(cmd.action, cmd.parameters);
   assert.equal(h.hostLocation.href, "http://127.0.0.1:8081/axotube/diagnostics");
+});
+
+test("dependent child rows hide when parent is Off and appear immediately in place when toggled On", () => {
+  const h = harness({ enableSponsorBlock: false, enablePatchingVideoPlayer: false });
+  h.api.modernUI();
+  open(h, "settings.sections.ads.title");
+  const sbRowsOff = open(h, "settings.submenus.sponsorBlock.title");
+  const sbTitlesOff = Array.from(sbRowsOff, (r) => r.title);
+  assert.deepEqual(sbTitlesOff, ["Use SponsorBlock"], "all SponsorBlock child rows hidden while off");
+
+  // Toggle Use SponsorBlock ON in place
+  const sbToggle = sbRowsOff[0];
+  h.api.handleSettingsAction(action(sbToggle).action, action(sbToggle).parameters);
+  assert.equal(h.config.enableSponsorBlock, true);
+  assert.equal(last(h).update, true, "panel updated in place");
+  const sbTitlesOn = Array.from(last(h).rows, (r) => r.title);
+  assert.ok(sbTitlesOn.includes("settings.ads.segmentTypes.title"), "Segment Categories appears immediately");
+  assert.ok(sbTitlesOn.includes("Timeline markers"), "Timeline markers appears immediately");
+  assert.ok(sbTitlesOn.includes("5s Undo Skip"), "5s Undo Skip appears immediately");
+
+  // Toggle back OFF and verify children hide again
+  const sbToggleOn = last(h).rows[0];
+  h.api.handleSettingsAction(action(sbToggleOn).action, action(sbToggleOn).parameters);
+  assert.deepEqual(Array.from(last(h).rows, (r) => r.title), ["Use SponsorBlock"], "children hide again when toggled off");
+});
+
+test("zero em-dashes and concise <= 24 char titles across all visible manifest settings and UI files", () => {
+  const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, "settings-manifest.json"), "utf8"));
+  const genSrc = fs.readFileSync(path.join(ROOT, "mods/ui/settings/manifestSettings.generated.js"), "utf8");
+  const enRaw = fs.readFileSync(path.join(ROOT, "mods/translations/resources/en.json"), "utf8");
+
+  assert.equal(genSrc.includes("\u2014"), false, "no em-dashes in manifestSettings.generated.js");
+  assert.equal(enRaw.includes("\u2014"), false, "no em-dashes in en.json");
+  for (const rel of ["settings-manifest.json", "mods/ui/settings/treeBuilder.js", "mods/ui/settings/actions.js", "mods/ui/settings/renderers.js"]) {
+    assert.equal(fs.readFileSync(path.join(ROOT, rel), "utf8").includes("\u2014"), false, `no em-dashes in ${rel}`);
+  }
+
+  for (const sec of manifest.sections) {
+    assert.equal(sec.label.includes("\u2014"), false, `section ${sec.id} label has no em-dash`);
+    assert.equal((sec.description || "").includes("\u2014"), false, `section ${sec.id} description has no em-dash`);
+    assert.ok(sec.label.length <= 24, `section ${sec.id} label <= 24 chars`);
+  }
+  for (const [key, s] of Object.entries(manifest.settings)) {
+    assert.equal(s.label.includes("\u2014"), false, `${key} label has no em-dash`);
+    assert.equal((s.description || "").includes("\u2014"), false, `${key} description has no em-dash`);
+    if (s.control !== "hidden") {
+      assert.ok(s.label.length <= 24, `${key} label "${s.label}" exceeds 24 chars (${s.label.length})`);
+    }
+  }
+});
+
+test("Sleep Timer row in Simple Mode and Playback submenu cycles and refreshes in place", async () => {
+  const modes = ["Off", "15m left", "30m left", "60m left", "90m left", "End of current video"];
+  let idx = 0;
+  const h = harness(
+    { settingsMode: "simple" },
+    null,
+    { checked: true, service: { version: "2.0", launchDebugger: false, bundle: null }, proxy: null },
+    {
+      getSleepTimerLabel: () => modes[idx],
+      cycleSleepTimer: () => Promise.resolve().then(() => {
+        idx = (idx + 1) % modes.length;
+        return modes[idx];
+      }),
+    },
+  );
+  h.api.modernUI();
+  const simpleSleep = last(h).rows.find((r) => r.title && r.title.startsWith("settings.playback.sleepTimer.cycle"));
+  assert.ok(simpleSleep, "Sleep Timer row present in Simple Mode");
+  assert.equal(simpleSleep.title, "settings.playback.sleepTimer.cycle (Off)");
+  const cmd = action(simpleSleep);
+  assert.equal(cmd.action, "AXO_CYCLE_SLEEP_TIMER");
+  assert.equal(cmd.parameters.panel, "root");
+  h.api.handleSettingsAction(cmd.action, cmd.parameters);
+  await new Promise((r) => setTimeout(r, 10));
+  const refreshedSimple = last(h).rows.find((r) => r.title && r.title.startsWith("settings.playback.sleepTimer.cycle"));
+  assert.equal(last(h).update, true, "Simple Mode panel refreshed in place");
+  assert.equal(refreshedSimple.title, "settings.playback.sleepTimer.cycle (15m left)");
+
+  // Switch to Advanced -> Playback -> Sleep Timer and click again
+  h.config.settingsMode = "advanced";
+  h.api.modernUI();
+  open(h, "settings.sections.playback.title");
+  const sleepRows = open(h, "settings.submenus.sleepTimer.title");
+  const advSleep = sleepRows[0];
+  assert.equal(advSleep.title, "settings.playback.sleepTimer.cycle (15m left)");
+  const advCmd = action(advSleep);
+  h.api.handleSettingsAction(advCmd.action, advCmd.parameters);
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(last(h).update, true, "Sleep Timer submenu refreshed in place");
+  assert.equal(last(h).rows[0].title, "settings.playback.sleepTimer.cycle (30m left)");
+});
+
+test("deeper sub-sub menus keep Playback, Home & Browsing, and Look & Comfort compact and clarify OLED Screen-Off", () => {
+  const h = harness({ settingsMode: "advanced", enableAudioOnlyMode: true, enablePanelShrink: true });
+  h.api.modernUI();
+
+  // Playback submenus
+  const playbackRows = open(h, "settings.sections.playback.title");
+  assert.deepEqual(Array.from(playbackRows, (r) => r.title), [
+    "settings.submenus.qualityFormat.title",
+    "settings.submenus.speed.title",
+    "settings.submenus.videoBehavior.title",
+    "settings.submenus.playerButtons.title",
+    "settings.submenus.liveStreams.title",
+    "settings.submenus.oledScreenOff.title",
+    "settings.submenus.sleepTimer.title",
+    "settings.reset.sectionTitle",
+  ]);
+  const videoBehaviorRows = open(h, "settings.submenus.videoBehavior.title");
+  assert.ok(videoBehaviorRows.some((r) => r.title === "Auto-fix frozen video"), "enableAutoUnstall rendered in Video Behavior");
+
+  // OLED Screen-Off clarity
+  h.api.modernUI();
+  open(h, "settings.sections.playback.title");
+  const oledRows = open(h, "settings.submenus.oledScreenOff.title");
+  assert.equal(oledRows[0].title, "Audio-only screen off");
+
+  // Home & Browsing submenus
+  h.api.modernUI();
+  const browseRows = open(h, "settings.sections.browse.title");
+  assert.deepEqual(Array.from(browseRows, (r) => r.title), [
+    "Show Shorts",
+    "settings.browsing.hideWatched.title",
+    "settings.submenus.deArrow.title",
+    "settings.submenus.hoverPreviews.title",
+    "settings.submenus.thumbnails.title",
+    "settings.submenus.homeFeed.title",
+    "settings.submenus.sidebar.title",
+    "settings.reset.sectionTitle",
+  ]);
+
+  // Look & Comfort submenus
+  h.api.modernUI();
+  const appearanceRows = open(h, "settings.sections.appearance.title");
+  assert.deepEqual(Array.from(appearanceRows, (r) => r.title), [
+    "settings.submenus.themeColors.title",
+    "settings.submenus.onScreenClock.title",
+    "settings.submenus.idleDimming.title",
+    "settings.submenus.sidePanel.title",
+    "Dark-Room Mode",
+    "Skip idle popups",
+    "settings.reset.sectionTitle",
+  ]);
+});
+
+test("SETTINGS_RESET_SECTION resets only that section to manifest defaults and refreshes in place", () => {
+  const h = harness({
+    settingsMode: "advanced",
+    enableAdBlock: false,
+    enableSponsorBlock: false,
+    enableShorts: false,
+  });
+  h.api.modernUI();
+  const adsRows = open(h, "settings.sections.ads.title");
+  const resetRow = adsRows.find((r) => r.title === "settings.reset.sectionTitle");
+  assert.ok(resetRow, "Reset section row exists at bottom of Ads section");
+  const cmd = action(resetRow);
+  assert.equal(cmd.action, "SETTINGS_RESET_SECTION");
+  assert.equal(cmd.parameters.section, "ads");
+
+  h.api.handleSettingsAction(cmd.action, cmd.parameters);
+  assert.equal(h.config.enableAdBlock, SCHEMA.defaults.enableAdBlock);
+  assert.equal(h.config.enableSponsorBlock, SCHEMA.defaults.enableSponsorBlock);
+  assert.equal(h.config.enableShorts, false, "other sections remain untouched");
+  assert.ok(h.toasts.includes("settings.reset.sectionDone"), "reset section toast shown");
+  assert.equal(last(h).update, true, "section panel refreshed in place");
+});
+
+test("Reset all settings opens a 2-option confirmation submenu and SETTINGS_RESET_ALL resets all defaults back to root", () => {
+  const h = harness({
+    settingsMode: "advanced",
+    enableAdBlock: false,
+    enableShorts: false,
+    preferredVideoQuality: "480p",
+  });
+  h.api.modernUI();
+  open(h, "settings.sections.system.title");
+  const confirmRows = open(h, "settings.reset.allTitle");
+  assert.deepEqual(Array.from(confirmRows, (r) => r.title), [
+    "settings.reset.confirmAll",
+    "settings.reset.cancel",
+  ]);
+  assert.equal(confirmRows[1].commands[0].signalAction.signal, "POPUP_BACK", "Cancel pops the confirmation submenu");
+
+  const confirmCmd = action(confirmRows[0]);
+  assert.equal(confirmCmd.action, "SETTINGS_RESET_ALL");
+  h.api.handleSettingsAction(confirmCmd.action, confirmCmd.parameters);
+
+  assert.equal(h.config.enableAdBlock, SCHEMA.defaults.enableAdBlock);
+  assert.equal(h.config.enableShorts, SCHEMA.defaults.enableShorts);
+  assert.equal(h.config.preferredVideoQuality, SCHEMA.defaults.preferredVideoQuality);
+  assert.ok(h.toasts.includes("settings.reset.allDone"), "reset all toast shown");
+  assert.equal(last(h).id, "axo-settings", "refreshed back to root panel");
+  assert.equal(last(h).update, true, "root updated in place");
 });

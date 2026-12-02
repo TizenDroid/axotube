@@ -17,6 +17,9 @@ import {
   getWebOSHardwareProfile,
   showLunaToast,
   callLuna,
+  turnOffWebOSScreen,
+  turnOnWebOSScreen,
+  cycleWebosAudioOutput,
 } from "./lunaBridge.js";
 
 var SERVICE_KEEPALIVE_INTERVAL_MS = 120000;
@@ -117,6 +120,9 @@ export {
   handleWebOSLaunch,
   getWebOSHardwareProfile,
   showLunaToast,
+  turnOffWebOSScreen,
+  turnOnWebOSScreen,
+  cycleWebosAudioOutput,
 };
 
 var webosPlatform = {
@@ -133,6 +139,9 @@ var webosPlatform = {
   handleWebOSLaunch: handleWebOSLaunch,
   getWebOSHardwareProfile: getWebOSHardwareProfile,
   showLunaToast: showLunaToast,
+  turnOffWebOSScreen: typeof turnOffWebOSScreen === "function" ? turnOffWebOSScreen : null,
+  turnOnWebOSScreen: typeof turnOnWebOSScreen === "function" ? turnOnWebOSScreen : null,
+  cycleWebosAudioOutput: typeof cycleWebosAudioOutput === "function" ? cycleWebosAudioOutput : null,
   wakeWebOSService: wakeWebOSService,
   keepAliveWebOSService: keepAliveWebOSService,
   init: init,

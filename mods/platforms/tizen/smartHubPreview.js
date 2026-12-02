@@ -10,6 +10,9 @@ import { dispatchNativeCommand } from "../../shared/nativeCommand.js";
 export var MAX_PREVIEW_TILES = 12;
 export var PREVIEW_THROTTLE_MS = 10 * 60 * 1000; // Samsung's 10-minute throttle window
 
+var VIDEO_ID_RE = /^[A-Za-z0-9_-]{6,20}$/;
+var PLAYLIST_ID_RE = /^[A-Za-z0-9_-]{10,64}$/;
+
 var initialized = false;
 var activeDeps = null;
 var unregisterVisitor = null;
@@ -21,6 +24,8 @@ var appControlHandler = null;
 var actionDataListener = null;
 var collectedSuggestions = [];
 var collectedIds = {};
+var collectedSubscriptions = [];
+var collectedSubscriptionIds = {};
 var lastPublishAt = 0;
 var lastPublishedSignature = "";
 var publishTimer = null;
@@ -145,6 +150,123 @@ function extractSubtitleFromTileMeta(meta) {
   return "";
 }
 
+function extractThumbnailUrl(node) {
+  if (!node || typeof node !== "object") return "";
+  var list =
+    (node.header &&
+      node.header.tileHeaderRenderer &&
+      node.header.tileHeaderRenderer.thumbnail &&
+      node.header.tileHeaderRenderer.thumbnail.thumbnails) ||
+    (node.thumbnail && node.thumbnail.thumbnails) ||
+    (Array.isArray(node.thumbnails) && node.thumbnails[0] && node.thumbnails[0].thumbnails) ||
+    null;
+  if (Array.isArray(list) && list.length > 0) {
+    for (var i = list.length - 1; i >= 0; i--) {
+      if (list[i] && typeof list[i].url === "string" && list[i].url) {
+        return list[i].url;
+      }
+    }
+  }
+  return "";
+}
+
+function normalizePlaylistId(raw) {
+  var pid = String(raw || "").trim();
+  if (pid.indexOf("VL") === 0 && pid.length > 12) {
+    pid = pid.slice(2);
+  }
+  return PLAYLIST_ID_RE.test(pid) ? pid : "";
+}
+
+export function extractPlaylistSuggestion(node, typeKey) {
+  if (!node || typeof node !== "object") return null;
+  if (isAdNode(node) || isShortsNode(node)) return null;
+
+  var playlistId = "";
+  var videoId = "";
+  var title = "";
+  var subtitle = "";
+
+  var onSel = node.onSelectCommand || {};
+  var navEp = node.navigationEndpoint || {};
+  var cmdTap =
+    node.rendererContext &&
+    node.rendererContext.commandContext &&
+    node.rendererContext.commandContext.onTap &&
+    node.rendererContext.commandContext.onTap.innertubeCommand;
+
+  var candidates = [
+    node.playlistId,
+    onSel.watchPlaylistEndpoint && onSel.watchPlaylistEndpoint.playlistId,
+    onSel.watchEndpoint && onSel.watchEndpoint.playlistId,
+    onSel.browseEndpoint && onSel.browseEndpoint.browseId,
+    navEp.watchPlaylistEndpoint && navEp.watchPlaylistEndpoint.playlistId,
+    navEp.watchEndpoint && navEp.watchEndpoint.playlistId,
+    navEp.browseEndpoint && navEp.browseEndpoint.browseId,
+    cmdTap && cmdTap.watchPlaylistEndpoint && cmdTap.watchPlaylistEndpoint.playlistId,
+    cmdTap && cmdTap.watchEndpoint && cmdTap.watchEndpoint.playlistId,
+    cmdTap && cmdTap.browseEndpoint && cmdTap.browseEndpoint.browseId,
+  ];
+  for (var i = 0; i < candidates.length; i++) {
+    var cand = normalizePlaylistId(candidates[i]);
+    if (cand) {
+      playlistId = cand;
+      break;
+    }
+  }
+  if (!playlistId) return null;
+
+  var rawVid =
+    (onSel.watchEndpoint && onSel.watchEndpoint.videoId) ||
+    (navEp.watchEndpoint && navEp.watchEndpoint.videoId) ||
+    (cmdTap && cmdTap.watchEndpoint && cmdTap.watchEndpoint.videoId) ||
+    "";
+  rawVid = String(rawVid || "").trim();
+  if (VIDEO_ID_RE.test(rawVid)) videoId = rawVid;
+
+  if (typeKey === "lockupViewModel" || (node.metadata && node.metadata.lockupMetadataViewModel)) {
+    var lm = node.metadata && node.metadata.lockupMetadataViewModel;
+    title =
+      (lm && lm.title && (typeof lm.title.content === "string" ? lm.title.content : readText(lm.title))) ||
+      readText(node.title);
+    var rows = lm && lm.metadata && lm.metadata.contentMetadataViewModel && lm.metadata.contentMetadataViewModel.metadataRows;
+    if (Array.isArray(rows) && rows.length > 0) {
+      var parts = rows[0] && rows[0].metadataParts;
+      if (Array.isArray(parts) && parts.length > 0 && parts[0] && parts[0].text) {
+        subtitle = typeof parts[0].text.content === "string" ? parts[0].text.content : readText(parts[0].text);
+      }
+    }
+  } else if (typeKey === "tileRenderer" || (node.metadata && node.metadata.tileMetadataRenderer)) {
+    var meta = node.metadata && node.metadata.tileMetadataRenderer;
+    title = meta ? readText(meta.title) : readText(node.title);
+    subtitle = meta ? extractSubtitleFromTileMeta(meta) : "";
+  } else {
+    title = readText(node.title);
+    subtitle =
+      readText(node.shortBylineText) ||
+      readText(node.longBylineText) ||
+      readText(node.videoCountShortText) ||
+      readText(node.videoCountText) ||
+      "";
+  }
+
+  title = String(title || "").trim();
+  subtitle = String(subtitle || "").trim();
+  if (!title) return null;
+
+  var thumb = extractThumbnailUrl(node);
+  var imageUrl = thumb || (videoId ? "https://i.ytimg.com/vi/" + videoId + "/mqdefault.jpg" : "");
+
+  var out = {
+    playlistId: playlistId,
+    title: title,
+    subtitle: subtitle,
+    imageUrl: imageUrl,
+  };
+  if (videoId) out.videoId = videoId;
+  return out;
+}
+
 export function extractVideoSuggestion(node, typeKey) {
   if (!node || typeof node !== "object") return null;
   if (isAdNode(node) || isShortsNode(node)) return null;
@@ -186,7 +308,7 @@ export function extractVideoSuggestion(node, typeKey) {
   title = String(title || "").trim();
   subtitle = String(subtitle || "").trim();
 
-  if (!videoId || !/^[A-Za-z0-9_-]{6,20}$/.test(videoId)) return null;
+  if (!videoId || !VIDEO_ID_RE.test(videoId)) return null;
   if (!title) return null;
 
   return {
@@ -197,13 +319,45 @@ export function extractVideoSuggestion(node, typeKey) {
   };
 }
 
+function isSubscriptionsOrLibraryResponse(ctx) {
+  if (!ctx || typeof ctx !== "object") return false;
+  var meta = ctx.meta || {};
+  var browseId = String(meta.browseId || "").trim();
+  if (browseId === "FEsubscriptions" || browseId === "FElibrary") return true;
+  var urlStr = String(meta.url || "");
+  if (urlStr.indexOf("FEsubscriptions") !== -1 || urlStr.indexOf("FElibrary") !== -1) return true;
+  var root = ctx.root;
+  if (root && typeof root === "object") {
+    var rootBrowseId =
+      (root.contents &&
+        root.contents.tvBrowseRenderer &&
+        root.contents.tvBrowseRenderer.content &&
+        root.contents.tvBrowseRenderer.content.tvSurfaceContentRenderer &&
+        root.contents.tvBrowseRenderer.content.tvSurfaceContentRenderer.browseId) ||
+      root.browseId ||
+      "";
+    if (rootBrowseId === "FEsubscriptions" || rootBrowseId === "FElibrary") return true;
+  }
+  return false;
+}
+
 function makePreviewTile(item, position) {
+  var actionObj = {};
+  if (item.videoId && VIDEO_ID_RE.test(String(item.videoId))) {
+    actionObj.videoId = String(item.videoId);
+  }
+  if (item.playlistId && PLAYLIST_ID_RE.test(String(item.playlistId))) {
+    actionObj.playlistId = String(item.playlistId);
+  }
+  var fallbackImg = item.videoId
+    ? "https://i.ytimg.com/vi/" + item.videoId + "/mqdefault.jpg"
+    : "";
   return {
     title: String(item.title || ""),
     subtitle: String(item.subtitle || ""),
-    image_url: item.imageUrl || "https://i.ytimg.com/vi/" + item.videoId + "/mqdefault.jpg",
+    image_url: item.imageUrl || fallbackImg,
     image_ratio: "16by9",
-    action_data: JSON.stringify({ videoId: item.videoId }),
+    action_data: JSON.stringify(actionObj),
     is_playable: true,
     position: position,
   };
@@ -252,10 +406,11 @@ function collectContinueWatching(deps) {
   return out;
 }
 
-export function buildSmartHubPreviewPayload(suggestions, continueWatching) {
+export function buildSmartHubPreviewPayload(suggestions, continueWatching, subscriptionsAndPlaylists) {
   var sections = [];
   var recList = Array.isArray(suggestions) ? suggestions : [];
   var cwList = Array.isArray(continueWatching) ? continueWatching : [];
+  var subList = Array.isArray(subscriptionsAndPlaylists) ? subscriptionsAndPlaylists : [];
 
   if (cwList.length > 0) {
     var cwTiles = [];
@@ -266,6 +421,18 @@ export function buildSmartHubPreviewPayload(suggestions, continueWatching) {
       title: "Continue Watching",
       position: sections.length,
       tiles: cwTiles,
+    });
+  }
+
+  if (subList.length > 0) {
+    var subTiles = [];
+    for (var s = 0; s < subList.length && s < MAX_PREVIEW_TILES; s++) {
+      subTiles.push(makePreviewTile(subList[s], s));
+    }
+    sections.push({
+      title: "Subscriptions & Playlists",
+      position: sections.length,
+      tiles: subTiles,
     });
   }
 
@@ -292,8 +459,14 @@ export function publishSmartHubPreview(options, depsOverride) {
   }
 
   var cw = opts.continueWatching !== undefined ? opts.continueWatching : collectContinueWatching(d);
+  var subs =
+    opts.subscriptionsAndPlaylists !== undefined
+      ? opts.subscriptionsAndPlaylists
+      : opts.subscriptions !== undefined
+        ? opts.subscriptions
+        : collectedSubscriptions;
   var list = opts.suggestions !== undefined ? opts.suggestions : collectedSuggestions;
-  var payload = buildSmartHubPreviewPayload(list, cw);
+  var payload = buildSmartHubPreviewPayload(list, cw, subs);
   if (!payload.sections.length) {
     return { published: false, reason: "empty" };
   }
@@ -370,9 +543,31 @@ function parseActionDataInner(raw, depth) {
   }
   if (!obj || typeof obj !== "object") return null;
 
-  if (typeof obj.videoId === "string" && obj.videoId.trim()) {
-    return { videoId: obj.videoId.trim() };
+  if (Array.isArray(obj)) {
+    for (var i = 0; i < obj.length; i++) {
+      var item = parseActionDataInner(obj[i], depth + 1);
+      if (item) return item;
+    }
+    return null;
   }
+
+  var rawVid = typeof obj.videoId === "string" ? obj.videoId : (typeof obj.v === "string" ? obj.v : "");
+  var rawPid = typeof obj.playlistId === "string"
+    ? obj.playlistId
+    : (typeof obj.p === "string" ? obj.p : (typeof obj.list === "string" ? obj.list : ""));
+
+  var vid = String(rawVid || "").trim();
+  var pid = String(rawPid || "").trim();
+  var validVid = VIDEO_ID_RE.test(vid) ? vid : "";
+  var validPid = PLAYLIST_ID_RE.test(pid) ? pid : "";
+
+  if (validVid || validPid) {
+    var out = {};
+    if (validVid) out.videoId = validVid;
+    if (validPid) out.playlistId = validPid;
+    return out;
+  }
+
   if (obj.values !== undefined) {
     var nested = parseActionDataInner(obj.values, depth + 1);
     if (nested) return nested;
@@ -381,12 +576,6 @@ function parseActionDataInner(raw, depth) {
     var nestedAction = parseActionDataInner(obj.action_data, depth + 1);
     if (nestedAction) return nestedAction;
   }
-  if (Array.isArray(obj)) {
-    for (var i = 0; i < obj.length; i++) {
-      var item = parseActionDataInner(obj[i], depth + 1);
-      if (item) return item;
-    }
-  }
   return null;
 }
 
@@ -394,22 +583,47 @@ export function parseActionData(raw) {
   return parseActionDataInner(raw, 0);
 }
 
-function navigateToVideo(videoId, deps) {
-  var id = String(videoId || "").trim();
-  if (!id || !/^[A-Za-z0-9_-]{6,20}$/.test(id)) return false;
-  var d = deps || resolveDeps();
+export function navigateToVideo(target, deps) {
+  var id = "";
+  var pid = "";
+  if (typeof target === "string") {
+    id = String(target || "").trim();
+  } else if (target && typeof target === "object") {
+    if (typeof target.videoId === "string") id = target.videoId.trim();
+    else if (typeof target.v === "string") id = target.v.trim();
+    if (typeof target.playlistId === "string") pid = target.playlistId.trim();
+    else if (typeof target.p === "string") pid = target.p.trim();
+    else if (typeof target.list === "string") pid = target.list.trim();
+  }
 
+  var validVid = VIDEO_ID_RE.test(id) ? id : "";
+  var validPid = PLAYLIST_ID_RE.test(pid) ? pid : "";
+  if (!validVid && !validPid) return false;
+
+  var d = deps || resolveDeps();
   var dispatched = false;
   if (typeof d.dispatchCommand === "function") {
     try {
-      dispatched = !!d.dispatchCommand({ watchEndpoint: { videoId: id } });
+      if (validVid) {
+        var watchEp = { videoId: validVid };
+        if (validPid) watchEp.playlistId = validPid;
+        dispatched = !!d.dispatchCommand({ watchEndpoint: watchEp });
+      } else {
+        dispatched = !!d.dispatchCommand({ watchPlaylistEndpoint: { playlistId: validPid } });
+      }
     } catch (e) {}
   }
 
   var win = d.window;
   if (win && win.location) {
     try {
-      win.location.hash = "#/watch?v=" + encodeURIComponent(id);
+      if (validVid && validPid) {
+        win.location.hash = "#/watch?v=" + encodeURIComponent(validVid) + "&list=" + encodeURIComponent(validPid);
+      } else if (validVid) {
+        win.location.hash = "#/watch?v=" + encodeURIComponent(validVid);
+      } else {
+        win.location.hash = "#/watch?list=" + encodeURIComponent(validPid);
+      }
     } catch (e) {}
   }
 
@@ -443,9 +657,9 @@ export function handleSmartHubAppControl(depsOverride) {
       var vals = Array.isArray(entry.value) ? entry.value : [entry.value];
       for (var j = 0; j < vals.length; j++) {
         var parsed = parseActionData(vals[j]);
-        if (parsed && parsed.videoId) {
-          navigateToVideo(parsed.videoId, d);
-          return parsed.videoId;
+        if (parsed && (parsed.videoId || parsed.playlistId)) {
+          navigateToVideo(parsed, d);
+          return parsed.videoId || parsed.playlistId;
         }
       }
     }
@@ -458,6 +672,10 @@ export function getCollectedSuggestions() {
   return collectedSuggestions.slice();
 }
 
+export function getCollectedSubscriptions() {
+  return collectedSubscriptions.slice();
+}
+
 export function initTizenSmartHubPreview(deps) {
   if (initialized) return false;
   var d = resolveDeps(deps);
@@ -465,6 +683,8 @@ export function initTizenSmartHubPreview(deps) {
   initialized = true;
   collectedSuggestions = [];
   collectedIds = {};
+  collectedSubscriptions = [];
+  collectedSubscriptionIds = {};
   lastPublishAt = 0;
   lastPublishedSignature = "";
   if (publishTimer) {
@@ -475,7 +695,7 @@ export function initTizenSmartHubPreview(deps) {
   // 1. Register lightweight single-pass responsePipeline visitor
   if (typeof d.registerNodeVisitor === "function") {
     function schedulePublish() {
-      if (collectedSuggestions.length >= MAX_PREVIEW_TILES) {
+      if (collectedSuggestions.length >= MAX_PREVIEW_TILES || collectedSubscriptions.length >= MAX_PREVIEW_TILES) {
         if (publishTimer) { clearTimeout(publishTimer); publishTimer = null; }
         publishSmartHubPreview({}, d);
         return;
@@ -488,12 +708,48 @@ export function initTizenSmartHubPreview(deps) {
       }, 400);
     }
     unregisterVisitor = d.registerNodeVisitor(
-      ["tileRenderer", "videoRenderer", "gridVideoRenderer", "lockupViewModel"],
+      [
+        "tileRenderer",
+        "videoRenderer",
+        "gridVideoRenderer",
+        "lockupViewModel",
+        "playlistRenderer",
+        "gridPlaylistRenderer",
+      ],
       function visitPreviewTile(node, ctx) {
         if (d.configRead("enableTizenSmartHubPreview") === false) return;
+        var typeKey = ctx && ctx.key;
+        var isSubFeed = isSubscriptionsOrLibraryResponse(ctx);
+        var isPlaylistType = typeKey === "playlistRenderer" || typeKey === "gridPlaylistRenderer";
+
+        var playlistItem = extractPlaylistSuggestion(node, typeKey);
+        if (playlistItem && (isPlaylistType || isSubFeed || !extractVideoSuggestion(node, typeKey))) {
+          if (collectedSubscriptions.length < MAX_PREVIEW_TILES) {
+            var pKey = "p:" + playlistItem.playlistId;
+            if (!collectedSubscriptionIds[pKey]) {
+              collectedSubscriptionIds[pKey] = true;
+              collectedSubscriptions.push(playlistItem);
+              schedulePublish();
+            }
+          }
+          return;
+        }
+
+        var item = extractVideoSuggestion(node, typeKey);
+        if (!item) return;
+
+        if (isSubFeed) {
+          if (collectedSubscriptions.length >= MAX_PREVIEW_TILES) return;
+          var vSubKey = "v:" + item.videoId;
+          if (collectedSubscriptionIds[vSubKey]) return;
+          collectedSubscriptionIds[vSubKey] = true;
+          collectedSubscriptions.push(item);
+          schedulePublish();
+          return;
+        }
+
         if (collectedSuggestions.length >= MAX_PREVIEW_TILES) return;
-        var item = extractVideoSuggestion(node, ctx && ctx.key);
-        if (!item || collectedIds[item.videoId]) return;
+        if (collectedIds[item.videoId]) return;
         collectedIds[item.videoId] = true;
         collectedSuggestions.push(item);
         schedulePublish();
@@ -543,8 +799,8 @@ export function initTizenSmartHubPreview(deps) {
   ) {
     actionDataListener = function (rawActionData) {
       var parsed = parseActionData(rawActionData);
-      if (parsed && parsed.videoId) {
-        navigateToVideo(parsed.videoId, d);
+      if (parsed && (parsed.videoId || parsed.playlistId)) {
+        navigateToVideo(parsed, d);
       }
     };
     try {
@@ -623,6 +879,8 @@ export function destroyTizenSmartHubPreview() {
 
   collectedSuggestions = [];
   collectedIds = {};
+  collectedSubscriptions = [];
+  collectedSubscriptionIds = {};
   lastPublishAt = 0;
   lastPublishedSignature = "";
   activeDeps = null;

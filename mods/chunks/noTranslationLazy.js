@@ -1,7 +1,8 @@
 // Thin lazy facade for Disable Forced Translations (chunks/no-translation.js).
-// Only loads chunks/no-translation.js when enableNoTranslationAudio OR
-// enableNoTranslationTitles is enabled (on watch enter or when toggled on).
-// Strictly ES5-safe.
+// Loads chunks/no-translation.js when enableNoTranslationAudio OR
+// enableNoTranslationTitles is enabled: on boot (idle/deferred) if titles are
+// enabled so Home/Browse focus-title restoration works immediately, on watch enter,
+// or when toggled on in settings. Strictly ES5-safe.
 import { configRead, configChangeEmitter } from "../config.js";
 import { loadChunk, getLoadedChunk } from "../core/chunkLoader.js";
 import { onWatchEnter } from "../shared/playerLifecycle.js";
@@ -11,9 +12,49 @@ var enabled = false;
 var chunkInitialized = false;
 var unsubWatchEnter = null;
 var configListener = null;
+var bootIdleTimer = null;
+var bootIdleId = null;
 
 function isNoTranslationEnabled() {
   return !!(configRead("enableNoTranslationAudio") || configRead("enableNoTranslationTitles"));
+}
+
+function clearBootIdleLoad() {
+  if (bootIdleTimer !== null) {
+    clearTimeout(bootIdleTimer);
+    bootIdleTimer = null;
+  }
+  if (bootIdleId !== null && typeof cancelIdleCallback === "function") {
+    try {
+      cancelIdleCallback(bootIdleId);
+    } catch (e) {}
+    bootIdleId = null;
+  }
+}
+
+function scheduleBootTitleLoad() {
+  clearBootIdleLoad();
+  if (!enabled || !configRead("enableNoTranslationTitles")) return;
+  if (getLoadedChunk("no-translation")) {
+    ensureInit(getLoadedChunk("no-translation"));
+    return;
+  }
+  var run = function () {
+    bootIdleTimer = null;
+    bootIdleId = null;
+    if (enabled && configRead("enableNoTranslationTitles")) {
+      loadNoTranslationIfEnabled();
+    }
+  };
+  if (typeof requestIdleCallback === "function") {
+    try {
+      bootIdleId = requestIdleCallback(run, { timeout: 1500 });
+      return;
+    } catch (e) {
+      bootIdleId = null;
+    }
+  }
+  bootIdleTimer = setTimeout(run, 250);
 }
 
 function onChunkError(tag, err) {
@@ -49,7 +90,7 @@ export function loadNoTranslationIfEnabled() {
     function (err) {
       onChunkError("chunks:no-translation:load", err);
       return null;
-    },
+    }
   );
 }
 
@@ -58,13 +99,15 @@ export function initNoTranslationLazy() {
   var loaded = getLoadedChunk("no-translation");
   if (loaded && isNoTranslationEnabled()) {
     ensureInit(loaded);
+  } else if (configRead("enableNoTranslationTitles")) {
+    scheduleBootTitleLoad();
   }
   if (!unsubWatchEnter && typeof onWatchEnter === "function") {
     unsubWatchEnter = onWatchEnter(
       function () {
         loadNoTranslationIfEnabled();
       },
-      { immediate: true },
+      { immediate: true }
     );
   }
   if (
@@ -89,6 +132,7 @@ export function initNoTranslationLazy() {
 export function destroyNoTranslationLazy() {
   enabled = false;
   chunkInitialized = false;
+  clearBootIdleLoad();
   if (typeof unsubWatchEnter === "function") {
     try {
       unsubWatchEnter();

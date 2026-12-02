@@ -10,6 +10,9 @@ import {
   jumpToLiveEdge,
   cycleCinemaZoom,
   cycleLoopMode,
+  openChapterStrip,
+  jumpNextChapter,
+  jumpPrevChapter,
 } from "../../chunks/watchLazy.js";
 import { tryDispatchNativeCommand } from "../../shared/nativeCommand.js";
 import {
@@ -38,6 +41,10 @@ export var REMOTE_SHORTCUT_ACTIONS = [
   "openShareQr",
   "refreshFeed",
   "cycleSleepTimer",
+  "openChapterStrip",
+  "nextChapter",
+  "prevChapter",
+  "cycleWebosAudioOutput",
 ];
 
 var previousNon2xSpeed = 1;
@@ -326,6 +333,38 @@ export function dispatchShortcutAction(actionId, deps) {
     typeof d.refreshFeedAction === "function"
       ? d.refreshFeedAction
       : refreshFeedAction;
+  var doOpenChapterStrip =
+    typeof d.openChapterStrip === "function"
+      ? d.openChapterStrip
+      : typeof openChapterStrip === "function"
+        ? openChapterStrip
+        : function () {
+            return false;
+          };
+  var doNextChapter =
+    typeof d.jumpNextChapter === "function"
+      ? d.jumpNextChapter
+      : typeof jumpNextChapter === "function"
+        ? jumpNextChapter
+        : function () {
+            return false;
+          };
+  var doPrevChapter =
+    typeof d.jumpPrevChapter === "function"
+      ? d.jumpPrevChapter
+      : typeof jumpPrevChapter === "function"
+        ? jumpPrevChapter
+        : function () {
+            return false;
+          };
+  var doCycleWebosAudioOutput =
+    typeof d.cycleWebosAudioOutput === "function"
+      ? d.cycleWebosAudioOutput
+      : function () {
+          return typeof window !== "undefined" && typeof window.__axotubeCycleWebosAudioOutput === "function"
+            ? window.__axotubeCycleWebosAudioOutput()
+            : false;
+        };
   var doOpenShareQr =
     typeof d.openShareQrModal === "function"
       ? d.openShareQrModal
@@ -569,6 +608,38 @@ export function dispatchShortcutAction(actionId, deps) {
   if (actionId === "cycleSleepTimer") {
     doCycleSleepTimer(d);
     return true;
+  }
+
+  if (actionId === "openChapterStrip") {
+    if (!isWatchActive(d.window, d.document)) {
+      toast("Chapters", tr(translate, "shortcuts.watchOnly", "Available while watching a video"));
+      return false;
+    }
+    return !!doOpenChapterStrip(d);
+  }
+
+  if (actionId === "nextChapter") {
+    if (!isWatchActive(d.window, d.document)) {
+      toast("Chapters", tr(translate, "shortcuts.watchOnly", "Available while watching a video"));
+      return false;
+    }
+    return !!doNextChapter(d);
+  }
+
+  if (actionId === "prevChapter") {
+    if (!isWatchActive(d.window, d.document)) {
+      toast("Chapters", tr(translate, "shortcuts.watchOnly", "Available while watching a video"));
+      return false;
+    }
+    return !!doPrevChapter(d);
+  }
+
+  if (actionId === "cycleWebosAudioOutput") {
+    var switched = !!doCycleWebosAudioOutput(d);
+    if (!switched) {
+      toast("Audio Output", tr(translate, "shortcuts.audioOutputUnavailable", "Audio output switch unavailable"));
+    }
+    return switched;
   }
 
   return false;

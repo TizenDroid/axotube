@@ -116,6 +116,10 @@ test("shared remoteShortcuts dispatches all 8 customizable actions and shows toa
     "openShareQr",
     "refreshFeed",
     "cycleSleepTimer",
+    "openChapterStrip",
+    "nextChapter",
+    "prevChapter",
+    "cycleWebosAudioOutput",
   ]);
 
   const cfg = {

@@ -47,6 +47,28 @@ export function setAutoPipOnLeave(enabled, winOverride) {
   }
 }
 
+export function setBackgroundAudioEnabled(enabled, winOverride) {
+  var bridge = getAndroidBridge(winOverride);
+  if (!bridge || typeof bridge.setBackgroundAudioEnabled !== "function") return false;
+  try {
+    bridge.setBackgroundAudioEnabled(!!enabled);
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+
+export function notifyPlaybackState(playing, title, winOverride) {
+  var bridge = getAndroidBridge(winOverride);
+  if (!bridge || typeof bridge.notifyPlaybackState !== "function") return false;
+  try {
+    bridge.notifyPlaybackState(!!playing, String(title || ""));
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+
 export function updateMediaSession(title, channel, state, positionMs, durationMs, winOverride) {
   var bridge = getAndroidBridge(winOverride);
   if (!bridge || typeof bridge.updateMediaSession !== "function") return false;
@@ -118,6 +140,12 @@ export function initAndroidBridge(deps) {
     setAutoPipOnLeave: function (enabled) {
       return setAutoPipOnLeave(enabled, win);
     },
+    setBackgroundAudioEnabled: function (enabled) {
+      return setBackgroundAudioEnabled(enabled, win);
+    },
+    notifyPlaybackState: function (playing, title) {
+      return notifyPlaybackState(playing, title, win);
+    },
     getHardwareCodecs: function () {
       return getHardwareCodecs(win);
     },
@@ -127,12 +155,16 @@ export function initAndroidBridge(deps) {
   });
 
   setAutoPipOnLeave(readCfg("enableAndroidSystemPip") !== false, win);
+  setBackgroundAudioEnabled(!!readCfg("enableAndroidBackgroundAudio"), win);
 
   if (emitter && typeof emitter.addEventListener === "function") {
     boundEmitter = emitter;
     configListener = function (evt) {
-      if (evt && evt.detail && evt.detail.key === "enableAndroidSystemPip") {
+      if (!evt || !evt.detail) return;
+      if (evt.detail.key === "enableAndroidSystemPip") {
         setAutoPipOnLeave(!!evt.detail.value, win);
+      } else if (evt.detail.key === "enableAndroidBackgroundAudio") {
+        setBackgroundAudioEnabled(!!evt.detail.value, win);
       }
     };
     boundEmitter.addEventListener("configChange", configListener);
@@ -161,6 +193,8 @@ export function destroyAndroidBridge() {
     setPreferredRefreshRate: null,
     enterPip: null,
     setAutoPipOnLeave: null,
+    setBackgroundAudioEnabled: null,
+    notifyPlaybackState: null,
     getHardwareCodecs: null,
     updateMediaSession: null,
   });

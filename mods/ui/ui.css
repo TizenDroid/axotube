@@ -174,18 +174,37 @@ body.axotube-reduced-motion .html5-video-player {
   will-change: auto !important;
 }
 
-/* Watch-page suggestion / Up Next tile title readability over video frames */
+/* Watch-page suggestion / Up Next tile readability over video frames */
 
 ytlr-watch-next-shelf,
 ytlr-pivot-shelf-renderer,
 ytlr-watch-metadata + ytlr-shelf-renderer,
-ytlr-player-page ytlr-shelf-renderer {
+ytlr-player-page ytlr-shelf-renderer,
+ytlr-watch-default ytlr-shelf-renderer {
+  background-color: rgba(0, 0, 0, 0.78) !important;
   background-image: linear-gradient(
     to top,
-    rgba(0, 0, 0, 0.92) 0%,
-    rgba(0, 0, 0, 0.72) 55%,
-    rgba(0, 0, 0, 0) 100%
+    rgba(0, 0, 0, 0.95) 0%,
+    rgba(0, 0, 0, 0.85) 65%,
+    rgba(0, 0, 0, 0.45) 100%
   ) !important;
+}
+
+ytlr-watch-next-shelf ytlr-tile-metadata-renderer,
+ytlr-watch-next-shelf .ytLrTileMetadataRendererHost,
+ytlr-pivot-shelf-renderer ytlr-tile-metadata-renderer,
+ytlr-pivot-shelf-renderer .ytLrTileMetadataRendererHost,
+ytlr-watch-metadata ytlr-tile-metadata-renderer,
+ytlr-watch-metadata .ytLrTileMetadataRendererHost,
+ytlr-player-page ytlr-tile-metadata-renderer,
+ytlr-player-page .ytLrTileMetadataRendererHost,
+ytlr-watch-default ytlr-tile-metadata-renderer,
+ytlr-watch-default .ytLrTileMetadataRendererHost {
+  background-color: #000000 !important;
+  background-image: none !important;
+  padding: 8px 10px !important;
+  border-radius: 0 0 8px 8px !important;
+  box-sizing: border-box !important;
 }
 
 ytlr-watch-next-shelf ytlr-tile-renderer [idomkey="title"],
@@ -196,8 +215,13 @@ ytlr-watch-metadata ytlr-tile-renderer [idomkey="title"],
 ytlr-watch-metadata ytlr-tile-renderer .ytLrTileMetadataRendererTitle,
 ytlr-player-page ytlr-tile-renderer [idomkey="title"],
 ytlr-player-page ytlr-tile-renderer .ytLrTileMetadataRendererTitle,
+ytlr-watch-default ytlr-tile-renderer [idomkey="title"],
+ytlr-watch-default ytlr-tile-renderer .ytLrTileMetadataRendererTitle,
 ytlr-watch-next-shelf ytlr-tile-renderer yt-formatted-string,
-ytlr-pivot-shelf-renderer ytlr-tile-renderer yt-formatted-string {
+ytlr-pivot-shelf-renderer ytlr-tile-renderer yt-formatted-string,
+ytlr-watch-default ytlr-tile-renderer yt-formatted-string {
+  background: transparent !important;
+  background-color: transparent !important;
   color: #ffffff !important;
   font-weight: 600 !important;
   line-height: 1.25 !important;
@@ -207,6 +231,15 @@ ytlr-pivot-shelf-renderer ytlr-tile-renderer yt-formatted-string {
   display: -webkit-box !important;
   -webkit-line-clamp: 2 !important;
   -webkit-box-orient: vertical !important;
+}
+
+ytlr-watch-next-shelf ytlr-tile-metadata-renderer ytlr-line-renderer,
+ytlr-pivot-shelf-renderer ytlr-tile-metadata-renderer ytlr-line-renderer,
+ytlr-player-page ytlr-tile-metadata-renderer ytlr-line-renderer,
+ytlr-watch-default ytlr-tile-metadata-renderer ytlr-line-renderer {
+  background: transparent !important;
+  background-color: transparent !important;
+  color: rgba(255, 255, 255, 0.78) !important;
 }
 
 /* LG webOS Magic Remote pointer auto-hide during playback */
@@ -248,11 +281,31 @@ body.axo-hide-live-polls ytlr-poll-renderer {
 
 /* Hide in-video affiliate/product QR overlays inside watch player overlays only when AdBlock is enabled */
 body.axo-adblock-enabled ytlr-watch-default ytlr-qr-code-overlay-renderer,
+body.axo-adblock-enabled ytlr-watch-default ytlr-qr-code-renderer,
 body.axo-adblock-enabled ytlr-watch-default ytlr-shopping-overlay-renderer,
+body.axo-adblock-enabled ytlr-watch-default ytlr-products-in-video-overlay-renderer,
+body.axo-adblock-enabled ytlr-watch-default ytlr-product-overlay-renderer,
+body.axo-adblock-enabled ytlr-watch-default ytlr-featured-products-overlay-renderer,
+body.axo-adblock-enabled ytlr-watch-default ytlr-shopping-timely-action-renderer,
+body.axo-adblock-enabled ytlr-watch-default ytlr-product-sticker-renderer,
+body.axo-adblock-enabled ytlr-watch-default ytlr-product-card-renderer,
+body.axo-adblock-enabled ytlr-watch-default ytlr-product-list-renderer,
+body.axo-adblock-enabled ytlr-watch-default ytlr-product-shelf-renderer,
+body.axo-adblock-enabled ytlr-watch-default ytlr-merchandise-shelf-renderer,
 body.axo-adblock-enabled ytlr-player-overlay ytlr-qr-code-overlay-renderer,
+body.axo-adblock-enabled ytlr-player-overlay ytlr-qr-code-renderer,
 body.axo-adblock-enabled ytlr-player-overlay ytlr-shopping-overlay-renderer,
+body.axo-adblock-enabled ytlr-player-overlay ytlr-products-in-video-overlay-renderer,
+body.axo-adblock-enabled ytlr-player-overlay ytlr-product-overlay-renderer,
+body.axo-adblock-enabled ytlr-player-overlay ytlr-featured-products-overlay-renderer,
+body.axo-adblock-enabled ytlr-player-overlay ytlr-shopping-timely-action-renderer,
+body.axo-adblock-enabled ytlr-timely-action-renderer ytlr-qr-code-renderer,
+body.axo-adblock-enabled ytlr-timely-actions-overlay-renderer ytlr-qr-code-renderer,
 body.axo-adblock-enabled .html5-video-player ytlr-qr-code-overlay-renderer,
-body.axo-adblock-enabled .html5-video-player ytlr-shopping-overlay-renderer {
+body.axo-adblock-enabled .html5-video-player ytlr-qr-code-renderer,
+body.axo-adblock-enabled .html5-video-player ytlr-shopping-overlay-renderer,
+body.axo-adblock-enabled .html5-video-player ytlr-products-in-video-overlay-renderer,
+body.axo-adblock-enabled .html5-video-player ytlr-product-overlay-renderer {
   display: none !important;
 }
 

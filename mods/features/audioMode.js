@@ -4,6 +4,8 @@
 // optionally drops video quality to minimum bandwidth while audio continues,
 // passes through Volume and Play/Pause keys without waking, and wakes cleanly
 // on any other keypress (consuming the wake key).
+// On LG webOS, optionally calls Luna tvpower turnOffScreen/turnOnScreen while
+// keeping the #000000 CSS overlay mounted as an automatic zero-glitch fallback.
 // ES5 / Chromium 38-47 safe.
 import { configRead, configChangeEmitter } from "../config.js";
 import { PlayerController, getCurrentPlayer } from "../shared/playerLifecycle.js";
@@ -80,6 +82,7 @@ var boundConfigEmitter = null;
 var configListener = null;
 var boundHashWindow = null;
 var hashChangeListener = null;
+var hardwareScreenOffRequested = false;
 
 function isWatchActive(d) {
   if (typeof isWatchPageActive === "function") {
@@ -90,11 +93,80 @@ function isWatchActive(d) {
   return /^#\/watch(?:[?&]|$)/i.test(hash) && /[?&]v=[^&]+/.test(hash);
 }
 
+function isWebOSEnv(d) {
+  var win = d && d.window;
+  if (win && (win.webOSSystem || win.PalmSystem || win.webOS)) return true;
+  var nav =
+    (d && d.navigator !== undefined ? d.navigator : null) ||
+    (win && win.navigator ? win.navigator : null) ||
+    (typeof navigator !== "undefined" ? navigator : null);
+  var ua = nav && typeof nav.userAgent === "string" ? nav.userAgent : "";
+  return /Web0S|webOS\.TV/i.test(ua);
+}
+
+function requestWebosHardwareScreenOff(d) {
+  if (!isWebOSEnv(d)) return false;
+  if (d.configRead("enableWebosHardwareScreenOff") === false) return false;
+  var win = d.window;
+  try {
+    if (typeof d.turnOffWebOSScreen === "function") {
+      d.turnOffWebOSScreen(function () {});
+      hardwareScreenOffRequested = true;
+      return true;
+    }
+    if (win && win.__axotubeWebosScreen && typeof win.__axotubeWebosScreen.turnOff === "function") {
+      win.__axotubeWebosScreen.turnOff(function () {});
+      hardwareScreenOffRequested = true;
+      return true;
+    }
+    if (win && win.webOS && win.webOS.service && typeof win.webOS.service.request === "function") {
+      win.webOS.service.request("luna://com.webos.service.tvpower", {
+        method: "power/turnOffScreen",
+        parameters: { standbyMode: "active" },
+        onSuccess: function () {},
+        onFailure: function () {},
+      });
+      hardwareScreenOffRequested = true;
+      return true;
+    }
+  } catch (e) {}
+  return false;
+}
+
+function requestWebosHardwareScreenOn(d) {
+  if (!hardwareScreenOffRequested && !isWebOSEnv(d)) return false;
+  var wasRequested = hardwareScreenOffRequested;
+  hardwareScreenOffRequested = false;
+  if (!wasRequested && d.configRead("enableWebosHardwareScreenOff") === false) return false;
+  var win = d && d.window;
+  try {
+    if (d && typeof d.turnOnWebOSScreen === "function") {
+      d.turnOnWebOSScreen(function () {});
+      return true;
+    }
+    if (win && win.__axotubeWebosScreen && typeof win.__axotubeWebosScreen.turnOn === "function") {
+      win.__axotubeWebosScreen.turnOn(function () {});
+      return true;
+    }
+    if (win && win.webOS && win.webOS.service && typeof win.webOS.service.request === "function") {
+      win.webOS.service.request("luna://com.webos.service.tvpower", {
+        method: "power/turnOnScreen",
+        parameters: {},
+        onSuccess: function () {},
+        onFailure: function () {},
+      });
+      return true;
+    }
+  } catch (e) {}
+  return false;
+}
+
 function resolveDeps(deps) {
   var d = deps || activeDeps || initDeps || {};
   return {
     window: d.window !== undefined ? d.window : typeof window !== "undefined" ? window : null,
     document: d.document !== undefined ? d.document : typeof document !== "undefined" ? document : null,
+    navigator: d.navigator !== undefined ? d.navigator : typeof navigator !== "undefined" ? navigator : null,
     configRead: typeof d.configRead === "function" ? d.configRead : configRead,
     configChangeEmitter:
       d.configChangeEmitter !== undefined ? d.configChangeEmitter : configChangeEmitter,
@@ -124,6 +196,10 @@ function resolveDeps(deps) {
         : typeof showToast === "function"
           ? showToast
           : null,
+    turnOffWebOSScreen:
+      typeof d.turnOffWebOSScreen === "function" ? d.turnOffWebOSScreen : null,
+    turnOnWebOSScreen:
+      typeof d.turnOnWebOSScreen === "function" ? d.turnOnWebOSScreen : null,
     now: typeof d.now === "function" ? d.now : function () { return new Date(); },
   };
 }
@@ -555,6 +631,10 @@ export function enterAudioMode(deps) {
     mountHud(d);
   }
 
+  // Always keep the #000000 CSS overlay mounted as an automatic zero-glitch
+  // fallback even when requesting hardware panel-off on LG webOS.
+  requestWebosHardwareScreenOff(d);
+
   dropVideoQuality(d);
   attachKeydownCapture(d);
 
@@ -564,11 +644,15 @@ export function enterAudioMode(deps) {
 export function exitAudioMode(deps) {
   if (!active && !overlayEl) {
     clearTimers(deps);
+    if (hardwareScreenOffRequested) {
+      requestWebosHardwareScreenOn(resolveDeps(deps));
+    }
     return false;
   }
   var d = resolveDeps(deps);
 
   active = false;
+  requestWebosHardwareScreenOn(d);
   if (!pendingWakeCode) {
     detachKeydownCapture();
   }
@@ -648,6 +732,8 @@ export function destroyAudioMode() {
   pendingWakeCode = 0;
   if (active || overlayEl) {
     exitAudioMode(teardownDeps);
+  } else if (hardwareScreenOffRequested) {
+    requestWebosHardwareScreenOn(resolveDeps(teardownDeps));
   }
   clearTimers(teardownDeps);
   detachKeydownCapture();

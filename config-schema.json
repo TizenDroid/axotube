@@ -141,7 +141,12 @@
     "enableReducedThumbnailBrightness": false,
     "watchedVideosMode": "off",
     "separateWatchedShelf": false,
-    "settingsMode": "advanced"
+    "settingsMode": "advanced",
+    "enableAutoUnstall": true,
+    "enableChapterStrip": true,
+    "enableSponsorBlockSubmit": false,
+    "enableWebosHardwareScreenOff": true,
+    "enableAndroidBackgroundAudio": false
   },
   "ranges": {
     "videoSpeed": [
@@ -285,7 +290,11 @@
       "cycleLoop",
       "openShareQr",
       "refreshFeed",
-      "cycleSleepTimer"
+      "cycleSleepTimer",
+      "openChapterStrip",
+      "nextChapter",
+      "prevChapter",
+      "cycleWebosAudioOutput"
     ],
     "remoteKeyGreen": [
       "none",
@@ -304,7 +313,11 @@
       "cycleLoop",
       "openShareQr",
       "refreshFeed",
-      "cycleSleepTimer"
+      "cycleSleepTimer",
+      "openChapterStrip",
+      "nextChapter",
+      "prevChapter",
+      "cycleWebosAudioOutput"
     ],
     "remoteKeyYellow": [
       "none",
@@ -323,7 +336,11 @@
       "cycleLoop",
       "openShareQr",
       "refreshFeed",
-      "cycleSleepTimer"
+      "cycleSleepTimer",
+      "openChapterStrip",
+      "nextChapter",
+      "prevChapter",
+      "cycleWebosAudioOutput"
     ],
     "remoteKeyBlue": [
       "none",
@@ -342,7 +359,11 @@
       "cycleLoop",
       "openShareQr",
       "refreshFeed",
-      "cycleSleepTimer"
+      "cycleSleepTimer",
+      "openChapterStrip",
+      "nextChapter",
+      "prevChapter",
+      "cycleWebosAudioOutput"
     ],
     "remoteKeyInfo": [
       "none",
@@ -361,7 +382,11 @@
       "cycleLoop",
       "openShareQr",
       "refreshFeed",
-      "cycleSleepTimer"
+      "cycleSleepTimer",
+      "openChapterStrip",
+      "nextChapter",
+      "prevChapter",
+      "cycleWebosAudioOutput"
     ],
     "remoteKeyChannelUp": [
       "none",
@@ -380,7 +405,11 @@
       "cycleLoop",
       "openShareQr",
       "refreshFeed",
-      "cycleSleepTimer"
+      "cycleSleepTimer",
+      "openChapterStrip",
+      "nextChapter",
+      "prevChapter",
+      "cycleWebosAudioOutput"
     ],
     "remoteKeyChannelDown": [
       "none",
@@ -399,7 +428,11 @@
       "cycleLoop",
       "openShareQr",
       "refreshFeed",
-      "cycleSleepTimer"
+      "cycleSleepTimer",
+      "openChapterStrip",
+      "nextChapter",
+      "prevChapter",
+      "cycleWebosAudioOutput"
     ],
     "webosWheelAction": [
       "seek",

@@ -59,6 +59,99 @@
             "MediaFastForward", "MediaRewind", "MediaTrackNext", "MediaTrackPrevious"
         ].forEach(safeRegisterKey);
 
+        var VIDEO_ID_RE = /^[A-Za-z0-9_-]{6,20}$/;
+        var PLAYLIST_ID_RE = /^[A-Za-z0-9_-]{10,64}$/;
+
+        function parseSmartHubPayload(raw, depth) {
+            var d = typeof depth === "number" ? depth : 0;
+            if (!raw || d > 6) return null;
+            var obj = raw;
+            if (typeof raw === "string") {
+                try {
+                    obj = JSON.parse(raw);
+                } catch (e) {
+                    return null;
+                }
+            }
+            if (!obj || typeof obj !== "object") return null;
+
+            if (Array.isArray(obj)) {
+                for (var i = 0; i < obj.length; i++) {
+                    var arrHit = parseSmartHubPayload(obj[i], d + 1);
+                    if (arrHit) return arrHit;
+                }
+                return null;
+            }
+
+            var rawVid = typeof obj.videoId === "string" ? obj.videoId : (typeof obj.v === "string" ? obj.v : "");
+            var rawPid = typeof obj.playlistId === "string"
+                ? obj.playlistId
+                : (typeof obj.p === "string" ? obj.p : (typeof obj.list === "string" ? obj.list : ""));
+
+            var vid = String(rawVid || "").trim();
+            var pid = String(rawPid || "").trim();
+            var validVid = VIDEO_ID_RE.test(vid) ? vid : "";
+            var validPid = PLAYLIST_ID_RE.test(pid) ? pid : "";
+
+            if (validVid || validPid) {
+                var res = {};
+                if (validVid) res.videoId = validVid;
+                if (validPid) res.playlistId = validPid;
+                return res;
+            }
+
+            if (obj.values !== undefined) {
+                var nestedValues = parseSmartHubPayload(obj.values, d + 1);
+                if (nestedValues) return nestedValues;
+            }
+            if (obj.action_data !== undefined) {
+                var nestedAction = parseSmartHubPayload(obj.action_data, d + 1);
+                if (nestedAction) return nestedAction;
+            }
+            return null;
+        }
+
+        function buildSmartHubDeepLinkHash(parsed) {
+            if (!parsed || typeof parsed !== "object") return "";
+            var vid = typeof parsed.videoId === "string" && VIDEO_ID_RE.test(parsed.videoId) ? parsed.videoId : "";
+            var pid = typeof parsed.playlistId === "string" && PLAYLIST_ID_RE.test(parsed.playlistId) ? parsed.playlistId : "";
+            if (vid && pid) {
+                return "#/watch?v=" + encodeURIComponent(vid) + "&list=" + encodeURIComponent(pid);
+            }
+            if (vid) {
+                return "#/watch?v=" + encodeURIComponent(vid);
+            }
+            if (pid) {
+                return "#/watch?list=" + encodeURIComponent(pid);
+            }
+            return "";
+        }
+
+        function getSmartHubDeepLinkHash() {
+            try {
+                if (!window.tizen || !tizen.application || typeof tizen.application.getCurrentApplication !== "function") {
+                    return "";
+                }
+                var app = tizen.application.getCurrentApplication();
+                if (!app || typeof app.getRequestedAppControl !== "function") return "";
+                var req = app.getRequestedAppControl();
+                var data = req && req.appControl && req.appControl.data;
+                if (!Array.isArray(data)) return "";
+                for (var i = 0; i < data.length; i++) {
+                    var entry = data[i];
+                    if (!entry || !entry.key) continue;
+                    if (String(entry.key).toUpperCase() !== "PAYLOAD") continue;
+                    var vals = Array.isArray(entry.value) ? entry.value : [entry.value];
+                    for (var j = 0; j < vals.length; j++) {
+                        var parsed = parseSmartHubPayload(vals[j], 0);
+                        var hash = buildSmartHubDeepLinkHash(parsed);
+                        if (hash) return hash;
+                    }
+                }
+            } catch (e) {}
+            return "";
+        }
+
         function getCastArgs() {
             try {
                 var data = tizen.application.getCurrentApplication().getRequestedAppControl().appControl.data;
@@ -107,6 +200,17 @@
         var healthAttempts = 0;
         var launchPolls = 0;
         var retryReady = false;
+        var pendingDeepLinkHash = getSmartHubDeepLinkHash();
+
+        window.addEventListener("appcontrol", function () {
+            var nextHash = getSmartHubDeepLinkHash();
+            if (nextHash) {
+                pendingDeepLinkHash = nextHash;
+                if (retryReady) {
+                    retry();
+                }
+            }
+        });
 
         function setStatus(text) {
             var el = document.getElementById("status");
@@ -193,7 +297,8 @@
 
         function openYouTube() {
             var args = sanitizeCastArgs(getCastArgs());
-            var target = PROXY_URL + "/tv?additionalDataUrl=" + DIAL_URL + (args ? "&" + args : "");
+            var deepLinkHash = getSmartHubDeepLinkHash() || pendingDeepLinkHash;
+            var target = PROXY_URL + "/tv?additionalDataUrl=" + DIAL_URL + (args ? "&" + args : "") + deepLinkHash;
             healthAttempts += 1;
             if (healthAttempts > MAX_HEALTH_ATTEMPTS) {
                 showRetry("Service did not respond.");

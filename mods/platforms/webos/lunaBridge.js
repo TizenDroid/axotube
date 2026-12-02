@@ -1,15 +1,30 @@
-// LG webOS Luna Service Bridge helper, hardware auto-tuning, and native LG toasts.
+// LG webOS Luna Service Bridge helper, hardware auto-tuning, native LG toasts,
+// hardware OLED panel-off control, and live audio output switcher.
 // ES5 / Chromium 38 safe.
 import { configRead, configWrite } from "../../config.js";
 import { getWebOSVersion } from "../../shared/webos.js";
 import { registerHostHooks } from "../../shared/nativeHost.js";
+import { showToast } from "../../ui/ytUI.js";
 
 export var WEBOS_AUTOTUNE_STORAGE_KEY = "axotube:webos:autoTuned:v1";
 export var WEBOS_APP_SOURCE_ID = "org.axotube.tv";
+export var WEBOS_AUDIO_OUTPUTS = [
+  "tv_speaker",
+  "external_arc",
+  "external_optical",
+  "bt_soundbar",
+];
+export var WEBOS_AUDIO_OUTPUT_LABELS = {
+  tv_speaker: "TV Speaker",
+  external_arc: "HDMI ARC",
+  external_optical: "Optical",
+  bt_soundbar: "Bluetooth Soundbar",
+};
 
 var initialized = false;
 var hardwareProfile = null;
 var boundRegHooks = null;
+var boundWin = null;
 
 export function callLuna(uri, method, params, onSuccess, onFailure, winOverride) {
   var win = winOverride !== undefined ? winOverride : typeof window !== "undefined" ? window : null;
@@ -76,6 +91,128 @@ export function showLunaToast(message, winOverride, onSuccess, onFailure) {
     onSuccess,
     onFailure,
     winOverride,
+  );
+}
+
+export function turnOffWebOSScreen(cb, winOverride) {
+  var done = typeof cb === "function" ? cb : function () {};
+  return callLuna(
+    "luna://com.webos.service.tvpower",
+    "power/turnOffScreen",
+    { standbyMode: "active" },
+    function (res) {
+      done({ ok: true, action: "off", response: res || {} });
+    },
+    function (err) {
+      done({ ok: false, action: "off", error: err || new Error("turnOffScreen failed") });
+    },
+    winOverride,
+  );
+}
+
+export function turnOnWebOSScreen(cb, winOverride) {
+  var done = typeof cb === "function" ? cb : function () {};
+  return callLuna(
+    "luna://com.webos.service.tvpower",
+    "power/turnOnScreen",
+    {},
+    function (res) {
+      done({ ok: true, action: "on", response: res || {} });
+    },
+    function (err) {
+      done({ ok: false, action: "on", error: err || new Error("turnOnScreen failed") });
+    },
+    winOverride,
+  );
+}
+
+function extractAudioOutputId(res) {
+  if (!res || typeof res !== "object") return "";
+  var candidate =
+    res.soundOutput ||
+    res.output ||
+    (res.volumeStatus && res.volumeStatus.soundOutput) ||
+    "";
+  return String(candidate || "").trim();
+}
+
+export function cycleWebosAudioOutput(cb, depsOverride) {
+  var done = typeof cb === "function" ? cb : function () {};
+  var d = depsOverride && typeof depsOverride === "object" ? depsOverride : {};
+  var win = d.window !== undefined ? d.window : typeof window !== "undefined" ? window : null;
+  var toastFn =
+    typeof d.showToast === "function"
+      ? d.showToast
+      : typeof showToast === "function"
+        ? showToast
+        : null;
+
+  function applyNextOutput(currentRes) {
+    var current = extractAudioOutputId(currentRes);
+    var idx = WEBOS_AUDIO_OUTPUTS.indexOf(current);
+    var nextOutput = WEBOS_AUDIO_OUTPUTS[(idx + 1) % WEBOS_AUDIO_OUTPUTS.length];
+    var label = WEBOS_AUDIO_OUTPUT_LABELS[nextOutput] || nextOutput;
+    var toastMsg = "Audio output: " + label;
+
+    callLuna(
+      "luna://com.webos.audio",
+      "changeSoundOutput",
+      { output: nextOutput },
+      function (changeRes) {
+        if (toastFn) {
+          try {
+            toastFn("AxoTube", toastMsg);
+          } catch (e) {}
+        } else {
+          showLunaToast(toastMsg, win);
+        }
+        done({
+          ok: true,
+          previous: current || null,
+          output: nextOutput,
+          label: label,
+          message: toastMsg,
+          response: changeRes || {},
+        });
+      },
+      function (err) {
+        done({
+          ok: false,
+          previous: current || null,
+          output: nextOutput,
+          label: label,
+          error: err || new Error("changeSoundOutput failed"),
+        });
+      },
+      win,
+    );
+  }
+
+  return callLuna(
+    "luna://com.webos.audio",
+    "getStatus",
+    {},
+    function (res) {
+      applyNextOutput(res);
+    },
+    function () {
+      callLuna(
+        "luna://com.webos.service.audiooutput",
+        "audio/getSoundOutput",
+        {},
+        function (fallbackRes) {
+          applyNextOutput(fallbackRes);
+        },
+        function (fallbackErr) {
+          done({
+            ok: false,
+            error: fallbackErr || new Error("Failed to read audio output"),
+          });
+        },
+        win,
+      );
+    },
+    win,
   );
 }
 
@@ -159,6 +296,7 @@ export function initWebOSLunaBridge(deps) {
   var getVer = typeof d.getWebOSVersion === "function" ? d.getWebOSVersion : getWebOSVersion;
 
   initialized = true;
+  boundWin = win;
 
   var uaVersion = null;
   try {
@@ -199,6 +337,20 @@ export function initWebOSLunaBridge(deps) {
       return showLunaToast(message, win);
     },
   });
+
+  if (win) {
+    win.__axotubeCycleWebosAudioOutput = function (cb) {
+      return cycleWebosAudioOutput(cb, { window: win });
+    };
+    win.__axotubeWebosScreen = {
+      turnOff: function (cb) {
+        return turnOffWebOSScreen(cb, win);
+      },
+      turnOn: function (cb) {
+        return turnOnWebOSScreen(cb, win);
+      },
+    };
+  }
 
   callLuna(
     "luna://com.webos.service.tv.systemproperty",
@@ -241,6 +393,19 @@ export function destroyWebOSLunaBridge() {
   if (!initialized) return false;
   var unreg = typeof boundRegHooks === "function" ? boundRegHooks : registerHostHooks;
   unreg({ showNativeToast: null });
+  if (boundWin) {
+    try {
+      delete boundWin.__axotubeCycleWebosAudioOutput;
+    } catch (e) {
+      boundWin.__axotubeCycleWebosAudioOutput = undefined;
+    }
+    try {
+      delete boundWin.__axotubeWebosScreen;
+    } catch (e) {
+      boundWin.__axotubeWebosScreen = undefined;
+    }
+  }
+  boundWin = null;
   boundRegHooks = null;
   initialized = false;
   return true;

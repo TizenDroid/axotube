@@ -2,7 +2,7 @@
 // Modeled after https://github.com/NicholasBly/youtube-webos (src/core/webos.js & launch.js).
 // Avoids URL / URLSearchParams so it remains 100% safe on Chromium 38 (webOS 3) and Chromium 47 (Tizen 4).
 
-const WEBOS_YEAR_MAP = {
+var WEBOS_YEAR_MAP = {
   2016: 3,
   2017: 3,
   2018: 4,
@@ -11,26 +11,51 @@ const WEBOS_YEAR_MAP = {
   2021: 6,
 };
 
-const CONTENT_INTENT_REGEX = /^.+(?=Content)/;
-const YOUTUBE_ORIGIN_RE = /^https:\/\/www\.youtube\.com(?::443)?(\/|\?|#|$)/i;
-const YOUTUBE_TV_PATH = "https://www.youtube.com/tv";
-const YOUTUBE_TV_HASH = "#/";
+export var QUICK_ACCESS_DESTINATIONS = {
+  subscriptions: "#/subscriptions",
+  music: "#/music",
+  watchlater: "#/watch_later",
+  watch_later: "#/watch_later",
+  search: "#/search",
+  home: "#/",
+};
 
-let cachedUa = null;
-let cachedVersion = undefined;
-let cachedLaunchParamsRaw = null;
-let cachedLaunchParams = null;
+var CONTENT_INTENT_REGEX = /^.+(?=Content)/;
+var YOUTUBE_ORIGIN_RE = /^https:\/\/www\.youtube\.com(?::443)?(\/|\?|#|$)/i;
+var YOUTUBE_TV_PATH = "https://www.youtube.com/tv";
+var YOUTUBE_TV_HASH = "#/";
+
+var cachedUa = null;
+var cachedVersion = undefined;
+var cachedLaunchParamsRaw = null;
+var cachedLaunchParams = null;
+
+export function resolveQuickAccessHash(params) {
+  if (!params || typeof params !== "object") return "";
+  var raw =
+    params.destination !== undefined
+      ? params.destination
+      : params.quickAccess !== undefined
+        ? params.quickAccess
+        : "";
+  if (typeof raw !== "string") return "";
+  var key = raw.trim().toLowerCase();
+  if (!key) return "";
+  return Object.prototype.hasOwnProperty.call(QUICK_ACCESS_DESTINATIONS, key)
+    ? QUICK_ACCESS_DESTINATIONS[key]
+    : "";
+}
 
 /**
  * Returns true when running inside an LG webOS TV WebView / Homebrew app.
  */
 export function isWebOS(win, nav) {
-  const w = win !== undefined ? win : typeof window !== "undefined" ? window : null;
-  const n = nav !== undefined ? nav : typeof navigator !== "undefined" ? navigator : null;
+  var w = win !== undefined ? win : typeof window !== "undefined" ? window : null;
+  var n = nav !== undefined ? nav : typeof navigator !== "undefined" ? navigator : null;
   if (w && (w.webOSSystem || w.PalmSystem)) {
     return true;
   }
-  const ua = n && typeof n.userAgent === "string" ? n.userAgent : "";
+  var ua = n && typeof n.userAgent === "string" ? n.userAgent : "";
   return /Web0S|webOS\.TV/i.test(ua);
 }
 
@@ -42,7 +67,7 @@ export function isWebOS(win, nav) {
  * Defaults to 6 when nothing matches.
  */
 export function getWebOSVersion(userAgentOverride) {
-  const ua =
+  var ua =
     userAgentOverride !== undefined
       ? String(userAgentOverride || "")
       : typeof navigator !== "undefined" && typeof navigator.userAgent === "string"
@@ -53,13 +78,13 @@ export function getWebOSVersion(userAgentOverride) {
     return cachedVersion;
   }
 
-  let version = 6;
+  var version = 6;
 
   // 1. Check Platform Year
-  const platformMatch = ua.match(/webOS\.TV-(\d{4})/);
+  var platformMatch = ua.match(/webOS\.TV-(\d{4})/);
   if (platformMatch) {
-    const year = parseInt(platformMatch[1], 10);
-    const mapped = year >= 2022 ? year - 2000 : WEBOS_YEAR_MAP[year];
+    var year = parseInt(platformMatch[1], 10);
+    var mapped = year >= 2022 ? year - 2000 : WEBOS_YEAR_MAP[year];
     if (mapped) {
       version = mapped;
       if (userAgentOverride === undefined) {
@@ -71,9 +96,9 @@ export function getWebOSVersion(userAgentOverride) {
   }
 
   // 2. Check Firmware Version (Fallback for webOS 25+)
-  const firmwareMatch = ua.match(/_TV_O18\/(\d+\.\d+\.\d+)/);
+  var firmwareMatch = ua.match(/_TV_O18\/(\d+\.\d+\.\d+)/);
   if (firmwareMatch) {
-    const majorVersion = parseInt(firmwareMatch[1].split(".")[0], 10);
+    var majorVersion = parseInt(firmwareMatch[1].split(".")[0], 10);
     if (majorVersion >= 33) {
       version = 25;
       if (userAgentOverride === undefined) {
@@ -85,9 +110,9 @@ export function getWebOSVersion(userAgentOverride) {
   }
 
   // 3. Fallback: Chrome version detection (for simulator environments)
-  const chromeMatch = ua.match(/Chrome\/(\d+)/);
+  var chromeMatch = ua.match(/Chrome\/(\d+)/);
   if (chromeMatch) {
-    const chromeVersion = parseInt(chromeMatch[1], 10);
+    var chromeVersion = parseInt(chromeMatch[1], 10);
     if (chromeVersion >= 120) {
       version = 25;
     } else if (chromeVersion >= 87) {
@@ -110,20 +135,20 @@ export function getWebOSVersion(userAgentOverride) {
  * Parses `window.launchParams` once (or returns {} when absent/invalid).
  */
 export function extractLaunchParams(win) {
-  const w = win !== undefined ? win : typeof window !== "undefined" ? window : null;
-  const raw = w ? w.launchParams : undefined;
+  var w = win !== undefined ? win : typeof window !== "undefined" ? window : null;
+  var raw = w ? w.launchParams : undefined;
 
   if (win === undefined && cachedLaunchParams && cachedLaunchParamsRaw === raw) {
     return cachedLaunchParams;
   }
 
-  let parsed = {};
+  var parsed = {};
   if (raw) {
     if (typeof raw === "object") {
       parsed = raw;
     } else if (typeof raw === "string") {
       try {
-        const obj = JSON.parse(raw);
+        var obj = JSON.parse(raw);
         if (obj && typeof obj === "object") {
           parsed = obj;
         }
@@ -142,11 +167,11 @@ export function extractLaunchParams(win) {
 
 /**
  * Whether launch parameters request a specific destination (deep link, DIAL cast,
- * search, or voice intent). Plain relaunches carry neither `target` nor `contentTarget`.
+ * search, voice intent, or Quick-Access destination). Plain relaunches carry none.
  */
 export function hasLaunchTarget(params) {
   if (!params || typeof params !== "object") return false;
-  return !!(params.target || params.contentTarget);
+  return !!(params.target || params.contentTarget || resolveQuickAccessHash(params));
 }
 
 function decodePart(str) {
@@ -162,15 +187,15 @@ function encodePart(str) {
 }
 
 function parseQuery(query) {
-  const pairs = [];
+  var pairs = [];
   if (!query) return pairs;
-  const clean = query.charAt(0) === "?" ? query.substring(1) : query;
+  var clean = query.charAt(0) === "?" ? query.substring(1) : query;
   if (!clean) return pairs;
-  const parts = clean.split("&");
-  for (let i = 0; i < parts.length; i++) {
-    const part = parts[i];
+  var parts = clean.split("&");
+  for (var i = 0; i < parts.length; i++) {
+    var part = parts[i];
     if (!part) continue;
-    const eq = part.indexOf("=");
+    var eq = part.indexOf("=");
     if (eq === -1) {
       pairs.push([decodePart(part), ""]);
     } else {
@@ -181,10 +206,10 @@ function parseQuery(query) {
 }
 
 function setParam(pairs, key, value) {
-  const val = String(value);
-  let found = false;
-  const next = [];
-  for (let i = 0; i < pairs.length; i++) {
+  var val = String(value);
+  var found = false;
+  var next = [];
+  for (var i = 0; i < pairs.length; i++) {
     if (pairs[i][0] === key) {
       if (!found) {
         next.push([key, val]);
@@ -204,35 +229,35 @@ function appendParam(pairs, key, value) {
 }
 
 function getParam(pairs, key) {
-  for (let i = 0; i < pairs.length; i++) {
+  for (var i = 0; i < pairs.length; i++) {
     if (pairs[i][0] === key) return pairs[i][1];
   }
   return null;
 }
 
 function deleteParam(pairs, key) {
-  const next = [];
-  for (let i = 0; i < pairs.length; i++) {
+  var next = [];
+  for (var i = 0; i < pairs.length; i++) {
     if (pairs[i][0] !== key) next.push(pairs[i]);
   }
   return next;
 }
 
 function serializeQuery(pairs) {
-  const out = [];
-  for (let i = 0; i < pairs.length; i++) {
+  var out = [];
+  for (var i = 0; i < pairs.length; i++) {
     out.push(encodePart(pairs[i][0]) + "=" + encodePart(pairs[i][1]));
   }
   return out.join("&");
 }
 
 function splitUrl(urlStr) {
-  const hashIdx = urlStr.indexOf("#");
-  const beforeHash = hashIdx === -1 ? urlStr : urlStr.substring(0, hashIdx);
-  const hash = hashIdx === -1 ? "" : urlStr.substring(hashIdx);
-  const qIdx = beforeHash.indexOf("?");
-  const base = qIdx === -1 ? beforeHash : beforeHash.substring(0, qIdx);
-  const query = qIdx === -1 ? "" : beforeHash.substring(qIdx + 1);
+  var hashIdx = urlStr.indexOf("#");
+  var beforeHash = hashIdx === -1 ? urlStr : urlStr.substring(0, hashIdx);
+  var hash = hashIdx === -1 ? "" : urlStr.substring(hashIdx);
+  var qIdx = beforeHash.indexOf("?");
+  var base = qIdx === -1 ? beforeHash : beforeHash.substring(0, qIdx);
+  var query = qIdx === -1 ? "" : beforeHash.substring(qIdx + 1);
   return { base: base, params: parseQuery(query), hash: hash };
 }
 
@@ -241,21 +266,21 @@ function splitUrl(urlStr) {
  * Pure-JS implementation with zero URL/URLSearchParams dependency (Chrome 38/47 safe).
  */
 export function buildYouTubeLaunchUrl(params) {
-  let base = YOUTUBE_TV_PATH;
-  let hash = YOUTUBE_TV_HASH;
-  let pairs = [
+  var base = YOUTUBE_TV_PATH;
+  var hash = YOUTUBE_TV_HASH;
+  var pairs = [
     ["env_forceFullAnimation", "1"],
     ["env_enableWebSpeech", "1"],
     ["env_enableVoice", "1"],
   ];
 
-  const safeParams = params && typeof params === "object" ? params : {};
-  let contentTarget =
+  var safeParams = params && typeof params === "object" ? params : {};
+  var contentTarget =
     safeParams.contentTarget !== undefined ? safeParams.contentTarget : safeParams.target;
 
   if (typeof contentTarget === "string") {
     if (YOUTUBE_ORIGIN_RE.test(contentTarget)) {
-      const parsed = splitUrl(contentTarget);
+      var parsed = splitUrl(contentTarget);
       base = parsed.base;
       pairs = parsed.params;
       hash = parsed.hash;
@@ -263,16 +288,16 @@ export function buildYouTubeLaunchUrl(params) {
       if (contentTarget.indexOf("v=v=") === 0) {
         contentTarget = contentTarget.substring(2);
       }
-      const extra = parseQuery(contentTarget);
-      for (let i = 0; i < extra.length; i++) {
+      var extra = parseQuery(contentTarget);
+      for (var i = 0; i < extra.length; i++) {
         pairs = appendParam(pairs, extra[i][0], extra[i][1]);
       }
     }
   } else if (contentTarget && typeof contentTarget === "object") {
-    const intent = contentTarget.intent;
-    const intentParam = contentTarget.intentParam;
-    const match = typeof intent === "string" ? intent.match(CONTENT_INTENT_REGEX) : null;
-    const voiceContentIntent = match && match[0] ? match[0].toLowerCase() : null;
+    var intent = contentTarget.intent;
+    var intentParam = contentTarget.intentParam;
+    var match = typeof intent === "string" ? intent.match(CONTENT_INTENT_REGEX) : null;
+    var voiceContentIntent = match && match[0] ? match[0].toLowerCase() : null;
 
     pairs = setParam(pairs, "inApp", "true");
     pairs = setParam(pairs, "vs", "9");
@@ -286,6 +311,11 @@ export function buildYouTubeLaunchUrl(params) {
     if (intentParam !== null && intentParam !== undefined) {
       pairs = setParam(pairs, "vq", String(intentParam));
     }
+  } else {
+    var quickHash = resolveQuickAccessHash(safeParams);
+    if (quickHash) {
+      hash = quickHash;
+    }
   }
 
   if (getParam(pairs, "theme") === "k") {
@@ -294,7 +324,7 @@ export function buildYouTubeLaunchUrl(params) {
     pairs = deleteParam(pairs, "env_enableVoice");
   }
 
-  const queryString = serializeQuery(pairs);
+  var queryString = serializeQuery(pairs);
   return base + (queryString ? "?" + queryString : "") + hash;
 }
 
@@ -302,8 +332,8 @@ export function buildYouTubeLaunchUrl(params) {
  * Navigates the current window to the YouTube TV URL constructed from webOS launch params.
  */
 export function handleWebOSLaunch(params, win) {
-  const url = buildYouTubeLaunchUrl(params);
-  const w = win !== undefined ? win : typeof window !== "undefined" ? window : null;
+  var url = buildYouTubeLaunchUrl(params);
+  var w = win !== undefined ? win : typeof window !== "undefined" ? window : null;
   if (w && w.location) {
     w.location.href = url;
   }

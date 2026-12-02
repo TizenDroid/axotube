@@ -30,6 +30,17 @@ const AD_BADGE_SELECTOR =
   '[data-style="BADGE_STYLE_TYPE_AD"]';
 
 const TILE_SELECTOR = "ytlr-tile-renderer";
+const PRODUCT_QR_OVERLAY_SELECTOR =
+  "ytlr-watch-default ytlr-timely-action-renderer, " +
+  "ytlr-player-overlay ytlr-timely-action-renderer, " +
+  "ytlr-timely-actions-overlay-renderer ytlr-timely-action-renderer, " +
+  ".html5-video-player ytlr-timely-action-renderer";
+const QR_INNER_SELECTOR =
+  "ytlr-qr-code-renderer, ytlr-qr-code-overlay-renderer, ytlr-shopping-overlay-renderer, " +
+  "ytlr-products-in-video-overlay-renderer, ytlr-product-overlay-renderer, " +
+  '[class*="QrCode"], [class*="qr-code"], [class*="Shopping"], [class*="Product"]';
+const PROTECTED_OVERLAY_RE = /skip sponsor|skip intro|skip outro|skip segment|skip interaction|skip selfpromo|skip preview|skip filler|skip highlight|jump to highlight|sponsorblock|sign in|link with tv|link tv|tv code|pair device|activate/i;
+const COMMERCE_OVERLAY_TEXT_RE = /view products|featured products|tagged products|see products|shop products|shop now|shop this|buy now|scan qr|scan to shop|scan to buy|scan with|scan code|scan the qr|products in this video|visit advertiser/i;
 const MAX_TILES_PER_SWEEP = 200;
 const SWEEP_DELAYS_MS = [0, 500, 1500, 3000];
 
@@ -123,6 +134,20 @@ function inspectTile(tile) {
  * Bounded DOM sweep: marks any rendered tile containing an ad-badge element so
  * the fallback stylesheet hides it. Returns the number of newly hidden tiles.
  */
+function inspectProductQrOverlay(el) {
+  if (!el || typeof el.querySelector !== "function") return false;
+  if (typeof el.getAttribute === "function" && el.getAttribute(HIDDEN_TILE_ATTR) === "1") return false;
+  const txt = String(el.textContent || "");
+  if (PROTECTED_OVERLAY_RE.test(txt)) return false;
+  if (el.querySelector(QR_INNER_SELECTOR) || COMMERCE_OVERLAY_TEXT_RE.test(txt)) {
+    if (typeof el.setAttribute === "function") {
+      el.setAttribute(HIDDEN_TILE_ATTR, "1");
+    }
+    return true;
+  }
+  return false;
+}
+
 export function sweepAdTiles(docOverride) {
   const doc = getDoc(docOverride);
   if (!doc || typeof doc.querySelectorAll !== "function") return 0;
@@ -132,6 +157,13 @@ export function sweepAdTiles(docOverride) {
   for (let i = 0; i < limit; i++) {
     if (inspectTile(tiles[i])) hiddenCount++;
   }
+  try {
+    const overlays = doc.querySelectorAll(PRODUCT_QR_OVERLAY_SELECTOR);
+    const oLimit = Math.min(overlays.length, 40);
+    for (let j = 0; j < oLimit; j++) {
+      if (inspectProductQrOverlay(overlays[j])) hiddenCount++;
+    }
+  } catch (e) {}
   return hiddenCount;
 }
 

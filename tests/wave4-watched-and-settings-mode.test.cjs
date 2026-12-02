@@ -383,25 +383,33 @@ function loadTvSettingsHarness(initial = {}) {
 }
 
 test("TV settings renders streamlined Simple menu vs full Advanced tree and toggles in 1 click", () => {
-  const h = loadTvSettingsHarness({ settingsMode: "advanced" });
+  const h = loadTvSettingsHarness({ settingsMode: "advanced", watchedVideosMode: "dim" });
   h.api.modernUI();
   const advTitles = Array.from(h.shown[0].rows, (r) => r.title).filter(Boolean);
   assert.equal(advTitles[0], "settings.mode.title", "Settings mode switcher is right at the top");
-  assert.ok(advTitles.includes("settings.browsing.title"));
-  assert.ok(advTitles.includes("settings.advanced.title"));
+  assert.equal(advTitles[1], "settings.webConfig.title", "Phone Sync & QR is pinned at row 2 in Advanced mode");
+  assert.ok(advTitles.includes("settings.sections.browse.title"));
+  assert.ok(advTitles.includes("settings.sections.system.title"));
 
-  // Check redesigned Watched Videos submenu under Browsing
+  // Check redesigned Watched Videos submenu under Home & Browsing (children visible when mode !== off)
   const tree = h.api.buildSettingsTree();
-  const browsing = tree.find((n) => n && n.name === "settings.browsing.title");
+  const browsing = tree.find((n) => n && n.name === "settings.sections.browse.title");
   const watchedSub = browsing.options.find((n) => n && n.name === "settings.browsing.hideWatched.title");
   assert.ok(watchedSub, "Watched Videos submenu exists");
   const watchedChildTitles = Array.from(watchedSub.options).filter(Boolean).map((n) => n.name);
   assert.deepEqual(watchedChildTitles, [
-    "settings.browsing.hideWatched.mode.title",
-    "settings.browsing.hideWatched.threshold.title",
-    "settings.browsing.hideWatched.separateShelf",
+    "Watched videos",
+    "Watched threshold",
+    "Separate Rewatch row",
     "settings.browsing.hideWatched.pages.title",
   ]);
+
+  // When watchedVideosMode is off, dependent rows are hidden
+  h.config.watchedVideosMode = "off";
+  const treeOff = h.api.buildSettingsTree();
+  const browsingOff = treeOff.find((n) => n && n.name === "settings.sections.browse.title");
+  const watchedSubOff = browsingOff.options.find((n) => n && n.name === "settings.browsing.hideWatched.title");
+  assert.deepEqual(Array.from(watchedSubOff.options).filter(Boolean).map((n) => n.name), ["Watched videos"]);
 
   // 1-click toggle to Simple mode via SETTINGS_TOGGLE_MODE
   const modeCmd = h.shown[0].rows[0].commands[0].customAction;
@@ -413,9 +421,12 @@ test("TV settings renders streamlined Simple menu vs full Advanced tree and togg
   assert.equal(simplePanel.update, true, "root modal refreshed in place");
   const simpleTitles = Array.from(simplePanel.rows, (r) => r.title).filter(Boolean);
   assert.equal(simpleTitles[0], "settings.mode.title");
-  assert.ok(simpleTitles.includes("settings.ads.blockAds"));
-  assert.ok(simpleTitles.includes("settings.browsing.hideWatched.mode.title"));
-  assert.ok(!simpleTitles.includes("settings.advanced.title"), "Advanced category hidden in Simple mode");
+  assert.equal(simpleTitles[1], "settings.webConfig.title", "Phone Sync & QR is pinned at row 2 in Simple mode");
+  assert.ok(simpleTitles.includes("Block Ads"));
+  assert.ok(simpleTitles.includes("Watched Videos"));
+  assert.ok(simpleTitles.includes("Audio-only screen off"), "OLED Screen-Off clarified in Simple mode");
+  assert.ok(simpleTitles.includes("settings.playback.sleepTimer.cycle (Off)"), "Sleep Timer shown in Simple mode");
+  assert.ok(!simpleTitles.includes("settings.sections.system.title"), "TV & System category hidden in Simple mode");
   assert.ok(!simpleTitles.includes("settings.about.title"), "About hidden in Simple mode");
 });
 

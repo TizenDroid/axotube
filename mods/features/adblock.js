@@ -267,8 +267,13 @@ if (typeof registerNodeVisitor === "function") {
       if (commerceHideShopping && key && SHOPPING_RENDERER_KEY_SET[key]) {
         return REMOVE_NODE;
       }
-      if (commerceHideShopping && Object.prototype.hasOwnProperty.call(node, "featuredProducts")) {
-        delete node.featuredProducts;
+      if (commerceHideShopping) {
+        if (Object.prototype.hasOwnProperty.call(node, "featuredProducts")) delete node.featuredProducts;
+        if (Object.prototype.hasOwnProperty.call(node, "productsOverlay")) delete node.productsOverlay;
+        if (Object.prototype.hasOwnProperty.call(node, "shoppingOverlay")) delete node.shoppingOverlay;
+        if (Object.prototype.hasOwnProperty.call(node, "featuredProductsOverlay")) delete node.featuredProductsOverlay;
+        if (Object.prototype.hasOwnProperty.call(node, "productList")) delete node.productList;
+        if (Object.prototype.hasOwnProperty.call(node, "productShelf")) delete node.productShelf;
       }
       if (
         commerceHideAiDisclosed &&

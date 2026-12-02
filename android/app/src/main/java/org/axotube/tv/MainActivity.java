@@ -63,6 +63,9 @@ public final class MainActivity extends Activity {
     private volatile boolean destroyed;
     private volatile boolean autoPipOnLeave = true;
     private volatile boolean playbackActive = false;
+    private volatile boolean backgroundAudioEnabled = false;
+    private volatile boolean backgroundServiceRunning = false;
+    private volatile String currentMediaTitle = "";
     private MediaSession mediaSession;
     private ConfigStore store;
     private WebView webview;
@@ -75,6 +78,7 @@ public final class MainActivity extends Activity {
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         immersive();
         initMediaSession();
+        BackgroundAudioService.setNoisyListener(() -> dispatchMediaActionToJs("pause", "null"));
         handleDeepLinkIntent(getIntent());
         startControlServer();
         try {
@@ -97,6 +101,65 @@ public final class MainActivity extends Activity {
             message.setBackgroundColor(Color.rgb(15, 15, 15));
             message.setPadding(36, 36, 36, 36);
             setContentView(message);
+        }
+    }
+
+    private void startBackgroundAudioService() {
+        if (destroyed) return;
+        try {
+            Intent intent = new Intent(this, BackgroundAudioService.class);
+            intent.putExtra(BackgroundAudioService.EXTRA_TITLE, currentMediaTitle);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                startForegroundService(intent);
+            } else {
+                startService(intent);
+            }
+            backgroundServiceRunning = true;
+        } catch (Exception e) {
+            Log.w(TAG, "Failed to start BackgroundAudioService", e);
+            backgroundServiceRunning = false;
+        }
+    }
+
+    private void stopBackgroundAudioService() {
+        if (!backgroundServiceRunning) return;
+        backgroundServiceRunning = false;
+        try {
+            stopService(new Intent(this, BackgroundAudioService.class));
+        } catch (Exception e) {
+            Log.w(TAG, "Failed to stop BackgroundAudioService", e);
+        }
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        stopBackgroundAudioService();
+        if (webview != null && !destroyed) {
+            webview.onResume();
+            webview.resumeTimers();
+        }
+    }
+
+    @Override protected void onPause() {
+        super.onPause();
+        if (backgroundAudioEnabled && playbackActive && !destroyed) {
+            // Keep WebView timers and audio decoder alive in background.
+            startBackgroundAudioService();
+        } else {
+            stopBackgroundAudioService();
+            if (webview != null && !destroyed) {
+                webview.onPause();
+                webview.pauseTimers();
+            }
+        }
+    }
+
+    @Override protected void onStop() {
+        super.onStop();
+        if (backgroundAudioEnabled && playbackActive && !destroyed) {
+            startBackgroundAudioService();
+        } else {
+            stopBackgroundAudioService();
         }
     }
 
@@ -303,6 +366,10 @@ public final class MainActivity extends Activity {
                 final long positionMs,
                 final long durationMs) {
             playbackActive = "playing".equalsIgnoreCase(state);
+            if (title != null) currentMediaTitle = title;
+            if (!playbackActive && backgroundServiceRunning) {
+                stopBackgroundAudioService();
+            }
             if (mediaSession == null) return;
             runOnUiThread(() -> {
                 if (mediaSession == null || destroyed) return;
@@ -369,6 +436,23 @@ public final class MainActivity extends Activity {
         }
 
         @JavascriptInterface
+        public void setBackgroundAudioEnabled(boolean enabled) {
+            backgroundAudioEnabled = enabled;
+            if (!enabled && backgroundServiceRunning) {
+                stopBackgroundAudioService();
+            }
+        }
+
+        @JavascriptInterface
+        public void notifyPlaybackState(boolean playing, String title) {
+            playbackActive = playing;
+            currentMediaTitle = title != null ? title : "";
+            if (!playing && backgroundServiceRunning) {
+                stopBackgroundAudioService();
+            }
+        }
+
+        @JavascriptInterface
         public void publishHomeChannel(final String json) {
             if (destroyed || json == null || json.isEmpty()) return;
             final Context appCtx = getApplicationContext();
@@ -411,9 +495,9 @@ public final class MainActivity extends Activity {
                         String[] types = info.getSupportedTypes();
                         if (types == null) continue;
                         for (String type : types) {
-                        if ("video/av01".equalsIgnoreCase(type)) av1 = true;
-                        else if ("video/x-vnd.on2.vp9".equalsIgnoreCase(type)) vp9 = true;
-                        else if ("video/hevc".equalsIgnoreCase(type)) hevc = true;
+                            if ("video/av01".equalsIgnoreCase(type)) av1 = true;
+                            else if ("video/x-vnd.on2.vp9".equalsIgnoreCase(type)) vp9 = true;
+                            else if ("video/hevc".equalsIgnoreCase(type)) hevc = true;
                             else if ("video/avc".equalsIgnoreCase(type)) avc = true;
                         }
                     }
@@ -433,8 +517,8 @@ public final class MainActivity extends Activity {
                         int[] types = hdr.getSupportedHdrTypes();
                         if (types != null) {
                             for (int t : types) {
-                            if (t == Display.HdrCapabilities.HDR_TYPE_HDR10) hdr10 = true;
-                            else if (t == Display.HdrCapabilities.HDR_TYPE_HLG) hlg = true;
+                                if (t == Display.HdrCapabilities.HDR_TYPE_HDR10) hdr10 = true;
+                                else if (t == Display.HdrCapabilities.HDR_TYPE_HLG) hlg = true;
                                 else if (t == Display.HdrCapabilities.HDR_TYPE_DOLBY_VISION) dolbyVision = true;
                             }
                         }
@@ -699,6 +783,8 @@ public final class MainActivity extends Activity {
 
     @Override protected void onDestroy() {
         destroyed = true;
+        BackgroundAudioService.setNoisyListener(null);
+        stopBackgroundAudioService();
         if (mediaSession != null) {
             try {
                 mediaSession.setActive(false);

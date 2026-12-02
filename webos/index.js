@@ -8,6 +8,30 @@
   var CONTENT_INTENT_RE = /^.+(?=Content)/;
   var BASE_PATH = "https://www.youtube.com/tv";
   var BASE_HASH = "#/";
+  var QUICK_ACCESS_DESTINATIONS = {
+    subscriptions: "#/subscriptions",
+    music: "#/music",
+    watchlater: "#/watch_later",
+    watch_later: "#/watch_later",
+    search: "#/search",
+    home: "#/"
+  };
+
+  function resolveQuickAccessHash(params) {
+    if (!params || typeof params !== "object") return "";
+    var raw =
+      params.destination !== undefined
+        ? params.destination
+        : params.quickAccess !== undefined
+          ? params.quickAccess
+          : "";
+    if (typeof raw !== "string") return "";
+    var key = raw.trim().toLowerCase();
+    if (!key) return "";
+    return Object.prototype.hasOwnProperty.call(QUICK_ACCESS_DESTINATIONS, key)
+      ? QUICK_ACCESS_DESTINATIONS[key]
+      : "";
+  }
 
   function decodePart(str) {
     try {
@@ -155,6 +179,11 @@
       }
       if (intentParam !== null && intentParam !== undefined) {
         pairs = setParam(pairs, "vq", String(intentParam));
+      }
+    } else {
+      var quickHash = resolveQuickAccessHash(safeParams);
+      if (quickHash) {
+        hash = quickHash;
       }
     }
 

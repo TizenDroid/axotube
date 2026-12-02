@@ -45,8 +45,25 @@ export function rowFor(node, id, arrayKey, panelId, visibleIndex) {
   const rowIndex = typeof visibleIndex === "number" ? visibleIndex : idIndex(id);
   if (node.text !== undefined) return overlayMessageRenderer(node.text);
 
+  if (node.cancelPopup) {
+    return buttonItem(
+      { title: node.name, subtitle: node.hint },
+      { icon: node.icon },
+      [{ signalAction: { signal: "POPUP_BACK" } }],
+    );
+  }
+
   if (node.action) {
-    return buttonItem({ title: node.name }, { icon: node.icon }, [{ customAction: { action: node.action } }]);
+    const actionParams = { panel: panelId, index: rowIndex };
+    if (node.actionParams) {
+      const keys = Object.keys(node.actionParams);
+      for (let k = 0; k < keys.length; k++) actionParams[keys[k]] = node.actionParams[keys[k]];
+    }
+    return buttonItem(
+      { title: node.name, subtitle: node.hint },
+      { icon: node.icon },
+      settingCommand(node.action, actionParams),
+    );
   }
 
   if (node.settingsModeToggle) {

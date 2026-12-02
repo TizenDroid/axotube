@@ -80,7 +80,7 @@ function getGzipCacheStats() {
 // Scripts are revalidated on every load, but a 304 avoids the transfer when the
 // file has not changed. The tag is built from size and mtime, which change on
 // every build, so no content hashing is needed.
-function serveScript(file, req, res) {
+function serveScript(file, req, res, extraVary) {
   fs.stat(file, function (statErr, stat) {
     if (statErr) return res.status(404).end();
     var mtimeMs = typeof stat.mtimeMs === "number" ? stat.mtimeMs : stat.mtime.getTime();
@@ -88,7 +88,7 @@ function serveScript(file, req, res) {
     var etag = '"' + stat.size.toString(16) + "-" + Math.floor(mtimeMs).toString(16) + (useGzip ? "-gzip" : "") + '"';
     res.setHeader("ETag", etag);
     res.setHeader("Cache-Control", "no-cache");
-    res.setHeader("Vary", "Accept-Encoding");
+    res.setHeader("Vary", extraVary ? "Accept-Encoding, " + extraVary : "Accept-Encoding");
     if (req.headers["if-none-match"] === etag) return res.status(304).end();
     res.setHeader("Content-Type", "application/javascript; charset=utf-8");
 
@@ -174,7 +174,9 @@ function mountBundleRoutes(app, bundleUpdater, options) {
   var extraChunkDirs = Array.isArray(opts.chunkDirs) ? opts.chunkDirs : [];
 
   app.get("/axotube/userScript.js", function (req, res) {
-    serveScript(bundleUpdater.filePath("userScript.js"), req, res);
+    var ua = req && req.headers ? req.headers["user-agent"] : "";
+    var selected = selectUserScriptBundle(ua, bundleUpdater);
+    serveScript(bundleUpdater.filePath(selected), req, res, "User-Agent");
   });
 
   app.get("/axotube/userScript.legacy.js", function (req, res) {

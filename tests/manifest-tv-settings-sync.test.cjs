@@ -109,7 +109,23 @@ test("treeBuilder.js automatically renders every standard non-hidden manifest se
     supportsSmartHubPreview: true,
     supportsHomeChannel: true,
   };
-  const h = loadTreeBuilderWithGenerated(genSrc, { settingsMode: "advanced" }, allCaps);
+  const h = loadTreeBuilderWithGenerated(genSrc, {
+    settingsMode: "advanced",
+    enableSponsorBlock: true,
+    enablePatchingVideoPlayer: true,
+    enablePreviews: true,
+    enablePauseOnBlur: true,
+    enableAudioOnlyMode: true,
+    watchedVideosMode: "dim",
+    enableHqThumbnails: true,
+    enableAutoSubtitles: true,
+    enablePanelShrink: true,
+    clockMode: "always",
+    enableScreenDimming: true,
+    enableWhoIsWatchingMenu: true,
+    enableExperimentalResolution: true,
+    autoFrameRate: true,
+  }, allCaps);
   const renderedKeys = collectRenderedKeys(h.api.buildSettingsTree());
 
   const standardControls = new Set(["switch", "select", "range"]);
@@ -164,10 +180,15 @@ test("adding new non-hidden settings to settings-manifest.json auto-generates an
 
   const generatedSrc = buildPages.generateTvSettingsModule(cloned);
   const h = loadTreeBuilderWithGenerated(generatedSrc, { settingsMode: "advanced", enableSyntheticTestToggle: false });
-  const advKeys = collectRenderedKeys(h.api.buildSettingsTree());
-  assert.ok(advKeys.has("enableSyntheticTestToggle"), "new boolean setting auto-rendered in Advanced tree");
-  assert.ok(advKeys.has("syntheticTestEnum"), "new enum setting auto-rendered in Advanced tree");
-  assert.ok(advKeys.has("syntheticTestRange"), "new range setting auto-rendered in Advanced tree");
+  const advKeysOff = collectRenderedKeys(h.api.buildSettingsTree());
+  assert.ok(advKeysOff.has("enableSyntheticTestToggle"), "new boolean setting auto-rendered in Advanced tree");
+  assert.ok(advKeysOff.has("syntheticTestEnum"), "new enum setting auto-rendered in Advanced tree");
+  assert.ok(!advKeysOff.has("syntheticTestRange"), "dependent range setting hidden while parent toggle is off");
+
+  h.config.enableSyntheticTestToggle = true;
+  const advKeysOn = collectRenderedKeys(h.api.buildSettingsTree());
+  assert.ok(advKeysOn.has("syntheticTestRange"), "dependent range setting auto-rendered when parent toggle is on");
+  h.config.enableSyntheticTestToggle = false;
 
   // Simple mode auto-includes tier:'simple' synthetic toggle and excludes advanced-only synthetic enum
   h.config.settingsMode = "simple";
@@ -182,4 +203,16 @@ test("adding new non-hidden settings to settings-manifest.json auto-generates an
   assert.equal(h.api.areDependenciesMet(rangeEntry), false);
   h.config.enableSyntheticTestToggle = true;
   assert.equal(h.api.areDependenciesMet(rangeEntry), true);
+});
+
+test("enableAutoUnstall is declared in manifest (default true) and dist/chunks/settings.js is strict ES5", () => {
+  assert.equal(MANIFEST.settings.enableAutoUnstall.type, "boolean");
+  assert.equal(MANIFEST.settings.enableAutoUnstall.default, true);
+  assert.equal(MANIFEST.settings.enableAutoUnstall.section, "playback");
+  assert.equal(MANIFEST.settings.enableAutoUnstall.label, "Auto-fix frozen video");
+  const chunkSrc = read("dist/chunks/settings.js");
+  assert.doesNotThrow(
+    () => acorn.parse(chunkSrc, { ecmaVersion: 5, sourceType: "script" }),
+    "dist/chunks/settings.js must parse as strict ES5",
+  );
 });

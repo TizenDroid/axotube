@@ -566,3 +566,44 @@ test("Feature 4: Share QR Modal builds clean URL, dismisses on Back at MODAL pri
   assert.ok(rcSrc.includes("Share Video (QR)"));
   assert.ok(scSrc.includes('"openShareQr"'));
 });
+
+test("strips nested qrCodeRenderer / shopping engagement panel / productCardRenderer and styles full tile metadata bg", () => {
+  const mod = loadResponseAdsAndPipeline();
+  const payload = {
+    playerOverlays: {
+      playerOverlayRenderer: {
+        productsOverlay: { productOverlayRenderer: { title: "Shop" } },
+        timelyActionsOverlay: {
+          timelyActionsOverlayRenderer: {
+            timelyActions: [
+              { timelyActionRenderer: { title: { simpleText: "Tagged products" }, qrCodeRenderer: { qrCodeImage: { url: "https://example.com/qr" } } } },
+              { timelyActionRenderer: { title: { simpleText: "Skip sponsor" }, actionButtons: [{ buttonRenderer: { text: { simpleText: "Skip sponsor" }, command: { customAction: "SB_SKIP" } } }] } },
+            ],
+          },
+        },
+      },
+    },
+    engagementPanels: [
+      { engagementPanelSectionListRenderer: { panelIdentifier: "engagement-panel-shopping" } },
+      { engagementPanelSectionListRenderer: { panelIdentifier: "engagement-panel-comments-section" } },
+    ],
+    cards: {
+      cardCollectionRenderer: {
+        cards: [
+          { cardRenderer: { content: { productCardRenderer: { title: "Buy" } } } },
+        ],
+      },
+    },
+  };
+  const removed = mod.prunePlayerCommerceClutter(payload, { hideShopping: true });
+  assert.ok(removed >= 4, "should remove productsOverlay, nested QR timelyAction, shopping panel, and productCard");
+  assert.equal(payload.playerOverlays.playerOverlayRenderer.productsOverlay, undefined);
+  assert.equal(payload.playerOverlays.playerOverlayRenderer.timelyActionsOverlay.timelyActionsOverlayRenderer.timelyActions.length, 1);
+  assert.equal(payload.engagementPanels.length, 1);
+  assert.equal(payload.cards.cardCollectionRenderer.cards.length, 0);
+
+  const uiCss = fs.readFileSync(path.join(ROOT, "mods", "ui", "ui.css"), "utf8");
+  assert.ok(uiCss.includes("ytlr-watch-next-shelf ytlr-tile-metadata-renderer"), "styles full tile metadata container");
+  assert.ok(uiCss.includes("background-color: #000000 !important"), "sets solid black background on full metadata container");
+  assert.ok(uiCss.includes("body.axo-adblock-enabled ytlr-watch-default ytlr-qr-code-renderer"), "hides watch-player qr-code-renderer");
+});

@@ -1,9 +1,11 @@
-/* axotube Config application. ES5 on purpose: it runs in the phone and desktop browsers
- * this page is opened in, including older WebViews. Settings metadata lives in
- * config-ui.json; defaults, valid values and ranges come from the schema injected by
- * the service. Every key rendered here comes from one of those two sources. */
+/* axotube Config application. Generated from service/web/config/ by scripts/build-web-pages.cjs.
+ * ES5 on purpose: it runs in the phone and desktop browsers this page is opened in,
+ * including older WebViews. Edit files in service/web/config/, not this file. */
 (function () {
   "use strict";
+
+  // === state.js ===
+  // State, DOM references, and pure helpers for axotube Web Config (strict ES5).
 
   var BOOT = window.AXOTUBE_WEB || {};
   var SCHEMA = BOOT.schema || {};
@@ -29,6 +31,8 @@
   var rows = [];          // rendered setting rows, updated in place on each change
   var launch = { saved: null, draft: false, note: "", error: "" };
   var diag = { summary: "", log: "" };
+  var nowPlayingState = null;
+  var sbSubmit = { videoId: "", startTime: "", endTime: "", category: "sponsor", note: "", error: "", busy: false };
   var toastTimer = null;
 
   var $ = function (id) { return document.getElementById(id); };
@@ -197,7 +201,8 @@
     return { draft: out, conflicts: conflictKeys };
   }
 
-  // ---- networking ----------------------------------------------------------
+  // === api.js ===
+  // Networking, pairing, saving, launch mode, and diagnostics API calls (strict ES5).
 
   function request(url, method, body, useAuth) {
     var opts = { method: method || "GET", headers: {} };
@@ -318,7 +323,7 @@
 
   function load() {
     if (!token) { showPairing(); return; }
-    setConn("", "Loading…");
+    setConn("", "Loading...");
     request("/api/config").then(function (data) {
       activePlatform = normalizePlatform(data.platform);
       revision = data.revision || 0;
@@ -331,6 +336,7 @@
       refreshAll();
       if (activePlatform !== "webos") loadLaunch();
       loadDiagnostics();
+      loadNowPlaying();
     }).catch(function (err) { failure(err, "Could not load settings"); });
   }
 
@@ -412,6 +418,126 @@
     refreshAll();
   }
 
+  // ---- launch mode and diagnostics (their own endpoints and save state) -----
+
+  function loadLaunch() {
+    request("/api/launch").then(function (data) {
+      launch.saved = data.debugger === true;
+      launch.draft = launch.saved;
+      launch.note = "";
+      launch.error = "";
+      renderLaunchUi();
+    }).catch(function (err) {
+      if (err && err.status === 401) { failure(err, "Launch"); return; }
+      launch.error = "Could not read the launch mode: " + ((err && err.message) || "error");
+      renderLaunchUi();
+    });
+  }
+
+  function saveLaunch() {
+    var wanted = launch.draft;
+    request("/api/launch", "POST", { debugger: wanted }).then(function () {
+      launch.saved = wanted;
+      launch.error = "";
+      launch.note = wanted
+        ? "Saved. The next time YouTube opens, the TV app restarts under the debugger."
+        : "Saved. YouTube opens through the proxy, with no restart.";
+      flash("Launch mode saved");
+      renderLaunchUi();
+    }).catch(function (err) {
+      launch.note = "";
+      launch.error = "Not saved: " + ((err && err.message) || "error");
+      renderLaunchUi();
+    });
+  }
+
+  function renderLaunchUi() {
+    var box = $("launchDebugger");
+    if (!box) return;
+    box.checked = !!launch.draft;
+    var note = $("launchNote");
+    note.textContent = launch.error || launch.note;
+    $("launchSave").disabled = launch.saved === null || launch.draft === launch.saved;
+  }
+
+  function loadDiagnostics() {
+    diag = { summary: "Loading...", log: "" };
+    renderDiagnosticsUi();
+    request("/api/diagnostics").then(function (d) {
+      var b = d.bundle || {};
+      var l = d.launch || {};
+      var s = d.service || {};
+      var line = "Service " + (s.version || "?") + " · bundle " + (b.current || "?");
+      if (b.available) line += " (update " + b.latest + " ready)";
+      line += " · launch " + (l.debugger ? "debugger" : "proxy");
+      if (l.reason) line += " · " + l.reason;
+      var events = (d.events || []).slice().reverse();
+      diag = {
+        summary: line,
+        log: events.length
+          ? events.map(function (e) { return new Date(e.t).toLocaleTimeString() + "  " + e.level + "  " + e.message; }).join("\n")
+          : "No events yet."
+      };
+      renderDiagnosticsUi();
+    }).catch(function (err) {
+      diag = { summary: "Could not load diagnostics: " + ((err && err.message) || "error"), log: "" };
+      renderDiagnosticsUi();
+    });
+  }
+
+  function renderDiagnosticsUi() {
+    var summary = $("diagSummary");
+    if (!summary) return;
+    summary.textContent = diag.summary;
+    $("diagLog").textContent = diag.log;
+  }
+
+  function copyDiagnostics() {
+    // Never includes the pairing token: it only holds the summary and the event log.
+    var area = el("textarea");
+    area.value = diag.summary + "\n\n" + diag.log;
+    area.setAttribute("readonly", "");
+    area.style.position = "fixed";
+    area.style.opacity = "0";
+    document.body.appendChild(area);
+    area.select();
+    var ok = false;
+    try { ok = document.execCommand("copy"); } catch (e) { ok = false; }
+    document.body.removeChild(area);
+    flash(ok ? "Diagnostics copied" : "Copy failed. Select the text and copy it instead.");
+  }
+
+  function restartYouTube() {
+    if (!window.confirm("Restart YouTube now? Anything playing will stop.")) return;
+    request("/api/command", "POST", { action: "reload" }).then(function () {
+      restartBar.hidden = true;
+      flash("Restart request sent to YouTube");
+    }).catch(function (err) { failure(err, "Restart failed"); });
+  }
+
+  function loadNowPlaying(silent) {
+    return request("/api/now-playing").catch(function () {
+      return request("/api/nowplaying");
+    }).then(function (data) {
+      var np = data && data.nowPlaying ? data.nowPlaying : null;
+      nowPlayingState = np;
+      if (np && np.videoId) {
+        sbSubmit.videoId = String(np.videoId);
+        if (sbSubmit.startTime === "" && typeof np.progress === "number" && isFinite(np.progress)) {
+          sbSubmit.startTime = String(Math.max(0, Math.floor(np.progress)));
+        }
+      }
+      if (typeof renderSbSubmitUi === "function") renderSbSubmitUi();
+      return np;
+    }).catch(function () {
+      if (!silent && typeof renderSbSubmitUi === "function") renderSbSubmitUi();
+      return null;
+    });
+  }
+
+  // === actions.js ===
+  // Draft mutations, reset actions, JSON backup/import, and setting rules (strict ES5).
+
   function discardChanges() {
     if (!base || saving) return;
     if (!window.confirm("Discard your unsaved changes?")) return;
@@ -422,13 +548,43 @@
     refreshAll();
   }
 
+  function resetSectionDefaults(sectionId) {
+    if (!draft || !UI || !UI.settings || !sectionId) return 0;
+    var resetCount = 0;
+    var keys = Object.keys(UI.settings);
+    for (var i = 0; i < keys.length; i++) {
+      var key = keys[i];
+      var s = UI.settings[key];
+      if (!s || s.section !== sectionId) continue;
+      if (!Object.prototype.hasOwnProperty.call(DEFAULTS, key)) continue;
+      draft[key] = clone(DEFAULTS[key]);
+      delete fieldErrors[key];
+      resetCount++;
+    }
+    if (conflicts && conflicts.length) {
+      conflicts = conflicts.filter(function (c) {
+        var s = settingOf(c.key);
+        return !(s && s.section === sectionId);
+      });
+      if (!conflicts.length) conflicts = null;
+    }
+    if (resetCount > 0) {
+      var def = sectionDef(sectionId);
+      var name = (def && def.label) || "Section";
+      flash(name + " reset to defaults. Save to apply.");
+      refreshAll();
+    }
+    return resetCount;
+  }
+
   function restoreDefaults() {
-    if (!window.confirm("Restore every setting to its default? This changes the form only. Save to apply it to the TV.")) return;
+    if (!window.confirm("Reset all settings to their defaults? This changes the form only. Save to apply it to the TV.")) return false;
     draft = clone(DEFAULTS);
     conflicts = null;
     fieldErrors = {};
-    flash("Defaults loaded. Save to apply.");
+    flash("All settings reset to defaults. Save to apply.");
     refreshAll();
+    return true;
   }
 
   function undoSetting(key) {
@@ -532,115 +688,23 @@
     input.click();
   }
 
-  // ---- launch mode and diagnostics (their own endpoints and save state) -----
-
-  function loadLaunch() {
-    request("/api/launch").then(function (data) {
-      launch.saved = data.debugger === true;
-      launch.draft = launch.saved;
-      launch.note = "";
-      launch.error = "";
-      renderLaunchUi();
-    }).catch(function (err) {
-      if (err && err.status === 401) { failure(err, "Launch"); return; }
-      launch.error = "Could not read the launch mode: " + ((err && err.message) || "error");
-      renderLaunchUi();
-    });
-  }
-
-  function saveLaunch() {
-    var wanted = launch.draft;
-    request("/api/launch", "POST", { debugger: wanted }).then(function () {
-      launch.saved = wanted;
-      launch.error = "";
-      launch.note = wanted
-        ? "Saved. The next time YouTube opens, the TV app restarts under the debugger."
-        : "Saved. YouTube opens through the proxy, with no restart.";
-      flash("Launch mode saved");
-      renderLaunchUi();
-    }).catch(function (err) {
-      launch.note = "";
-      launch.error = "Not saved: " + ((err && err.message) || "error");
-      renderLaunchUi();
-    });
-  }
-
-  function renderLaunchUi() {
-    var box = $("launchDebugger");
-    if (!box) return;
-    box.checked = !!launch.draft;
-    var note = $("launchNote");
-    note.textContent = launch.error || launch.note;
-    $("launchSave").disabled = launch.saved === null || launch.draft === launch.saved;
-  }
-
-  function loadDiagnostics() {
-    diag = { summary: "Loading…", log: "" };
-    renderDiagnosticsUi();
-    request("/api/diagnostics").then(function (d) {
-      var b = d.bundle || {};
-      var l = d.launch || {};
-      var s = d.service || {};
-      var line = "Service " + (s.version || "?") + " · bundle " + (b.current || "?");
-      if (b.available) line += " (update " + b.latest + " ready)";
-      line += " · launch " + (l.debugger ? "debugger" : "proxy");
-      if (l.reason) line += " · " + l.reason;
-      var events = (d.events || []).slice().reverse();
-      diag = {
-        summary: line,
-        log: events.length
-          ? events.map(function (e) { return new Date(e.t).toLocaleTimeString() + "  " + e.level + "  " + e.message; }).join("\n")
-          : "No events yet."
-      };
-      renderDiagnosticsUi();
-    }).catch(function (err) {
-      diag = { summary: "Could not load diagnostics: " + ((err && err.message) || "error"), log: "" };
-      renderDiagnosticsUi();
-    });
-  }
-
-  function renderDiagnosticsUi() {
-    var summary = $("diagSummary");
-    if (!summary) return;
-    summary.textContent = diag.summary;
-    $("diagLog").textContent = diag.log;
-  }
-
-  function copyDiagnostics() {
-    // Never includes the pairing token: it only holds the summary and the event log.
-    var area = el("textarea");
-    area.value = diag.summary + "\n\n" + diag.log;
-    area.setAttribute("readonly", "");
-    area.style.position = "fixed";
-    area.style.opacity = "0";
-    document.body.appendChild(area);
-    area.select();
-    var ok = false;
-    try { ok = document.execCommand("copy"); } catch (e) { ok = false; }
-    document.body.removeChild(area);
-    flash(ok ? "Diagnostics copied" : "Copy failed. Select the text and copy it instead.");
-  }
-
-  function restartYouTube() {
-    if (!window.confirm("Restart YouTube now? Anything playing will stop.")) return;
-    request("/api/command", "POST", { action: "reload" }).then(function () {
-      restartBar.hidden = true;
-      flash("Restart request sent to YouTube");
-    }).catch(function (err) { failure(err, "Restart failed"); });
-  }
-
   // ---- settings: rules -----------------------------------------------------
 
   // A dependency is either a key that must be on (a string), or an object that
   // requires a key to be something other than a given value.
   function disabledReason(s) {
-    var deps = s.dependencies || [];
+    var deps = s.dependencies || s.dependsOn || [];
     for (var i = 0; i < deps.length; i++) {
       var dep = deps[i];
       if (typeof dep === "string") {
         if (!draft[dep]) return "Needs " + labelOf(dep) + " turned on";
-      } else if (draft[dep.key] === dep.notValue) {
-        return "Needs " + labelOf(dep.key) + " set to something other than Off";
+      } else if (dep && dep.key) {
+        if (dep.notValue !== undefined && draft[dep.key] === dep.notValue) {
+          return "Needs " + labelOf(dep.key) + " turned on";
+        }
+        if (dep.value !== undefined && draft[dep.key] !== dep.value) {
+          return "Needs " + labelOf(dep.key) + " set to " + optionLabel(dep.key, dep.value);
+        }
       }
     }
     return "";
@@ -697,7 +761,115 @@
     return found;
   }
 
-  // ---- settings: controls --------------------------------------------------
+  // ---- SponsorBlock segment submission (companion) -------------------------
+
+  var SB_SUBMIT_CATEGORIES = [
+    ["sponsor", "Sponsor"],
+    ["intro", "Intro"],
+    ["outro", "Outro"],
+    ["selfpromo", "Self Promo"],
+    ["interaction", "Interaction"],
+    ["preview", "Preview / Recap"],
+    ["filler", "Filler / Tangent"],
+    ["music_offtopic", "Non-Music"]
+  ];
+
+  function getWebSbUserId() {
+    var key = "axotube:sb:uid";
+    try {
+      var existing = localStorage.getItem(key);
+      if (typeof existing === "string" && /^[0-9a-f]{32}$/i.test(existing)) {
+        return existing.toLowerCase();
+      }
+    } catch (e) {}
+    var chars = "0123456789abcdef";
+    var uid = "";
+    for (var i = 0; i < 32; i++) {
+      uid += chars.charAt(Math.floor(Math.random() * 16));
+    }
+    try { localStorage.setItem(key, uid); } catch (e) {}
+    return uid;
+  }
+
+  function markSbTimestamp(which) {
+    sbSubmit.error = "";
+    sbSubmit.note = "Reading TV playback time...";
+    if (typeof renderSbSubmitUi === "function") renderSbSubmitUi();
+    loadNowPlaying(true).then(function (np) {
+      if (!np || !np.videoId) {
+        sbSubmit.note = "";
+        sbSubmit.error = "No active video reported by the TV.";
+        if (typeof renderSbSubmitUi === "function") renderSbSubmitUi();
+        return;
+      }
+      var sec = typeof np.progress === "number" && isFinite(np.progress) ? Math.max(0, Math.floor(np.progress)) : 0;
+      sbSubmit.videoId = String(np.videoId);
+      if (which === "start") sbSubmit.startTime = String(sec);
+      else sbSubmit.endTime = String(sec);
+      sbSubmit.error = "";
+      sbSubmit.note = (which === "start" ? "Marked Start at " : "Marked End at ") + sec + "s.";
+      if (typeof renderSbSubmitUi === "function") renderSbSubmitUi();
+    });
+  }
+
+  function submitWebSponsorSegment() {
+    if (sbSubmit.busy) return;
+    var vid = String(sbSubmit.videoId || "").trim();
+    var start = Number(sbSubmit.startTime);
+    var end = Number(sbSubmit.endTime);
+    var cat = String(sbSubmit.category || "sponsor");
+    if (!vid) {
+      sbSubmit.error = "Enter a YouTube video ID or refresh Now Playing.";
+      sbSubmit.note = "";
+      if (typeof renderSbSubmitUi === "function") renderSbSubmitUi();
+      return;
+    }
+    if (!isFinite(start) || !isFinite(end) || start < 0 || end <= start) {
+      sbSubmit.error = "End time must be greater than Start time.";
+      sbSubmit.note = "";
+      if (typeof renderSbSubmitUi === "function") renderSbSubmitUi();
+      return;
+    }
+    sbSubmit.busy = true;
+    sbSubmit.error = "";
+    sbSubmit.note = "Submitting to SponsorBlock...";
+    if (typeof renderSbSubmitUi === "function") renderSbSubmitUi();
+
+    var payload = {
+      videoID: vid,
+      userID: getWebSbUserId(),
+      segments: [{ segment: [start, end], category: cat, actionType: "skip" }],
+      service: "YouTube",
+      userAgent: "AxoTube-WebConfig"
+    };
+
+    fetch("https://sponsor.ajay.app/api/skipSegments", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload)
+    }).then(function (res) {
+      if (res && res.ok) return true;
+      return res.text().then(function (txt) {
+        throw new Error(txt || ("HTTP " + (res ? res.status : 0)));
+      });
+    }).then(function () {
+      sbSubmit.busy = false;
+      sbSubmit.error = "";
+      sbSubmit.note = "Submitted " + cat + " (" + start + "s to " + end + "s).";
+      sbSubmit.startTime = "";
+      sbSubmit.endTime = "";
+      flash("SponsorBlock segment submitted");
+      if (typeof renderSbSubmitUi === "function") renderSbSubmitUi();
+    }).catch(function (err) {
+      sbSubmit.busy = false;
+      sbSubmit.note = "";
+      sbSubmit.error = "Submit failed: " + ((err && err.message) || "unknown error");
+      if (typeof renderSbSubmitUi === "function") renderSbSubmitUi();
+    });
+  }
+
+  // === render.js ===
+  // Controls, views, navigation, save bar, event binding, and boot (strict ES5).
 
   function buildSwitch(reg, ctrl) {
     var label = el("label", "switch");
@@ -839,7 +1011,6 @@
     ctrl.appendChild(wrap);
   }
 
-
   function buildUrl(reg, ctrl) {
     var key = reg.key;
     var wrap = el("div", "url-wrap");
@@ -904,7 +1075,6 @@
       input.setAttribute("list", dl.id);
       wrap.appendChild(dl);
     }
-    // Suggestions are checkable: a tick shows the value is in the list, and tapping toggles it.
     var suggestions = [];
     var suggestRow = el("div", "suggest-row");
     (s.suggestions || []).forEach(function (value) {
@@ -925,12 +1095,12 @@
       suggestions.forEach(function (sg) {
         var on = values.indexOf(sg.value) !== -1;
         sg.btn.setAttribute("aria-pressed", String(on));
-        sg.btn.textContent = (on ? "✓ " : "") + sg.value;
+        sg.btn.textContent = (on ? "\u2713 " : "") + sg.value;
       });
       if (!values.length) list.appendChild(el("span", "muted", "None"));
       values.forEach(function (value) {
         var chip = el("span", "tag-chip", value);
-        var remove = button("×", null, function () {
+        var remove = button("\u00d7", null, function () {
           draft[key] = (draft[key] || []).filter(function (x) { return x !== value; });
           render();
           afterChange();
@@ -960,7 +1130,6 @@
     wrap.appendChild(entry);
     ctrl.appendChild(wrap);
   }
-
 
   function buildJson(reg, ctrl) {
     var key = reg.key;
@@ -1167,8 +1336,17 @@
     var head = el("div", "section-head");
     head.appendChild(el("h1", null, def.label));
     if (def.description) head.appendChild(el("p", null, def.description));
-    main.appendChild(head);
     var items = settingsIn(id);
+    if (items.length) {
+      var headActions = el("div", "card-actions");
+      headActions.style.marginTop = "10px";
+      var resetSecBtn = button("Reset section", "btn quiet", function () { resetSectionDefaults(id); });
+      resetSecBtn.id = "resetSectionBtn";
+      resetSecBtn.setAttribute("data-reset-section", id);
+      headActions.appendChild(resetSecBtn);
+      head.appendChild(headActions);
+    }
+    main.appendChild(head);
     appendGroups(main, items.filter(function (it) { return !it.s.advanced; }));
     var advanced = items.filter(function (it) { return it.s.advanced; });
     if (advanced.length) {
@@ -1184,7 +1362,7 @@
 
   function renderSearch() {
     var head = el("div", "section-head");
-    head.appendChild(el("h1", null, "Results for “" + search.value.trim() + "”"));
+    head.appendChild(el("h1", null, "Results for \"" + search.value.trim() + "\""));
     main.appendChild(head);
     var found = 0;
     visibleSections().forEach(function (sec) {
@@ -1198,7 +1376,7 @@
       wrap.appendChild(body);
       main.appendChild(wrap);
     });
-    if (!found) main.appendChild(el("div", "empty", "No settings match “" + search.value.trim() + "”. Try another word."));
+    if (!found) main.appendChild(el("div", "empty", "No settings match \"" + search.value.trim() + "\". Try another word."));
   }
 
   function renderOverview() {
@@ -1232,7 +1410,7 @@
       changed.forEach(function (key) {
         var li = el("li");
         li.appendChild(el("span", null, labelOf(key)));
-        li.appendChild(el("span", "change-values", formatValue(key, base[key]) + " → " + formatValue(key, draft[key])));
+        li.appendChild(el("span", "change-values", formatValue(key, base[key]) + " -> " + formatValue(key, draft[key])));
         list.appendChild(li);
       });
       changesCard.appendChild(list);
@@ -1274,32 +1452,32 @@
     var cards = el("div", "cards");
 
     if (activePlatform !== "webos") {
-    var launchCard = el("section", "card");
-    launchCard.appendChild(el("h2", null, "Launch mode"));
-    launchCard.appendChild(el("p", null, "Start YouTube under the debugger. The TV app exits and restarts, which takes a few seconds. Needs developer mode with developer IP 127.0.0.1. Off: YouTube opens at once through the proxy."));
-    var line = el("label", "checkline");
-    var box = el("input");
-    box.type = "checkbox";
-    box.id = "launchDebugger";
-    box.addEventListener("change", function () { launch.draft = box.checked; renderLaunchUi(); });
-    line.appendChild(box);
-    line.appendChild(el("span", null, "Start under the debugger"));
-    launchCard.appendChild(line);
-    var launchNote = el("p", "muted");
-    launchNote.id = "launchNote";
-    launchCard.appendChild(launchNote);
-    var launchSave = button("Save launch mode", "btn primary", saveLaunch);
-    launchSave.id = "launchSave";
-    launchSave.disabled = true;
-    var la = el("div", "card-actions");
-    la.appendChild(launchSave);
-    launchCard.appendChild(la);
-    cards.appendChild(launchCard);
+      var launchCard = el("section", "card");
+      launchCard.appendChild(el("h2", null, "Launch mode"));
+      launchCard.appendChild(el("p", null, "Start YouTube under the debugger. The TV app exits and restarts, which takes a few seconds. Needs developer mode with developer IP 127.0.0.1. Off: YouTube opens at once through the proxy."));
+      var line = el("label", "checkline");
+      var box = el("input");
+      box.type = "checkbox";
+      box.id = "launchDebugger";
+      box.addEventListener("change", function () { launch.draft = box.checked; renderLaunchUi(); });
+      line.appendChild(box);
+      line.appendChild(el("span", null, "Start under the debugger"));
+      launchCard.appendChild(line);
+      var launchNote = el("p", "muted");
+      launchNote.id = "launchNote";
+      launchCard.appendChild(launchNote);
+      var launchSave = button("Save launch mode", "btn primary", saveLaunch);
+      launchSave.id = "launchSave";
+      launchSave.disabled = true;
+      var la = el("div", "card-actions");
+      la.appendChild(launchSave);
+      launchCard.appendChild(la);
+      cards.appendChild(launchCard);
     }
 
     var diagCard = el("section", "card");
     diagCard.appendChild(el("h2", null, "Diagnostics"));
-    var summary = el("p", null, "Loading…");
+    var summary = el("p", null, "Loading...");
     summary.id = "diagSummary";
     diagCard.appendChild(summary);
     var logBox = el("pre", "log");
@@ -1317,10 +1495,11 @@
 
     var defCard = el("section", "card");
     defCard.appendChild(el("h2", null, "Defaults"));
-    defCard.appendChild(el("p", null, "Restore every setting to its default. This changes the form only. Save to apply it."));
+    defCard.appendChild(el("p", null, "Reset every setting to its default. This changes the form only. Save to apply it."));
     var defActions = el("div", "card-actions");
-    var defBtn = button("Restore defaults", "btn", restoreDefaults);
+    var defBtn = button("Reset all to defaults", "btn danger", restoreDefaults);
     defBtn.id = "defaultsBtn";
+    defBtn.setAttribute("data-action", "reset-all");
     defActions.appendChild(defBtn);
     defCard.appendChild(defActions);
     cards.appendChild(defCard);
@@ -1338,8 +1517,99 @@
     backupCard.appendChild(backupActions);
     cards.appendChild(backupCard);
 
+    var sbCard = el("section", "card");
+    sbCard.id = "sbSubmitCard";
+    sbCard.appendChild(el("h2", null, "Submit SponsorBlock Segment"));
+    sbCard.appendChild(el("p", null, "Pre-fills the current video from TV Now Playing. Mark Start and End, pick a category, and submit to SponsorBlock."));
+
+    var sbVidRow = el("div", "setting-control");
+    sbVidRow.style.marginBottom = "8px";
+    var sbVidInput = el("input");
+    sbVidInput.type = "text";
+    sbVidInput.id = "sbSubmitVideoId";
+    sbVidInput.placeholder = "Video ID (e.g. dQw4w9WgXcQ)";
+    sbVidInput.setAttribute("aria-label", "YouTube video ID");
+    sbVidInput.addEventListener("input", function () { sbSubmit.videoId = sbVidInput.value; });
+    sbVidRow.appendChild(sbVidInput);
+    sbCard.appendChild(sbVidRow);
+
+    var sbTimeRow = el("div", "card-actions");
+    sbTimeRow.style.marginBottom = "8px";
+    var sbStartInput = el("input");
+    sbStartInput.type = "number";
+    sbStartInput.min = "0";
+    sbStartInput.step = "0.1";
+    sbStartInput.id = "sbSubmitStart";
+    sbStartInput.placeholder = "Start (s)";
+    sbStartInput.setAttribute("aria-label", "Segment start seconds");
+    sbStartInput.addEventListener("input", function () { sbSubmit.startTime = sbStartInput.value; });
+    var sbEndInput = el("input");
+    sbEndInput.type = "number";
+    sbEndInput.min = "0";
+    sbEndInput.step = "0.1";
+    sbEndInput.id = "sbSubmitEnd";
+    sbEndInput.placeholder = "End (s)";
+    sbEndInput.setAttribute("aria-label", "Segment end seconds");
+    sbEndInput.addEventListener("input", function () { sbSubmit.endTime = sbEndInput.value; });
+    sbTimeRow.appendChild(sbStartInput);
+    sbTimeRow.appendChild(sbEndInput);
+    sbCard.appendChild(sbTimeRow);
+
+    var sbMarkRow = el("div", "card-actions");
+    sbMarkRow.style.marginBottom = "8px";
+    var sbMarkStartBtn = button("Mark Start", "btn", function () { markSbTimestamp("start"); });
+    sbMarkStartBtn.id = "sbMarkStartBtn";
+    var sbMarkEndBtn = button("Mark End", "btn", function () { markSbTimestamp("end"); });
+    sbMarkEndBtn.id = "sbMarkEndBtn";
+    var sbRefreshBtn = button("Refresh Now Playing", "btn quiet", function () { loadNowPlaying(false); });
+    sbRefreshBtn.id = "sbRefreshNowPlaying";
+    sbMarkRow.appendChild(sbMarkStartBtn);
+    sbMarkRow.appendChild(sbMarkEndBtn);
+    sbMarkRow.appendChild(sbRefreshBtn);
+    sbCard.appendChild(sbMarkRow);
+
+    var sbCatRow = el("div", "card-actions");
+    sbCatRow.style.marginBottom = "8px";
+    var sbCatSelect = el("select");
+    sbCatSelect.id = "sbSubmitCategory";
+    sbCatSelect.setAttribute("aria-label", "SponsorBlock category");
+    SB_SUBMIT_CATEGORIES.forEach(function (pair) {
+      var opt = el("option", null, pair[1]);
+      opt.value = pair[0];
+      sbCatSelect.appendChild(opt);
+    });
+    sbCatSelect.addEventListener("change", function () { sbSubmit.category = sbCatSelect.value; });
+    var sbSendBtn = button("Submit Segment", "btn primary", submitWebSponsorSegment);
+    sbSendBtn.id = "sbSubmitBtn";
+    sbCatRow.appendChild(sbCatSelect);
+    sbCatRow.appendChild(sbSendBtn);
+    sbCard.appendChild(sbCatRow);
+
+    var sbNote = el("p", "muted");
+    sbNote.id = "sbSubmitNote";
+    sbCard.appendChild(sbNote);
+    cards.appendChild(sbCard);
+
     wrap.appendChild(cards);
     return wrap;
+  }
+
+  function renderSbSubmitUi() {
+    var vid = $("sbSubmitVideoId");
+    if (!vid) return;
+    vid.value = sbSubmit.videoId || "";
+    var startEl = $("sbSubmitStart");
+    if (startEl) startEl.value = sbSubmit.startTime;
+    var endEl = $("sbSubmitEnd");
+    if (endEl) endEl.value = sbSubmit.endTime;
+    var catEl = $("sbSubmitCategory");
+    if (catEl) catEl.value = sbSubmit.category || "sponsor";
+    var btn = $("sbSubmitBtn");
+    if (btn) btn.disabled = !!sbSubmit.busy;
+    var note = $("sbSubmitNote");
+    if (note) {
+      note.textContent = sbSubmit.error || sbSubmit.note || (nowPlayingState && nowPlayingState.title ? "Now playing: " + nowPlayingState.title : "");
+    }
   }
 
   function renderMain() {
@@ -1354,6 +1624,7 @@
     // Tools panels are in the DOM now, so fill them from the last known state.
     renderLaunchUi();
     renderDiagnosticsUi();
+    renderSbSubmitUi();
   }
 
   function renderNav() {
@@ -1410,7 +1681,7 @@
         ? "Fix the highlighted settings to save."
         : "Your changes stay here until you save them.";
     saveBtn.disabled = saving || open || errors > 0 || !n;
-    saveBtn.textContent = saving ? "Saving…" : "Save changes";
+    saveBtn.textContent = saving ? "Saving..." : "Save changes";
     discardBtn.disabled = saving || !(n || conflicts);
   }
 
@@ -1497,8 +1768,20 @@
     });
   }
 
-  // Test hook: the merge rule and config normalisation are checked directly.
-  window.axotubeConfigInternals = { mergeConfigs: mergeConfigs, fullConfig: fullConfig, validateImportedConfig: validateImportedConfig, exportConfigJson: exportConfigJson, supportsPlatform: supportsPlatform, filterSettingsForPlatform: filterSettingsForPlatform, matchesTier: matchesTier, filterSettingsForMode: filterSettingsForMode, currentSettingsMode: currentSettingsMode };
+  // Test hook: the merge rule, config normalisation, and reset actions are checked directly.
+  window.axotubeConfigInternals = {
+    mergeConfigs: mergeConfigs,
+    fullConfig: fullConfig,
+    validateImportedConfig: validateImportedConfig,
+    exportConfigJson: exportConfigJson,
+    supportsPlatform: supportsPlatform,
+    filterSettingsForPlatform: filterSettingsForPlatform,
+    matchesTier: matchesTier,
+    filterSettingsForMode: filterSettingsForMode,
+    currentSettingsMode: currentSettingsMode,
+    resetSectionDefaults: resetSectionDefaults,
+    restoreDefaults: restoreDefaults
+  };
 
   boot();
 })();

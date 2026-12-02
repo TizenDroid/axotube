@@ -55,6 +55,64 @@ import {
   destroyLiveTweaks,
   jumpToLiveEdge,
 } from "../features/liveTweaks.js";
+import {
+  initChapterStrip,
+  destroyChapterStrip,
+  jumpNextChapter,
+  jumpPrevChapter,
+  openChapterStrip,
+  closeChapterStrip,
+  captureChaptersFromResponse,
+  getChaptersForVideo,
+} from "../features/chapterStrip.js";
+import {
+  initSponsorBlockSubmitter,
+  destroySponsorBlockSubmitter,
+  markSegmentStart,
+  markSegmentEnd,
+  submitSponsorSegment,
+} from "../features/sponsorblock/submitter.js";
+
+var WATCH_FEATURE_INITS = [
+  ["sponsorblock", initSponsorBlock],
+  ["returnDislike", initReturnDislike],
+  ["remainingTime", initRemainingTime],
+  ["liveTweaks", initLiveTweaks],
+  ["cinemaZoom", initCinemaZoom],
+  ["videoLoop", initVideoLoop],
+  ["sponsorBlockSubmitter", initSponsorBlockSubmitter],
+];
+
+function syncWatchFeatures(enabledFeatures, initializedFeatures, earlyDateResponses) {
+  var enabled = enabledFeatures || {};
+  var inited = initializedFeatures || {};
+  for (var i = 0; i < WATCH_FEATURE_INITS.length; i++) {
+    var key = WATCH_FEATURE_INITS[i][0];
+    var fn = WATCH_FEATURE_INITS[i][1];
+    if (enabled[key] && !inited[key] && typeof fn === "function") {
+      inited[key] = true;
+      fn();
+    }
+  }
+  if (Array.isArray(earlyDateResponses) && earlyDateResponses.length > 0) {
+    for (var j = 0; j < earlyDateResponses.length; j++) {
+      try {
+        captureUploadDateFromResponse(earlyDateResponses[j]);
+      } catch (e) {}
+      try {
+        captureChaptersFromResponse(earlyDateResponses[j]);
+      } catch (e) {}
+    }
+  }
+  if (enabled.exactUploadDate && !inited.exactUploadDate && typeof initExactUploadDate === "function") {
+    inited.exactUploadDate = true;
+    initExactUploadDate();
+  }
+  if (enabled.chapterStrip && !inited.chapterStrip && typeof initChapterStrip === "function") {
+    inited.chapterStrip = true;
+    initChapterStrip();
+  }
+}
 
 function isSponsorBlockUndoActive() {
   if (configRead("enableSponsorBlock") === false) return false;
@@ -75,6 +133,8 @@ function destroyWatchChunk() {
   try { destroyExactUploadDate(); } catch (e) {}
   try { destroyRemainingTime(); } catch (e) {}
   try { destroyLiveTweaks(); } catch (e) {}
+  try { destroyChapterStrip(); } catch (e) {}
+  try { destroySponsorBlockSubmitter(); } catch (e) {}
 }
 
 (function () {
@@ -84,6 +144,7 @@ function destroyWatchChunk() {
     win.__AXOTUBE_CHUNKS__ = {};
   }
   win.__AXOTUBE_CHUNKS__["watch"] = {
+    syncWatchFeatures: syncWatchFeatures,
     initSponsorBlock: initSponsorBlock,
     destroySponsorBlock: destroySponsorBlock,
     undoLastSkip: undoLastSkip,
@@ -125,6 +186,19 @@ function destroyWatchChunk() {
     initLiveTweaks: initLiveTweaks,
     destroyLiveTweaks: destroyLiveTweaks,
     jumpToLiveEdge: jumpToLiveEdge,
+    initChapterStrip: initChapterStrip,
+    destroyChapterStrip: destroyChapterStrip,
+    jumpNextChapter: jumpNextChapter,
+    jumpPrevChapter: jumpPrevChapter,
+    openChapterStrip: openChapterStrip,
+    closeChapterStrip: closeChapterStrip,
+    captureChaptersFromResponse: captureChaptersFromResponse,
+    getChaptersForVideo: getChaptersForVideo,
+    initSponsorBlockSubmitter: initSponsorBlockSubmitter,
+    destroySponsorBlockSubmitter: destroySponsorBlockSubmitter,
+    markSegmentStart: markSegmentStart,
+    markSegmentEnd: markSegmentEnd,
+    submitSponsorSegment: submitSponsorSegment,
     destroyWatchChunk: destroyWatchChunk,
   };
 })();

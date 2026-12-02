@@ -1,5 +1,5 @@
 // Declarative manifest-driven TV settings tree builder, capability gating,
-// option label formatting, and live info panel data providers.
+// dependency filtering, option label formatting, and live info panel providers.
 import { nativeHost } from "../../shared/nativeHost.js";
 import { getPlatformCapabilities } from "../../platforms/index.js";
 import AXOTUBE_VERSION from "../../version.js";
@@ -38,6 +38,14 @@ export function manifestRef() {
     : { sections: MANIFEST_SECTIONS || [], settings: manifestIndex(), themePresetColors: MANIFEST_THEME_COLORS || {} };
 }
 export function manifestSetting(key) { return manifestIndex()[key] || null; }
+export function manifestSectionKeys(sectionId) {
+  const list = manifestList();
+  const keys = [];
+  for (let i = 0; i < list.length; i++) {
+    if (list[i] && list[i].section === sectionId) keys.push(list[i].key);
+  }
+  return keys;
+}
 export function manifestEnum(key, fallback) {
   const s = manifestSetting(key);
   if (s && s.options) return Object.keys(s.options);
@@ -136,18 +144,23 @@ export function isSettingAllowed(entry, caps) {
   return true;
 }
 
-export function areDependenciesMet(entry) {
-  if (!entry || !Array.isArray(entry.dependsOn) || !entry.dependsOn.length) return true;
-  for (let i = 0; i < entry.dependsOn.length; i++) {
-    const d = entry.dependsOn[i];
-    if (typeof d === "string") { if (!configRead(d)) return false; }
-    else if (d && d.key) {
+export function isDependencyMet(def) {
+  if (!def) return true;
+  const deps = Array.isArray(def.dependsOn) ? def.dependsOn : Array.isArray(def.dependencies) ? def.dependencies : null;
+  if (!deps || !deps.length) return true;
+  for (let i = 0; i < deps.length; i++) {
+    const d = deps[i];
+    if (typeof d === "string") {
+      if (!configRead(d)) return false;
+    } else if (d && d.key) {
       const v = configRead(d.key);
       if ((d.notValue !== undefined && v === d.notValue) || (d.value !== undefined && v !== d.value)) return false;
     }
   }
   return true;
 }
+
+export function areDependenciesMet(entry) { return isDependencyMet(entry); }
 
 function rangeValuesFor(entry) {
   const min = typeof entry.min === "number" ? entry.min : 0;
@@ -164,23 +177,176 @@ function formatRangeVal(val, entry) {
   return entry.unit ? `${n}${entry.unit}` : String(n);
 }
 
-const SECTION_ICON = { ads: "HEALTH_AND_SAFETY", playback: "PLAY_CIRCLE", browse: "EXPLORE", appearance: "AUTO_AWESOME", interface: "SETTINGS_REMOTE", account: "ACCOUNT_CIRCLE", system: "SETTINGS" };
+const SECTION_ICON = {
+  playback: "VIDEO_QUALITY",
+  ads: "HEALTH_AND_SAFETY",
+  browse: "EXPLORE",
+  subtitles: "CLOSED_CAPTION",
+  remote: "SETTINGS_REMOTE",
+  appearance: "AUTO_AWESOME",
+  account: "SWITCH_ACCOUNTS",
+  system: "TV",
+};
+
+const SETTING_ICON = {
+  // Playback
+  preferredVideoQuality: "VIDEO_QUALITY_4K",
+  videoPreferredCodec: "VIDEO_QUALITY",
+  cinemaZoomMode: "SCREEN_SWITCH",
+  videoSpeed: "SLOW_MOTION_VIDEO",
+  speedSettingsIncrement: "SPEED_RUN",
+  enableStartFromZero: "SKIP_PREVIOUS",
+  enableGoHomeOnVideoEnd: "HOME",
+  enableReturnDislike: "DISLIKE",
+  enableExactUploadDate: "SCHEDULE",
+  enableChapterStrip: "PLAYLISTS",
+  enablePauseOnBlur: "EYE_OFF",
+  enableAutoResumeOnMenuClose: "REDO",
+  enableAutoUnstall: "IMPROVE_YOUTUBE",
+  enablePatchingVideoPlayer: "EQUALIZER",
+  enableSpeedControlsButton: "SLOW_MOTION_VIDEO",
+  enablePreviousNextButtons: "SKIP_NEXT",
+  enableMPButton: "MULTIVIEW",
+  enableSwapMPWithPIP: "SWAP_HORIZ",
+  enableSuperThanksButton: "SPONSORSHIP_STAR",
+  enableRemainingTime: "TIMER",
+  enableLiveEdgeSync: "LIVE",
+  enableCompactLiveChat: "FILTER",
+  hideLiveSuperChats: "SLASH_CIRCLE_LEFT",
+  hideLivePolls: "VISIBILITY_OFF",
+  enableAudioOnlyMode: "HEADSET",
+  audioModeShowClock: "SCHEDULE",
+  audioModeDropVideoQuality: "VIDEO_QUALITY",
+  sleepTimerExitApp: "EXIT_APP",
+  // Ads & SponsorBlock
+  enableAdBlock: "HEALTH_AND_SAFETY",
+  enablePaidPromotionOverlay: "INFO",
+  enableSponsorBlock: "SPONSORSHIP_STAR",
+  enableSponsorBlockBar: "EQUALIZER",
+  enableSponsorBlockToasts: "NOTIFICATIONS",
+  enableSponsorBlockUndoSkip: "UNDO",
+  enableSponsorBlockFullBadge: "CREST",
+  enableSponsorBlockHighlight: "SPARKLE",
+  enableSponsorBlockSubmit: "FLAG",
+  hideAskAiButton: "SLASH_CIRCLE_LEFT",
+  hideAiDisclosedVideos: "MODERATOR",
+  enableHideEndScreenCards: "VISIBILITY_OFF",
+  // Home & Browsing
+  enableShorts: "YOUTUBE_SHORTS_FILL_24",
+  watchedVideosMode: "EYE_OFF",
+  hideWatchedVideosThreshold: "TIMER",
+  separateWatchedShelf: "WATCH_HISTORY",
+  enableDeArrowTitles: "SPARKLE",
+  enableDeArrowThumbnails: "EYE",
+  enableDeArrowPeek: "VISIBILITY",
+  enablePreviews: "MULTIVIEW",
+  previewLengthSeconds: "TIMER",
+  previewMaxQuality: "VIDEO_QUALITY",
+  previewSound: "VOLUME_UP",
+  enableHqThumbnails: "VIDEO_QUALITY_4K",
+  hqThumbnailQuality: "VIDEO_QUALITY",
+  reloadHomeOnStartup: "REPLAY",
+  removeLiveVideos: "LIVE",
+  removeTopLiveGames: "GAMEPAD",
+  removeMostRelevant: "FILTER",
+  sortSubscriptionsByAlphabet: "SORT",
+  disableChannelsOnSidebar: "SUBSCRIPTIONS",
+  // Subtitles & Language
+  enableAutoSubtitles: "CAPTIONS",
+  autoSubtitleLanguage: "LANGUAGE",
+  autoSubtitleAllowAuto: "CLOSED_CAPTION",
+  autoSubtitleForceEnglishAuto: "LOCK",
+  enableNoTranslationAudio: "AUDIO",
+  enableNoTranslationTitles: "TRANSLATE",
+  enableShowUserLanguage: "BOOKMARK",
+  enableShowOtherLanguages: "LANGUAGE",
+  // Remote & Controls
+  enableOnePressMode: "GAMEPAD",
+  enableLongPress: "QUEUE_MUSIC",
+  numberKeyMode: "SETTINGS_REMOTE",
+  remoteKeyRed: "LENS_RED",
+  remoteKeyGreen: "LENS_GREEN",
+  remoteKeyYellow: "LENS_YELLOW",
+  remoteKeyBlue: "LENS_BLUE",
+  remoteKeyInfo: "INFO",
+  remoteKeyChannelUp: "SKIP_NEXT",
+  remoteKeyChannelDown: "SKIP_PREVIOUS",
+  webosWheelAction: "SWAP_HORIZ",
+  enableWebosPointerAutoHide: "EYE_OFF",
+  // Look & Comfort
+  themePreset: "AUTO_AWESOME",
+  useCustomBackground: "SPARKLE",
+  textTheme: "LENS_YELLOW",
+  enableReducedThumbnailBrightness: "LENS_BLACK",
+  enableYouThereRenderer: "NOTIFICATIONS",
+  enablePanelShrink: "SCREEN_SWITCH",
+  panelShrinkPercent: "SWAP_HORIZ",
+  clockMode: "SCHEDULE",
+  clockOnlyWhenPaused: "EYE_OFF",
+  clockFormat: "TIMER",
+  clockPosition: "SCREEN_SWITCH",
+  clockShowSeconds: "SPEED_RUN",
+  enableScreenDimming: "VISIBILITY_OFF",
+  dimmingTimeout: "TIMER",
+  dimmingOpacity: "LENS_BLACK",
+  // Profiles & Casting
+  enableWhoIsWatchingMenu: "ACCOUNT_CIRCLE",
+  permanentlyEnableWhoIsWatchingMenu: "SWITCH_ACCOUNTS",
+  enableWhosWatchingMenuOnAppExit: "EXIT_APP",
+  enableAutoSelectProfileOnLaunch: "CAST_ICON",
+  enableSigninReminder: "NOTIFICATIONS",
+  // TV & System
+  enablePerformanceMode: "SPARK",
+  enableLowMemoryMode: "CLEAR_COOKIES",
+  enableReducedMotion: "SLOW_MOTION_VIDEO",
+  enableFixedUI: "AUTO_AWESOME",
+  prefetchContinuations: "OFFLINE_DOWNLOAD",
+  stripTrackingParams: "MODERATOR",
+  blockViewStatsTelemetry: "LOCK",
+  blockEventLogging: "SLASH_CIRCLE_LEFT",
+  enableUpdater: "OFFLINE_DOWNLOAD",
+  enableTizenSmartHubPreview: "YOUTUBE_TV",
+  enableTizenScreenWake: "EYE",
+  enableWebosNativeToasts: "NOTIFICATIONS",
+  enableWebosExperimentalSpeed: "SPEED_RUN",
+  enableWebosHardwareScreenOff: "POWER_SETTINGS_NEW",
+  enableAndroidHomeChannel: "HOME",
+  enableAndroidSystemPip: "MULTIVIEW",
+  enableAndroidBackgroundAudio: "HEADSET",
+  autoFrameRate: "VIDEO_QUALITY",
+  autoFrameRatePauseVideoFor: "TIMER",
+  enableExperimentalResolution: "VIDEO_QUALITY_4K",
+  experimentalMaxResolution: "VIDEO_QUALITY",
+  enableDebugLogs: "BUG_REPORT",
+  showWelcomeToast: "NOTIFICATIONS",
+};
+
 const CUSTOM_CONTROLS = { segmentMode: 1, derived: 1, tags: 1, json: 1, themeColor: 1, url: 1 };
 const SPECIAL_RENDER = {
-  enableAdBlock: ["settings.ads.blockAds", "HEALTH_AND_SAFETY"],
-  enableSponsorBlock: ["settings.ads.sponsorBlock", "SPONSORSHIP_STAR"],
-  previewLengthSeconds: ["settings.browsing.previews.length", "TIMER", null, null, 5],
-  watchedVideosMode: ["settings.browsing.hideWatched.mode.title", "VISIBILITY_OFF", "settings.browsing.hideWatched.mode.subtitle"],
-  hideWatchedVideosThreshold: ["settings.browsing.hideWatched.threshold.title", "TIMER", "settings.browsing.hideWatched.threshold.subtitle"],
-  separateWatchedShelf: ["settings.browsing.hideWatched.separateShelf", "REPLAY"],
+  previewLengthSeconds: [null, "TIMER", null, null, 5],
   dimmingTimeout: [null, "TIMER", null, dimLabel, "dimTimeouts"],
 };
 
-export function renderManifestSetting(entry, caps) {
-  if (!entry || !isSettingAllowed(entry, caps) || CUSTOM_CONTROLS[entry.control]) return null;
+const SIMPLE_MODE_ITEMS = [
+  ["enableAdBlock", "Block Ads"],
+  ["enableSponsorBlock", "SponsorBlock"],
+  ["enableDeArrowTitles", "DeArrow Titles"],
+  ["enableShorts", "Show Shorts"],
+  ["preferredVideoQuality", "Video Quality"],
+  ["watchedVideosMode", "Watched Videos"],
+  ["cinemaZoomMode", "Cinema Zoom"],
+  ["enableAudioOnlyMode", "Audio-only screen off"],
+  ["enableAutoSubtitles", "Auto Subtitles"],
+  ["enableNoTranslationAudio", "Original Audio"],
+  ["enableReducedThumbnailBrightness", "Dark-Room Mode"],
+  ["themePreset", "Theme"],
+];
+
+export function renderManifestSetting(entry, caps, labelOverride) {
+  if (!entry || !isSettingAllowed(entry, caps) || !isDependencyMet(entry) || CUSTOM_CONTROLS[entry.control]) return null;
   const sp = SPECIAL_RENDER[entry.key];
-  const label = sp && sp[0] ? t(sp[0]) : entry.label;
-  const icon = (sp && sp[1]) || entry.icon || SECTION_ICON[entry.section] || "SETTINGS";
+  const label = labelOverride || (sp && sp[0] ? t(sp[0]) : entry.label);
+  const icon = (sp && sp[1]) || SETTING_ICON[entry.key] || entry.icon || SECTION_ICON[entry.section] || "SETTINGS";
   const sub = sp && sp[2] ? t(sp[2]) : (entry.description || "");
   const fmt = sp && sp[3];
   const extra = sp && sp[4];
@@ -225,6 +391,21 @@ function webConfigLines() {
   return st.service ? [t("settings.webConfig.online")].concat(phoneSyncLines()) : [t("settings.webConfig.offline")];
 }
 
+function phoneSyncRow(caps) {
+  return !caps.hasControlServer ? null : withHint(
+    livePanel(
+      t("settings.webConfig.title"),
+      "PHONELINK",
+      t("settings.webConfig.title"),
+      t("settings.webConfig.subtitle"),
+      webConfigLines,
+      refreshStatus,
+      [phoneQrPanel()],
+    ),
+    t("settings.webConfig.rowHint"),
+  );
+}
+
 function aboutLines() {
   const lines = [t("settings.about.userscript", { version: AXOTUBE_VERSION })];
   const caps = platformCaps();
@@ -253,14 +434,29 @@ function sleepTimerRow() {
   return { name: t("settings.playback.sleepTimer.cycle") + " (" + (typeof getSleepTimerLabel === "function" ? getSleepTimerLabel(t) : "Off") + ")", icon: "TIMER", action: "AXO_CYCLE_SLEEP_TIMER" };
 }
 
+function resetSectionRow(sectionId) {
+  return { name: t("settings.reset.sectionTitle"), icon: "REPLAY", action: "SETTINGS_RESET_SECTION", actionParams: { section: sectionId } };
+}
+
 export function buildSettingsTree() {
   const caps = platformCaps();
   const list = manifestList();
 
   if (configRead("settingsMode") === "simple") {
-    const rows = [settingsModeRow(true)];
+    const rows = [settingsModeRow(true), phoneSyncRow(caps)];
+    const shownKeys = { settingsMode: 1 };
+    for (let i = 0; i < SIMPLE_MODE_ITEMS.length; i++) {
+      const key = SIMPLE_MODE_ITEMS[i][0];
+      const simpleLabel = SIMPLE_MODE_ITEMS[i][1];
+      const entry = manifestSetting(key);
+      if (entry && entry.tier === "simple") {
+        shownKeys[key] = 1;
+        const r = renderManifestSetting(entry, caps, simpleLabel);
+        if (r) rows.push(r);
+      }
+    }
     for (let i = 0; i < list.length; i++) {
-      if (list[i].tier === "simple" && list[i].key !== "settingsMode") {
+      if (list[i].tier === "simple" && !shownKeys[list[i].key]) {
         const r = renderManifestSetting(list[i], caps);
         if (r) rows.push(r);
       }
@@ -276,8 +472,7 @@ export function buildSettingsTree() {
   const pick = (k) => { placed[k] = 1; return renderManifestSetting(manifestSetting(k), caps); };
   const picks = (ks) => ks.map(pick);
   const sec = (p, icon, ch) => { const title = t(`${p}.title`); return submenu(title, icon, ch, heading(title, t(`${p}.subtitle`))); };
-  const sub = (title, subtitle, icon, ch) => submenu(title, icon, ch, heading(title, subtitle));
-  const arrSub = (p, key, opts) => { const title = t(`${p}.title`); return { name: title, icon: "LIST", value: null, arrayToEdit: key, menuHeader: heading(title, t(`${p}.subtitle`)), options: opts }; };
+  const arrSub = (p, key, opts, icon) => { const title = t(`${p}.title`); return { name: title, icon: icon || "TAB_MORE", value: null, arrayToEdit: key, menuHeader: heading(title, t(`${p}.subtitle`)), options: opts }; };
   const renderSection = (secId) => {
     const out = [];
     for (let i = 0; i < list.length; i++) {
@@ -292,62 +487,329 @@ export function buildSettingsTree() {
   };
 
   const tables = getSettingsTables();
-  const previewsSub = sec("settings.browsing.previews", "PLAY_CIRCLE", picks(["enablePreviews", "previewLengthSeconds", "previewMaxQuality", "previewSound"]));
-  const watchedSub = sec("settings.browsing.hideWatched", "VISIBILITY_OFF", [
-    ...picks(["watchedVideosMode", "hideWatchedVideosThreshold", "separateWatchedShelf"]),
-    arrSub("settings.browsing.hideWatched.pages", "hideWatchedVideosPages", tables.watchedPages),
-  ]);
-  const homePicks = picks(["reloadHomeOnStartup", "disableChannelsOnSidebar", "sortSubscriptionsByAlphabet"]);
-  const themeRows = picks(["themePreset", "useCustomBackground", "textTheme"]);
-  const updaterRow = pick("enableUpdater");
   const presetColors = manifestThemeColors();
+
+  // 1. Playback
+  const qualityFormatSub = sec("settings.submenus.qualityFormat", "VIDEO_QUALITY_4K", picks([
+    "preferredVideoQuality",
+    "videoPreferredCodec",
+    "cinemaZoomMode",
+  ]));
+  const speedSub = sec("settings.submenus.speed", "SPEED_RUN", picks([
+    "videoSpeed",
+    "speedSettingsIncrement",
+  ]));
+  const videoBehaviorSub = sec("settings.submenus.videoBehavior", "REPLAY", picks([
+    "enableStartFromZero",
+    "enableGoHomeOnVideoEnd",
+    "enableReturnDislike",
+    "enableExactUploadDate",
+    "enableChapterStrip",
+    "enablePauseOnBlur",
+    "enableAutoResumeOnMenuClose",
+    "enableAutoUnstall",
+  ]));
+  const playerButtonsSub = sec("settings.submenus.playerButtons", "EQUALIZER", picks([
+    "enablePatchingVideoPlayer",
+    "enableSpeedControlsButton",
+    "enablePreviousNextButtons",
+    "enableMPButton",
+    "enableSwapMPWithPIP",
+    "enableSuperThanksButton",
+    "enableRemainingTime",
+  ]));
+  const liveStreamsSub = sec("settings.submenus.liveStreams", "LIVE", picks([
+    "enableLiveEdgeSync",
+    "enableCompactLiveChat",
+    "hideLiveSuperChats",
+    "hideLivePolls",
+  ]));
+  const oledScreenOffSub = sec("settings.submenus.oledScreenOff", "HEADSET", picks([
+    "enableAudioOnlyMode",
+    "audioModeShowClock",
+    "audioModeDropVideoQuality",
+  ]));
+  const sleepTimerSub = sec("settings.submenus.sleepTimer", "TIMER", [
+    sleepTimerRow(),
+    pick("sleepTimerExitApp"),
+  ]);
+  const playbackSection = sec("settings.sections.playback", "VIDEO_QUALITY", [
+    qualityFormatSub,
+    speedSub,
+    videoBehaviorSub,
+    playerButtonsSub,
+    liveStreamsSub,
+    oledScreenOffSub,
+    sleepTimerSub,
+    ...renderSection("playback"),
+    resetSectionRow("playback"),
+  ]);
+
+  // 2. Ads & SponsorBlock
+  const sponsorBlockSub = sec("settings.submenus.sponsorBlock", "SPONSORSHIP_STAR", [
+    pick("enableSponsorBlock"),
+    configRead("enableSponsorBlock")
+      ? sec("settings.ads.segmentTypes", "FILTER", segs.map((e) => ({ name: t(`settings.ads.segments.${e.type}`), icon: e.icon, segment: e.type })))
+      : null,
+    ...picks([
+      "enableSponsorBlockBar",
+      "enableSponsorBlockToasts",
+      "enableSponsorBlockUndoSkip",
+      "enableSponsorBlockFullBadge",
+      "enableSponsorBlockHighlight",
+      "enableSponsorBlockSubmit",
+    ]),
+  ]);
+  const aiClutterSub = sec("settings.submenus.aiClutter", "SLASH_CIRCLE_LEFT", picks([
+    "hideAskAiButton",
+    "hideAiDisclosedVideos",
+    "enableHideEndScreenCards",
+  ]));
+  const adsSection = sec("settings.sections.ads", "HEALTH_AND_SAFETY", [
+    ...picks(["enableAdBlock", "enablePaidPromotionOverlay"]),
+    sponsorBlockSub,
+    aiClutterSub,
+    ...renderSection("ads"),
+    resetSectionRow("ads"),
+  ]);
+
+  // 3. Home & Browsing
+  const watchedPagesNode = isDependencyMet(manifestSetting("hideWatchedVideosPages"))
+    ? arrSub("settings.browsing.hideWatched.pages", "hideWatchedVideosPages", tables.watchedPages, "BOOKMARK")
+    : null;
+  const watchedSub = sec("settings.browsing.hideWatched", "WATCH_HISTORY", [
+    ...picks(["watchedVideosMode", "hideWatchedVideosThreshold", "separateWatchedShelf"]),
+    watchedPagesNode,
+  ]);
+  const deArrowSub = sec("settings.submenus.deArrow", "SPARKLE", picks([
+    "enableDeArrowTitles",
+    "enableDeArrowThumbnails",
+    "enableDeArrowPeek",
+  ]));
+  const hoverPreviewsSub = sec("settings.submenus.hoverPreviews", "MULTIVIEW", picks([
+    "enablePreviews",
+    "previewLengthSeconds",
+    "previewMaxQuality",
+    "previewSound",
+  ]));
+  const thumbnailsSub = sec("settings.submenus.thumbnails", "VIDEO_QUALITY", picks([
+    "enableHqThumbnails",
+    "hqThumbnailQuality",
+  ]));
+  const homeFeedSub = sec("settings.submenus.homeFeed", "HOME", [
+    sec("settings.home.startup", "HOME", tables.startupPages),
+    { name: t("settings.home.refreshFeed"), icon: "REPLAY", action: "AXO_REFRESH_FEED" },
+    ...picks([
+      "reloadHomeOnStartup",
+      "removeLiveVideos",
+      "removeTopLiveGames",
+      "removeMostRelevant",
+    ]),
+  ]);
+  const sidebarSub = sec("settings.submenus.sidebar", "TAB_LIBRARY", [
+    ...picks([
+      "sortSubscriptionsByAlphabet",
+      "disableChannelsOnSidebar",
+    ]),
+    arrSub("settings.home.sidebarItems", "disabledSidebarContents", tables.sidebarItems, "TAB_MORE"),
+  ]);
+  const browseSection = sec("settings.sections.browse", "EXPLORE", [
+    pick("enableShorts"),
+    watchedSub,
+    deArrowSub,
+    hoverPreviewsSub,
+    thumbnailsSub,
+    homeFeedSub,
+    sidebarSub,
+    ...renderSection("browse"),
+    resetSectionRow("browse"),
+  ]);
+
+  // 4. Subtitles & Language
+  const subtitlesSection = sec("settings.sections.subtitles", "CLOSED_CAPTION", [
+    sec("settings.submenus.autoSubtitles", "CAPTIONS", picks([
+      "enableAutoSubtitles",
+      "autoSubtitleLanguage",
+      "autoSubtitleAllowAuto",
+      "autoSubtitleForceEnglishAuto",
+    ])),
+    sec("settings.submenus.originalLanguage", "TRANSLATE", picks([
+      "enableNoTranslationAudio",
+      "enableNoTranslationTitles",
+    ])),
+    sec("settings.submenus.translateMenu", "LANGUAGE", picks([
+      "enableShowUserLanguage",
+      "enableShowOtherLanguages",
+    ])),
+    ...renderSection("subtitles"),
+    resetSectionRow("subtitles"),
+  ]);
+
+  // 5. Remote & Controls
+  const remoteButtonItems = picks([
+    "remoteKeyRed",
+    "remoteKeyGreen",
+    "remoteKeyYellow",
+    "remoteKeyBlue",
+    "remoteKeyInfo",
+    "remoteKeyChannelUp",
+    "remoteKeyChannelDown",
+  ]);
+  const magicRemoteItems = picks([
+    "webosWheelAction",
+    "enableWebosPointerAutoHide",
+  ]);
+  const remoteSection = sec("settings.sections.remote", "SETTINGS_REMOTE", [
+    ...picks(["enableOnePressMode", "enableLongPress", "numberKeyMode"]),
+    remoteButtonItems.some(Boolean) ? sec("settings.submenus.remoteButtons", "GAMEPAD", remoteButtonItems) : null,
+    magicRemoteItems.some(Boolean) ? sec("settings.submenus.lgMagicRemote", "SETTINGS_REMOTE", magicRemoteItems) : null,
+    ...renderSection("remote"),
+    resetSectionRow("remote"),
+  ]);
+
+  // 6. Look & Comfort
+  const themeColorsSub = sec("settings.submenus.themeColors", "LENS_BLUE", [
+    pick("themePreset"),
+    sec("settings.appearance.theme.background", "LENS_BLACK", [
+      pick("useCustomBackground"),
+      ...manifestEnum("themePreset").map((n) => radio(t(`settings.appearance.colors.${n}`), "routeColor", presetColors[n])),
+    ]),
+    pick("textTheme"),
+  ]);
+  const clockSub = sec("settings.submenus.onScreenClock", "SCHEDULE", picks([
+    "clockMode",
+    "clockOnlyWhenPaused",
+    "clockFormat",
+    "clockPosition",
+    "clockShowSeconds",
+  ]));
+  const dimmingSub = sec("settings.submenus.idleDimming", "VISIBILITY_OFF", picks([
+    "enableScreenDimming",
+    "dimmingTimeout",
+    "dimmingOpacity",
+  ]));
+  const sidePanelSub = sec("settings.submenus.sidePanel", "SCREEN_SWITCH", picks([
+    "enablePanelShrink",
+    "panelShrinkPercent",
+  ]));
+  const appearanceSection = sec("settings.sections.appearance", "AUTO_AWESOME", [
+    themeColorsSub,
+    clockSub,
+    dimmingSub,
+    sidePanelSub,
+    ...picks([
+      "enableReducedThumbnailBrightness",
+      "enableYouThereRenderer",
+    ]),
+    ...renderSection("appearance"),
+    resetSectionRow("appearance"),
+  ]);
+
+  // 7. Profiles & Casting
+  const whosWatchingSub = sec("settings.submenus.whosWatching", "ACCOUNT_CIRCLE", picks([
+    "enableWhoIsWatchingMenu",
+    "permanentlyEnableWhoIsWatchingMenu",
+    "enableWhosWatchingMenuOnAppExit",
+    "enableAutoSelectProfileOnLaunch",
+  ]));
+  const accountSection = sec("settings.sections.account", "SWITCH_ACCOUNTS", [
+    whosWatchingSub,
+    pick("enableSigninReminder"),
+    !caps.hasControlServer ? null : { name: t("settings.system.restartCast"), icon: "CAST_ICON", action: "AXO_CAST_RESTART" },
+    ...renderSection("account"),
+    resetSectionRow("account"),
+  ]);
+
+  // 8. TV & System
+  const speedMemorySub = sec("settings.submenus.speedMemory", "SPARK", picks([
+    "enablePerformanceMode",
+    "enableLowMemoryMode",
+    "enableReducedMotion",
+    "enableFixedUI",
+    "prefetchContinuations",
+    "stripTrackingParams",
+    "blockViewStatsTelemetry",
+    "blockEventLogging",
+  ]));
+  const updaterRow = pick("enableUpdater");
+  const updatesSub = !caps.hasNativeUpdater ? null : submenu(
+    t("settings.system.updates.title"),
+    "SYSTEM_UPDATE",
+    [{ name: t("settings.system.updates.checkNow"), icon: "SYSTEM_UPDATE", action: "CHECK_FOR_UPDATES" }, updaterRow],
+    heading(t("settings.system.updates.title"), t("settings.system.updates.subtitle", { version: AXOTUBE_VERSION })),
+  );
+  const userAgentEntry = manifestSetting("userAgentProfile");
+  const userAgentSub = isSettingAllowed(userAgentEntry, caps)
+    ? sec("settings.advanced.userAgent", "LANGUAGE", [
+      radio(t("settings.advanced.userAgent.samsung"), "userAgentProfile", "samsung", ["auto"]),
+      radio(t("settings.advanced.userAgent.android"), "userAgentProfile", "android"),
+    ])
+    : null;
+  const isWebosRuntime = typeof isWebOS === "function" && isWebOS();
+  const launchSub = (caps.supportsUserAgentOverride === false || isWebosRuntime)
+    ? null
+    : !caps.hasControlServer ? null : submenu(
+      t("settings.advanced.launch.title"),
+      "CAST_MOBILE",
+      [launchChoice(t("settings.advanced.launch.proxy"), "TV", false), launchChoice(t("settings.advanced.launch.debugger"), "SETTINGS_REMOTE", true)],
+      heading(t("settings.advanced.launch.title"), t("settings.advanced.launch.subtitle")),
+      refreshStatus,
+    );
+  const tvExtrasItems = [
+    pick("enableTizenSmartHubPreview"),
+    pick("enableTizenScreenWake"),
+    userAgentSub,
+    launchSub,
+    pick("enableWebosNativeToasts"),
+    pick("enableWebosExperimentalSpeed"),
+    pick("enableWebosHardwareScreenOff"),
+    pick("enableAndroidHomeChannel"),
+    pick("enableAndroidSystemPip"),
+    pick("enableAndroidBackgroundAudio"),
+    pick("autoFrameRate"),
+    pick("autoFrameRatePauseVideoFor"),
+  ];
+  const tvExtrasSub = tvExtrasItems.some(Boolean) ? sec("settings.submenus.tvExtras", "YOUTUBE_TV", tvExtrasItems) : null;
+  const experimentalSub = sec("settings.submenus.experimental", "IMPROVE_YOUTUBE", picks([
+    "enableExperimentalResolution",
+    "experimentalMaxResolution",
+    "enableDebugLogs",
+  ]));
+  const resetAllTitle = t("settings.reset.allTitle");
+  const resetAllSub = submenu(
+    resetAllTitle,
+    "TRASH",
+    [
+      { name: t("settings.reset.confirmAll"), icon: "TRASH", action: "SETTINGS_RESET_ALL" },
+      { name: t("settings.reset.cancel"), icon: "UNDO", cancelPopup: true },
+    ],
+    heading(resetAllTitle, t("settings.reset.allSubtitle")),
+  );
+  const systemSection = sec("settings.sections.system", "TV", [
+    speedMemorySub,
+    updatesSub,
+    tvExtrasSub,
+    experimentalSub,
+    !caps.hasLocalProxy ? null : { name: t("settings.advanced.diagnostics.title"), icon: "BUG_REPORT", action: "SETTINGS_OPEN_DIAGNOSTICS" },
+    !(typeof isSafeModeActive === "function" && isSafeModeActive()) ? null : { name: "Exit Safe Mode", icon: "REPLAY", action: "AXO_EXIT_SAFE_MODE" },
+    { name: t("settings.system.reload"), icon: "YT_OUTLINE_ARROW_REPEAT_1_24", action: "AXO_RELOAD_PAGE" },
+    pick("showWelcomeToast"),
+    ...renderSection("system"),
+    resetSectionRow("system"),
+    resetAllSub,
+  ]);
 
   return [
     settingsModeRow(false),
-    sub(t("settings.playback.title"), t("settings.playback.subtitle"), "PLAY_CIRCLE", [...renderSection("playback"), sleepTimerRow()]),
-    sec("settings.playerControls", "SETTINGS_REMOTE", renderSection("interface")),
-    sub(t("settings.ads.title"), t("settings.ads.subtitle"), "SLASH_CIRCLE_LEFT", [
-      pick("enableAdBlock"),
-      pick("enableSponsorBlock"),
-      sec("settings.ads.segmentTypes", "SETTINGS", segs.map((e) => ({ name: t(`settings.ads.segments.${e.type}`), icon: e.icon, segment: e.type }))),
-      ...renderSection("ads"),
-    ]),
-    sec("settings.browsing", "EXPLORE", [previewsSub, watchedSub, ...renderSection("browse")]),
-    sec("settings.home", "HOME", [
-      sec("settings.home.startup", "TV", tables.startupPages),
-      homePicks[0],
-      arrSub("settings.home.sidebarItems", "disabledSidebarContents", tables.sidebarItems),
-      homePicks[1], homePicks[2],
-      { name: t("settings.home.refreshFeed"), icon: "REPLAY", action: "AXO_REFRESH_FEED" },
-    ]),
-    sec("settings.appearance", "AUTO_AWESOME", [
-      sec("settings.appearance.theme", "LENS_BLUE", [
-        themeRows[0],
-        sec("settings.appearance.theme.background", "LENS_BLACK", [
-          themeRows[1],
-          ...manifestEnum("themePreset").map((n) => radio(t(`settings.appearance.colors.${n}`), "routeColor", presetColors[n])),
-        ]),
-        themeRows[2],
-      ]),
-      ...renderSection("appearance"),
-    ]),
-    sub(t("settings.axotube.title"), t("settings.axotube.subtitle"), "SPARK", [
-      !caps.hasControlServer ? null : withHint(livePanel(t("settings.webConfig.title"), "PHONELINK", t("settings.webConfig.title"), t("settings.webConfig.subtitle"), webConfigLines, refreshStatus, [phoneQrPanel()]), t("settings.webConfig.rowHint")),
-      ...renderSection("account"),
-      !caps.hasNativeUpdater ? null : submenu(t("settings.system.updates.title"), "SYSTEM_UPDATE", [{ name: t("settings.system.updates.checkNow"), icon: "SYSTEM_UPDATE", action: "CHECK_FOR_UPDATES" }, updaterRow], heading(t("settings.system.updates.title"), t("settings.system.updates.subtitle", { version: AXOTUBE_VERSION }))),
-      !caps.hasControlServer ? null : { name: t("settings.system.restartCast"), icon: "CAST_ICON", action: "AXO_CAST_RESTART" },
-      !(typeof isSafeModeActive === "function" && isSafeModeActive()) ? null : { name: "Exit Safe Mode & Reload", icon: "REPLAY", action: "AXO_EXIT_SAFE_MODE" },
-      { name: t("settings.system.reload"), icon: "REPLAY", action: "AXO_RELOAD_PAGE" },
-    ]),
-    sub(t("settings.advanced.title"), t("settings.advanced.subtitle"), "SETTINGS", [
-      !caps.hasLocalProxy ? null : { name: t("settings.advanced.diagnostics.title"), icon: "BUG_REPORT", action: "SETTINGS_OPEN_DIAGNOSTICS" },
-      sec("settings.advanced.userAgent", "LANGUAGE", [
-        radio(t("settings.advanced.userAgent.samsung"), "userAgentProfile", "samsung", ["auto"]),
-        radio(t("settings.advanced.userAgent.android"), "userAgentProfile", "android"),
-      ]),
-      !caps.hasControlServer ? null : submenu(t("settings.advanced.launch.title"), "CAST_MOBILE", [launchChoice(t("settings.advanced.launch.proxy"), "TV", false), launchChoice(t("settings.advanced.launch.debugger"), "SETTINGS_REMOTE", true)], heading(t("settings.advanced.launch.title"), t("settings.advanced.launch.subtitle")), refreshStatus),
-      ...renderSection("system"),
-    ]),
+    phoneSyncRow(caps),
+    playbackSection,
+    adsSection,
+    browseSection,
+    subtitlesSection,
+    remoteSection,
+    appearanceSection,
+    accountSection,
+    systemSection,
     livePanel(t("settings.about.title"), "INFO", t("settings.about.title"), t("settings.about.subtitle"), aboutLines, refreshStatus, [socialsPanel()]),
     !caps.hasControlServer ? null : { text: t("settings.moreOnWeb.text") },
   ];

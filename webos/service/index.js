@@ -222,6 +222,56 @@ function createWebOSService(options) {
     return false;
   }
 
+  function controlWebOSScreen(action, callback) {
+    var done = typeof callback === "function" ? callback : function () {};
+    var normalized = String(action || "").trim().toLowerCase();
+    if (normalized !== "off" && normalized !== "on") {
+      return done({ ok: false, status: 400, error: "Invalid screen action; expected 'off' or 'on'" });
+    }
+    if (typeof opts.controlScreen === "function") {
+      try {
+        opts.controlScreen(normalized, function (res) {
+          if (res && res.ok) {
+            done({ ok: true, action: normalized, response: res.response || {} });
+          } else {
+            done({
+              ok: false,
+              status: (res && res.status) || 503,
+              error: (res && res.error) || "Screen control failed"
+            });
+          }
+        });
+        return;
+      } catch (e) {
+        return done({ ok: false, status: 500, error: e.message || "Screen control error" });
+      }
+    }
+    if (!lunaInstance || typeof lunaInstance.call !== "function") {
+      return done({ ok: false, status: 503, error: "Luna service unavailable" });
+    }
+    var uri =
+      normalized === "off"
+        ? "luna://com.webos.service.tvpower/power/turnOffScreen"
+        : "luna://com.webos.service.tvpower/power/turnOnScreen";
+    var payload = normalized === "off" ? { standbyMode: "active" } : {};
+    try {
+      lunaInstance.call(uri, payload, function (msg) {
+        var data = msg && msg.payload ? msg.payload : msg || {};
+        if (data && data.returnValue === false) {
+          return done({
+            ok: false,
+            status: 503,
+            error: data.errorText || "TV firmware denied screen control"
+          });
+        }
+        return done({ ok: true, action: normalized, response: data });
+      });
+    } catch (e) {
+      diagnostics.record("warn", "Luna screen control failed: " + e.message);
+      done({ ok: false, status: 500, error: e.message || "Luna screen control failed" });
+    }
+  }
+
   var dial = dialMod.createDialServer({
     friendlyName: opts.friendlyName || "AxoTube (LG webOS)",
     serverToken: "webOS/1.0 UPnP/1.1 AxoTube/" + version,
@@ -410,6 +460,29 @@ function createWebOSService(options) {
     if (method === "POST" && (pathname === "/api/config" || pathname === "/axotube/config")) return handleConfigSave(req, res, false);
     if (method === "POST" && (pathname === "/api/config/push" || pathname === "/api/tv/config")) return handleConfigSave(req, res, true);
 
+    if (method === "POST" && pathname === "/api/webos/screen") {
+      return readJsonBody(req, function (err, body) {
+        if (err) return sendJson(req, res, err.status || 400, { ok: false, error: err.message });
+        var action = "";
+        if (body && typeof body.action === "string") action = body.action;
+        else if (body && typeof body.power === "string") action = body.power;
+        else if (body && typeof body.on === "boolean") action = body.on ? "on" : "off";
+        controlWebOSScreen(action, function (result) {
+          if (result && result.ok) {
+            return sendJson(req, res, 200, {
+              ok: true,
+              action: result.action,
+              response: result.response || {}
+            });
+          }
+          sendJson(req, res, (result && result.status) || 503, {
+            ok: false,
+            error: (result && result.error) || "Screen control failed"
+          });
+        });
+      });
+    }
+
     if (method === "GET" && (pathname === "/api/command" || pathname === "/api/tv/commands")) {
       var head = commands.peek();
       var payload = head ? { id: head.id, command: head.command } : { id: null, command: null };
@@ -433,14 +506,14 @@ function createWebOSService(options) {
         sendJson(req, res, r.status, r.ok ? { ok: true } : { ok: false, error: r.error });
       });
     }
-    if (method === "POST" && (pathname === "/api/nowplaying" || pathname === "/api/tv/now-playing")) {
+    if (method === "POST" && (pathname === "/api/nowplaying" || pathname === "/api/now-playing" || pathname === "/api/tv/now-playing")) {
       return readJsonBody(req, function (err, body) {
         if (err) return sendJson(req, res, err.status || 400, { ok: false, error: err.message });
         commands.setNowPlaying(body);
         sendJson(req, res, 200, { ok: true });
       });
     }
-    if (method === "GET" && (pathname === "/api/nowplaying" || pathname === "/api/tv/now-playing")) {
+    if (method === "GET" && (pathname === "/api/nowplaying" || pathname === "/api/now-playing" || pathname === "/api/tv/now-playing")) {
       return sendJson(req, res, 200, { ok: true, nowPlaying: commands.getNowPlaying() });
     }
     if (method === "POST" && pathname === "/api/cast/restart") {

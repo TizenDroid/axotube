@@ -15,6 +15,10 @@ import {
   getCinemaZoomLabel,
   cycleLoopMode,
   getLoopButtonLabel,
+  openChapterStrip,
+  closeChapterStrip,
+  jumpNextChapter,
+  jumpPrevChapter,
 } from "./chunks/watchLazy.js";
 import { refreshFeedAction } from "./platforms/shared/remoteShortcuts.js";
 import { clearSafeMode } from "./ui/bootLoader.js";
@@ -72,6 +76,7 @@ function patchNativeResolverInstance(instance) {
     ) {
       dismissVideoDetailsModal();
       dismissShareQrModal();
+      closeChapterStrip();
     }
 
     if (cmd.setClientSettingEndpoint) {
@@ -243,8 +248,23 @@ function patchNativeResolverInstance(instance) {
           ),
         );
 
+        if (configRead("enableChapterStrip") !== false) {
+          items.splice(
+            Math.min(6, items.length),
+            0,
+            buttonItem(
+              { title: t("player.chapters") || "Chapters" },
+              { icon: "PLAYLISTS" },
+              [
+                { customAction: { action: "AXO_OPEN_CHAPTER_STRIP" } },
+                { signalAction: { signal: "POPUP_BACK" } },
+              ],
+            ),
+          );
+        }
+
         items.splice(
-          Math.min(6, items.length),
+          Math.min(7, items.length),
           0,
           buttonItem(
             { title: t("player.shareQr") || "Share Video (QR)" },
@@ -284,6 +304,7 @@ function patchNativeResolverInstance(instance) {
         if (command.signalAction?.signal === "POPUP_BACK") {
           dismissVideoDetailsModal();
           dismissShareQrModal();
+          closeChapterStrip();
         }
         if (command.customAction) {
           customAction(command.customAction.action, command.customAction.parameters);
@@ -355,6 +376,9 @@ function customAction(action, parameters) {
     case "SETTINGS_SEGMENT":
     case "SETTINGS_OPEN_DIAGNOSTICS":
     case "SETTINGS_LAUNCH":
+    case "SETTINGS_REFRESH":
+    case "SETTINGS_RESET_SECTION":
+    case "SETTINGS_RESET_ALL":
       handleSettingsAction(action, parameters);
       break;
     case "AXO_SPEED_SETTINGS_SHOW":
@@ -445,11 +469,34 @@ function customAction(action, parameters) {
     case "AXO_SHARE_QR":
       openShareQrModal(parameters);
       break;
-    case "AXO_CYCLE_SLEEP_TIMER":
-      cycleSleepTimer();
+    case "AXO_CYCLE_SLEEP_TIMER": {
+      const refreshSettingsPanel = () => {
+        if (parameters && parameters.panel) {
+          handleSettingsAction("SETTINGS_REFRESH", {
+            panel: parameters.panel,
+            index: parameters.index,
+          });
+        }
+      };
+      const res = cycleSleepTimer();
+      if (res && typeof res.then === "function") {
+        res.then(refreshSettingsPanel, refreshSettingsPanel);
+      } else {
+        refreshSettingsPanel();
+      }
       break;
+    }
     case "AXO_REFRESH_FEED":
       refreshFeedAction();
+      break;
+    case "AXO_OPEN_CHAPTER_STRIP":
+      openChapterStrip();
+      break;
+    case "AXO_NEXT_CHAPTER":
+      jumpNextChapter();
+      break;
+    case "AXO_PREV_CHAPTER":
+      jumpPrevChapter();
       break;
   }
 }

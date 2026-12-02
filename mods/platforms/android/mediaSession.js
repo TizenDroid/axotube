@@ -1,8 +1,9 @@
 // Android TV MediaSession synchronization and transport control callback handler.
 // Syncs active <video> playback state/metadata to AndroidBridge.updateMediaSession
-// via unified PlayerController event bus and handles window.__AXOTUBE_ANDROID_MEDIA_ACTION__.
+// and AndroidBridge.notifyPlaybackState via unified PlayerController event bus,
+// and handles window.__AXOTUBE_ANDROID_MEDIA_ACTION__.
 // ES5 safe.
-import { updateMediaSession } from "./bridge.js";
+import { updateMediaSession, notifyPlaybackState } from "./bridge.js";
 import {
   watchVideo,
   watchPlayer,
@@ -48,6 +49,12 @@ export function initAndroidMediaSession(deps) {
   var getPlayer = typeof d.getCurrentPlayer === "function" ? d.getCurrentPlayer : getCurrentPlayer;
   var getVideo = typeof d.getCurrentVideo === "function" ? d.getCurrentVideo : getCurrentVideo;
   var sendUpdate = typeof d.updateMediaSession === "function" ? d.updateMediaSession : updateMediaSession;
+  var sendPlaybackState =
+    typeof d.notifyPlaybackState === "function"
+      ? d.notifyPlaybackState
+      : typeof notifyPlaybackState === "function"
+        ? notifyPlaybackState
+        : null;
   var nextQueue =
     typeof d.playNextInQueue === "function"
       ? d.playNextInQueue
@@ -104,6 +111,11 @@ export function initAndroidMediaSession(deps) {
     var durMs =
       video && isFinite(video.duration) && video.duration > 0 ? Math.floor(video.duration * 1000) : 0;
     sendUpdate(meta.title, meta.channel, state, posMs, durMs, win);
+    if (sendPlaybackState) {
+      try {
+        sendPlaybackState(state === "playing", meta.title, win);
+      } catch (e) {}
+    }
   };
 
   videoSyncListener = function () {

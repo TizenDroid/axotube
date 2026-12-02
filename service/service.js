@@ -383,6 +383,10 @@ app.get("/api/nowplaying", function (req, res) {
   res.json({ nowPlaying: nowPlaying });
 });
 
+app.get("/api/now-playing", function (req, res) {
+  res.json({ nowPlaying: nowPlaying });
+});
+
 var serviceStopped = false;
 var appContextTimer = setInterval(function () {
   if (serviceStopped) return;

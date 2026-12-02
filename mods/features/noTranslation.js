@@ -4,7 +4,8 @@
 //  2) enableNoTranslationTitles - fetches original video title via YouTube's public
 //     oEmbed endpoint (no API key required) with bounded LRU cache (200 entries) and
 //     in-flight dedupe, or YouTube Data API v3 when optional `youtubeDataApiKey` is set.
-//     Applies cleanly on Watch page title element without conflicting with DeArrow.
+//     Applies cleanly on Watch page title element AND on focused Home/Browse/Search
+//     tiles (250ms debounce, max 1 request per focused tile) without conflicting with DeArrow.
 // ES5 / Chromium 38-47 safe.
 import { configRead, configChangeEmitter } from "../config.js";
 import { fetchWithTimeout } from "../shared/fetch.js";
@@ -21,6 +22,9 @@ import { isWatchPageActive } from "../shared/ytSelectors.js";
 import { deArrowTitleFor, getDeArrowData } from "./deArrow.js";
 
 export var MAX_NO_TRANSLATION_CACHE_ENTRIES = 200;
+export var FOCUS_TITLE_DEBOUNCE_MS = 250;
+export var TILE_ORIG_TITLE_ATTR = "data-axo-orig-title";
+
 var TITLE_SELECTORS = [
   'ytlr-video-metadata-renderer [idomkey="title"]',
   'ytlr-watch-metadata [idomkey="title"]',
@@ -28,9 +32,22 @@ var TITLE_SELECTORS = [
   ".ytLrWatchMetadataTitle",
   "ytlr-video-title-renderer",
 ];
+var TILE_TITLE_SELECTORS = [
+  'ytlr-tile-metadata-renderer [idomkey="title"]',
+  '[idomkey="title"]',
+  ".ytLrTileMetadataRendererTitle",
+  ".ytLrTileHeaderRendererTitle",
+  "yt-formatted-string.title",
+  ".title",
+  "h3",
+  '[role="heading"]',
+];
 var APPLIED_ATTR = "data-axotube-notranslate-applied";
 var PREV_TEXT_ATTR = "data-axotube-notranslate-prev";
 var VIDEO_ID_ATTR = "data-axotube-notranslate-vid";
+var TILE_VID_ATTR = "data-axo-notrans-vid";
+var VIDEO_ID_RE = /^[a-zA-Z0-9_-]{11}$/;
+var THUMB_ID_RE = /\/vi(?:_webp)?\/([a-zA-Z0-9_-]{11})\//;
 
 var metadataCache = createBoundedCache(MAX_NO_TRANSLATION_CACHE_ENTRIES);
 var inFlightByVideoId = {};
@@ -40,6 +57,9 @@ var initialized = false;
 var unsubscribers = [];
 var configListener = null;
 var hashListener = null;
+var focusInListener = null;
+var focusDebounceTimer = null;
+var focusTitleSeq = 0;
 var retryTimers = [];
 var activeTitleSeq = 0;
 
@@ -48,6 +68,13 @@ function clearRetryTimers() {
     clearTimeout(retryTimers[i]);
   }
   retryTimers = [];
+}
+
+function clearFocusDebounce() {
+  if (focusDebounceTimer !== null) {
+    clearTimeout(focusDebounceTimer);
+    focusDebounceTimer = null;
+  }
 }
 
 function getTrackField(track, key) {
@@ -305,13 +332,199 @@ export function applyOriginalTitleToDom(videoId, title, docOverride, opts) {
   return true;
 }
 
+export function isAdOrShortsTile(tile) {
+  if (!tile) return true;
+  var tag = tile.tagName ? String(tile.tagName).toLowerCase() : "";
+  if (
+    tag.indexOf("ad-") !== -1 ||
+    tag.indexOf("-ad-") !== -1 ||
+    tag.indexOf("promoted") !== -1 ||
+    tag.indexOf("reel") !== -1 ||
+    tag.indexOf("shorts") !== -1
+  ) {
+    return true;
+  }
+  var cls = typeof tile.className === "string" ? tile.className.toLowerCase() : "";
+  if (cls.indexOf("shorts") !== -1 || cls.indexOf("reel") !== -1 || /(?:^|\s)ad(?:$|\s|-)/.test(cls)) {
+    return true;
+  }
+  if (typeof tile.getAttribute === "function") {
+    var contentType = String(tile.getAttribute("content-type") || "").toLowerCase();
+    if (contentType === "ad" || contentType === "shorts" || contentType === "reel") return true;
+    if (
+      tile.getAttribute("data-ad") === "true" ||
+      tile.getAttribute("is-ad") !== null ||
+      tile.getAttribute("data-is-shorts") === "true" ||
+      tile.getAttribute("is-shorts") !== null
+    ) {
+      return true;
+    }
+  }
+  if (typeof tile.querySelector === "function") {
+    try {
+      if (
+        tile.querySelector(
+          'ytlr-ad-badge-renderer, .ad-badge, [data-ad="true"], a[href*="/shorts/"], [overlay-style="SHORTS"]'
+        )
+      ) {
+        return true;
+      }
+    } catch (e) {}
+  }
+  return false;
+}
+
+export function extractTileVideoId(tile) {
+  if (!tile || isAdOrShortsTile(tile)) return null;
+  if (typeof tile.getAttribute === "function") {
+    var direct =
+      tile.getAttribute("data-video-id") ||
+      tile.getAttribute("video-id") ||
+      tile.getAttribute("content-id");
+    if (typeof direct === "string" && VIDEO_ID_RE.test(direct)) return direct;
+  }
+  var root = tile.shadowRoot || tile;
+  if (typeof root.querySelector === "function") {
+    var img = root.querySelector("img");
+    if (img && img.src) {
+      var imgMatch = THUMB_ID_RE.exec(String(img.src));
+      if (imgMatch) return imgMatch[1];
+    }
+  }
+  if (tile.style && tile.style.backgroundImage) {
+    var selfBg = THUMB_ID_RE.exec(String(tile.style.backgroundImage));
+    if (selfBg) return selfBg[1];
+  }
+  if (typeof root.querySelectorAll === "function") {
+    var bgNodes = root.querySelectorAll('[style*="background-image"]');
+    for (var i = 0; i < bgNodes.length; i++) {
+      var st = bgNodes[i] && bgNodes[i].style;
+      if (st && st.backgroundImage) {
+        var bgMatch = THUMB_ID_RE.exec(String(st.backgroundImage));
+        if (bgMatch) return bgMatch[1];
+      }
+    }
+  }
+  if (typeof root.querySelector === "function") {
+    var link = root.querySelector('a[href*="v="]');
+    if (link && link.href) {
+      var hrefMatch = /[?&]v=([a-zA-Z0-9_-]{11})/.exec(String(link.href));
+      if (hrefMatch) return hrefMatch[1];
+    }
+  }
+  return null;
+}
+
+function findTileTitleElement(tile) {
+  if (!tile || typeof tile.querySelector !== "function") return null;
+  for (var i = 0; i < TILE_TITLE_SELECTORS.length; i++) {
+    try {
+      var el = tile.querySelector(TILE_TITLE_SELECTORS[i]);
+      if (el) return el;
+    } catch (e) {}
+  }
+  return null;
+}
+
+export function applyOriginalTitleToTile(tile, videoId, title, opts) {
+  if (!tile || !videoId || !title) return false;
+  var options = opts || {};
+  var readCfg = typeof options.configRead === "function" ? options.configRead : configRead;
+  if (hasActiveDeArrowTitle(videoId, readCfg)) return false;
+
+  var el = findTileTitleElement(tile);
+  if (!el) return false;
+
+  var hasOrig = typeof el.getAttribute === "function" && el.getAttribute(TILE_ORIG_TITLE_ATTR) !== null;
+  var prevVid = typeof el.getAttribute === "function" ? el.getAttribute(TILE_VID_ATTR) : null;
+  if (!hasOrig || (prevVid && prevVid !== videoId)) {
+    if (typeof el.setAttribute === "function") {
+      el.setAttribute(TILE_ORIG_TITLE_ATTR, String(el.textContent || ""));
+    }
+  }
+  if (el.textContent !== title) {
+    el.textContent = title;
+  }
+  if (typeof el.setAttribute === "function") {
+    el.setAttribute(TILE_VID_ATTR, videoId);
+  }
+  return true;
+}
+
+function findFocusedTile(target, doc) {
+  var node = target || (doc && doc.activeElement) || null;
+  if (node) {
+    if (typeof node.closest === "function") {
+      var found = node.closest("ytlr-tile-renderer");
+      if (found) return found;
+    } else {
+      for (var cur = node; cur && cur !== doc; cur = cur.parentNode) {
+        var tag = cur.tagName ? String(cur.tagName).toLowerCase() : "";
+        if (tag === "ytlr-tile-renderer") return cur;
+      }
+    }
+  }
+  if (doc && typeof doc.querySelector === "function") {
+    var zylon = doc.querySelector("ytlr-tile-renderer.zylon-focus") || doc.querySelector(".zylon-focus");
+    if (zylon) {
+      var zTag = zylon.tagName ? String(zylon.tagName).toLowerCase() : "";
+      if (zTag === "ytlr-tile-renderer") return zylon;
+      if (typeof zylon.closest === "function") {
+        var parentTile = zylon.closest("ytlr-tile-renderer");
+        if (parentTile) return parentTile;
+      }
+    }
+  }
+  return null;
+}
+
+export function handleHomeFocusTile(target, opts) {
+  var options = opts || {};
+  var readCfg = typeof options.configRead === "function" ? options.configRead : configRead;
+  if (!readCfg("enableNoTranslationTitles")) return Promise.resolve(false);
+  var win = options.window !== undefined ? options.window : typeof window !== "undefined" ? window : null;
+  var doc = options.document !== undefined ? options.document : typeof document !== "undefined" ? document : null;
+  if (typeof isWatchPageActive === "function" && isWatchPageActive(win, doc)) {
+    return Promise.resolve(false);
+  }
+  var tile = findFocusedTile(target, doc);
+  if (!tile) return Promise.resolve(false);
+  var videoId = extractTileVideoId(tile);
+  if (!videoId) return Promise.resolve(false);
+  if (hasActiveDeArrowTitle(videoId, readCfg)) return Promise.resolve(false);
+
+  var seq = ++focusTitleSeq;
+  return fetchOriginalMetadata(videoId, options).then(function (meta) {
+    if ((!options.skipInitCheck && !initialized) || seq !== focusTitleSeq || !meta || !meta.title) {
+      return false;
+    }
+    if (!readCfg("enableNoTranslationTitles")) return false;
+    if (typeof isWatchPageActive === "function" && isWatchPageActive(win, doc)) return false;
+    return applyOriginalTitleToTile(tile, videoId, meta.title, options);
+  });
+}
+
+function scheduleHomeFocusCheck(target) {
+  clearFocusDebounce();
+  if (!initialized || !configRead("enableNoTranslationTitles")) return;
+  var win = typeof window !== "undefined" ? window : null;
+  var doc = typeof document !== "undefined" ? document : null;
+  if (typeof isWatchPageActive === "function" && isWatchPageActive(win, doc)) return;
+  focusDebounceTimer = setTimeout(function () {
+    focusDebounceTimer = null;
+    if (!initialized || !configRead("enableNoTranslationTitles")) return;
+    handleHomeFocusTile(target);
+  }, FOCUS_TITLE_DEBOUNCE_MS);
+}
+
 export function restoreOriginalTitleInDom(docOverride) {
   var doc = docOverride !== undefined ? docOverride : typeof document !== "undefined" ? document : null;
   if (!doc || typeof doc.querySelectorAll !== "function") return 0;
-  var nodes = doc.querySelectorAll("[" + APPLIED_ATTR + '="1"]');
   var restored = 0;
-  for (var i = 0; i < nodes.length; i++) {
-    var el = nodes[i];
+
+  var watchNodes = doc.querySelectorAll("[" + APPLIED_ATTR + '="1"]');
+  for (var i = 0; i < watchNodes.length; i++) {
+    var el = watchNodes[i];
     var prev = typeof el.getAttribute === "function" ? el.getAttribute(PREV_TEXT_ATTR) : null;
     if (typeof prev === "string") {
       el.textContent = prev;
@@ -323,6 +536,21 @@ export function restoreOriginalTitleInDom(docOverride) {
     }
     restored++;
   }
+
+  var tileNodes = doc.querySelectorAll("[" + TILE_ORIG_TITLE_ATTR + "]");
+  for (var j = 0; j < tileNodes.length; j++) {
+    var tileEl = tileNodes[j];
+    var orig = typeof tileEl.getAttribute === "function" ? tileEl.getAttribute(TILE_ORIG_TITLE_ATTR) : null;
+    if (typeof orig === "string") {
+      tileEl.textContent = orig;
+    }
+    if (typeof tileEl.removeAttribute === "function") {
+      tileEl.removeAttribute(TILE_ORIG_TITLE_ATTR);
+      tileEl.removeAttribute(TILE_VID_ATTR);
+    }
+    restored++;
+  }
+
   return restored;
 }
 
@@ -350,12 +578,12 @@ function handleActiveVideo() {
       retryTimers.push(
         setTimeout(function () {
           if (initialized) applyOriginalAudioTrack(null, videoId);
-        }, 800),
+        }, 800)
       );
       retryTimers.push(
         setTimeout(function () {
           if (initialized) applyOriginalAudioTrack(null, videoId);
-        }, 2500),
+        }, 2500)
       );
     }
   }
@@ -388,17 +616,28 @@ export function initNoTranslation() {
 
   var onRouteRefresh = function () {
     clearRetryTimers();
+    clearFocusDebounce();
     handleActiveVideo();
   };
   if (typeof onWatchEnter === "function" && typeof onWatchLeave === "function") {
     unsubscribers.push(onWatchEnter(onRouteRefresh));
-    unsubscribers.push(onWatchLeave(clearRetryTimers));
+    unsubscribers.push(onWatchLeave(function () {
+      clearRetryTimers();
+      scheduleHomeFocusCheck(null);
+    }));
     if (typeof onVideoChange === "function") {
       unsubscribers.push(onVideoChange(onRouteRefresh));
     }
   } else if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
     hashListener = onRouteRefresh;
     window.addEventListener("hashchange", hashListener, false);
+  }
+
+  if (typeof document !== "undefined" && document && typeof document.addEventListener === "function") {
+    focusInListener = function (event) {
+      scheduleHomeFocusCheck(event && event.target ? event.target : null);
+    };
+    document.addEventListener("focusin", focusInListener, true);
   }
 
   if (
@@ -414,7 +653,10 @@ export function initNoTranslation() {
         key === "youtubeDataApiKey"
       ) {
         if (!configRead("enableNoTranslationTitles")) {
+          clearFocusDebounce();
           restoreOriginalTitleInDom();
+        } else {
+          scheduleHomeFocusCheck(null);
         }
         handleActiveVideo();
       }
@@ -423,13 +665,16 @@ export function initNoTranslation() {
   }
 
   handleActiveVideo();
+  scheduleHomeFocusCheck(null);
 }
 
 export function destroyNoTranslation() {
   if (!initialized) return;
   initialized = false;
   activeTitleSeq++;
+  focusTitleSeq++;
   clearRetryTimers();
+  clearFocusDebounce();
 
   for (var i = 0; i < unsubscribers.length; i++) {
     try {
@@ -437,6 +682,11 @@ export function destroyNoTranslation() {
     } catch (e) {}
   }
   unsubscribers = [];
+
+  if (focusInListener && typeof document !== "undefined" && document && typeof document.removeEventListener === "function") {
+    document.removeEventListener("focusin", focusInListener, true);
+    focusInListener = null;
+  }
 
   if (hashListener && typeof window !== "undefined" && typeof window.removeEventListener === "function") {
     window.removeEventListener("hashchange", hashListener, false);

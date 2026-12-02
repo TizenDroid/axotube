@@ -72,6 +72,10 @@ import {
   destroyVideoLoopLazy,
   initExactUploadDateLazy,
   destroyExactUploadDateLazy,
+  initChapterStripLazy,
+  destroyChapterStripLazy,
+  initSponsorBlockSubmitterLazy,
+  destroySponsorBlockSubmitterLazy,
 } from "./chunks/watchLazy.js";
 import { initNoTranslationLazy, destroyNoTranslationLazy } from "./chunks/noTranslationLazy.js";
 import { initPauseOnBlur, destroyPauseOnBlur } from "./features/pauseOnBlur.js";
@@ -270,6 +274,22 @@ registerFeature({
   enabledWhen: "enableExactUploadDate",
   init: initExactUploadDateLazy,
   destroy: destroyExactUploadDateLazy,
+});
+registerFeature({
+  id: "chapterStrip",
+  stage: "player",
+  enabledWhen: "enableChapterStrip",
+  init: initChapterStripLazy,
+  destroy: destroyChapterStripLazy,
+});
+registerFeature({
+  id: "sponsorBlockSubmitter",
+  stage: "player",
+  enabledWhen: function (ctx) {
+    return !!(ctx.configRead("enableSponsorBlock") && ctx.configRead("enableSponsorBlockSubmit"));
+  },
+  init: initSponsorBlockSubmitterLazy,
+  destroy: destroySponsorBlockSubmitterLazy,
 });
 registerFeature({
   id: "sleepTimer",

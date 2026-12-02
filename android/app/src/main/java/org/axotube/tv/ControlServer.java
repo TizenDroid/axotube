@@ -238,7 +238,7 @@ final class ControlServer {
             }
             return json(200, "{\"ok\":true}");
         }
-        if ("/api/nowplaying".equals(path) && "GET".equals(req.method)) {
+        if (("/api/nowplaying".equals(path) || "/api/now-playing".equals(path)) && "GET".equals(req.method)) {
             synchronized (this) {
                 return json(200, Json.write(obj("nowPlaying", nowPlaying)));
             }

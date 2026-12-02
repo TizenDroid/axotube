@@ -1,9 +1,10 @@
 // Turns settings-manifest.json and the pages in service/web/ into generated schema,
-// UI metadata, and ES5 modules that the service and TV UI load.
+// UI metadata, concatenated config.js, and ES5 modules that the service and TV UI load.
 //
 // settings-manifest.json is the single source of truth:
 //   - config-schema.json                           is generated from settings-manifest.json
 //   - service/web/config-ui.json                   is generated from settings-manifest.json
+//   - service/web/config.js                        is concatenated from service/web/config/*.js
 //   - mods/ui/settings/manifestSettings.generated.js is generated from settings-manifest.json
 //   - service/webConfigPage.js                     embeds the generated schema and SRI hashes
 //   - service/diagnosticsPage.js                   is generated from service/web/diagnostics.html
@@ -24,9 +25,12 @@ const path = require("path");
 
 const ROOT = path.resolve(__dirname, "..");
 const WEB = path.join(ROOT, "service", "web");
+const CONFIG_DIR = path.join(WEB, "config");
 const REPO = "TizenDroid/axotube";
 const MANIFEST_PATH = path.join(ROOT, "settings-manifest.json");
 const TV_SETTINGS_OUT = "mods/ui/settings/manifestSettings.generated.js";
+
+const CONFIG_MODULES = ["state.js", "api.js", "actions.js", "render.js"];
 
 const PAGES = [
   { source: "service/web/config.html", out: "service/webConfigPage.js", name: "webConfigPage", schema: true, assets: true },
@@ -39,6 +43,26 @@ const ASSETS = [
   { file: "config.js", placeholder: "__SRI_JS__" },
   { file: "config-ui.json", placeholder: "__SRI_UI__" },
 ];
+
+function buildConfigJs() {
+  const parts = CONFIG_MODULES.map(function (name) {
+    const body = fs.readFileSync(path.join(CONFIG_DIR, name), "utf8").replace(/\r\n/g, "\n").trimEnd();
+    return "  // === " + name + " ===\n" + body.split("\n").map(function (line) {
+      return line ? "  " + line : "";
+    }).join("\n");
+  });
+  return [
+    "/* axotube Config application. Generated from service/web/config/ by scripts/build-web-pages.cjs.",
+    " * ES5 on purpose: it runs in the phone and desktop browsers this page is opened in,",
+    " * including older WebViews. Edit files in service/web/config/, not this file. */",
+    "(function () {",
+    '  "use strict";',
+    "",
+    parts.join("\n\n"),
+    "})();",
+    "",
+  ].join("\n");
+}
 
 function loadManifest() {
   return JSON.parse(fs.readFileSync(MANIFEST_PATH, "utf8"));
@@ -88,6 +112,7 @@ function generateConfigUi(manifest) {
     if (s.suggestions !== undefined) entry.suggestions = s.suggestions;
     if (s.hiddenReason !== undefined) entry.hiddenReason = s.hiddenReason;
     if (s.dependencies !== undefined) entry.dependencies = s.dependencies;
+    else if (s.dependsOn !== undefined) entry.dependencies = s.dependsOn;
     if (s.searchAliases !== undefined) entry.searchAliases = s.searchAliases;
     if (Array.isArray(s.platforms)) entry.platforms = s.platforms.slice();
     settings[key] = entry;
@@ -275,11 +300,13 @@ function main() {
   const uiObj = generateConfigUi(manifest);
   const schemaText = JSON.stringify(schemaObj, null, 2) + "\n";
   const uiText = JSON.stringify(uiObj, null, 2) + "\n";
+  const configJsText = buildConfigJs();
   const tvSettingsText = generateTvSettingsModule(manifest);
 
   const generatedFiles = [
     { rel: "config-schema.json", text: schemaText },
     { rel: "service/web/config-ui.json", text: uiText },
+    { rel: "service/web/config.js", text: configJsText },
     { rel: TV_SETTINGS_OUT, text: tvSettingsText },
   ];
 
@@ -297,7 +324,7 @@ function main() {
     }
   }
 
-  const assetOverrides = { "config-ui.json": uiText };
+  const assetOverrides = { "config-ui.json": uiText, "config.js": configJsText };
 
   for (const page of PAGES) {
     const text = render(page, { schemaObj: schemaObj, assetOverrides: assetOverrides });
@@ -320,7 +347,9 @@ module.exports = {
   render: render,
   PAGES: PAGES,
   ASSETS: ASSETS,
+  CONFIG_MODULES: CONFIG_MODULES,
   TV_SETTINGS_OUT: TV_SETTINGS_OUT,
+  buildConfigJs: buildConfigJs,
   assetBase: assetBase,
   integrity: integrity,
   loadManifest: loadManifest,
