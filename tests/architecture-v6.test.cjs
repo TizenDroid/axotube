@@ -554,8 +554,12 @@ test("per-platform tree-shaken bundles completely exclude other platforms' code"
     }
   }
 
-  // Every per-platform legacy bundle is strictly smaller than universal
+  // Per-platform legacy bundles are strictly smaller than universal, except webOS:
+  // build-webos.js inlines all chunks into userScript*.js so YouTube's CSP cannot
+  // block 127.0.0.1 chunk loads, which makes the webOS bundle larger by design.
   assert.ok(tizenLegacy.length < universalLegacy.length, "Tizen bundle should be smaller than universal");
-  assert.ok(webosLegacy.length < universalLegacy.length, "webOS bundle should be smaller than universal");
   assert.ok(androidLegacy.length < universalLegacy.length, "Android bundle should be smaller than universal");
+  for (const bundle of [webosLegacy, webosModern]) {
+    assert.ok(bundle.includes("__AXOTUBE_CHUNKS__"), "webOS bundle must inline its chunks");
+  }
 });
