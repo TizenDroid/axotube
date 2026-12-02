@@ -625,3 +625,21 @@ test("Wave 1 wiring: remoteShortcuts, resolveCommand, customUI, settings-manifes
   assert.ok(usSrc.includes("initVideoLoop"));
   assert.ok(usSrc.includes("initPlaybackTweaks"));
 });
+
+test("Player bar buttons (Chapters, Cinema Zoom, Loop) auto-hide from Three-Dots, Audio-Only is in Three-Dots, and live badge is removed", () => {
+  const cuiSrc = fs.readFileSync(path.join(ROOT, "mods/ui/customUI.js"), "utf8");
+  const rcSrc = fs.readFileSync(path.join(ROOT, "mods/resolveCommand.js"), "utf8");
+  const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, "settings-manifest.json"), "utf8"));
+
+  assert.ok(cuiSrc.includes("TRANSPORT_CONTROLS_BUTTON_TYPE_CHAPTERS"), "Chapters button wired in customUI");
+  assert.ok(cuiSrc.includes("TRANSPORT_CONTROLS_BUTTON_TYPE_CINEMA_ZOOM"), "Cinema Zoom button wired in customUI");
+  assert.ok(cuiSrc.includes('configRead("enableLoopButton") !== false'), "Loop button gated by enableLoopButton");
+  assert.ok(rcSrc.includes("if (!loopOnBar)"), "Loop hidden from Three-Dots when on player bar");
+  assert.ok(rcSrc.includes("if (!cinemaZoomOnBar)"), "Cinema Zoom hidden from Three-Dots when on player bar");
+  assert.ok(rcSrc.includes("!chaptersOnBar"), "Chapters hidden from Three-Dots when on player bar");
+  assert.ok(rcSrc.includes("AXO_TOGGLE_AUDIO_MODE"), "Audio-Only Mode available in Three-Dots");
+  assert.equal(manifest.settings.enableLiveEdgeSync, undefined, "Behind-live badge removed from settings manifest");
+  assert.ok(manifest.settings.enableChaptersButton, "enableChaptersButton in manifest");
+  assert.ok(manifest.settings.enableCinemaZoomButton, "enableCinemaZoomButton in manifest");
+  assert.ok(manifest.settings.enableLoopButton, "enableLoopButton in manifest");
+});

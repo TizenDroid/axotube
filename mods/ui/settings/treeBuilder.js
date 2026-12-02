@@ -512,6 +512,9 @@ export function buildSettingsTree() {
   const playerButtonsSub = sec("settings.submenus.playerButtons", "EQUALIZER", picks([
     "enablePatchingVideoPlayer",
     "enableSpeedControlsButton",
+    "enableLoopButton",
+    "enableChaptersButton",
+    "enableCinemaZoomButton",
     "enablePreviousNextButtons",
     "enableMPButton",
     "enableSwapMPWithPIP",
@@ -519,7 +522,6 @@ export function buildSettingsTree() {
     "enableRemainingTime",
   ]));
   const liveStreamsSub = sec("settings.submenus.liveStreams", "LIVE", picks([
-    "enableLiveEdgeSync",
     "enableCompactLiveChat",
     "hideLiveSuperChats",
     "hideLivePolls",

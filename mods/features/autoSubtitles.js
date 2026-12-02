@@ -17,7 +17,7 @@ import { reportNonFatal } from "../shared/diagTelemetry.js";
 // when playback starts, because the player can reset it at that point. Captions the viewer
 // turned off (an empty track) stay off unless forceEnglishAuto is enabled.
 
-const MAX_ATTEMPTS = 8;
+const MAX_ATTEMPTS = 15;
 const RETRY_MS = 1000;
 
 let generation = 0;
@@ -190,18 +190,27 @@ function refreshOnPlaybackStart(player, videoId, currentGen) {
       if (typeof player.removeEventListener === "function") {
         player.removeEventListener("onPlaybackStartExternal", onExternalStart);
         player.removeEventListener("onStateChange", onStateChange);
+        player.removeEventListener("onApiChange", onApiChange);
       }
     } catch (e) {}
   };
   const runRefresh = function () {
     if (fired) return;
+    if (currentGen !== generation || !isAutoSubtitlesActive() || !isWatchActive()) {
+      fired = true;
+      cleanup();
+      return;
+    }
+    const s = settings();
+    const res = tryEnable(player, videoId, s.language, s.allowAuto, true, s.forceEnglishAuto);
+    if (res === "retry") return;
     fired = true;
     cleanup();
-    if (currentGen !== generation || !isAutoSubtitlesActive() || !isWatchActive()) return;
-    const s = settings();
-    tryEnable(player, videoId, s.language, s.allowAuto, true, s.forceEnglishAuto);
   };
   const onExternalStart = function () {
+    runRefresh();
+  };
+  const onApiChange = function () {
     runRefresh();
   };
   const onStateChange = function (evt) {
@@ -211,6 +220,7 @@ function refreshOnPlaybackStart(player, videoId, currentGen) {
   activeRefreshCleanup = cleanup;
   player.addEventListener("onPlaybackStartExternal", onExternalStart);
   player.addEventListener("onStateChange", onStateChange);
+  player.addEventListener("onApiChange", onApiChange);
   if (typeof PlayerController !== "undefined" && PlayerController && typeof PlayerController.on === "function") {
     unsubPlay = PlayerController.on("play", function (evt) {
       if (!evt || !videoId || !evt.videoId || evt.videoId === videoId) {
@@ -331,11 +341,24 @@ export function initAutoSubtitles() {
       if (v) startForVideo(v);
     }
   };
+  var onHashSync = function () {
+    if (!initialized) return;
+    var win = typeof window !== "undefined" ? window : null;
+    var hash = win && win.location && typeof win.location.hash === "string" ? win.location.hash : "";
+    var match = /[?&]v=([^&]+)/.exec(hash);
+    var hashVid = match ? match[1] : null;
+    if (hashVid && hashVid !== activeVideoId && isWatchActive()) {
+      handleVideoIdChange(hashVid);
+      return;
+    }
+    onRouteSync();
+  };
   if (typeof onWatchEnter === "function" && typeof onWatchLeave === "function") {
     if (!unsubWatchEnter) unsubWatchEnter = onWatchEnter(onRouteSync);
     if (!unsubWatchLeave) unsubWatchLeave = onWatchLeave(onRouteSync);
-  } else if (typeof window !== "undefined" && window && typeof window.addEventListener === "function" && !hashChangeListener) {
-    hashChangeListener = onRouteSync;
+  }
+  if (typeof window !== "undefined" && window && typeof window.addEventListener === "function" && !hashChangeListener) {
+    hashChangeListener = onHashSync;
     window.addEventListener("hashchange", hashChangeListener, false);
   }
   const player = getCurrentPlayer();

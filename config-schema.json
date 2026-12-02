@@ -121,7 +121,6 @@
     "enableTizenSmartHubPreview": true,
     "enableSponsorBlockUndoSkip": true,
     "enableSponsorBlockFullBadge": true,
-    "enableLiveEdgeSync": true,
     "enableCompactLiveChat": false,
     "hideLiveSuperChats": false,
     "hideLivePolls": false,
@@ -146,7 +145,10 @@
     "enableChapterStrip": true,
     "enableSponsorBlockSubmit": false,
     "enableWebosHardwareScreenOff": true,
-    "enableAndroidBackgroundAudio": false
+    "enableAndroidBackgroundAudio": false,
+    "enableLoopButton": true,
+    "enableChaptersButton": true,
+    "enableCinemaZoomButton": true
   },
   "ranges": {
     "videoSpeed": [

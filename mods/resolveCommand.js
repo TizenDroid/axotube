@@ -182,59 +182,89 @@ function patchNativeResolverInstance(instance) {
           return btn;
         };
 
-        if (typeof isSpeedControlAllowed !== "function" || isSpeedControlAllowed()) {
-          let speedItemFound = false;
-          for (let i = 0; i < items.length; i++) {
-            if (isSpeedItem(items[i])) {
-              speedItemFound = true;
-              // Replace YouTube's native Speed item completely so Tizen 4's
-              // `isDisabled: true` and `subtitle.runs: ["Not available on this device"]`
-              // are stripped and clicking opens AxoTube's own Speed Menu.
-              items[i] = buildAxoSpeedItem();
-            }
-          }
+        const playerBarEnabled = configRead("enablePatchingVideoPlayer") !== false;
+        const speedOnBar = playerBarEnabled && configRead("enableSpeedControlsButton") !== false;
+        const mpOnBar = playerBarEnabled && configRead("enableMPButton") !== false && !configRead("enableSwapMPWithPIP");
+        const pipOnBar = playerBarEnabled && configRead("enableMPButton") !== false && !!configRead("enableSwapMPWithPIP");
+        const loopOnBar = playerBarEnabled && configRead("enableLoopButton") !== false;
+        const chaptersOnBar =
+          playerBarEnabled &&
+          configRead("enableChaptersButton") !== false &&
+          configRead("enableChapterStrip") !== false;
+        const cinemaZoomOnBar = playerBarEnabled && configRead("enableCinemaZoomButton") !== false;
 
-          if (!speedItemFound && configRead("enableSpeedControlsButton") !== false) {
-            items.splice(Math.min(1, items.length), 0, buildAxoSpeedItem());
+        if (typeof isSpeedControlAllowed !== "function" || isSpeedControlAllowed()) {
+          if (speedOnBar) {
+            for (let i = items.length - 1; i >= 0; i--) {
+              if (isSpeedItem(items[i])) items.splice(i, 1);
+            }
+          } else {
+            let speedItemFound = false;
+            for (let i = 0; i < items.length; i++) {
+              if (isSpeedItem(items[i])) {
+                speedItemFound = true;
+                items[i] = buildAxoSpeedItem();
+              }
+            }
+            if (!speedItemFound) {
+              items.splice(Math.min(1, items.length), 0, buildAxoSpeedItem());
+            }
           }
         }
 
-        items.splice(
-          Math.min(2, items.length),
-          0,
-          buttonItem({ title: t("player.miniPlayer") }, { icon: "CLEAR_COOKIES" }, [
-            { customAction: { action: "ENTER_MP" } },
-          ]),
-        );
+        let insertIdx = Math.min(2, items.length);
+        const pushThreeDotItem = (item) => {
+          items.splice(Math.min(insertIdx, items.length), 0, item);
+          insertIdx += 1;
+        };
 
-        items.splice(
-          Math.min(3, items.length),
-          0,
-          buttonItem({ title: getLoopButtonLabel(t) }, { icon: "REPEAT" }, [
-            { customAction: { action: "AXO_CYCLE_LOOP" } },
-            { signalAction: { signal: "POPUP_BACK" } },
-          ]),
-        );
+        if (!mpOnBar) {
+          pushThreeDotItem(
+            buttonItem({ title: t("player.miniPlayer") }, { icon: "CLEAR_COOKIES" }, [
+              { customAction: { action: "ENTER_MP" } },
+            ]),
+          );
+        }
 
-        items.splice(
-          Math.min(4, items.length),
-          0,
-          buttonItem(
-            {
-              title: t("player.cinemaZoom") || "Cinema Zoom",
-              subtitle: getCinemaZoomLabel(t),
-            },
-            { icon: "SCREEN_SWITCH" },
-            [
-              { customAction: { action: "AXO_CYCLE_CINEMA_ZOOM" } },
+        if (!loopOnBar) {
+          pushThreeDotItem(
+            buttonItem({ title: getLoopButtonLabel(t) }, { icon: "REPEAT" }, [
+              { customAction: { action: "AXO_CYCLE_LOOP" } },
               { signalAction: { signal: "POPUP_BACK" } },
-            ],
-          ),
-        );
+            ]),
+          );
+        }
 
-        items.splice(
-          Math.min(5, items.length),
-          0,
+        if (!cinemaZoomOnBar) {
+          pushThreeDotItem(
+            buttonItem(
+              {
+                title: t("player.cinemaZoom") || "Cinema Zoom",
+                subtitle: getCinemaZoomLabel(t),
+              },
+              { icon: "SCREEN_SWITCH" },
+              [
+                { customAction: { action: "AXO_CYCLE_CINEMA_ZOOM" } },
+                { signalAction: { signal: "POPUP_BACK" } },
+              ],
+            ),
+          );
+        }
+
+        if (configRead("enableAudioOnlyMode") !== false) {
+          pushThreeDotItem(
+            buttonItem(
+              { title: t("player.audioOnlyMode") || "Audio-Only Mode" },
+              { icon: "HEADSET" },
+              [
+                { customAction: { action: "AXO_TOGGLE_AUDIO_MODE" } },
+                { signalAction: { signal: "POPUP_BACK" } },
+              ],
+            ),
+          );
+        }
+
+        pushThreeDotItem(
           buttonItem(
             {
               title: t("player.sleepTimer") || "Sleep Timer",
@@ -248,10 +278,8 @@ function patchNativeResolverInstance(instance) {
           ),
         );
 
-        if (configRead("enableChapterStrip") !== false) {
-          items.splice(
-            Math.min(6, items.length),
-            0,
+        if (configRead("enableChapterStrip") !== false && !chaptersOnBar) {
+          pushThreeDotItem(
             buttonItem(
               { title: t("player.chapters") || "Chapters" },
               { icon: "PLAYLISTS" },
@@ -263,9 +291,7 @@ function patchNativeResolverInstance(instance) {
           );
         }
 
-        items.splice(
-          Math.min(7, items.length),
-          0,
+        pushThreeDotItem(
           buttonItem(
             { title: t("player.shareQr") || "Share Video (QR)" },
             { icon: "SHARE" },
@@ -277,12 +303,11 @@ function patchNativeResolverInstance(instance) {
         );
 
         if (
+          !pipOnBar &&
           nativeHost() &&
           nativeHost()?.HasSystemFeature("android.software.picture_in_picture")
         ) {
-          items.splice(
-            Math.min(5, items.length),
-            0,
+          pushThreeDotItem(
             buttonItem({ title: t("player.pictureInPicture") }, { icon: "PIP" }, [
               { customAction: { action: "ENTER_PIP" } },
               { signalAction: { signal: "POPUP_BACK" } },

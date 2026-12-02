@@ -236,7 +236,10 @@ function applyPatches() {
                 );
                 if (settingsIdx !== -1) res.splice(settingsIdx, 0, pipCommand);
               }
-              if (!res.find((item) => item.type === "TRANSPORT_CONTROLS_BUTTON_TYPE_LOOP")) {
+              if (
+                configRead("enableLoopButton") !== false &&
+                !res.find((item) => item.type === "TRANSPORT_CONTROLS_BUTTON_TYPE_LOOP")
+              ) {
                 const settingsIdx = res.findIndex(
                   (item) => item.type === "TRANSPORT_CONTROLS_BUTTON_TYPE_PLAYBACK_SETTINGS",
                 );
@@ -250,6 +253,53 @@ function applyPatches() {
                         "REPEAT",
                         {
                           customAction: { action: "AXO_CYCLE_LOOP" },
+                        },
+                      ),
+                    },
+                  });
+                }
+              }
+              if (
+                configRead("enableChaptersButton") !== false &&
+                configRead("enableChapterStrip") !== false &&
+                !res.find((item) => item.type === "TRANSPORT_CONTROLS_BUTTON_TYPE_CHAPTERS")
+              ) {
+                const settingsIdx = res.findIndex(
+                  (item) => item.type === "TRANSPORT_CONTROLS_BUTTON_TYPE_PLAYBACK_SETTINGS",
+                );
+                if (settingsIdx !== -1) {
+                  res.splice(settingsIdx, 0, {
+                    type: "TRANSPORT_CONTROLS_BUTTON_TYPE_CHAPTERS",
+                    button: {
+                      buttonRenderer: ButtonRenderer(
+                        false,
+                        t("player.chapters") || "Chapters",
+                        "PLAYLISTS",
+                        {
+                          customAction: { action: "AXO_OPEN_CHAPTER_STRIP" },
+                        },
+                      ),
+                    },
+                  });
+                }
+              }
+              if (
+                configRead("enableCinemaZoomButton") !== false &&
+                !res.find((item) => item.type === "TRANSPORT_CONTROLS_BUTTON_TYPE_CINEMA_ZOOM")
+              ) {
+                const settingsIdx = res.findIndex(
+                  (item) => item.type === "TRANSPORT_CONTROLS_BUTTON_TYPE_PLAYBACK_SETTINGS",
+                );
+                if (settingsIdx !== -1) {
+                  res.splice(settingsIdx, 0, {
+                    type: "TRANSPORT_CONTROLS_BUTTON_TYPE_CINEMA_ZOOM",
+                    button: {
+                      buttonRenderer: ButtonRenderer(
+                        false,
+                        t("player.cinemaZoom") || "Cinema Zoom",
+                        "SCREEN_SWITCH",
+                        {
+                          customAction: { action: "AXO_CYCLE_CINEMA_ZOOM" },
                         },
                       ),
                     },

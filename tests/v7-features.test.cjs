@@ -659,7 +659,6 @@ test("Wave 2 manifest, translations, resolveCommand, and remoteShortcuts wiring"
     "enableSponsorBlockUndoSkip",
     "enableSponsorBlockHighlight",
     "enableSponsorBlockFullBadge",
-    "enableLiveEdgeSync",
     "enableCompactLiveChat",
     "hideLiveSuperChats",
     "hideLivePolls",

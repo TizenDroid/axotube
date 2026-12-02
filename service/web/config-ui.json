@@ -2108,22 +2108,6 @@
         "sponsored video"
       ]
     },
-    "enableLiveEdgeSync": {
-      "label": "Behind-live badge",
-      "description": "Show a badge (for example, LIVE -18s) when a live stream falls behind.",
-      "section": "playback",
-      "group": "Live Streams",
-      "order": 30,
-      "control": "switch",
-      "searchAliases": [
-        "live",
-        "edge",
-        "sync",
-        "drift",
-        "delay",
-        "latency"
-      ]
-    },
     "enableCompactLiveChat": {
       "label": "Compact live chat",
       "description": "Use tighter spacing and smaller profile pictures in live chat.",
@@ -2540,6 +2524,56 @@
       ],
       "platforms": [
         "android"
+      ]
+    },
+    "enableLoopButton": {
+      "label": "Loop button",
+      "description": "Add a Loop button to the video player (hides it from the three-dots menu when enabled).",
+      "section": "playback",
+      "group": "Player Buttons",
+      "order": 22,
+      "control": "switch",
+      "dependencies": [
+        "enablePatchingVideoPlayer"
+      ],
+      "searchAliases": [
+        "loop",
+        "repeat",
+        "player button"
+      ]
+    },
+    "enableChaptersButton": {
+      "label": "Chapters button",
+      "description": "Add a Chapters button to the video player bar like stock YouTube (hides it from the three-dots menu when enabled).",
+      "section": "playback",
+      "group": "Player Buttons",
+      "order": 23,
+      "control": "switch",
+      "dependencies": [
+        "enablePatchingVideoPlayer"
+      ],
+      "searchAliases": [
+        "chapters",
+        "chapter strip",
+        "player button"
+      ]
+    },
+    "enableCinemaZoomButton": {
+      "label": "Cinema Zoom button",
+      "description": "Add a Cinema Zoom button to the video player (hides it from the three-dots menu when enabled).",
+      "section": "playback",
+      "group": "Player Buttons",
+      "order": 24,
+      "control": "switch",
+      "dependencies": [
+        "enablePatchingVideoPlayer"
+      ],
+      "searchAliases": [
+        "cinema zoom",
+        "zoom",
+        "stretch",
+        "21:9",
+        "player button"
       ]
     }
   }

@@ -129,13 +129,7 @@ function appendWave2Actions(menuItems) {
       menuItems.push(sbDownvoteMenuItem());
     }
   }
-  if (
-    typeof liveEdgeMenuItem === "function" &&
-    configRead("enableLiveEdgeSync") !== false &&
-    !hasSignalAction(menuItems, "AXO_JUMP_TO_LIVE_EDGE")
-  ) {
-    menuItems.push(liveEdgeMenuItem());
-  }
+
 }
 
 export function addLongPress(items) {

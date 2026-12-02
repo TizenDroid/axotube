@@ -425,7 +425,7 @@
       "min": 0.05,
       "max": 5,
       "step": 0.05,
-      "unit": "×",
+      "unit": "\u00d7",
       "searchAliases": [
         "speed",
         "rate",
@@ -1407,7 +1407,7 @@
       "min": 0.01,
       "max": 1,
       "step": 0.01,
-      "unit": "×",
+      "unit": "\u00d7",
       "searchAliases": [
         "increment",
         "step size"
@@ -2779,24 +2779,6 @@
         "sponsored video"
       ]
     },
-    "enableLiveEdgeSync": {
-      "type": "boolean",
-      "default": true,
-      "section": "playback",
-      "group": "Live Streams",
-      "order": 30,
-      "label": "Behind-live badge",
-      "description": "Show a badge (for example, LIVE -18s) when a live stream falls behind.",
-      "control": "switch",
-      "searchAliases": [
-        "live",
-        "edge",
-        "sync",
-        "drift",
-        "delay",
-        "latency"
-      ]
-    },
     "enableCompactLiveChat": {
       "type": "boolean",
       "default": false,
@@ -3302,6 +3284,71 @@
         "background",
         "audio",
         "playback"
+      ]
+    },
+    "enableLoopButton": {
+      "type": "boolean",
+      "default": true,
+      "section": "playback",
+      "group": "Player Buttons",
+      "order": 22,
+      "label": "Loop button",
+      "description": "Add a Loop button to the video player (hides it from the three-dots menu when enabled).",
+      "control": "switch",
+      "dependencies": [
+        "enablePatchingVideoPlayer"
+      ],
+      "dependsOn": [
+        "enablePatchingVideoPlayer"
+      ],
+      "searchAliases": [
+        "loop",
+        "repeat",
+        "player button"
+      ]
+    },
+    "enableChaptersButton": {
+      "type": "boolean",
+      "default": true,
+      "section": "playback",
+      "group": "Player Buttons",
+      "order": 23,
+      "label": "Chapters button",
+      "description": "Add a Chapters button to the video player bar like stock YouTube (hides it from the three-dots menu when enabled).",
+      "control": "switch",
+      "dependencies": [
+        "enablePatchingVideoPlayer"
+      ],
+      "dependsOn": [
+        "enablePatchingVideoPlayer"
+      ],
+      "searchAliases": [
+        "chapters",
+        "chapter strip",
+        "player button"
+      ]
+    },
+    "enableCinemaZoomButton": {
+      "type": "boolean",
+      "default": true,
+      "section": "playback",
+      "group": "Player Buttons",
+      "order": 24,
+      "label": "Cinema Zoom button",
+      "description": "Add a Cinema Zoom button to the video player (hides it from the three-dots menu when enabled).",
+      "control": "switch",
+      "dependencies": [
+        "enablePatchingVideoPlayer"
+      ],
+      "dependsOn": [
+        "enablePatchingVideoPlayer"
+      ],
+      "searchAliases": [
+        "cinema zoom",
+        "zoom",
+        "stretch",
+        "21:9",
+        "player button"
       ]
     }
   },
