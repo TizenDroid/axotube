@@ -14,6 +14,8 @@ import {
   onWatchLeave,
 } from "../shared/playerLifecycle.js";
 
+import { subscribeRoute, subscribeKey, KEY_PRIORITIES } from "../shared/eventBus.js";
+import { scheduleTimeout } from "../shared/scheduler.js";
 let attachedPlayer = null;
 let attachTimer = null;
 let frameRateForced = false;
@@ -27,21 +29,11 @@ let unsubscribers = [];
 let onHashChange = null;
 let onConfigChange = null;
 
-function reportErr(tag, err) {
-  if (typeof reportNonFatal === "function") {
-    reportNonFatal(tag, err);
-  }
-}
-
 function isWatchRoute() {
   var win = typeof window !== "undefined" ? window : null;
   var doc = typeof document !== "undefined" ? document : null;
-  if (typeof isWatchPageActive === "function") {
-    return isWatchPageActive(win, doc);
-  }
-  if (!win || !win.location) return false;
-  var hash = String(win.location.hash || "");
-  return /^#\/watch(?:[?&]|$)/i.test(hash) && /[?&]v=[^&]+/.test(hash);
+  if (typeof isWatchPageActive === "function") return isWatchPageActive(win, doc);
+  return !!(win && win.location && String(win.location.hash || "").indexOf("#/watch") === 0);
 }
 
 function getFrameRateApi() {
@@ -66,7 +58,7 @@ function getFrameRateApi() {
         };
       }
     } catch (e) {
-      reportErr("autoFrameRate:getFrameRateApi", e);
+      if (typeof reportNonFatal === "function") reportNonFatal("autoFrameRate:getFrameRateApi", e);
     }
   }
   return null;
@@ -80,7 +72,7 @@ function resetFrameRate() {
       SetFrameRate.call(nativeHost(), 0);
       frameRateForced = false;
     } catch (e) {
-      reportErr("autoFrameRate:resetFrameRate", e);
+      if (typeof reportNonFatal === "function") reportNonFatal("autoFrameRate:resetFrameRate", e);
       console.warn("[AxoTube:autoFrameRate] Failed to reset auto frame rate:", e);
     }
     return;
@@ -91,14 +83,14 @@ function resetFrameRate() {
     setFrameRate(0);
     frameRateForced = false;
   } catch (e) {
-    reportErr("autoFrameRate:resetFrameRate", e);
+    if (typeof reportNonFatal === "function") reportNonFatal("autoFrameRate:resetFrameRate", e);
     console.warn("[AxoTube:autoFrameRate] Failed to reset auto frame rate:", e);
   }
 }
 
 function cancelPendingResume(event) {
   if (event && event.isTrusted === false) return;
-  if (resumeTimer !== null) clearTimeout(resumeTimer);
+  if (typeof resumeTimer === "function") resumeTimer();
   resumeTimer = null;
   if (pendingResume) {
     if (pendingResume.unsubPlay) {
@@ -118,7 +110,7 @@ function detachFromVideoPlayer() {
   cancelPendingResume();
   handledFrameRate = null;
   if (attachTimer) {
-    clearTimeout(attachTimer);
+    if (typeof attachTimer === "function") attachTimer();
     attachTimer = null;
   }
   if (attachedPlayer) {
@@ -166,7 +158,7 @@ function handlePlaybackStart() {
       }
     }
   } catch (e) {
-    reportErr("autoFrameRate:handlePlaybackStart", e);
+    if (typeof reportNonFatal === "function") reportNonFatal("autoFrameRate:handlePlaybackStart", e);
     console.error("[AxoTube:autoFrameRate] Error in auto frame rate handling:", e);
   }
 }
@@ -184,7 +176,7 @@ function schedulePausedResume(video, player, delay) {
     video.addEventListener("play", cancelPendingResume);
   }
   pendingResume = { video, player, hash, videoId, source, unsubPlay };
-  resumeTimer = setTimeout(() => {
+  resumeTimer = scheduleTimeout(() => {
     const pending = pendingResume;
     const shouldResume =
       pending &&
@@ -206,7 +198,7 @@ function schedulePausedResume(video, player, delay) {
       const playback = video.play();
       if (playback && typeof playback.catch === "function") playback.catch(() => {});
     } catch (e) {
-      reportErr("autoFrameRate:resumeAfterSwitch", e);
+      if (typeof reportNonFatal === "function") reportNonFatal("autoFrameRate:resumeAfterSwitch", e);
       console.warn("[AxoTube:autoFrameRate] Failed to resume after frame rate switch:", e);
     }
   }, delay);
@@ -214,7 +206,7 @@ function schedulePausedResume(video, player, delay) {
 
 function attachToVideoPlayer() {
   if (attachTimer) {
-    clearTimeout(attachTimer);
+    if (typeof attachTimer === "function") attachTimer();
     attachTimer = null;
   }
   if (!initialized) return;
@@ -227,7 +219,7 @@ function attachToVideoPlayer() {
 
   const player = getCurrentPlayer();
   if (!player) {
-    attachTimer = setTimeout(attachToVideoPlayer, 500);
+    attachTimer = scheduleTimeout(attachToVideoPlayer, 500);
     return;
   }
   if (player === attachedPlayer) return;
@@ -250,14 +242,13 @@ export function initAutoFrameRate() {
     cancelPendingResume();
     if (!isWatchRoute()) resetFrameRate();
     // YouTube can replace the player node during route changes.
-    setTimeout(attachToVideoPlayer, 0);
+    scheduleTimeout(attachToVideoPlayer, 0);
   };
   if (typeof onWatchEnter === "function" && typeof onWatchLeave === "function") {
     unsubscribers.push(onWatchEnter(handleRouteTransition));
     unsubscribers.push(onWatchLeave(handleRouteTransition));
-  } else if (typeof window !== "undefined" && window && typeof window.addEventListener === "function") {
-    onHashChange = handleRouteTransition;
-    window.addEventListener("hashchange", onHashChange);
+  } else if (typeof subscribeRoute === "function") {
+    onHashChange = subscribeRoute(handleRouteTransition);
   }
 
   if (typeof watchPlayer === "function") {
@@ -289,7 +280,7 @@ export function initAutoFrameRate() {
 
   // A remote button or interaction during AFR's brief pause is a new user
   // intent. Err on the side of leaving playback paused.
-  document.addEventListener("keydown", cancelPendingResume, true);
+  unsubscribers.push(subscribeKey({ id: "autoFrameRate", target: typeof document !== "undefined" ? document : undefined, priority: (typeof KEY_PRIORITIES !== "undefined" && KEY_PRIORITIES.PLAYER_WATCH) || 60, allowInTextInput: true, allowUntrusted: true, handler: function () { cancelPendingResume(); return false; } }));
   document.addEventListener("mousedown", cancelPendingResume, true);
   document.addEventListener("touchstart", cancelPendingResume, true);
 
@@ -322,10 +313,10 @@ export function destroyAutoFrameRate() {
   }
   unsubscribers = [];
   if (onHashChange) {
-    window.removeEventListener("hashchange", onHashChange);
+    if (typeof onHashChange === "function") onHashChange();
     onHashChange = null;
   }
-  document.removeEventListener("keydown", cancelPendingResume, true);
+  // keydown listener unsubscribed via unsubscribers
   document.removeEventListener("mousedown", cancelPendingResume, true);
   document.removeEventListener("touchstart", cancelPendingResume, true);
   if (onConfigChange) {
@@ -336,6 +327,3 @@ export function destroyAutoFrameRate() {
 
 export const destroy = destroyAutoFrameRate;
 
-if (typeof window === "undefined" || !window.__AXOTUBE_REGISTRY_MANAGED__) {
-  initAutoFrameRate();
-}

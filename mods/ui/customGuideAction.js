@@ -26,15 +26,28 @@ export function filterGuideItems(r) {
   }
 }
 
-configChangeEmitter.addEventListener("configChange", (e) => {
-  if (e.detail.key === "disabledSidebarContents" || e.detail.key === "disableChannelsOnSidebar") {
-    try {
-      const commandExecutor = getCommandExecutor();
-      if (commandExecutor) {
-        commandExecutor.executeFunction(new commandExecutor.commandFunction("reloadGuideAction"));
+let guideConfigListener = null;
+
+export function initCustomGuideAction() {
+  if (guideConfigListener || !configChangeEmitter || typeof configChangeEmitter.addEventListener !== "function") return;
+  guideConfigListener = (e) => {
+    if (e.detail.key === "disabledSidebarContents" || e.detail.key === "disableChannelsOnSidebar") {
+      try {
+        const commandExecutor = getCommandExecutor();
+        if (commandExecutor) {
+          commandExecutor.executeFunction(new commandExecutor.commandFunction("reloadGuideAction"));
+        }
+      } catch (err) {
+        console.warn("[AxoTube:customGuideAction] Guide reload failed:", err);
       }
-    } catch (err) {
-      console.warn("[AxoTube:customGuideAction] Guide reload failed:", err);
     }
+  };
+  configChangeEmitter.addEventListener("configChange", guideConfigListener);
+}
+
+export function destroyCustomGuideAction() {
+  if (guideConfigListener && configChangeEmitter && typeof configChangeEmitter.removeEventListener === "function") {
+    configChangeEmitter.removeEventListener("configChange", guideConfigListener);
   }
-});
+  guideConfigListener = null;
+}

@@ -1,21 +1,11 @@
 // Thin lazy proxy for OLED Audio-Only Mode & Sleep Timer (chunks/audio-mode.js).
 // Defers loading audioMode.js and sleepTimer.js until the user actually triggers them.
-import { loadChunk, getLoadedChunk } from "../core/chunkLoader.js";
-import { reportNonFatal } from "../shared/diagTelemetry.js";
+import { loadChunk, getLoadedChunk, handleChunkError } from "../core/chunkLoader.js";
 
 var audioModeEnabled = false;
 var audioModeInitialized = false;
 var sleepTimerEnabled = false;
 var sleepTimerInitialized = false;
-
-function onChunkError(tag, err) {
-  if (typeof reportNonFatal === "function") {
-    reportNonFatal(tag, err);
-  }
-  try {
-    console.warn("[AxoTube:audioMode] Failed to load audio-mode chunk:", err);
-  } catch (e) {}
-}
 
 function ensureAudioModeInit(mod) {
   if (!audioModeInitialized && mod && typeof mod.initAudioMode === "function") {
@@ -83,7 +73,7 @@ export function toggleAudioMode(deps) {
       return mod.toggleAudioMode(deps);
     },
     function (err) {
-      onChunkError("chunks:audio-mode:toggle", err);
+      handleChunkError("chunks:audio-mode:toggle", err);
       return false;
     },
   );
@@ -102,7 +92,7 @@ export function cycleSleepTimer(deps) {
       return mod.cycleSleepTimer(deps);
     },
     function (err) {
-      onChunkError("chunks:audio-mode:sleepTimer", err);
+      handleChunkError("chunks:audio-mode:sleepTimer", err);
       return "off";
     },
   );

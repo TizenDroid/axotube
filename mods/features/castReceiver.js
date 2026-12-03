@@ -37,7 +37,9 @@ function buildCommand(params) {
   return null;
 }
 
-try {
-  const params = parseQuery(location.search);
-  dispatchNativeCommandWhenReady(buildCommand(params));
-} catch (err) {}
+export function initCastReceiver() {
+  try {
+    const params = parseQuery(location.search);
+    dispatchNativeCommandWhenReady(buildCommand(params));
+  } catch (err) {}
+}

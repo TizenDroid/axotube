@@ -1,468 +1,59 @@
-// OLED Screen-Off / Audio-Only Mode.
-// Mounts a pure #000000 blackout overlay with an optional dim anti-burn-in HUD
-// (clock + playing title/channel drifting every 45s across 8 safe coordinates),
-// optionally drops video quality to minimum bandwidth while audio continues,
-// passes through Volume and Play/Pause keys without waking, and wakes cleanly
-// on any other keypress (consuming the wake key).
-// On LG webOS, optionally calls Luna tvpower turnOffScreen/turnOnScreen while
-// keeping the #000000 CSS overlay mounted as an automatic zero-glitch fallback.
-// ES5 / Chromium 38-47 safe.
-import { configRead, configChangeEmitter } from "../config.js";
-import { PlayerController, getCurrentPlayer } from "../shared/playerLifecycle.js";
-import { formatClock } from "../shared/clockFormat.js";
-import { isWatchPageActive } from "../shared/ytSelectors.js";
-import { showToast } from "../ui/ytUI.js";
-import { registerKeyHandler, KEY_PRIORITIES } from "../shared/keyDispatcher.js";
+// OLED Screen-Off / Audio-Only Mode coordinator.
+// Delegates OLED overlay/HUD to ./audioMode/overlay.js and platform/quality
+// hooks to ./audioMode/platform.js. Strictly ES5 / Chromium 38-47 safe.
+import {
+  AUDIO_MODE_OVERLAY_ID,
+  AUDIO_MODE_HUD_ID,
+  DRIFT_INTERVAL_MS,
+  CLOCK_TICK_MS,
+  HUD_POSITIONS,
+  updateHudContent,
+  mountHud,
+  unmountHud,
+  getOverlayEl,
+  setOverlayEl,
+  hasHudEl,
+} from "./audioMode/overlay.js";
+import {
+  isWatchActive,
+  requestWebosHardwareScreenOff,
+  requestWebosHardwareScreenOn,
+  resolveAudioModeDeps,
+  isPassthroughKey,
+  dropVideoQuality,
+  restoreVideoQuality,
+  stopAudioModeEvent,
+  resetAudioModePlatformState,
+} from "./audioMode/platform.js";
 
-export var AUDIO_MODE_OVERLAY_ID = "axo-audio-mode-overlay";
-export var AUDIO_MODE_HUD_ID = "axo-audio-mode-hud";
-export var DRIFT_INTERVAL_MS = 45000;
-export var CLOCK_TICK_MS = 10000;
-
-// 8 non-overlapping safe-area positions (percentage top/left) to prevent OLED burn-in.
-export var HUD_POSITIONS = [
-  { top: "12%", left: "10%" },
-  { top: "14%", left: "56%" },
-  { top: "38%", left: "12%" },
-  { top: "40%", left: "54%" },
-  { top: "66%", left: "10%" },
-  { top: "68%", left: "56%" },
-  { top: "26%", left: "32%" },
-  { top: "54%", left: "32%" },
-];
-
-// Media & volume keyCodes that pass through WITHOUT waking the screen.
-var PASSTHROUGH_KEYCODES = {
-  447: true, // VolumeUp (TV remote)
-  448: true, // VolumeDown (TV remote)
-  449: true, // VolumeMute (TV remote)
-  173: true, // VolumeMute (browser / keyboard media key)
-  174: true, // VolumeDown (browser / keyboard media key)
-  175: true, // VolumeUp (browser / keyboard media key)
-  179: true, // MediaPlayPause
-  415: true, // MediaPlay (Tizen / webOS)
-  19: true,  // MediaPause
-};
-
-var PASSTHROUGH_KEYS = {
-  AudioVolumeUp: true,
-  AudioVolumeDown: true,
-  AudioVolumeMute: true,
-  VolumeUp: true,
-  VolumeDown: true,
-  VolumeMute: true,
-  MediaPlayPause: true,
-  MediaPlay: true,
-  MediaPause: true,
+import { subscribeRoute } from "../shared/eventBus.js";
+export {
+  AUDIO_MODE_OVERLAY_ID,
+  AUDIO_MODE_HUD_ID,
+  DRIFT_INTERVAL_MS,
+  CLOCK_TICK_MS,
+  HUD_POSITIONS,
 };
 
 var initialized = false;
 var active = false;
 var activeDeps = null;
 var initDeps = null;
-var overlayEl = null;
-var hudEl = null;
-var clockEl = null;
-var titleEl = null;
-var channelEl = null;
-var driftTimer = null;
-var clockTimer = null;
-var positionIndex = 0;
-var keydownTarget = null;
 var keydownHandler = null;
+var keydownTarget = null;
+var unregisterKeys = null;
 var keyupSwallowTarget = null;
 var keyupSwallowHandler = null;
-var unregisterKeys = null;
 var pendingWakeCode = 0;
-var savedQuality = null;
-var qualityDropped = false;
-var qualityPlayer = null;
-var unsubVideoChange = null;
 var boundConfigEmitter = null;
 var configListener = null;
+var unsubVideoChange = null;
 var boundHashWindow = null;
 var hashChangeListener = null;
-var hardwareScreenOffRequested = false;
-
-function isWatchActive(d) {
-  if (typeof isWatchPageActive === "function") {
-    return isWatchPageActive(d.window, d.document);
-  }
-  if (!d.window || !d.window.location) return false;
-  var hash = String(d.window.location.hash || "");
-  return /^#\/watch(?:[?&]|$)/i.test(hash) && /[?&]v=[^&]+/.test(hash);
-}
-
-function isWebOSEnv(d) {
-  var win = d && d.window;
-  if (win && (win.webOSSystem || win.PalmSystem || win.webOS)) return true;
-  var nav =
-    (d && d.navigator !== undefined ? d.navigator : null) ||
-    (win && win.navigator ? win.navigator : null) ||
-    (typeof navigator !== "undefined" ? navigator : null);
-  var ua = nav && typeof nav.userAgent === "string" ? nav.userAgent : "";
-  return /Web0S|webOS\.TV/i.test(ua);
-}
-
-function requestWebosHardwareScreenOff(d) {
-  if (!isWebOSEnv(d)) return false;
-  if (d.configRead("enableWebosHardwareScreenOff") === false) return false;
-  var win = d.window;
-  try {
-    if (typeof d.turnOffWebOSScreen === "function") {
-      d.turnOffWebOSScreen(function () {});
-      hardwareScreenOffRequested = true;
-      return true;
-    }
-    if (win && win.__axotubeWebosScreen && typeof win.__axotubeWebosScreen.turnOff === "function") {
-      win.__axotubeWebosScreen.turnOff(function () {});
-      hardwareScreenOffRequested = true;
-      return true;
-    }
-    if (win && win.webOS && win.webOS.service && typeof win.webOS.service.request === "function") {
-      win.webOS.service.request("luna://com.webos.service.tvpower", {
-        method: "power/turnOffScreen",
-        parameters: { standbyMode: "active" },
-        onSuccess: function () {},
-        onFailure: function () {},
-      });
-      hardwareScreenOffRequested = true;
-      return true;
-    }
-  } catch (e) {}
-  return false;
-}
-
-function requestWebosHardwareScreenOn(d) {
-  if (!hardwareScreenOffRequested && !isWebOSEnv(d)) return false;
-  var wasRequested = hardwareScreenOffRequested;
-  hardwareScreenOffRequested = false;
-  if (!wasRequested && d.configRead("enableWebosHardwareScreenOff") === false) return false;
-  var win = d && d.window;
-  try {
-    if (d && typeof d.turnOnWebOSScreen === "function") {
-      d.turnOnWebOSScreen(function () {});
-      return true;
-    }
-    if (win && win.__axotubeWebosScreen && typeof win.__axotubeWebosScreen.turnOn === "function") {
-      win.__axotubeWebosScreen.turnOn(function () {});
-      return true;
-    }
-    if (win && win.webOS && win.webOS.service && typeof win.webOS.service.request === "function") {
-      win.webOS.service.request("luna://com.webos.service.tvpower", {
-        method: "power/turnOnScreen",
-        parameters: {},
-        onSuccess: function () {},
-        onFailure: function () {},
-      });
-      return true;
-    }
-  } catch (e) {}
-  return false;
-}
+var suppressWakeUntil = 0;
 
 function resolveDeps(deps) {
-  var d = deps || activeDeps || initDeps || {};
-  return {
-    window: d.window !== undefined ? d.window : typeof window !== "undefined" ? window : null,
-    document: d.document !== undefined ? d.document : typeof document !== "undefined" ? document : null,
-    navigator: d.navigator !== undefined ? d.navigator : typeof navigator !== "undefined" ? navigator : null,
-    configRead: typeof d.configRead === "function" ? d.configRead : configRead,
-    configChangeEmitter:
-      d.configChangeEmitter !== undefined ? d.configChangeEmitter : configChangeEmitter,
-    getCurrentPlayer:
-      typeof d.getCurrentPlayer === "function" ? d.getCurrentPlayer : getCurrentPlayer,
-    playerController:
-      d.playerController !== undefined
-        ? d.playerController
-        : typeof PlayerController !== "undefined"
-          ? PlayerController
-          : null,
-    setInterval:
-      typeof d.setInterval === "function"
-        ? d.setInterval
-        : typeof setInterval === "function"
-          ? setInterval
-          : null,
-    clearInterval:
-      typeof d.clearInterval === "function"
-        ? d.clearInterval
-        : typeof clearInterval === "function"
-          ? clearInterval
-          : null,
-    showToast:
-      typeof d.showToast === "function"
-        ? d.showToast
-        : typeof showToast === "function"
-          ? showToast
-          : null,
-    turnOffWebOSScreen:
-      typeof d.turnOffWebOSScreen === "function" ? d.turnOffWebOSScreen : null,
-    turnOnWebOSScreen:
-      typeof d.turnOnWebOSScreen === "function" ? d.turnOnWebOSScreen : null,
-    now: typeof d.now === "function" ? d.now : function () { return new Date(); },
-  };
-}
-
-function isPassthroughKey(evt) {
-  if (!evt) return false;
-  var code = evt.keyCode || evt.which || 0;
-  if (PASSTHROUGH_KEYCODES[code]) return true;
-  if (typeof evt.key === "string" && PASSTHROUGH_KEYS[evt.key]) return true;
-  return false;
-}
-
-function readNowPlaying(player) {
-  var title = "";
-  var channel = "";
-  if (player && typeof player.getVideoData === "function") {
-    try {
-      var data = player.getVideoData();
-      if (data) {
-        if (typeof data.title === "string") title = data.title;
-        if (typeof data.author === "string") channel = data.author;
-      }
-    } catch (e) {}
-  }
-  return {
-    title: title,
-    channel: channel,
-  };
-}
-
-function formatCurrentTime(deps) {
-  var format = "24h";
-  var showSeconds = false;
-  try {
-    var cfgFmt = deps.configRead("clockFormat");
-    if (cfgFmt === "12h" || cfgFmt === "12hNoAmPm" || cfgFmt === "24h") {
-      format = cfgFmt;
-    }
-    showSeconds = !!deps.configRead("clockShowSeconds");
-  } catch (e) {}
-  try {
-    return formatClock(deps.now(), format, showSeconds);
-  } catch (e) {
-    var d = new Date();
-    var h = d.getHours();
-    var m = d.getMinutes();
-    return (h < 10 ? "0" + h : String(h)) + ":" + (m < 10 ? "0" + m : String(m));
-  }
-}
-
-function applyHudPosition() {
-  if (!hudEl || !hudEl.style) return;
-  var pos = HUD_POSITIONS[positionIndex % HUD_POSITIONS.length];
-  hudEl.style.top = pos.top;
-  hudEl.style.left = pos.left;
-}
-
-function updateHudContent(deps, playerOverride) {
-  if (!hudEl) return;
-  var d = deps || resolveDeps();
-  if (clockEl) {
-    clockEl.textContent = formatCurrentTime(d);
-  }
-  var player = playerOverride || (typeof d.getCurrentPlayer === "function" ? d.getCurrentPlayer() : null);
-  var info = readNowPlaying(player);
-  if (titleEl) {
-    titleEl.textContent = info.title || "";
-  }
-  if (channelEl) {
-    channelEl.textContent = info.channel || "";
-  }
-}
-
-function clearTimers(deps) {
-  var d = deps || resolveDeps();
-  var clearFn = d.clearInterval;
-  if (driftTimer !== null) {
-    if (clearFn) {
-      try {
-        clearFn(driftTimer);
-      } catch (e) {}
-    }
-    driftTimer = null;
-  }
-  if (clockTimer !== null) {
-    if (clearFn) {
-      try {
-        clearFn(clockTimer);
-      } catch (e) {}
-    }
-    clockTimer = null;
-  }
-}
-
-function mountHud(deps) {
-  var d = deps || resolveDeps();
-  var doc = d.document;
-  if (!overlayEl || !doc || typeof doc.createElement !== "function") return;
-  if (hudEl) return;
-
-  hudEl = doc.createElement("div");
-  hudEl.id = AUDIO_MODE_HUD_ID;
-  if (hudEl.style) {
-    hudEl.style.position = "absolute";
-    hudEl.style.opacity = "0.22";
-    hudEl.style.color = "#ffffff";
-    hudEl.style.fontFamily = "Roboto, Arial, sans-serif";
-    hudEl.style.pointerEvents = "none";
-    hudEl.style.maxWidth = "34%";
-    hudEl.style.transition = "top 1.2s ease, left 1.2s ease";
-  }
-
-  clockEl = doc.createElement("div");
-  if (clockEl.style) {
-    clockEl.style.fontSize = "44px";
-    clockEl.style.fontWeight = "500";
-    clockEl.style.lineHeight = "1.1";
-    clockEl.style.letterSpacing = "0.02em";
-  }
-
-  titleEl = doc.createElement("div");
-  if (titleEl.style) {
-    titleEl.style.fontSize = "22px";
-    titleEl.style.marginTop = "8px";
-    titleEl.style.overflow = "hidden";
-    titleEl.style.textOverflow = "ellipsis";
-    titleEl.style.whiteSpace = "nowrap";
-  }
-
-  channelEl = doc.createElement("div");
-  if (channelEl.style) {
-    channelEl.style.fontSize = "17px";
-    channelEl.style.marginTop = "4px";
-    channelEl.style.opacity = "0.85";
-    channelEl.style.overflow = "hidden";
-    channelEl.style.textOverflow = "ellipsis";
-    channelEl.style.whiteSpace = "nowrap";
-  }
-
-  hudEl.appendChild(clockEl);
-  hudEl.appendChild(titleEl);
-  hudEl.appendChild(channelEl);
-  overlayEl.appendChild(hudEl);
-
-  positionIndex = 0;
-  applyHudPosition();
-  updateHudContent(d);
-
-  clearTimers(d);
-  if (d.setInterval) {
-    driftTimer = d.setInterval(function () {
-      if (!active || !hudEl) return;
-      positionIndex = (positionIndex + 1) % HUD_POSITIONS.length;
-      applyHudPosition();
-      updateHudContent(activeDeps || d);
-    }, DRIFT_INTERVAL_MS);
-
-    clockTimer = d.setInterval(function () {
-      if (!active || !hudEl) return;
-      updateHudContent(activeDeps || d);
-    }, CLOCK_TICK_MS);
-  }
-}
-
-function unmountHud(deps) {
-  clearTimers(deps);
-  if (hudEl && hudEl.parentNode && typeof hudEl.parentNode.removeChild === "function") {
-    try {
-      hudEl.parentNode.removeChild(hudEl);
-    } catch (e) {}
-  }
-  hudEl = null;
-  clockEl = null;
-  titleEl = null;
-  channelEl = null;
-}
-
-function dropVideoQuality(deps) {
-  if (!deps.configRead("audioModeDropVideoQuality")) return;
-  var player = typeof deps.getCurrentPlayer === "function" ? deps.getCurrentPlayer() : null;
-  if (!player) return;
-
-  savedQuality = null;
-  qualityDropped = false;
-  qualityPlayer = player;
-
-  if (typeof player.getPlaybackQuality === "function") {
-    try {
-      var currentQ = player.getPlaybackQuality();
-      if (typeof currentQ === "string" && currentQ && currentQ !== "unknown") {
-        savedQuality = currentQ;
-      }
-    } catch (e) {}
-  }
-
-  if (typeof player.setPlaybackQualityRange === "function") {
-    var targetQuality = "tiny";
-    if (typeof player.getAvailableQualityLevels === "function") {
-      try {
-        var levels = player.getAvailableQualityLevels();
-        if (Array.isArray(levels) && levels.length > 0) {
-          if (levels.indexOf("tiny") !== -1) {
-            targetQuality = "tiny";
-          } else if (levels.indexOf("small") !== -1) {
-            targetQuality = "small";
-          }
-        }
-      } catch (e) {}
-    }
-    try {
-      player.setPlaybackQualityRange(targetQuality, targetQuality);
-      qualityDropped = true;
-    } catch (e) {
-      if (targetQuality === "tiny") {
-        try {
-          player.setPlaybackQualityRange("small", "small");
-          qualityDropped = true;
-        } catch (e2) {}
-      }
-    }
-  }
-}
-
-function restoreVideoQuality(deps) {
-  if (!qualityDropped) {
-    savedQuality = null;
-    qualityPlayer = null;
-    return;
-  }
-  var livePlayer =
-    deps && typeof deps.getCurrentPlayer === "function" ? deps.getCurrentPlayer() : null;
-  var player =
-    livePlayer && typeof livePlayer.setPlaybackQualityRange === "function"
-      ? livePlayer
-      : qualityPlayer;
-  var prev = savedQuality;
-  savedQuality = null;
-  qualityDropped = false;
-  qualityPlayer = null;
-
-  if (!player || typeof player.setPlaybackQualityRange !== "function") return;
-  try {
-    if (prev && prev !== "tiny" && prev !== "unknown") {
-      player.setPlaybackQualityRange(prev, prev);
-    } else {
-      player.setPlaybackQualityRange("auto", "auto");
-    }
-  } catch (e) {
-    try {
-      player.setPlaybackQualityRange("auto", "auto");
-    } catch (e2) {}
-  }
-}
-
-function stopAudioModeEvent(evt) {
-  if (!evt) return;
-  if (typeof evt.preventDefault === "function") evt.preventDefault();
-  if (typeof evt.stopImmediatePropagation === "function") {
-    evt.stopImmediatePropagation();
-  }
-  if (typeof evt.stopPropagation === "function") {
-    evt.stopPropagation();
-  }
+  return resolveAudioModeDeps(deps, activeDeps, initDeps);
 }
 
 function attachKeydownCapture(deps) {
@@ -608,7 +199,7 @@ export function enterAudioMode(deps) {
     }
   }
 
-  overlayEl = doc.createElement("div");
+  var overlayEl = setOverlayEl(doc.createElement("div"));
   overlayEl.id = AUDIO_MODE_OVERLAY_ID;
   if (overlayEl.style) {
     overlayEl.style.position = "fixed";
@@ -642,7 +233,8 @@ export function enterAudioMode(deps) {
 }
 
 export function exitAudioMode(deps) {
-  if (!active && !overlayEl) {
+  var curOv = getOverlayEl();
+  if (!active && !curOv) {
     clearTimers(deps);
     if (hardwareScreenOffRequested) {
       requestWebosHardwareScreenOn(resolveDeps(deps));
@@ -658,12 +250,12 @@ export function exitAudioMode(deps) {
   }
   unmountHud(d);
 
-  if (overlayEl && overlayEl.parentNode && typeof overlayEl.parentNode.removeChild === "function") {
+  if (curOv && curOv.parentNode && typeof curOv.parentNode.removeChild === "function") {
     try {
-      overlayEl.parentNode.removeChild(overlayEl);
+      curOv.parentNode.removeChild(curOv);
     } catch (e) {}
   }
-  overlayEl = null;
+  setOverlayEl(null);
 
   restoreVideoQuality(d);
   activeDeps = null;
@@ -687,7 +279,7 @@ export function initAudioMode(deps) {
   if (d.playerController && typeof d.playerController.on === "function") {
     try {
       unsubVideoChange = d.playerController.on("videoChange", function (payload) {
-        if (!active || !hudEl) return;
+        if (!active || !hasHudEl()) return;
         var player = payload && payload.player ? payload.player : null;
         updateHudContent(activeDeps || d, player);
       });
@@ -721,7 +313,7 @@ export function initAudioMode(deps) {
         exitAudioMode(activeDeps || d);
       }
     };
-    boundHashWindow.addEventListener("hashchange", hashChangeListener, false);
+    hashChangeListener = subscribeRoute(hashChangeListener, { window: boundHashWindow });
   }
 
   return true;
@@ -730,7 +322,7 @@ export function initAudioMode(deps) {
 export function destroyAudioMode() {
   var teardownDeps = activeDeps || initDeps;
   pendingWakeCode = 0;
-  if (active || overlayEl) {
+  if (active || getOverlayEl()) {
     exitAudioMode(teardownDeps);
   } else if (hardwareScreenOffRequested) {
     requestWebosHardwareScreenOn(resolveDeps(teardownDeps));
@@ -758,7 +350,7 @@ export function destroyAudioMode() {
 
   if (boundHashWindow && hashChangeListener && typeof boundHashWindow.removeEventListener === "function") {
     try {
-      boundHashWindow.removeEventListener("hashchange", hashChangeListener, false);
+      if (typeof hashChangeListener === "function") hashChangeListener();
     } catch (e) {}
   }
   boundHashWindow = null;

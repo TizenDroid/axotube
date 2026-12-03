@@ -1,3 +1,4 @@
+import { getReleaseBootLoader, isPipPlaying } from "../core/runtimeState.js";
 import css from "./ui.css";
 import { configRead, configChangeEmitter } from "../config.js";
 import updateStyle from "./theme.js";
@@ -11,14 +12,17 @@ import AXOTUBE_VERSION from "../version.js";
 import { watchNativeResolverPatches } from "../shared/nativeCommand.js";
 import { isReducedMotion, isLowMemory } from "../shared/performanceMode.js";
 import { isTextInputActive } from "../shared/ytSelectors.js";
+import { setStyle, removeStyle } from "../shared/styleManager.js";
 import { registerKeyHandler, KEY_PRIORITIES } from "../shared/keyDispatcher.js";
+import { subscribeBodyClass } from "../shared/domBus.js";
+import { scheduleInterval, scheduleTimeout } from "../shared/scheduler.js";
 
 let initialized = false;
 let keyTimeout = null;
 let screenIsDimmed = false;
 let unregisterKeys = null;
 let fallbackKeyHandler = null;
-let uiMutationObserver = null;
+let unsubBodyClass = null;
 let domReadyListener = null;
 let initIntervalId = null;
 let welcomeToastTimer = null;
@@ -73,7 +77,7 @@ function restoreScreenOpacity() {
 
 function clearDimmingTimer() {
   if (keyTimeout) {
-    clearTimeout(keyTimeout);
+    if (typeof keyTimeout === "function") keyTimeout();
     keyTimeout = null;
   }
   restoreScreenOpacity();
@@ -82,7 +86,7 @@ function clearDimmingTimer() {
 function armDimmingTimer() {
   clearDimmingTimer();
   if (!configRead("enableScreenDimming")) return;
-  keyTimeout = setTimeout(
+  keyTimeout = scheduleTimeout(
     () => {
       keyTimeout = null;
       if (!configRead("enableScreenDimming")) {
@@ -115,17 +119,11 @@ function execute_once_dom_loaded() {
   applyReducedMotionBody();
   applyReducedThumbnailBrightness();
 
-  const existingStyle = document.querySelector("style[nonce]");
-  if (existingStyle) {
-    existingStyle.textContent += css;
-  } else if (document.head) {
-    const style = document.createElement("style");
-    style.textContent = css;
-    document.head.appendChild(style);
-  }
+  setStyle("axotube-ui-style", css, { preferNonceStyle: true });
 
-  if (typeof window.__releaseBootLoader === "function") {
-    window.__releaseBootLoader();
+  var releaseFn = typeof getReleaseBootLoader === "function" ? getReleaseBootLoader() : null;
+  if (typeof releaseFn === "function") {
+    releaseFn();
   }
 
   // Precedence, highest first:
@@ -171,7 +169,7 @@ function execute_once_dom_loaded() {
       }
       return { handled: true };
     } else if (evt.keyCode == 39 && evt.type === "keydown") {
-      if (document.querySelector("ytlr-search-text-box > .zylon-focus") && window.isPipPlaying) {
+      if (document.querySelector("ytlr-search-text-box > .zylon-focus") && isPipPlaying()) {
         try {
           const ytlrPlayer = document.querySelector("ytlr-player");
           if (ytlrPlayer) ytlrPlayer.style.setProperty("background-color", "rgb(0, 0, 0)");
@@ -200,7 +198,7 @@ function execute_once_dom_loaded() {
     document.addEventListener("keyup", fallbackKeyHandler, true);
   }
 
-  welcomeToastTimer = setTimeout(() => {
+  welcomeToastTimer = scheduleTimeout(() => {
     welcomeToastTimer = null;
     if (configRead("showWelcomeToast")) {
       showToast(t("welcomeMsg.title"), `${t("welcomeMsg.subtitle")} · v${AXOTUBE_VERSION}`);
@@ -233,11 +231,12 @@ function execute_once_dom_loaded() {
 
   if (configRead("enableFixedUI") && !isLowMemory() && !isReducedMotion()) {
     try {
-      uiMutationObserver = new MutationObserver(() => {
-        const body = document.body;
-        if (body?.classList.contains("app-quality-root")) body.classList.remove("app-quality-root");
-      });
-      uiMutationObserver.observe(document.body, { attributes: true, attributeFilter: ["class"] });
+      if (typeof subscribeBodyClass === "function") {
+        unsubBodyClass = subscribeBodyClass(() => {
+          const body = document.body;
+          if (body?.classList.contains("app-quality-root")) body.classList.remove("app-quality-root");
+        });
+      }
     } catch (e) {
       console.warn("[AxoTube:ui] UI quality observer failed:", e);
     }
@@ -301,16 +300,24 @@ export function initUI() {
     }
   }
 
-  if (!initialized && initIntervalId === null) {
+  if (!initialized && initIntervalId === null && typeof scheduleInterval === "function") {
     let initAttempts = 0;
-    initIntervalId = setInterval(() => {
-      initAttempts += 1;
-      checkInitialization();
-      if (initialized || initAttempts >= 100) {
-        clearInterval(initIntervalId);
-        initIntervalId = null;
-      }
-    }, 100);
+    initIntervalId = scheduleInterval(
+      100,
+      () => {
+        initAttempts += 1;
+        checkInitialization();
+        if (initialized || initAttempts >= 100) {
+          if (typeof initIntervalId === "function") {
+            try {
+              initIntervalId();
+            } catch (e) {}
+          }
+          initIntervalId = null;
+        }
+      },
+      { runWhenHidden: true },
+    );
   }
 
   if (!configListener && configChangeEmitter && typeof configChangeEmitter.addEventListener === "function") {
@@ -329,11 +336,13 @@ export function destroyUI() {
   } catch (e) {}
 
   if (welcomeToastTimer !== null) {
-    clearTimeout(welcomeToastTimer);
+    if (typeof welcomeToastTimer === "function") welcomeToastTimer();
     welcomeToastTimer = null;
   }
-  if (initIntervalId !== null) {
-    clearInterval(initIntervalId);
+  if (typeof initIntervalId === "function") {
+    try {
+      initIntervalId();
+    } catch (e) {}
     initIntervalId = null;
   }
   if (domReadyListener && typeof document !== "undefined" && typeof document.removeEventListener === "function") {
@@ -352,18 +361,18 @@ export function destroyUI() {
     document.removeEventListener("keyup", fallbackKeyHandler, true);
     fallbackKeyHandler = null;
   }
-  if (uiMutationObserver) {
+  if (typeof unsubBodyClass === "function") {
     try {
-      uiMutationObserver.disconnect();
+      unsubBodyClass();
     } catch (e) {}
-    uiMutationObserver = null;
+    unsubBodyClass = null;
   }
   if (configListener && configChangeEmitter && typeof configChangeEmitter.removeEventListener === "function") {
     configChangeEmitter.removeEventListener("configChange", configListener);
     configListener = null;
   }
+  removeStyle("axotube-ui-style");
 }
 
 export const destroy = destroyUI;
 
-initUI();

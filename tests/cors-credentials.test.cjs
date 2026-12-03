@@ -13,8 +13,9 @@ const java = fs.readFileSync(path.join(ROOT, "android/app/src/main/java/org/axot
 test("proxy.js echoes allowed origins with credentials and keeps the wildcard otherwise", () => {
   assert.match(proxy, /function corsOriginFor\(origin\)/);
   assert.match(proxy, /\/\^https\?:\\\/\\\/\(localhost\|127\\\.0\\\.0\\\.1\)\(:\\d\+\)\?\$\/i/);
-  assert.match(proxy, /Access-Control-Allow-Credentials['"], ['"]true['"]/);
-  assert.match(proxy, /res\.setHeader\(['"]Access-Control-Allow-Origin['"], origin \|\| ['"]\*['"]\)/);
+  assert.match(proxy, /applyCorsHeaders\(res,\s*\{/);
+  assert.match(proxy, /origin:\s*origin \|\| ['"]\*['"]/);
+  assert.match(proxy, /credentials:\s*!!origin/);
   // Every CORS response path goes through applyCors, none sets a bare wildcard.
   assert.doesNotMatch(proxy, /setHeader\(['"]Access-Control-Allow-Origin['"], ['"]\*['"]\);\s*\n\s*(?!\s*\/\/)/);
   assert.ok((proxy.match(/applyCors\(req, res\)/g) || []).length >= 2, "applyCors defined and called");

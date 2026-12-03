@@ -1,6 +1,7 @@
 "use strict";
 
 const test = require("node:test");
+const { injectRuntimeBuses } = require("./support/runtime-buses.cjs");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const http = require("node:http");
@@ -24,7 +25,7 @@ function loadChunkLoader(extraCtx) {
     .replace(BLANK_IMPORT, blank)
     .replace(BLANK_EXPORT_LIST, blank)
     .replace(BLANK_EXPORT, blank);
-  const ctx = chrome47.createContext(
+  const ctx = injectRuntimeBuses(chrome47.createContext(
     Object.assign(
       {
         AXOTUBE_VERSION: "1.9.9-test",
@@ -35,7 +36,7 @@ function loadChunkLoader(extraCtx) {
       },
       extraCtx || {},
     ),
-  );
+  ));
   vm.runInContext(
     stripped +
       "\n;globalThis.__api = { resolveChunkBaseUrls, resolveChunkBaseUrl, getLoadedChunk, registerChunk, loadChunk, _resetChunkLoaderForTests };",
@@ -319,13 +320,13 @@ test("all 4 built chunks exist, parse as strict ES5, and register onto window.__
       addEventListener() {},
       removeEventListener() {},
     };
-    const ctx = chrome47.createContext({
+    const ctx = injectRuntimeBuses(chrome47.createContext({
       window: mockWin,
       document: mockDoc,
       setTimeout: () => 0,
       clearTimeout() {},
       console: { log() {}, warn() {}, error() {} },
-    });
+    }));
     mockWin.document = mockDoc;
     vm.runInContext(src, ctx, { filename: `chunks/${name}.js` });
 

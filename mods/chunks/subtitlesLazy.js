@@ -1,17 +1,17 @@
 // Thin lazy trigger for Subtitle Localization & Language Names (chunks/subtitles.js).
 // Loads chunks/subtitles.js on demand only when subtitle localization is enabled
-// (enableMoreSubtitles / enableShowUserLanguage / enableShowOtherLanguages) or toggled on.
+// (enableShowUserLanguage / enableShowOtherLanguages) or toggled on.
 import { configRead, configChangeEmitter } from "../config.js";
-import { loadChunk, getLoadedChunk } from "../core/chunkLoader.js";
+import { loadChunk, getLoadedChunk, handleChunkError } from "../core/chunkLoader.js";
 import { reportNonFatal } from "../shared/diagTelemetry.js";
 
 var listener = null;
 var requested = false;
+var active = false;
 
 function isMoreSubtitlesEnabled() {
   try {
     return !!(
-      configRead("enableMoreSubtitles") ||
       configRead("enableShowUserLanguage") ||
       configRead("enableShowOtherLanguages")
     );
@@ -20,21 +20,37 @@ function isMoreSubtitlesEnabled() {
   }
 }
 
-function triggerLoad() {
-  if (requested || getLoadedChunk("subtitles")) return;
-  requested = true;
-  loadChunk("subtitles").catch(function (err) {
-    requested = false;
+function initLoadedModule(mod) {
+  if (!active || !mod || typeof mod.initMoreSubtitles !== "function") return;
+  try {
+    mod.initMoreSubtitles();
+  } catch (err) {
     if (typeof reportNonFatal === "function") {
-      reportNonFatal("chunks:subtitles", err);
+      reportNonFatal("chunks:subtitles:init", err);
     }
-    try {
-      console.warn("[AxoTube:moreSubtitles] Failed to load subtitles chunk:", err);
-    } catch (e) {}
-  });
+  }
+}
+
+function triggerLoad() {
+  var loaded = getLoadedChunk("subtitles");
+  if (loaded) {
+    initLoadedModule(loaded);
+    return;
+  }
+  if (requested) return;
+  requested = true;
+  loadChunk("subtitles")
+    .then(function (mod) {
+      initLoadedModule(mod || getLoadedChunk("subtitles"));
+    })
+    .catch(function (err) {
+      requested = false;
+      handleChunkError("subtitles", err);
+    });
 }
 
 export function initMoreSubtitlesLazy() {
+  active = true;
   if (isMoreSubtitlesEnabled()) {
     triggerLoad();
   }
@@ -42,7 +58,6 @@ export function initMoreSubtitlesLazy() {
     listener = function (evt) {
       var key = evt && evt.detail && evt.detail.key;
       if (
-        key === "enableMoreSubtitles" ||
         key === "enableShowUserLanguage" ||
         key === "enableShowOtherLanguages"
       ) {
@@ -56,10 +71,17 @@ export function initMoreSubtitlesLazy() {
 }
 
 export function destroyMoreSubtitlesLazy() {
+  active = false;
   if (listener && configChangeEmitter && typeof configChangeEmitter.removeEventListener === "function") {
     try {
       configChangeEmitter.removeEventListener("configChange", listener);
     } catch (e) {}
   }
   listener = null;
+  var loaded = getLoadedChunk("subtitles");
+  if (loaded && typeof loaded.destroyMoreSubtitles === "function") {
+    try {
+      loaded.destroyMoreSubtitles();
+    } catch (e) {}
+  }
 }

@@ -1,3 +1,4 @@
+import { setDiagErrors } from "../core/runtimeState.js";
 // Lightweight, ES5-safe throttled diagnostic telemetry for non-fatal errors.
 // Caps each tag to at most one entry per THROTTLE_MS (60s) and stores a
 // bounded ring buffer on window.__axotubeDiagErrors without console spam.
@@ -36,9 +37,9 @@ export function reportNonFatal(tag, err) {
     if (ringBuffer.length > MAX_ENTRIES) {
       ringBuffer.shift();
     }
-    if (typeof window !== "undefined" && window) {
+    if (typeof setDiagErrors === "function") {
       try {
-        window.__axotubeDiagErrors = ringBuffer.slice();
+        setDiagErrors(ringBuffer.slice());
       } catch (e) {}
     }
     return true;
@@ -54,9 +55,9 @@ export function getDiagErrors() {
 export function clearDiagErrors() {
   lastReportedByTag = {};
   ringBuffer = [];
-  if (typeof window !== "undefined" && window) {
+  if (typeof setDiagErrors === "function") {
     try {
-      window.__axotubeDiagErrors = [];
+      setDiagErrors([]);
     } catch (e) {}
   }
 }

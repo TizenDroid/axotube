@@ -1,6 +1,7 @@
 "use strict";
 
 const test = require("node:test");
+const { injectRuntimeBuses } = require("./support/runtime-buses.cjs");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -28,7 +29,7 @@ function stripModuleSyntax(src) {
 // ============================================================================
 function loadApiClient(extraCtx = {}) {
   const win = { __axotubeDisableDiagnosticsPost: true };
-  const ctx = chrome47.createContext(
+  const ctx = injectRuntimeBuses(chrome47.createContext(
     Object.assign(
       {
         window: win,
@@ -43,12 +44,12 @@ function loadApiClient(extraCtx = {}) {
       },
       extraCtx,
     ),
-  );
+  ));
   ctx.window = win;
   const src =
     stripModuleSyntax(read("mods/shared/apiClient.js")) +
     "\n;globalThis.__exports = { requestJsonWithRetry, getApiStats, resetApiClientState, DEFAULT_MAX_RETRIES, DEFAULT_BACKOFF_MS };";
-  vm.runInContext(src, ctx, { filename: "mods/shared/apiClient.js" });
+  vm.runInContext(stripModuleSyntax(read("mods/core/runtimeState.js")) + "\n;exposeDebugHandle(window);\n" + src, ctx, { filename: "mods/shared/apiClient.js" });
   return { exports: ctx.__exports, win };
 }
 
@@ -72,8 +73,8 @@ test("apiClient: retries transient errors up to maxRetries then stops, with NO h
 
   await assert.rejects(() => req1.promise, /HTTP 503/);
   assert.equal(attempts, 3, "should try initial + 2 retries");
-  assert.equal(win.__axotubeApiStats.sponsorblock.fail, 1);
-  assert.equal(win.__axotubeApiStats.sponsorblock.lastStatus, 503);
+  assert.equal(win.__AXOTUBE__.apiStats.sponsorblock.fail, 1);
+  assert.equal(win.__AXOTUBE__.apiStats.sponsorblock.lastStatus, 503);
 
   // Video 2 to the SAME host immediately succeeds (proves NO circuit breaker / host lockout!)
   let attempts2 = 0;
@@ -93,10 +94,10 @@ test("apiClient: retries transient errors up to maxRetries then stops, with NO h
   const data = await req2.promise;
   assert.equal(attempts2, 2, "retried once on transient network error then succeeded");
   assert.equal(data.length, 1);
-  assert.equal(win.__axotubeApiStats.sponsorblock.ok, 1);
-  assert.equal(win.__axotubeApiStats.sponsorblock.lastStatus, 200);
-  assert.equal(typeof win.__axotubeApiStats.sponsorblock.lastLatencyMs, "number");
-  assert.equal(typeof win.__axotubeApiStats.sponsorblock.lastCheckedAt, "number");
+  assert.equal(win.__AXOTUBE__.apiStats.sponsorblock.ok, 1);
+  assert.equal(win.__AXOTUBE__.apiStats.sponsorblock.lastStatus, 200);
+  assert.equal(typeof win.__AXOTUBE__.apiStats.sponsorblock.lastLatencyMs, "number");
+  assert.equal(typeof win.__AXOTUBE__.apiStats.sponsorblock.lastCheckedAt, "number");
 });
 
 test("apiClient: does NOT retry 404 (resolves null) or 4xx errors", async () => {
@@ -116,8 +117,8 @@ test("apiClient: does NOT retry 404 (resolves null) or 4xx errors", async () => 
   const res404 = await r404.promise;
   assert.equal(res404, null);
   assert.equal(calls404, 1);
-  assert.equal(win.__axotubeApiStats.ryd.ok, 1);
-  assert.equal(win.__axotubeApiStats.ryd.lastStatus, 404);
+  assert.equal(win.__AXOTUBE__.apiStats.ryd.ok, 1);
+  assert.equal(win.__AXOTUBE__.apiStats.ryd.lastStatus, 404);
 
   // 400 rejects immediately without retrying
   let calls400 = 0;
@@ -132,8 +133,8 @@ test("apiClient: does NOT retry 404 (resolves null) or 4xx errors", async () => 
   });
   await assert.rejects(() => r400.promise, /HTTP 400/);
   assert.equal(calls400, 1, "4xx must never be retried");
-  assert.equal(win.__axotubeApiStats.ryd.fail, 1);
-  assert.equal(win.__axotubeApiStats.ryd.lastStatus, 400);
+  assert.equal(win.__AXOTUBE__.apiStats.ryd.fail, 1);
+  assert.equal(win.__AXOTUBE__.apiStats.ryd.lastStatus, 400);
 });
 
 test("apiClient: single-flight in-flight deduplication shares one request and ref-counts abort", async () => {
@@ -198,7 +199,7 @@ function loadFocusPrefetch({ perfMode = false } = {}) {
   };
 
   const configListeners = [];
-  const ctx = chrome47.createContext({
+  const ctx = injectRuntimeBuses(chrome47.createContext({
     document: doc,
     console,
     Date: { now: () => now },
@@ -220,12 +221,12 @@ function loadFocusPrefetch({ perfMode = false } = {}) {
         configListeners.push(fn);
       },
     },
-  });
+  }));
 
   const src =
     stripModuleSyntax(read("mods/features/focusPrefetch.js")) +
     "\n;globalThis.__exports = { FOCUS_DWELL_MS, extractVideoIdFromTile, createFocusPrefetcher };";
-  vm.runInContext(src, ctx, { filename: "mods/features/focusPrefetch.js" });
+  vm.runInContext(src + "\n;initFocusPrefetch();", ctx, { filename: "mods/features/focusPrefetch.js" });
 
   const advance = (ms) => {
     const end = now + ms;
@@ -330,7 +331,7 @@ test("longPressMenu + ytUI + videoDetailsModal + resolveCommand: Video Details m
   // Run longPressMenu with real ytUI helpers
   const enLookup = (key) => key.split(".").reduce((o, k) => (o && o[k] !== undefined ? o[k] : undefined), en);
   const modalCalls = [];
-  const ctx = chrome47.createContext({
+  const ctx = injectRuntimeBuses(chrome47.createContext({
     console,
     Promise,
     configRead: (k) => k === "enableLongPress",
@@ -350,7 +351,7 @@ test("longPressMenu + ytUI + videoDetailsModal + resolveCommand: Video Details m
         { category: "sponsor", start: 10, end: 40 },
         { category: "intro", start: 0, end: 5 },
       ]),
-  });
+  }));
 
   vm.runInContext(stripModuleSyntax(read("mods/ui/ytUI.js")), ctx, { filename: "mods/ui/ytUI.js" });
   vm.runInContext(
@@ -466,7 +467,7 @@ function loadOnePress({ playing = true, start = 200, duration = 600, rate = 1.25
       video.playbackRate = r;
     },
   };
-  const ctx = chrome47.createContext({
+  const ctx = injectRuntimeBuses(chrome47.createContext({
     window: win,
     document: doc,
     console,
@@ -487,12 +488,13 @@ function loadOnePress({ playing = true, start = 200, duration = 600, rate = 1.25
       return id;
     },
     clearInterval: (id) => timers.delete(id),
-  });
+  }));
   ctx.window = win;
+  vm.runInContext(stripModuleSyntax(read("mods/shared/scheduler.js")), ctx, { filename: "mods/shared/scheduler.js" });
   const src =
     stripModuleSyntax(read("mods/features/onePressMode.js")) +
     "\n;globalThis.__exports = { PROGRESSIVE_SEEK_STEPS_S, OK_HOLD_MS, nextProgressiveSeekStep, resetProgressiveSeek };";
-  vm.runInContext(src, ctx, { filename: "mods/features/onePressMode.js" });
+  vm.runInContext(src + "\n;initOnePressMode();", ctx, { filename: "mods/features/onePressMode.js" });
 
   const fire = (type, code) => {
     const ev = {
@@ -682,7 +684,7 @@ test("apiClient (Pass 2): synchronous fetcher throw cleans up inFlight; diagnost
       };
     }
     const win = webOS ? { webOSSystem: {} } : {};
-    const ctx = chrome47.createContext({
+    const ctx = injectRuntimeBuses(chrome47.createContext({
       window: win,
       location: { protocol: "https:", hostname },
       XMLHttpRequest: FakeXHR,
@@ -693,7 +695,7 @@ test("apiClient (Pass 2): synchronous fetcher throw cleans up inFlight; diagnost
       setTimeout,
       clearTimeout,
       getJSON: () => ({ promise: Promise.resolve({ ok: true }), abort() {} }),
-    });
+    }));
     ctx.window = win;
     const code =
       stripModuleSyntax(read("mods/shared/apiClient.js")) +
@@ -791,7 +793,7 @@ test("videoDetailsModal (Pass 2): closing modal via Back while RYD/SB fetches ar
     },
   };
 
-  const ctx = chrome47.createContext({
+  const ctx = injectRuntimeBuses(chrome47.createContext({
     window: fakeWin,
     console,
     Promise,
@@ -806,7 +808,7 @@ test("videoDetailsModal (Pass 2): closing modal via Back while RYD/SB fetches ar
     fetchVoteData: () => new Promise((r) => { resolveRyd = r; }),
     getCachedSponsorBlockSegments: () => null,
     fetchSponsorBlockSegments: () => new Promise((r) => { resolveSb = r; }),
-  });
+  }));
   ctx.window = fakeWin;
   vm.runInContext(stripModuleSyntax(read("mods/ui/ytUI.js")), ctx, { filename: "mods/ui/ytUI.js" });
   vm.runInContext(
@@ -868,7 +870,7 @@ test("onePressMode (Pass 2): visibilitychange (document.hidden = true) immediate
     },
   };
   const player = { setPlaybackRate(r) { video.playbackRate = r; } };
-  const ctx = chrome47.createContext({
+  const ctx = injectRuntimeBuses(chrome47.createContext({
     window: win,
     document: doc,
     console,
@@ -881,11 +883,12 @@ test("onePressMode (Pass 2): visibilitychange (document.hidden = true) immediate
     clearTimeout: (id) => timers.delete(id),
     setInterval: (fn, ms) => { const id = nextId++; timers.set(id, { at: now + ms, fn, every: ms }); return id; },
     clearInterval: (id) => timers.delete(id),
-  });
+  }));
   ctx.window = win;
+  vm.runInContext(stripModuleSyntax(read("mods/shared/scheduler.js")), ctx, { filename: "mods/shared/scheduler.js" });
   vm.runInContext(
     stripModuleSyntax(read("mods/features/onePressMode.js")) +
-      "\n;globalThis.__exports = { nextProgressiveSeekStep };",
+      "\n;initOnePressMode();globalThis.__exports = { nextProgressiveSeekStep };",
     ctx,
     { filename: "mods/features/onePressMode.js" },
   );

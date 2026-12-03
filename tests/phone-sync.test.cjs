@@ -56,6 +56,8 @@ test("the pairing store keeps only a six-digit code and plain http(s) addresses"
 test("the settings tree opens with a phone-sync panel that reads the live store", () => {
   const fs = require("node:fs");
   const settings = [
+    path.join(ROOT, "mods", "ui", "settings", "metadata.js"),
+    path.join(ROOT, "mods", "ui", "settings", "sections.js"),
     path.join(ROOT, "mods", "ui", "settings", "treeBuilder.js"),
     path.join(ROOT, "mods", "ui", "settings", "renderers.js"),
     path.join(ROOT, "mods", "ui", "settings", "actions.js"),

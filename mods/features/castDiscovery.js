@@ -6,6 +6,7 @@ import { fetchWithTimeout } from "../shared/fetch.js";
 import { t } from "../translations/t.js";
 import { showToast } from "../ui/ytUI.js";
 
+import { subscribeVisibility } from "../shared/eventBus.js";
 const SERVICE_URL = "http://127.0.0.1:8090";
 
 export function requestCastRestart(reason, onDone) {
@@ -42,7 +43,20 @@ export function restartCastReceiver() {
 
 // Front-of-screen refresh. Only the transition to visible matters; hidden is
 // left to the service's own standby detection.
-document.addEventListener("visibilitychange", function () {
-  if (document.hidden) return;
-  requestCastRestart("focus");
-});
+let visibilityListener = null;
+
+export function initCastDiscovery() {
+  if (visibilityListener || typeof document === "undefined" || typeof document.addEventListener !== "function") return;
+  visibilityListener = function () {
+    if (document.hidden) return;
+    requestCastRestart("focus");
+  };
+  visibilityListener = subscribeVisibility(visibilityListener);
+}
+
+export function destroyCastDiscovery() {
+  if (typeof visibilityListener === "function") {
+    visibilityListener();
+  }
+  visibilityListener = null;
+}

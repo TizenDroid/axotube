@@ -12,10 +12,7 @@ var SSDP_DEFAULT_PORT = 1900;
 var DIAL_ST = "urn:dial-multiscreen-org:service:dial:1";
 var SSDP_NOTIFY_INTERVAL_MS = 30 * 1000;
 
-function toBuffer(str) {
-  if (typeof Buffer.from === "function") return Buffer.from(String(str), "utf8");
-  return new Buffer(String(str), "utf8");
-}
+var toBuffer = require("./shared/httpUtils.cjs").toBuffer;
 
 function randomUuidV4() {
   var b = crypto.randomBytes(16);

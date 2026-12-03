@@ -307,7 +307,7 @@ test("Upgrade 3: noTranslationLazy loads on boot idle when enableNoTranslationTi
 
 test("Upgrade 3: noTranslation.js focus-triggered Home tile oEmbed restoration (250ms debounce, LRU reuse, ad/Shorts skip, clean restore)", async () => {
   const cacheSrc = stripEsm(fs.readFileSync(path.join(ROOT, "mods", "shared", "boundedCache.js"), "utf8"));
-  const ntSrc = stripEsm(fs.readFileSync(path.join(ROOT, "mods", "features", "noTranslation.js"), "utf8"));
+  const ntSrc = stripEsm(fs.readFileSync(path.join(ROOT, "mods", "features", "noTranslation", "cache.js"), "utf8")) + "\n" + stripEsm(fs.readFileSync(path.join(ROOT, "mods", "features", "noTranslation", "audioTrack.js"), "utf8")) + "\n" + stripEsm(fs.readFileSync(path.join(ROOT, "mods", "features", "noTranslation", "domTitles.js"), "utf8")) + "\n" + stripEsm(fs.readFileSync(path.join(ROOT, "mods", "features", "noTranslation.js"), "utf8"));
   assert.equal(ntSrc.indexOf("\u2014"), -1);
   assert.doesNotThrow(() => acorn.parse(ntSrc, { ecmaVersion: 5 }));
 
@@ -389,7 +389,7 @@ test("Upgrade 3: noTranslation.js focus-triggered Home tile oEmbed restoration (
   };
 
   vm.runInNewContext(
-    cacheSrc + "\n" + ntSrc +
+    stripEsm(fs.readFileSync(path.join(ROOT, "mods", "shared", "scheduler.js"), "utf8")) + "\n" + stripEsm(fs.readFileSync(path.join(ROOT, "mods", "shared", "eventBus.js"), "utf8")) + "\n" + cacheSrc + "\n" + ntSrc +
       "\nmodule.exports = { FOCUS_TITLE_DEBOUNCE_MS, TILE_ORIG_TITLE_ATTR, extractTileVideoId, isAdOrShortsTile, initNoTranslation, destroyNoTranslation, restoreOriginalTitleInDom };",
     sandbox,
   );
@@ -508,12 +508,19 @@ test("Upgrade 4: playbackRecovery Auto-Unstall Watchdog (8s nudge, 15s reload wi
     KEY_PRIORITIES: { RECOVERY: 40 },
   };
 
+  const domBusStripped = stripEsm(fs.readFileSync(path.join(ROOT, "mods", "shared", "domBus.js"), "utf8"));
+  const schedStripped = stripEsm(fs.readFileSync(path.join(ROOT, "mods", "shared", "scheduler.js"), "utf8")) + "\n" + stripEsm(fs.readFileSync(path.join(ROOT, "mods", "shared", "eventBus.js"), "utf8"));
   vm.runInNewContext(
-    stripped +
+    domBusStripped +
+      "\n" +
+      schedStripped +
+      "\n" +
+      stripped +
       "\nmodule.exports = { AUTO_UNSTALL_POLL_MS, AUTO_UNSTALL_NUDGE_MS, AUTO_UNSTALL_RELOAD_MS, AUTO_UNSTALL_COOLDOWN_MS, checkAutoUnstallTick, destroyPlaybackRecovery, initPlaybackRecovery, resetAutoUnstallStateForTests };",
     sandbox,
   );
   const pr = sandbox.module.exports;
+  pr.initPlaybackRecovery();
 
   assert.equal(pr.AUTO_UNSTALL_POLL_MS, 2000);
   assert.equal(pr.AUTO_UNSTALL_NUDGE_MS, 8000);

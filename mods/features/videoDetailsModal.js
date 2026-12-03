@@ -25,6 +25,7 @@ import {
   fetchSponsorBlockSegments,
 } from "./sponsorblock.js";
 
+import { subscribeRoute } from "../shared/eventBus.js";
 export const VIDEO_DETAILS_MODAL_ID = "axotube_video_details_modal";
 
 const BACK_KEY_CODES = [27, 8, 461, 10009];
@@ -100,7 +101,7 @@ function attachDismissListeners(seq, winOverride) {
   } else {
     win.addEventListener("keydown", onKeyDown, true);
   }
-  win.addEventListener("hashchange", onHashChange, false);
+  var unsubHash = typeof subscribeRoute === "function" ? subscribeRoute(onHashChange, { window: win }) : null;
 
   detachDismissListeners = function () {
     if (typeof unregisterKeys === "function") {
@@ -112,7 +113,7 @@ function attachDismissListeners(seq, winOverride) {
       win.removeEventListener("keydown", onKeyDown, true);
     }
     if (typeof win.removeEventListener === "function") {
-      win.removeEventListener("hashchange", onHashChange, false);
+      if (typeof unsubHash === "function") unsubHash();
     }
   };
 }

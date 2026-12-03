@@ -1,3 +1,4 @@
+import { getQueuedVideos } from "../../core/runtimeState.js";
 // Android TV MediaSession synchronization and transport control callback handler.
 // Syncs active <video> playback state/metadata to AndroidBridge.updateMediaSession
 // and AndroidBridge.notifyPlaybackState via unified PlayerController event bus,
@@ -59,21 +60,15 @@ export function initAndroidMediaSession(deps) {
     typeof d.playNextInQueue === "function"
       ? d.playNextInQueue
       : function () {
-          return typeof window !== "undefined" &&
-            window.queuedVideos &&
-            typeof window.queuedVideos.playNext === "function"
-            ? window.queuedVideos.playNext()
-            : false;
+          var q = typeof getQueuedVideos === "function" ? getQueuedVideos() : (typeof window !== "undefined" && window.queuedVideos);
+          return !!(q && typeof q.playNext === "function" && q.playNext());
         };
   var prevQueue =
     typeof d.playPrevInQueue === "function"
       ? d.playPrevInQueue
       : function () {
-          return typeof window !== "undefined" &&
-            window.queuedVideos &&
-            typeof window.queuedVideos.playPrev === "function"
-            ? window.queuedVideos.playPrev()
-            : false;
+          var q = typeof getQueuedVideos === "function" ? getQueuedVideos() : (typeof window !== "undefined" && window.queuedVideos);
+          return !!(q && typeof q.playPrev === "function" && q.playPrev());
         };
   var nowFn =
     typeof d.now === "function"

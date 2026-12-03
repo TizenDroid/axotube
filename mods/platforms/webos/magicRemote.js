@@ -38,12 +38,8 @@ var controllerUnsubs = [];
 var controllerOverlayOpen = false;
 
 function isWatchPage(win, doc) {
-  if (typeof isWatchPageActive === "function") {
-    return isWatchPageActive(win, doc);
-  }
-  if (!win || !win.location) return false;
-  var hash = String(win.location.hash || "");
-  return /^#\/watch(?:[?&]|$)/i.test(hash) && /[?&]v=[^&]+/.test(hash);
+  if (typeof isWatchPageActive === "function") return isWatchPageActive(win, doc);
+  return !!(win && win.location && String(win.location.hash || "").indexOf("#/watch") === 0);
 }
 
 function isOverlayOpen(doc) {

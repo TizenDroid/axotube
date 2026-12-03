@@ -13,6 +13,47 @@
 var fs = require("fs");
 var os = require("os");
 var path = require("path");
+var fsUtils = null;
+var semverUtils = null;
+try {
+  fsUtils = require("./shared/fsUtils.cjs");
+} catch (e) {
+  fsUtils = {
+    mkdirp: function (dir) {
+      if (!dir || fs.existsSync(dir)) return;
+      var parent = path.dirname(dir);
+      if (parent && parent !== dir) fsUtils.mkdirp(parent);
+      fs.mkdirSync(dir);
+    },
+    readJson: function (file) {
+      try {
+        return JSON.parse(fs.readFileSync(file, "utf8"));
+      } catch (err) {
+        return null;
+      }
+    }
+  };
+}
+try {
+  semverUtils = require("./shared/semver.cjs");
+} catch (e) {
+  semverUtils = {
+    compareSemver: function (a, b) {
+      var pa = String(a || "0").split("-")[0].split(".");
+      var pb = String(b || "0").split("-")[0].split(".");
+      for (var i = 0; i < 3; i++) {
+        var x = parseInt(pa[i] || "0", 10) || 0;
+        var y = parseInt(pb[i] || "0", 10) || 0;
+        if (x > y) return 1;
+        if (x < y) return -1;
+      }
+      return 0;
+    }
+  };
+}
+var mkdirp = fsUtils.mkdirp;
+var readJson = fsUtils.readJson;
+var compareSemver = semverUtils.compareSemver;
 var crypto = require("crypto");
 
 var SHIPPED_DIR = __dirname;
@@ -100,26 +141,7 @@ function isTimestamp(value) {
   return typeof value === "number" && isFinite(value);
 }
 
-// Semver-style compare on major.minor.patch, the same rule as the page bundles.
-function compareSemver(a, b) {
-  var pa = String(a || "0").split("-")[0].split(".");
-  var pb = String(b || "0").split("-")[0].split(".");
-  for (var i = 0; i < 3; i++) {
-    var x = parseInt(pa[i] || "0", 10) || 0;
-    var y = parseInt(pb[i] || "0", 10) || 0;
-    if (x > y) return 1;
-    if (x < y) return -1;
-  }
-  return 0;
-}
-
-function readJson(file) {
-  try {
-    return JSON.parse(fs.readFileSync(file, "utf8"));
-  } catch (err) {
-    return null;
-  }
-}
+// compareSemver and readJson imported from ./shared/semver.cjs and ./shared/fsUtils.cjs
 
 function writeJson(file, value) {
   var tmp = file + ".tmp";
@@ -133,13 +155,6 @@ function writeJson(file, value) {
   }
 }
 
-// Node 4 has no mkdirSync({ recursive: true }), so create the folders by hand.
-function mkdirp(dir) {
-  if (fs.existsSync(dir)) return;
-  var parent = path.dirname(dir);
-  if (parent !== dir) mkdirp(parent);
-  fs.mkdirSync(dir);
-}
 
 // The writable check uses fs.W_OK: fs.constants does not exist on Node 4.
 function canWrite(dir) {

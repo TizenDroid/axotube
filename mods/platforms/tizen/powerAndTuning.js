@@ -1,6 +1,7 @@
 // Samsung Tizen native screen-wake (tizen.power) and Tizen 4/5 hardware auto-tuning.
-// Subscribes to unified PlayerController event bus (no redundant <video> listeners or MutationObserver).
+// Subscribes to unified PlayerController event bus and shared domBus.
 // ES5 / Chromium 47 safe.
+import { subscribeDom } from "../../shared/domBus.js";
 import { configRead, configWrite, configChangeEmitter } from "../../config.js";
 import {
   watchVideo,
@@ -10,6 +11,7 @@ import {
 } from "../../shared/playerLifecycle.js";
 import { hasOpenOverlayInDom } from "../../shared/ytSelectors.js";
 
+import { subscribeVisibility } from "../../shared/eventBus.js";
 export var TIZEN_AUTOTUNE_STORAGE_KEY = "axotube:tizen:autoTuned:v1";
 
 var initialized = false;
@@ -268,21 +270,18 @@ export function initTizenPowerAndTuning(deps) {
       attachVideo(getVid());
     }
 
-    if (doc && doc.body && typeof MutationObserver === "function") {
+    if (doc && doc.body && typeof subscribeDom === "function") {
       try {
-        overlayObserver = new MutationObserver(function () {
-          if (isOverlayVisible(doc)) {
-            releaseScreenWake();
-          } else if (boundVideo && !boundVideo.paused && !boundVideo.ended) {
-            requestScreenWake();
-          }
-        });
-        overlayObserver.observe(doc.body, {
-          childList: true,
-          subtree: true,
-          attributes: true,
-          attributeFilter: ["class"],
-        });
+        overlayObserver = subscribeDom(
+          function () {
+            if (isOverlayVisible(doc)) {
+              releaseScreenWake();
+            } else if (boundVideo && !boundVideo.paused && !boundVideo.ended) {
+              requestScreenWake();
+            }
+          },
+          { doc: doc },
+        );
       } catch (e) {
         overlayObserver = null;
       }
@@ -301,7 +300,7 @@ export function initTizenPowerAndTuning(deps) {
         requestScreenWake();
       }
     };
-    doc.addEventListener("visibilitychange", visibilityListener);
+    visibilityListener = subscribeVisibility(visibilityListener, { document: doc });
   }
 
   if (emitter && typeof emitter.addEventListener === "function") {
@@ -410,12 +409,12 @@ export function destroyTizenPowerAndTuning() {
   }
   if (boundDoc && visibilityListener && typeof boundDoc.removeEventListener === "function") {
     try {
-      boundDoc.removeEventListener("visibilitychange", visibilityListener);
+      if (typeof visibilityListener === "function") visibilityListener();
     } catch (e) {}
   }
-  if (overlayObserver) {
+  if (typeof overlayObserver === "function") {
     try {
-      overlayObserver.disconnect();
+      overlayObserver();
     } catch (e) {}
     overlayObserver = null;
   }

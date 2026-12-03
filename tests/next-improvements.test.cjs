@@ -1,5 +1,6 @@
 "use strict";
 const test = require("node:test");
+const { injectRuntimeBuses } = require("./support/runtime-buses.cjs");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -19,7 +20,7 @@ function loadEsm(rel, globals, exportsList) {
     "\n;globalThis.__out = { " +
     exportsList.join(", ") +
     " };";
-  const ctx = chrome47.createContext(Object.assign({ console }, globals));
+  const ctx = injectRuntimeBuses(chrome47.createContext(Object.assign({ console }, globals)));
   vm.runInContext(src, ctx, { filename: rel });
   return ctx.__out;
 }
@@ -242,9 +243,12 @@ test("domFallback.js injects CSS, hides ad-badged tiles, and cleans up when disa
     },
   };
 
+  const styleMgr = loadEsm("mods/shared/styleManager.js", { document: doc }, ["setStyle", "removeStyle", "hasStyle", "clearAllStyles"]);
   const domFallback = loadEsm(
     "mods/features/ads/domFallback.js",
     {
+      setStyle: styleMgr.setStyle,
+      removeStyle: styleMgr.removeStyle,
       configRead: (k) => (k === "enableAdBlock" ? adBlockOn : undefined),
       configChangeEmitter: { addEventListener() {} },
       document: doc,
@@ -440,7 +444,7 @@ test("phone config page wires Export JSON, Import JSON, and schema validation", 
 
   // Exercise validateImportedConfig directly in a minimal VM context.
   const schema = JSON.parse(read("config-schema.json"));
-  const ctx = chrome47.createContext({
+  const ctx = injectRuntimeBuses(chrome47.createContext({
     window: { AXOTUBE_WEB: { schema }, axotubeAssetError() {}, addEventListener() {} },
     document: {
       getElementById: () => ({
@@ -455,7 +459,7 @@ test("phone config page wires Export JSON, Import JSON, and schema validation", 
     fetch: () => new Promise(() => {}),
     location: { search: "", pathname: "/" },
     console,
-  });
+  }));
   vm.runInContext(js, ctx, { filename: "service/web/config.js" });
   const { validateImportedConfig } = ctx.window.axotubeConfigInternals;
 
@@ -644,8 +648,9 @@ test("Pass 2: returnDislike.js guards stale async responses and clears old video
         return { promise, abort() {} };
       },
     },
-    ["syncReturnDislike"],
+    ["initReturnDislike", "syncReturnDislike"],
   );
+  ryd.initReturnDislike();
 
   // Start vidA, then switch to vidB before vidA resolves.
   ryd.syncReturnDislike("vidA");
@@ -732,7 +737,7 @@ test("Pass 2: sponsorBlockBar.js guards Infinity/NaN durations and clamps segmen
 test("Pass 2: phone config validation rejects non-string array entries and empty objects", () => {
   const js = read("service/web/config.js");
   const schema = JSON.parse(read("config-schema.json"));
-  const ctx = chrome47.createContext({
+  const ctx = injectRuntimeBuses(chrome47.createContext({
     window: { AXOTUBE_WEB: { schema }, axotubeAssetError() {}, addEventListener() {} },
     document: {
       getElementById: () => ({
@@ -747,7 +752,7 @@ test("Pass 2: phone config validation rejects non-string array entries and empty
     fetch: () => new Promise(() => {}),
     location: { search: "", pathname: "/" },
     console,
-  });
+  }));
   vm.runInContext(js, ctx, { filename: "service/web/config.js" });
   const { validateImportedConfig } = ctx.window.axotubeConfigInternals;
 

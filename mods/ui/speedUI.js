@@ -7,6 +7,7 @@ import { markOverlayTransition } from "../features/pauseOnBlur.js";
 import { registerKeyHandler, KEY_PRIORITIES } from "../shared/keyDispatcher.js";
 import { isWebOS } from "../shared/webos.js";
 
+import { scheduleTimeout } from "../shared/scheduler.js";
 let boundVideo = null;
 let keyHandlersInitialized = false;
 let openModalTimer = null;
@@ -149,26 +150,40 @@ function initKeyHandlers() {
   }
 }
 
+let speedInitialized = false;
+let speedDomListener = null;
+let speedConfigListener = null;
+let unwatchSpeedVideo = null;
+
 function initSpeed() {
   initKeyHandlers();
-  watchVideo(attachVideo);
-}
-
-if (document.readyState === "loading") {
-  document.addEventListener("DOMContentLoaded", initSpeed);
-} else {
-  initSpeed();
-}
-
-configChangeEmitter.addEventListener("configChange", (event) => {
-  if (
-    event.detail?.key === "videoSpeed" ||
-    event.detail?.key === "enableWebosExperimentalSpeed"
-  ) {
-    attachVideo();
-    applyConfiguredSpeed(boundVideo);
+  if (!unwatchSpeedVideo && typeof watchVideo === "function") {
+    unwatchSpeedVideo = watchVideo(attachVideo);
   }
-});
+}
+
+export function initSpeedUI() {
+  if (speedInitialized) return;
+  speedInitialized = true;
+  if (typeof document !== "undefined" && document.readyState === "loading") {
+    speedDomListener = initSpeed;
+    document.addEventListener("DOMContentLoaded", speedDomListener);
+  } else {
+    initSpeed();
+  }
+  if (configChangeEmitter && typeof configChangeEmitter.addEventListener === "function") {
+    speedConfigListener = (event) => {
+      if (
+        event.detail?.key === "videoSpeed" ||
+        event.detail?.key === "enableWebosExperimentalSpeed"
+      ) {
+        attachVideo();
+        applyConfiguredSpeed(boundVideo);
+      }
+    };
+    configChangeEmitter.addEventListener("configChange", speedConfigListener);
+  }
+}
 
 function speedSettings() {
   const options = arguments[0];
@@ -244,7 +259,7 @@ function speedSettings() {
   };
 
   if (openModalTimer !== null) {
-    clearTimeout(openModalTimer);
+    if (typeof openModalTimer === "function") openModalTimer();
     openModalTimer = null;
   }
 
@@ -262,7 +277,7 @@ function speedSettings() {
     try {
       dispatchNativeCommand({ signalAction: { signal: "POPUP_BACK" } });
     } catch (e) {}
-    openModalTimer = setTimeout(() => {
+    openModalTimer = scheduleTimeout(() => {
       openModalTimer = null;
       openModal();
     }, 60);
@@ -273,9 +288,22 @@ function speedSettings() {
 }
 
 export function destroySpeedUI() {
+  speedInitialized = false;
   keyHandlersInitialized = false;
+  if (speedDomListener && typeof document !== "undefined" && typeof document.removeEventListener === "function") {
+    document.removeEventListener("DOMContentLoaded", speedDomListener);
+    speedDomListener = null;
+  }
+  if (speedConfigListener && configChangeEmitter && typeof configChangeEmitter.removeEventListener === "function") {
+    configChangeEmitter.removeEventListener("configChange", speedConfigListener);
+    speedConfigListener = null;
+  }
+  if (typeof unwatchSpeedVideo === "function") {
+    try { unwatchSpeedVideo(); } catch (e) {}
+    unwatchSpeedVideo = null;
+  }
   if (openModalTimer !== null) {
-    clearTimeout(openModalTimer);
+    if (typeof openModalTimer === "function") openModalTimer();
     openModalTimer = null;
   }
   if (typeof unregisterKeys === "function") {

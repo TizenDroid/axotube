@@ -8,10 +8,12 @@
 // Fast scrolling cancels the pending dwell timer immediately, firing zero extra
 // network requests. Automatically pauses when `enablePerformanceMode` is on.
 import { configChangeEmitter } from "../config.js";
+import { subscribeDom } from "../shared/domBus.js";
 import { isPerformanceMode } from "../shared/performanceMode.js";
 import { extractVideoIdFromThumbnailUrl } from "../shared/hqThumbnails.js";
 import { prefetchSponsorBlock, prefetchReturnDislike } from "../chunks/watchLazy.js";
 
+import { scheduleTimeout } from "../shared/scheduler.js";
 export const FOCUS_DWELL_MS = 400;
 
 const VIDEO_ID_RE = /^[a-zA-Z0-9_-]{11}$/;
@@ -96,13 +98,11 @@ export function createFocusPrefetcher(deps) {
   let pendingTarget = null;
   let lastPrefetchedId = null;
   let observer = null;
-  let pendingMutations = null;
-  let pendingFrame = null;
   let active = false;
 
   function cancelPending() {
     if (dwellTimer !== null) {
-      clearTimeout(dwellTimer);
+      if (typeof dwellTimer === "function") dwellTimer();
       dwellTimer = null;
     }
     pendingTarget = null;
@@ -137,7 +137,7 @@ export function createFocusPrefetcher(deps) {
     if (!active || perfCheck()) return;
     if (!target) return;
     pendingTarget = target;
-    dwellTimer = setTimeout(function () {
+    dwellTimer = scheduleTimeout(function () {
       dwellTimer = null;
       const el = pendingTarget;
       pendingTarget = null;
@@ -200,29 +200,15 @@ export function createFocusPrefetcher(deps) {
     if (typeof doc.addEventListener === "function") {
       doc.addEventListener("focusin", onFocusIn, true);
     }
-    if (typeof MutationObserver === "function") {
+    if (typeof subscribeDom === "function") {
       const container = (doc.getElementById && doc.getElementById("container")) || doc.body;
       if (container) {
-        observer = new MutationObserver(function (mutations) {
-          pendingMutations = pendingMutations ? pendingMutations.concat(mutations) : mutations;
-          if (pendingFrame !== null) return;
-          const flush = function () {
-            pendingFrame = null;
-            const batch = pendingMutations || [];
-            pendingMutations = null;
-            processMutations(batch);
-          };
-          if (typeof requestAnimationFrame === "function") {
-            pendingFrame = requestAnimationFrame(flush);
-          } else {
-            flush();
-          }
-        });
-        observer.observe(container, {
-          subtree: true,
-          attributes: true,
-          attributeFilter: ["class"],
-        });
+        observer = subscribeDom(
+          function (mutations) {
+            processMutations(mutations || []);
+          },
+          { doc: doc },
+        );
       }
     }
   }
@@ -233,19 +219,13 @@ export function createFocusPrefetcher(deps) {
     if (doc && typeof doc.removeEventListener === "function") {
       doc.removeEventListener("focusin", onFocusIn, true);
     }
-    if (observer) {
-      observer.disconnect();
+    if (typeof observer === "function") {
+      try {
+        observer();
+      } catch (e) {}
       observer = null;
     }
-    if (pendingFrame !== null) {
-      if (typeof cancelAnimationFrame === "function") {
-        try {
-          cancelAnimationFrame(pendingFrame);
-        } catch (e) {}
-      }
-      pendingFrame = null;
-    }
-    pendingMutations = null;
+
   }
 
   function syncWithConfig() {
@@ -290,7 +270,7 @@ export function initFocusPrefetch() {
 
 export function destroyFocusPrefetch() {
   if (bootDelayTimer !== null) {
-    clearTimeout(bootDelayTimer);
+    if (typeof bootDelayTimer === "function") bootDelayTimer();
     bootDelayTimer = null;
   }
   if (domReadyListener && typeof document !== "undefined" && document && typeof document.removeEventListener === "function") {
@@ -309,14 +289,3 @@ export function destroyFocusPrefetch() {
 
 export const destroy = destroyFocusPrefetch;
 
-if (typeof document !== "undefined" && (typeof window === "undefined" || !window.__AXOTUBE_REGISTRY_MANAGED__)) {
-  if (document.readyState === "loading") {
-    domReadyListener = function () {
-      domReadyListener = null;
-      bootDelayTimer = setTimeout(initFocusPrefetch, 1000);
-    };
-    document.addEventListener("DOMContentLoaded", domReadyListener);
-  } else {
-    bootDelayTimer = setTimeout(initFocusPrefetch, 1000);
-  }
-}

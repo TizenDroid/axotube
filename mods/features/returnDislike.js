@@ -13,6 +13,7 @@ import { requestJsonWithRetry } from "../shared/apiClient.js";
 import { createBoundedCache } from "../shared/boundedCache.js";
 import { watchVideoId, getCurrentVideoId } from "../shared/playerLifecycle.js";
 
+import { scheduleTimeout } from "../shared/scheduler.js";
 export const RYD_API_URL = "https://returnyoutubedislikeapi.com/votes?videoId=";
 export const RYD_TIMEOUT_MS = 5000;
 export const RYD_CACHE_MAX = 100;
@@ -52,6 +53,7 @@ let retryTimers = [];
 let domApplyFrame = null;
 let initialized = false;
 let configChangeListener = null;
+let unwatchVideoId = null;
 
 function clearDomApplyFrame() {
   if (domApplyFrame !== null) {
@@ -69,7 +71,7 @@ function clearDomApplyFrame() {
 function clearRetryTimers() {
   clearDomApplyFrame();
   for (let i = 0; i < retryTimers.length; i++) {
-    clearTimeout(retryTimers[i]);
+    if (typeof retryTimers[i] === "function") retryTimers[i]();
   }
   retryTimers = [];
 }
@@ -252,7 +254,7 @@ function scheduleDomApply(videoId, count, seq) {
       if (applyDislikeCountToDom(count, videoId)) return;
     } else {
       retryTimers.push(
-        setTimeout(() => {
+        scheduleTimeout(() => {
           runCoalescedDomApply(videoId, count, seq);
         }, delay),
       );
@@ -347,7 +349,13 @@ export function initReturnDislike() {
     activeVideoId = getCurrentVideoId() || null;
   }
   if (initialized) {
-    if (activeVideoId) syncReturnDislike(activeVideoId);
+    if (!unwatchVideoId && typeof watchVideoId === "function") {
+    unwatchVideoId = watchVideoId((videoId) => {
+      activeVideoId = videoId || null;
+      if (initialized) syncReturnDislike(videoId);
+    });
+  }
+  if (activeVideoId) syncReturnDislike(activeVideoId);
     return;
   }
   initialized = true;
@@ -377,6 +385,10 @@ export function destroyReturnDislike() {
   abortActiveRequest();
   activeCount = null;
   clearDislikeDisplay();
+  if (typeof unwatchVideoId === "function") {
+    try { unwatchVideoId(); } catch (e) {}
+    unwatchVideoId = null;
+  }
   if (configChangeListener && configChangeEmitter && typeof configChangeEmitter.removeEventListener === "function") {
     configChangeEmitter.removeEventListener("configChange", configChangeListener);
     configChangeListener = null;
@@ -385,11 +397,4 @@ export function destroyReturnDislike() {
 
 export const destroy = destroyReturnDislike;
 
-watchVideoId((videoId) => {
-  activeVideoId = videoId || null;
-  if (initialized) syncReturnDislike(videoId);
-});
 
-if (typeof window === "undefined" || !window.__AXOTUBE_REGISTRY_MANAGED__) {
-  initReturnDislike();
-}

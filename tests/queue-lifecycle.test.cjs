@@ -1,4 +1,5 @@
 const { blank, BLANK_IMPORT, BLANK_EXPORT, BLANK_EXPORT_LIST } = require("./support/module-source.cjs");
+const { injectRuntimeBuses } = require("./support/runtime-buses.cjs");
 // The queue must keep working after YouTube replaces the player element.
 // Runs the real videoQueuing.js with playerLifecycle and the resolver stubbed.
 const test = require("node:test");
@@ -52,10 +53,12 @@ function load() {
     watchPlayer: (cb) => (playerCallback = cb),
   };
   sandbox.window = sandbox;
-  chrome47.createContext(sandbox);
-  vm.runInContext(source, sandbox);
+  injectRuntimeBuses(chrome47.createContext(sandbox));
+  const rs = fs.readFileSync(path.join(ROOT, "mods/core/runtimeState.js"), "utf8").replace(/^export\s+\{[\s\S]*?\};?\s*$/gm, "").replace(/^export\s+(?=(?:var|function)\b)/gm, "");
+  const clean = source.replace(/^export\s+(?=(?:function|const|let|var)\b)/gm, "");
+  vm.runInContext(rs + "\n" + clean + "\n;exposeDebugHandle(window);initVideoQueuing();", sandbox);
   return {
-    queue: sandbox.queuedVideos,
+    queue: sandbox.__AXOTUBE__.queuedVideos,
     played,
     setPlayer: (p) => playerCallback(p),
   };

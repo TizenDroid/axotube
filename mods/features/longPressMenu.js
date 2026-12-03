@@ -95,14 +95,10 @@ function hasSignalAction(items, actionName) {
 }
 
 function isWatchContext() {
-  const win = typeof window !== "undefined" ? window : null;
-  const doc = typeof document !== "undefined" ? document : null;
-  if (typeof isWatchPageActive === "function") {
-    return isWatchPageActive(win, doc);
-  }
-  if (!win || !win.location) return false;
-  const hash = String(win.location.hash || "");
-  return /^#\/watch(?:[?&]|$)/i.test(hash) && /[?&]v=[^&]+/.test(hash);
+  var win = typeof window !== "undefined" ? window : null;
+  var doc = typeof document !== "undefined" ? document : null;
+  if (typeof isWatchPageActive === "function") return isWatchPageActive(win, doc);
+  return !!(win && win.location && String(win.location.hash || "").indexOf("#/watch") === 0);
 }
 
 function appendWave2Actions(menuItems) {

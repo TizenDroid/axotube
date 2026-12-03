@@ -8,7 +8,7 @@ const path = require("node:path");
 const { blankSyntax } = require("./support/module-source.cjs");
 
 const ROOT = path.join(__dirname, "..");
-const SOURCE = blankSyntax(fs.readFileSync(path.join(ROOT, "mods/features/userAgentSpoofing.js"), "utf8"));
+const SOURCE = blankSyntax(fs.readFileSync(path.join(ROOT, "mods/core/runtimeState.js"), "utf8")) + "\n" + blankSyntax(fs.readFileSync(path.join(ROOT, "mods/features/userAgentSpoofing.js"), "utf8")) + "\n;exposeDebugHandle(window);initUserAgentSpoofing();";
 const TV = "Mozilla/5.0 (SMART-TV; LINUX; Tizen 4.0) AppleWebKit/537.3 (KHTML, like Gecko) SamsungBrowser/2.1 TV Safari/537.3";
 const WV = "Mozilla/5.0 (Linux; Android 14; SM-S911B; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/125.0.6422.147 Mobile Safari/537.36";
 const WV_STRIPPED = WV.replace("; wv", "");
@@ -35,7 +35,7 @@ function run({ profile, userAgent, tizen }) {
     () => false,
     console,
   );
-  return { status: win.__axotubeUserAgent.status, reloads, set: win.set };
+  return { status: win.__AXOTUBE__.userAgent.status, reloads, set: win.set };
 }
 
 const ANDROID_TV = "Mozilla/5.0 (SMART-TV; LINUX; Tizen 7.0) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 TV Safari/537.36";

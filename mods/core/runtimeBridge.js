@@ -5,6 +5,7 @@
 // Strictly ES5-safe.
 
 import { configRead, configWrite, configChangeEmitter } from "../config.js";
+import { runtimeStateApi, exposeDebugHandle } from "./runtimeState.js";
 import { t } from "../translations/t.js";
 import {
   showToast,
@@ -17,7 +18,7 @@ import {
 } from "../ui/ytUI.js";
 import { registerKeyHandler, KEY_PRIORITIES } from "../shared/keyDispatcher.js";
 import * as ytSelectors from "../shared/ytSelectors.js";
-import { getPlatformCapabilities } from "../platforms/index.js";
+import { getPlatformCapabilities, getActivePlatformId } from "../platforms/index.js";
 import { isWebOS } from "../shared/webos.js";
 import {
   PlayerController,
@@ -32,17 +33,22 @@ import {
   onWatchLeave,
   onVideoChange,
 } from "../shared/playerLifecycle.js";
-import { registerResponseHook, registerNodeVisitor } from "../shared/responsePipeline.js";
+import { registerResponseHook, registerNodeVisitor, registerResponseVisitor, walkJsonTree, REMOVE_NODE } from "../shared/responsePipeline.js";
 import { fetchWithTimeout } from "../shared/fetch.js";
 import { getJSON } from "../shared/getJSON.js";
 import { requestJsonWithRetry } from "../shared/apiClient.js";
 import { createBoundedCache } from "../shared/boundedCache.js";
+import { createDepResolver } from "../shared/featureDeps.js";
 import { dispatchNativeCommand, tryDispatchNativeCommand } from "../shared/nativeCommand.js";
 import { nativeHost } from "../shared/nativeHost.js";
 import { writeClientSetting } from "../shared/clientSettings.js";
 import { getPairingInfo, setPairingInfo } from "../shared/pairingInfo.js";
 import { formatClock } from "../shared/clockFormat.js";
 import { reportNonFatal } from "../shared/diagTelemetry.js";
+import { subscribeDom, subscribeBodyClass, subscribeElement, resetDomBus } from "../shared/domBus.js";
+import { setStyle, removeStyle, hasStyle, clearAllStyles } from "../shared/styleManager.js";
+import { scheduleInterval, scheduleTimeout, clearAllTimers, resetScheduler, getActiveTimeoutCount } from "../shared/scheduler.js";
+import { subscribeRoute, subscribeVisibility, subscribeKey, resetEventBus, getEventBusStats } from "../shared/eventBus.js";
 import { isSafeModeActive } from "../ui/bootLoader.js";
 import AXOTUBE_VERSION from "../version.js";
 import { deArrowTitleFor, getDeArrowData, getOriginalTile } from "../features/deArrow.js";
@@ -65,6 +71,7 @@ export function installRuntimeBridge(winOverride) {
 
   var runtime = {
     version: AXOTUBE_VERSION,
+    runtimeState: runtimeStateApi,
     configRead: configRead,
     configWrite: configWrite,
     configChangeEmitter: configChangeEmitter,
@@ -82,11 +89,14 @@ export function installRuntimeBridge(winOverride) {
     YT_SELECTORS: ytSelectors.YT_SELECTORS,
     isTextInputActive: ytSelectors.isTextInputActive,
     isWatchPageActive: ytSelectors.isWatchPageActive,
+    isInlinePreviewVideo: ytSelectors.isInlinePreviewVideo,
     hasOpenOverlayInDom: ytSelectors.hasOpenOverlayInDom,
     isElementClosingOrHidden: ytSelectors.isElementClosingOrHidden,
     queryOne: ytSelectors.queryOne,
     queryAll: ytSelectors.queryAll,
+    getActiveScopeRoot: ytSelectors.getActiveScopeRoot,
     getPlatformCapabilities: getPlatformCapabilities,
+    getActivePlatformId: getActivePlatformId,
     isWebOS: isWebOS,
     PlayerController: PlayerController,
     getCurrentPlayer: getCurrentPlayer,
@@ -101,10 +111,14 @@ export function installRuntimeBridge(winOverride) {
     onVideoChange: onVideoChange,
     registerResponseHook: registerResponseHook,
     registerNodeVisitor: registerNodeVisitor,
+    registerResponseVisitor: registerResponseVisitor,
+    walkJsonTree: walkJsonTree,
+    REMOVE_NODE: REMOVE_NODE,
     fetchWithTimeout: fetchWithTimeout,
     getJSON: getJSON,
     requestJsonWithRetry: requestJsonWithRetry,
     createBoundedCache: createBoundedCache,
+    createDepResolver: createDepResolver,
     dispatchNativeCommand: dispatchNativeCommand,
     tryDispatchNativeCommand: tryDispatchNativeCommand,
     nativeHost: nativeHost,
@@ -113,6 +127,24 @@ export function installRuntimeBridge(winOverride) {
     setPairingInfo: setPairingInfo,
     formatClock: formatClock,
     reportNonFatal: reportNonFatal,
+    subscribeDom: subscribeDom,
+    subscribeBodyClass: subscribeBodyClass,
+    subscribeElement: subscribeElement,
+    resetDomBus: resetDomBus,
+    setStyle: setStyle,
+    removeStyle: removeStyle,
+    hasStyle: hasStyle,
+    clearAllStyles: clearAllStyles,
+    scheduleInterval: scheduleInterval,
+    scheduleTimeout: scheduleTimeout,
+    clearAllTimers: clearAllTimers,
+    resetScheduler: resetScheduler,
+    getActiveTimeoutCount: getActiveTimeoutCount,
+    subscribeRoute: subscribeRoute,
+    subscribeVisibility: subscribeVisibility,
+    subscribeKey: subscribeKey,
+    resetEventBus: resetEventBus,
+    getEventBusStats: getEventBusStats,
     isSafeModeActive: isSafeModeActive,
     deArrowTitleFor: deArrowTitleFor,
     getDeArrowData: getDeArrowData,
@@ -125,6 +157,7 @@ export function installRuntimeBridge(winOverride) {
   };
 
   win.__AXOTUBE_RUNTIME__ = runtime;
+  exposeDebugHandle(win);
   if (!win.__AXOTUBE_CHUNKS__ || typeof win.__AXOTUBE_CHUNKS__ !== "object") {
     win.__AXOTUBE_CHUNKS__ = {};
   }

@@ -1,3 +1,5 @@
+import { subscribeRoute } from "./eventBus.js";
+import { scheduleTimeout } from "./scheduler.js";
 // The only adapter for YouTube TV's native command resolver. Keep this module
 // independent of UI and feature modules so they can use it without import cycles.
 let cachedRegistry = null;
@@ -143,7 +145,7 @@ export function dispatchNativeCommandWhenReady(command, options = {}) {
         return;
       }
       attempts += 1;
-      setTimeout(attempt, retryDelayMs);
+      scheduleTimeout(attempt, retryDelayMs);
     }
     attempt();
   });
@@ -181,13 +183,13 @@ const RETRY_DELAYS_MS = [250, 1000, 3000];
 
 function onRouteChange() {
   refreshNativeResolverPatches();
-  for (const timer of retryTimers) clearTimeout(timer);
-  retryTimers = RETRY_DELAYS_MS.map((delay) => setTimeout(refreshNativeResolverPatches, delay));
+  for (const timer of retryTimers) { if (typeof timer === "function") timer(); }
+  retryTimers = RETRY_DELAYS_MS.map((delay) => scheduleTimeout(refreshNativeResolverPatches, delay));
 }
 
 /** Refresh resolver patches on navigation. Idempotent. */
 export function watchNativeResolverPatches() {
   if (watchingRoutes) return;
   watchingRoutes = true;
-  window.addEventListener("hashchange", onRouteChange, false);
+  if (typeof subscribeRoute === "function") subscribeRoute(onRouteChange);
 }

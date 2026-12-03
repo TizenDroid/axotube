@@ -1,16 +1,13 @@
 // Live Stream Edge Sync & Compact Chat tweaks.
-// Subscribes to PlayerController, detects active live streams, renders a subtle
-// corner drift pill (#axo-live-drift-pill) when drift > 10s, exports jumpToLiveEdge(),
-// and toggles compact chat / hide SuperChats / hide Polls body classes live.
+// Exports jumpToLiveEdge(), live stream / drift helpers, and toggles
+// compact chat / hide SuperChats / hide Polls body classes live.
 // ES5 / Chromium 38-47 safe.
 import { configRead, configChangeEmitter } from "../config.js";
-import { PlayerController, getCurrentVideo, onWatchEnter, onWatchLeave } from "../shared/playerLifecycle.js";
+import { getCurrentVideo } from "../shared/playerLifecycle.js";
 import { queryOne, isElementClosingOrHidden, isWatchPageActive } from "../shared/ytSelectors.js";
 import { showToast } from "../ui/ytUI.js";
 import { t } from "../translations/t.js";
-
-export var LIVE_DRIFT_PILL_ID = "axo-live-drift-pill";
-export var LIVE_DRIFT_THRESHOLD_S = 10;
+import { createDepResolver } from "../shared/featureDeps.js";
 
 export var CLASS_COMPACT_CHAT = "axo-compact-live-chat";
 export var CLASS_HIDE_SUPERCHATS = "axo-hide-live-superchats";
@@ -18,32 +15,22 @@ export var CLASS_HIDE_POLLS = "axo-hide-live-polls";
 
 var initialized = false;
 var activeDeps = null;
-var unsubs = [];
 var configListener = null;
 var boundConfigEmitter = null;
-var pillClickHandler = null;
-var hashChangeListener = null;
-var boundWindow = null;
 
-function resolveDeps(deps) {
-  var d = deps || activeDeps || {};
+function getDefaultDeps(d) {
   return {
-    window: d.window !== undefined ? d.window : typeof window !== "undefined" ? window : null,
-    document: d.document !== undefined ? d.document : typeof document !== "undefined" ? document : null,
-    configRead: typeof d.configRead === "function" ? d.configRead : configRead,
-    configChangeEmitter:
-      d.configChangeEmitter !== undefined ? d.configChangeEmitter : configChangeEmitter,
-    playerController:
-      d.playerController !== undefined
-        ? d.playerController
-        : typeof PlayerController !== "undefined"
-          ? PlayerController
-          : null,
-    getCurrentVideo: typeof d.getCurrentVideo === "function" ? d.getCurrentVideo : getCurrentVideo,
-    showToast: typeof d.showToast === "function" ? d.showToast : showToast,
-    t: typeof d.t === "function" ? d.t : t,
+    window: typeof window !== "undefined" ? window : null,
+    document: typeof document !== "undefined" ? document : null,
+    configRead: configRead,
+    configChangeEmitter: configChangeEmitter,
+    getCurrentVideo: getCurrentVideo,
+    showToast: showToast,
+    t: t,
   };
 }
+
+var resolveDeps = createDepResolver(getDefaultDeps, function () { return activeDeps; });
 
 function hasSeekableRange(video) {
   if (!video || !video.seekable) return false;
@@ -134,40 +121,12 @@ export function clearLiveChatClasses(docOverride) {
   toggleBodyClass(doc, CLASS_HIDE_POLLS, false);
 }
 
-export function removeLiveDriftPill(docOverride) {
-  var doc = docOverride !== undefined ? docOverride : typeof document !== "undefined" ? document : null;
-  if (!doc || typeof doc.getElementById !== "function") return false;
-  var existing = doc.getElementById(LIVE_DRIFT_PILL_ID);
-  if (existing) {
-    if (pillClickHandler && typeof existing.removeEventListener === "function") {
-      try {
-        existing.removeEventListener("click", pillClickHandler);
-      } catch (e) {}
-    }
-    if (existing.parentNode && typeof existing.parentNode.removeChild === "function") {
-      existing.parentNode.removeChild(existing);
-    }
-    return true;
-  }
-  return false;
-}
-
 function isWatchActive(d) {
-  if (typeof isWatchPageActive === "function") {
-    return isWatchPageActive(d.window, d.document);
-  }
-  if (!d.window || !d.window.location) return false;
-  var hash = String(d.window.location.hash || "");
-  return /^#\/watch(?:[?&]|$)/i.test(hash) && /[?&]v=[^&]+/.test(hash);
+  if (typeof isWatchPageActive === "function") return isWatchPageActive(d.window, d.document);
+  return !!(d.window && d.window.location && String(d.window.location.hash || "").indexOf("#/watch") === 0);
 }
 
-export function updateLiveDriftPill(video, depsOverride) {
-  var d = resolveDeps(depsOverride);
-  if (d.document) removeLiveDriftPill(d.document);
-  return null;
-}
-
-// Seeks the active live stream to seekableEnd - 1s and updates the drift pill.
+// Seeks the active live stream to seekableEnd - 1s.
 export function jumpToLiveEdge(depsOverride) {
   var d = resolveDeps(depsOverride);
   var doc = d.document;
@@ -205,7 +164,6 @@ export function jumpToLiveEdge(depsOverride) {
     return false;
   }
 
-  updateLiveDriftPill(video, d);
   var jumpedMsg = d.t("live.jumpedToEdge");
   if (!jumpedMsg || jumpedMsg === "live.jumpedToEdge") jumpedMsg = "Jumped to live edge";
   d.showToast(d.t("app.name") || "axotube", jumpedMsg);
@@ -215,32 +173,13 @@ export function jumpToLiveEdge(depsOverride) {
 export function initLiveTweaks(deps) {
   if (initialized) {
     applyLiveChatClasses(deps);
-    updateLiveDriftPill(null, deps);
     return false;
   }
   var d = resolveDeps(deps);
   activeDeps = d;
   initialized = true;
-  unsubs = [];
 
   applyLiveChatClasses(d);
-
-  var ctrl = d.playerController;
-  if (ctrl && typeof ctrl.on === "function") {
-    var syncFromEvent = function (evt) {
-      var v = (evt && evt.video) || (typeof d.getCurrentVideo === "function" ? d.getCurrentVideo() : null);
-      updateLiveDriftPill(v, d);
-    };
-    unsubs.push(ctrl.on("timeTick", syncFromEvent));
-    unsubs.push(ctrl.on("pause", syncFromEvent));
-    unsubs.push(ctrl.on("play", syncFromEvent));
-    unsubs.push(
-      ctrl.on("videoChange", function (evt) {
-        removeLiveDriftPill(d.document);
-        syncFromEvent(evt);
-      }),
-    );
-  }
 
   if (d.configChangeEmitter && typeof d.configChangeEmitter.addEventListener === "function") {
     boundConfigEmitter = d.configChangeEmitter;
@@ -248,57 +187,21 @@ export function initLiveTweaks(deps) {
       var key = evt && evt.detail && evt.detail.key;
       if (
         !key ||
-        key === "enableLiveEdgeSync" ||
         key === "enableCompactLiveChat" ||
         key === "hideLiveSuperChats" ||
         key === "hideLivePolls"
       ) {
         applyLiveChatClasses(d);
-        updateLiveDriftPill(null, d);
       }
     };
     boundConfigEmitter.addEventListener("configChange", configListener);
   }
 
-  var useRouteBus =
-    !(deps && deps.window && typeof deps.onWatchLeave !== "function") &&
-    typeof onWatchEnter === "function" &&
-    typeof onWatchLeave === "function";
-  if (useRouteBus) {
-    unsubs.push(
-      onWatchEnter(function () {
-        updateLiveDriftPill(null, d);
-      }),
-    );
-    unsubs.push(
-      onWatchLeave(function () {
-        removeLiveDriftPill(d.document);
-      }),
-    );
-  } else if (d.window && typeof d.window.addEventListener === "function") {
-    boundWindow = d.window;
-    hashChangeListener = function () {
-      if (!isWatchActive(d)) {
-        removeLiveDriftPill(d.document);
-      } else {
-        updateLiveDriftPill(null, d);
-      }
-    };
-    boundWindow.addEventListener("hashchange", hashChangeListener, false);
-  }
-
-  updateLiveDriftPill(null, d);
   return true;
 }
 
 export function destroyLiveTweaks() {
   if (!initialized) return false;
-  for (var i = 0; i < unsubs.length; i++) {
-    try {
-      unsubs[i]();
-    } catch (e) {}
-  }
-  unsubs = [];
 
   if (boundConfigEmitter && configListener && typeof boundConfigEmitter.removeEventListener === "function") {
     try {
@@ -308,18 +211,8 @@ export function destroyLiveTweaks() {
   boundConfigEmitter = null;
   configListener = null;
 
-  if (boundWindow && hashChangeListener && typeof boundWindow.removeEventListener === "function") {
-    try {
-      boundWindow.removeEventListener("hashchange", hashChangeListener, false);
-    } catch (e) {}
-  }
-  boundWindow = null;
-  hashChangeListener = null;
-
   var doc = activeDeps && activeDeps.document;
-  removeLiveDriftPill(doc);
   clearLiveChatClasses(doc);
-  pillClickHandler = null;
   activeDeps = null;
   initialized = false;
   return true;

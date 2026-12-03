@@ -3,9 +3,10 @@
 // It is on when the "Verbose logs" setting is on, or when window.__axotubeAdblockDebug is
 // true (for a console session).
 import { configRead } from "../config.js";
+import { isAdblockDebug } from "../core/runtimeState.js";
 
 export function debugLogsOn() {
-  if (typeof window !== "undefined" && window.__axotubeAdblockDebug === true) return true;
+  if (typeof isAdblockDebug === "function" && isAdblockDebug()) return true;
   return !!configRead("enableDebugLogs");
 }
 

@@ -4,6 +4,8 @@
 // Strictly ES5 / Chromium 38-47 safe (no const/let, no arrows, no NodeList.forEach,
 // no unguarded .closest()).
 
+import { setSelectorHealthState } from "../core/runtimeState.js";
+
 var OVERLAY_CLOSING_CLASS = "frHKed";
 
 var OVERLAY_PANELS = ["ytlr-engagement-panel-section-list-renderer"];
@@ -81,6 +83,34 @@ var CORE_HEALTH_KEYS = ["video", "player", "watchPage", "overlayContainer", "til
 function resolveRoot(root) {
   if (root) return root;
   return typeof document !== "undefined" ? document : null;
+}
+
+function getActiveScopeRoot(doc, scopeType) {
+  var d = resolveRoot(doc);
+  if (!d) return null;
+  if (typeof d.querySelector === "function") {
+    var candidates;
+    if (scopeType === "watch" || scopeType === "player") {
+      candidates = ["ytlr-watch-default", "ytlr-player-page", "ytlr-player-container", ".html5-video-player"];
+    } else if (scopeType === "browse") {
+      candidates = ["ytlr-browse-page.zylon-focus", "ytlr-search-page.zylon-focus"];
+    } else {
+      candidates = [];
+    }
+    for (var i = 0; i < candidates.length; i++) {
+      try {
+        var found = d.querySelector(candidates[i]);
+        if (found) return found;
+      } catch (e) {}
+    }
+  }
+  if (typeof d.getElementById === "function") {
+    try {
+      var container = d.getElementById("container");
+      if (container) return container;
+    } catch (e) {}
+  }
+  return d;
 }
 
 function resolveSelectorList(key) {
@@ -168,6 +198,7 @@ function hasClass(el, className) {
 
 function isSelfClosingOrHidden(el) {
   if (!el) return true;
+  if (el.hidden === true) return true;
   if (hasClass(el, YT_SELECTORS.overlayClosingClass)) return true;
   if (el.style) {
     if (el.style.display === "none") return true;
@@ -176,6 +207,7 @@ function isSelfClosingOrHidden(el) {
   if (typeof el.getAttribute === "function") {
     try {
       if (el.getAttribute("aria-hidden") === "true") return true;
+      if (el.getAttribute("hidden") !== null) return true;
     } catch (e) {}
   }
   return false;
@@ -239,10 +271,11 @@ function isNodeHiddenInTree(win, doc, el) {
 
 function hasVisibleFocusedElement(win, doc, selector, tagFallback) {
   if (!doc) return false;
+  var scope = getActiveScopeRoot(doc, "container") || doc;
   var i;
-  if (typeof doc.querySelectorAll === "function") {
+  if (typeof scope.querySelectorAll === "function") {
     try {
-      var focusedNodes = doc.querySelectorAll(selector);
+      var focusedNodes = scope.querySelectorAll(selector);
       if (focusedNodes && focusedNodes.length) {
         for (i = 0; i < focusedNodes.length; i++) {
           if (focusedNodes[i] && !isNodeHiddenInTree(win, doc, focusedNodes[i])) {
@@ -409,13 +442,34 @@ function checkSelectorHealth(doc) {
     results: results,
   };
 
-  if (typeof window !== "undefined" && window) {
+  if (typeof setSelectorHealthState === "function") {
     try {
-      window.__AXOTUBE_SELECTOR_HEALTH__ = report;
+      setSelectorHealthState(report);
     } catch (e) {}
   }
 
   return report;
+}
+
+function isInlinePreviewVideo(el) {
+  if (!el) return false;
+  var closestFn = el["closest"];
+  if (typeof closestFn === "function") {
+    try {
+      if (closestFn.call(el, "ytlr-inline-preview-player, #inline-preview-player")) return true;
+    } catch (e) {}
+  }
+  var node = el.parentNode;
+  var depth = 0;
+  while (node && depth < 12) {
+    var tag = node.tagName ? String(node.tagName).toLowerCase() : "";
+    if (tag === "ytlr-inline-preview-player" || node.id === "inline-preview-player") {
+      return true;
+    }
+    node = node.parentNode;
+    depth += 1;
+  }
+  return false;
 }
 
 export {
@@ -426,5 +480,7 @@ export {
   hasOpenOverlayInDom,
   isWatchPageActive,
   isTextInputActive,
+  isInlinePreviewVideo,
   checkSelectorHealth,
+  getActiveScopeRoot,
 };

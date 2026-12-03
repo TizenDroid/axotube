@@ -1,3 +1,4 @@
+import { setUserAgentState } from "../core/runtimeState.js";
 import { debugLogsOn } from "../shared/debugLog.js";
 // The webview's user agent follows the "userAgentProfile" setting, applied with
 // tizen.websetting.setUserAgentString so HTTP requests and navigator.userAgent both
@@ -13,7 +14,7 @@ import { debugLogsOn } from "../shared/debugLog.js";
 // The standalone splash page applies the TV agent first, before anything navigates to
 // YouTube. This module checks the page itself. It never trusts a partial match: the
 // page's navigator.userAgent must equal the agent the profile sends exactly. The
-// result is kept on window.__axotubeUserAgent so it can be read back (console or
+// result is kept on runtimeState userAgent so it can be read back (console or
 // diagnostics) rather than inferred from what YouTube shows.
 //
 // A mismatch is fixed by setting the agent and reloading once, so the page's own
@@ -31,7 +32,7 @@ const ANDROID_TV_USER_AGENT =
   "Mozilla/5.0 (SMART-TV; LINUX; Tizen 7.0) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 TV Safari/537.36";
 const TRIED_SESSION_KEY = "axotube-user-agent-tried";
 
-// Statuses written to window.__axotubeUserAgent:
+// Statuses written to runtimeState userAgent:
 //   "applied"      the page reports exactly the wanted agent
 //   "set"          the agent was set; the reload that follows will confirm it
 //   "not-applied"  the page still reports something else after an attempt
@@ -83,7 +84,9 @@ function setWebviewUserAgent(ua) {
 
 function record(wanted, status) {
   try {
-    window.__axotubeUserAgent = { wanted: wanted, actual: navigator.userAgent, status: status };
+    if (typeof setUserAgentState === "function") {
+      setUserAgentState({ wanted: wanted, actual: navigator.userAgent, status: status });
+    }
   } catch (e) {}
   if (debugLogsOn()) console.log("[AxoTube:userAgentSpoofing] " + status + ": " + navigator.userAgent);
 }
@@ -128,4 +131,6 @@ function applyUserAgentProfile() {
   location.reload();
 }
 
-applyUserAgentProfile();
+export function initUserAgentSpoofing() {
+  applyUserAgentProfile();
+}

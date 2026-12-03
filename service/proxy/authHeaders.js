@@ -4,6 +4,10 @@ var URL = require("url");
 var net = require("net");
 var hostProtocol = require("../../shared/host-protocol.json");
 
+var httpUtils = require("../shared/httpUtils.cjs");
+var applyCorsHeaders = httpUtils.applyCorsHeaders;
+var CORS_HEADERS = httpUtils.CORS_HEADERS;
+
 var EXACT_CORS_HOSTS = {
   "www.gstatic.com": true,
   "yt3.ggpht.com": true,
@@ -107,12 +111,12 @@ function corsOriginFor(origin) {
 
 function applyCors(req, res) {
   var origin = corsOriginFor(req && typeof req.get === "function" ? req.get("Origin") : "");
-  res.setHeader("Access-Control-Allow-Origin", origin || "*");
-  res.setHeader("Access-Control-Expose-Headers", "Content-Length, Content-Range, Accept-Ranges, Content-Type");
-  if (origin) {
-    res.setHeader("Access-Control-Allow-Credentials", "true");
-    res.setHeader("Vary", "Origin");
-  }
+  applyCorsHeaders(res, {
+    origin: origin || "*",
+    exposeHeaders: "Content-Length, Content-Range, Accept-Ranges, Content-Type",
+    credentials: !!origin,
+    varyOrigin: !!origin,
+  });
 }
 
 function createCorsMiddleware() {

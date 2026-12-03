@@ -1,6 +1,7 @@
 "use strict";
 
 const test = require("node:test");
+const { injectRuntimeBuses } = require("./support/runtime-buses.cjs");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -22,7 +23,8 @@ function stripModuleSyntax(src) {
 }
 
 function loadModInVm(relPath, extraGlobals = {}) {
-  const src = stripModuleSyntax(read(relPath));
+  const paths = Array.isArray(relPath) ? relPath : [relPath];
+  const src = paths.map((p) => stripModuleSyntax(read(p))).join("\n");
   const sandbox = {
     console,
     setTimeout,
@@ -47,7 +49,7 @@ function loadModInVm(relPath, extraGlobals = {}) {
     configWrite: () => {},
     configChangeEmitter: null,
     showToast: () => {},
-    t: (k) => k,
+    t: (k, fb) => (typeof fb === "string" ? fb : k),
     PlayerController: null,
     getCurrentVideo: () => null,
     getCurrentPlayer: () => null,
@@ -67,7 +69,14 @@ function loadModInVm(relPath, extraGlobals = {}) {
     getLoopMode: () => "off",
     ...extraGlobals,
   };
-  vm.runInNewContext(src, sandbox, { filename: relPath });
+  const ctx = injectRuntimeBuses(vm.createContext(sandbox));
+  if (relPath !== "mods/shared/ytSelectors.js") {
+    vm.runInContext(stripModuleSyntax(read("mods/shared/ytSelectors.js")), ctx, { filename: "mods/shared/ytSelectors.js" });
+    if (extraGlobals.isWatchPageActive) ctx.isWatchPageActive = extraGlobals.isWatchPageActive;
+    else ctx.isWatchPageActive = sandbox.isWatchPageActive;
+  }
+  vm.runInContext(stripModuleSyntax(read("mods/shared/featureDeps.js")), ctx, { filename: "mods/shared/featureDeps.js" });
+  vm.runInContext(src, ctx, { filename: paths[paths.length - 1] });
   return sandbox;
 }
 
@@ -264,7 +273,7 @@ test("Feature 3: Cinema Zoom cycles default -> zoom -> stretch -> default, skips
     getCurrentVideo: () => activeVideo,
     isWatchPageActive: () => onWatch,
     showToast: (title, msg) => toasts.push({ title, msg }),
-    t: (k) => k,
+    t: (k, fb) => (typeof fb === "string" ? fb : k),
   };
 
   initCinemaZoom(deps);
@@ -435,7 +444,7 @@ test("Feature 5: Video Loop cycles off -> single (1×) -> infinite (∞), loops 
     getCurrentVideo: () => video,
     isWatchPageActive: () => true,
     showToast: (title, msg) => toasts.push({ title, msg }),
-    t: (k) => k,
+    t: (k, fb) => (typeof fb === "string" ? fb : k),
     now: () => fakeNow,
   };
 
@@ -569,7 +578,7 @@ test("Feature 6: Go Home on Video End navigates to #/ only when watch active, lo
 
 // ── Wiring & Shortcuts Verification ──────────────────────────────────────────
 test("Wave 1 wiring: remoteShortcuts, resolveCommand, customUI, settings-manifest, en.json, and userScript", () => {
-  const rsMod = loadModInVm("mods/platforms/shared/remoteShortcuts.js", {
+  const rsMod = loadModInVm(["mods/platforms/shared/remoteShortcuts/helpers.js", "mods/platforms/shared/remoteShortcuts/handlers.js", "mods/platforms/shared/remoteShortcuts.js"], {
     isWatchPageActive: (w) => !!(w && w.location && /^#\/watch/i.test(w.location.hash)),
   });
   const { REMOTE_SHORTCUT_ACTIONS, dispatchShortcutAction } = rsMod;

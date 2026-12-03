@@ -20,6 +20,8 @@ import { isOverlayOpenCommand, isOverlayCloseCommand } from "./overlayState.js";
 import { isAudioModeActive } from "../chunks/audioModeLazy.js";
 import { registerKeyHandler, KEY_PRIORITIES } from "../shared/keyDispatcher.js";
 
+import { subscribeVisibility } from "../shared/eventBus.js";
+import { scheduleTimeout } from "../shared/scheduler.js";
 const RESUME_DELAY_MS = 120;
 const KEY_RESUME_DELAY_MS = 150;
 
@@ -105,12 +107,8 @@ function resumePlayback() {
 function isWatchActive() {
   var win = typeof window !== "undefined" ? window : null;
   var doc = typeof document !== "undefined" ? document : null;
-  if (typeof isWatchPageActive === "function") {
-    return isWatchPageActive(win, doc);
-  }
-  if (!win || !win.location) return false;
-  var hash = String(win.location.hash || "");
-  return /^#\/watch(?:[?&]|$)/i.test(hash) && /[?&]v=[^&]+/.test(hash);
+  if (typeof isWatchPageActive === "function") return isWatchPageActive(win, doc);
+  return !!(win && win.location && String(win.location.hash || "").indexOf("#/watch") === 0);
 }
 
 function isDomOverlayOpen() {
@@ -123,7 +121,7 @@ function isDomOverlayOpen() {
 
 function cancelResumeCheck() {
   if (resumeTimer !== null) {
-    clearTimeout(resumeTimer);
+    if (typeof resumeTimer === "function") resumeTimer();
     resumeTimer = null;
   }
 }
@@ -159,7 +157,7 @@ function scheduleAutoResume(delayMs) {
   if (!configRead("enableAutoResumeOnMenuClose") || !pausedByAxoTube) return;
   if (isOverlayTransitionActive()) return;
   cancelResumeCheck();
-  resumeTimer = setTimeout(function () {
+  resumeTimer = scheduleTimeout(function () {
     resumeTimer = null;
     if (!configRead("enableAutoResumeOnMenuClose") || !pausedByAxoTube) return;
     if (isOverlayTransitionActive()) return;
@@ -283,7 +281,7 @@ export function initPauseOnBlur() {
         scheduleAutoResume(RESUME_DELAY_MS);
       }
     };
-    window.addEventListener("visibilitychange", onVisibilityChange, true);
+    onVisibilityChange = subscribeVisibility(onVisibilityChange, { target: window });
 
     const handlePauseOnBlurKeyDown = function (event) {
       if (typeof isAudioModeActive === "function" && isAudioModeActive()) return false;
@@ -358,7 +356,7 @@ export function destroyPauseOnBlur() {
   }
   if (typeof window !== "undefined" && window && typeof window.removeEventListener === "function") {
     if (onVisibilityChange) {
-      window.removeEventListener("visibilitychange", onVisibilityChange, true);
+      if (typeof onVisibilityChange === "function") onVisibilityChange();
       onVisibilityChange = null;
     }
     if (onKeyDown) {
@@ -370,6 +368,3 @@ export function destroyPauseOnBlur() {
 
 export const destroy = destroyPauseOnBlur;
 
-if (typeof window === "undefined" || !window.__AXOTUBE_REGISTRY_MANAGED__) {
-  initPauseOnBlur();
-}

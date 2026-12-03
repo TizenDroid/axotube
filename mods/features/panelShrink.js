@@ -8,7 +8,11 @@
 // the panel closes. While it is closing, its inner overlay gets the class "frHKed".
 import { configRead, configChangeEmitter } from "../config.js";
 import { queryOne, isElementClosingOrHidden } from "../shared/ytSelectors.js";
+import { subscribeDom, subscribeElement } from "../shared/domBus.js";
+import { setStyle, removeStyle } from "../shared/styleManager.js";
 
+import { subscribeRoute } from "../shared/eventBus.js";
+import { scheduleTimeout } from "../shared/scheduler.js";
 const BODY_CLASS = "axo-panel-shrink";
 const STYLE_ID = "axo-panel-shrink-style";
 const PANEL_SELECTOR = "ytlr-engagement-panel-section-list-renderer";
@@ -39,11 +43,7 @@ function onWatchPage() {
 }
 
 function ensureStyle() {
-  if (document.getElementById(STYLE_ID)) return;
-  const style = document.createElement("style");
-  style.id = STYLE_ID;
-  style.textContent = CSS;
-  (document.head || document.documentElement).appendChild(style);
+  setStyle(STYLE_ID, CSS);
 }
 
 let lastScale = null;
@@ -58,12 +58,15 @@ let observedContainer = null;
 function syncContainerObserver(wanted) {
   const container = wanted ? document.getElementById("container") || document.body : null;
   if (container === observedContainer && !!containerObserver === wanted) return;
-  if (containerObserver) containerObserver.disconnect();
+  if (typeof containerObserver === "function") {
+    try {
+      containerObserver();
+    } catch (e) {}
+  }
   containerObserver = null;
   observedContainer = container;
-  if (!container || typeof MutationObserver === "undefined") return;
-  containerObserver = new MutationObserver(scheduleSync);
-  containerObserver.observe(container, { childList: true, subtree: true });
+  if (!container || typeof subscribeDom !== "function") return;
+  containerObserver = subscribeDom(scheduleSync);
 }
 
 function sync() {
@@ -97,24 +100,71 @@ function scheduleSync() {
 // Watches the panel root's own class changes, which is where "closing" appears.
 function attachRootObserver(root) {
   if (root === observedRoot) return;
-  if (rootObserver) rootObserver.disconnect();
+  if (typeof rootObserver === "function") {
+    try {
+      rootObserver();
+    } catch (e) {}
+  }
   rootObserver = null;
   observedRoot = root;
-  if (!root || typeof MutationObserver === "undefined") return;
-  rootObserver = new MutationObserver(scheduleSync);
-  rootObserver.observe(root, { subtree: true, attributes: true, attributeFilter: ["class"] });
+  if (!root || typeof subscribeElement !== "function") return;
+  rootObserver = subscribeElement(root, scheduleSync, {
+    subtree: true,
+    attributes: true,
+    attributeFilter: ["class"],
+  });
 }
 
+let panelHashUnsub = null;
+let panelStartTimer = null;
+let panelConfigListener = null;
+let panelInitialized = false;
+
 function start() {
+  if (!panelInitialized) return;
   if (!document.body) {
-    setTimeout(start, 250);
+    panelStartTimer = scheduleTimeout(start, 250);
     return;
   }
-  window.addEventListener("hashchange", scheduleSync);
-  configChangeEmitter.addEventListener("configChange", (event) => {
-    const key = event.detail && event.detail.key;
-    if (key === "enablePanelShrink" || key === "panelShrinkPercent") scheduleSync();
-  });
+  panelHashUnsub = typeof subscribeRoute === "function" ? subscribeRoute(scheduleSync) : null;
+  if (configChangeEmitter && typeof configChangeEmitter.addEventListener === "function") {
+    panelConfigListener = (event) => {
+      const key = event.detail && event.detail.key;
+      if (key === "enablePanelShrink" || key === "panelShrinkPercent") scheduleSync();
+    };
+    configChangeEmitter.addEventListener("configChange", panelConfigListener);
+  }
   sync();
 }
-start();
+
+export function initPanelShrink() {
+  if (panelInitialized) return;
+  panelInitialized = true;
+  start();
+}
+
+export function destroyPanelShrink() {
+  panelInitialized = false;
+  if (panelStartTimer) {
+    if (typeof panelStartTimer === "function") panelStartTimer();
+    panelStartTimer = null;
+  }
+  if (typeof window !== "undefined" && typeof window.removeEventListener === "function") {
+    if (typeof panelHashUnsub === "function") { panelHashUnsub(); panelHashUnsub = null; }
+  }
+  if (panelConfigListener && configChangeEmitter && typeof configChangeEmitter.removeEventListener === "function") {
+    configChangeEmitter.removeEventListener("configChange", panelConfigListener);
+    panelConfigListener = null;
+  }
+  if (frame !== null && typeof cancelAnimationFrame === "function") {
+    cancelAnimationFrame(frame);
+    frame = null;
+  }
+  syncContainerObserver(false);
+  attachRootObserver(null);
+  lastScale = null;
+  if (typeof document !== "undefined" && document.body && document.body.classList) {
+    document.body.classList.remove(BODY_CLASS);
+  }
+  removeStyle(STYLE_ID);
+}

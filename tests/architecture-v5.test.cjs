@@ -21,7 +21,7 @@ function read(rel) {
 }
 
 function loadFeatureRegistry(winOverrides) {
-  const src = read("mods/core/featureRegistry.js")
+  const src = (read("mods/core/runtimeState.js") + "\n;exposeDebugHandle(window);\n" + read("mods/core/featureRegistry.js"))
     .replace(BLANK_IMPORT, blank)
     .replace(BLANK_EXPORT_LIST, blank)
     .replace(BLANK_EXPORT, blank);
@@ -161,7 +161,7 @@ test("FeatureRegistry executes pre-boot -> boot -> player in strict order, isola
   assert.equal(byId.healthyBoot.status, "ok");
   assert.equal(byId.playerFeat.status, "ok");
   assert.equal(byId.idleFeat.status, "deferred");
-  assert.ok(Array.isArray(win.__AXOTUBE_BOOT_METRICS__));
+  assert.ok(Array.isArray(win.__AXOTUBE__.bootMetrics));
 
   // Run deferred idle callback
   idleCallbacks[0]();

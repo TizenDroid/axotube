@@ -1,5 +1,6 @@
 import { timelyAction, ButtonRenderer } from "../ui/ytUI.js";
 import { t } from "../translations/t.js";
+import { getSponsorBlock } from "../core/runtimeState.js";
 
 // SponsorBlock skip actions are added as timely actions and marked by the
 // engagement-panel SKIP command. Native timely actions are kept.
@@ -26,10 +27,11 @@ function mergeSponsorTimelyActions(renderer, axotubeActions) {
 function manualSkipActions(flags) {
   const timelyActions = [];
   const skips = flags.sponsorManualSkips;
-  if (!Array.isArray(skips) || skips.length === 0 || !window?.sponsorblock?.segments) {
+  const sb = typeof getSponsorBlock === "function" ? getSponsorBlock() : (typeof window !== "undefined" ? window.sponsorblock : null);
+  if (!Array.isArray(skips) || skips.length === 0 || !sb?.segments) {
     return timelyActions;
   }
-  for (const segment of window.sponsorblock.segments) {
+  for (const segment of sb.segments) {
     if (skips.includes(segment.category)) {
       timelyActions.push(
         timelyAction(
@@ -55,8 +57,9 @@ export function applySponsorBlockActions(r, flags) {
   if (overlayRenderer) mergeSponsorTimelyActions(overlayRenderer, manualSkipActions(flags));
 
   const promoted = r?.transportControls?.transportControlsRenderer?.promotedActions;
-  if (promoted && flags.sponsorHighlight && window?.sponsorblock?.segments) {
-    const category = window.sponsorblock.segments.find((seg) => seg.category === "poi_highlight");
+  const sb = typeof getSponsorBlock === "function" ? getSponsorBlock() : (typeof window !== "undefined" ? window.sponsorblock : null);
+  if (promoted && flags.sponsorHighlight && sb?.segments) {
+    const category = sb.segments.find((seg) => seg.category === "poi_highlight");
     if (category) {
       promoted.push({
         type: "TRANSPORT_CONTROLS_BUTTON_TYPE_SPONSORBLOCK_HIGHLIGHT",

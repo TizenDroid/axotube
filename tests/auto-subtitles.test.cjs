@@ -9,7 +9,7 @@ const path = require("node:path");
 const { blankSyntax } = require("./support/module-source.cjs");
 
 const ROOT = path.join(__dirname, "..");
-const SOURCE = blankSyntax(fs.readFileSync(path.join(ROOT, "mods/features/autoSubtitles.js"), "utf8"));
+const SOURCE = blankSyntax(fs.readFileSync(path.join(ROOT, "mods/features/autoSubtitles.js"), "utf8")) + "\n;initAutoSubtitles();";
 
 function load(config, opts) {
   const watchers = [];

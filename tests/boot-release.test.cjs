@@ -8,7 +8,7 @@ const path = require("node:path");
 const { blankSyntax } = require("./support/module-source.cjs");
 
 const ROOT = path.join(__dirname, "..");
-const SOURCE = blankSyntax(fs.readFileSync(path.join(ROOT, "mods/ui/bootLoader.js"), "utf8"));
+const SOURCE = blankSyntax(fs.readFileSync(path.join(ROOT, "mods/shared/scheduler.js"), "utf8")) + "\n" + blankSyntax(fs.readFileSync(path.join(ROOT, "mods/core/runtimeState.js"), "utf8")) + "\n" + blankSyntax(fs.readFileSync(path.join(ROOT, "mods/ui/bootLoader.js"), "utf8")) + "\n;exposeDebugHandle(window);initBootLoader();";
 const OVERLAY = "ytaf-boot-overlay";
 
 function world() {
@@ -88,7 +88,7 @@ function world() {
     mutate() {
       observers.filter((o) => o.live).forEach((o) => o.cb());
     },
-    requestRelease: () => win.__releaseBootLoader(),
+    requestRelease: () => win.__AXOTUBE__.releaseBootLoader(),
     now: () => now,
   };
 }

@@ -64,8 +64,10 @@ function panelWorld({ hash, enabled }) {
     "location",
     "MutationObserver",
     "requestAnimationFrame",
+    "cancelAnimationFrame",
     "setTimeout",
-    blankSyntax(read("mods/features/panelShrink.js")),
+    "clearTimeout",
+    blankSyntax(read("mods/shared/scheduler.js")) + "\n" + blankSyntax(read("mods/shared/eventBus.js")) + "\n" + blankSyntax(read("mods/shared/styleManager.js")) + "\n" + blankSyntax(read("mods/shared/domBus.js")) + "\n" + blankSyntax(read("mods/features/panelShrink.js")) + "\n;initPanelShrink();",
   )(
     (k) => cfg[k],
     { addEventListener() {} },
@@ -74,10 +76,12 @@ function panelWorld({ hash, enabled }) {
     loc,
     Observer,
     (fn) => frames.push(fn),
+    () => {},
     () => 0,
+    () => {},
   );
   return {
-    activeOnContainer: () => live(observed, container).length,
+    activeOnContainer: () => live(observed, body).length,
     hashchange(next) {
       loc.hash = next;
       listeners.hashchange.forEach((fn) => fn());
@@ -129,7 +133,7 @@ function recoveryWorld(hash) {
     "MutationObserver",
     "setTimeout",
     "clearTimeout",
-    blankSyntax(read("mods/features/playbackRecovery.js")),
+    blankSyntax(read("mods/shared/domBus.js")) + "\n" + blankSyntax(read("mods/shared/scheduler.js")) + "\n" + blankSyntax(read("mods/shared/eventBus.js")) + "\n" + blankSyntax(read("mods/features/playbackRecovery.js")) + "\n;initPlaybackRecovery();",
   )(
     (key) => key,
     () => {},
@@ -196,7 +200,7 @@ function clockWorld({ showSeconds }) {
     "window",
     "setTimeout",
     "clearTimeout",
-    blankSyntax(read("mods/features/clock.js")) + "\nreturn { syncClock };",
+    blankSyntax(read("mods/shared/scheduler.js")) + "\n" + blankSyntax(read("mods/shared/eventBus.js")) + "\n" + blankSyntax(read("mods/shared/styleManager.js")) + "\nvar removeManagedStyle = removeStyle;\n" + blankSyntax(read("mods/features/clock.js")) + "\nreturn { syncClock };",
   )(
     (k) => cfg[k],
     { addEventListener() {} },
@@ -242,7 +246,7 @@ test("verbose logs are silent by default and cost nothing: no string is built", 
     "configRead",
     "window",
     "console",
-    blankSyntax(read("mods/shared/debugLog.js")) + "\nreturn { debugLog };",
+    blankSyntax(read("mods/core/runtimeState.js")) + "\n" + blankSyntax(read("mods/core/runtimeState.js")) + "\n" + blankSyntax(read("mods/shared/debugLog.js")) + "\nreturn { debugLog };",
   )(
     (k) => (k === "enableDebugLogs" ? false : undefined),
     {},
@@ -260,7 +264,7 @@ test("verbose logs print with the setting on, and also for a console session fla
       "configRead",
       "window",
       "console",
-      blankSyntax(read("mods/shared/debugLog.js")) + "\nreturn { debugLog };",
+      blankSyntax(read("mods/core/runtimeState.js")) + "\n" + blankSyntax(read("mods/shared/debugLog.js")) + "\nreturn { debugLog };",
     )((k) => (k === "enableDebugLogs" ? config : undefined), win, { log: (...a) => out.push(a) });
   make(true, {}).debugLog("on");
   assert.equal(out.length, 1);

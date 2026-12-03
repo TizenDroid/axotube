@@ -6,57 +6,61 @@
 // element is never left holding one.
 import resolveCommand from "../resolveCommand.js";
 import { watchPlayer } from "../shared/playerLifecycle.js";
+import { getQueuedVideos } from "../core/runtimeState.js";
 
-window.queuedVideos = {
-  videos: [],
-  lastVideoId: null,
-  currentIndex: -1,
-};
+import { scheduleTimeout } from "../shared/scheduler.js";
+function getQueue() {
+  return typeof getQueuedVideos === "function"
+    ? getQueuedVideos()
+    : (typeof window !== "undefined" && window.queuedVideos) || { videos: [], lastVideoId: null, currentIndex: -1 };
+}
 
 function getVideoId(entry) {
   return entry && entry.tileRenderer && entry.tileRenderer.contentId;
 }
 
 function playQueueIndex(index) {
-  const entry = window.queuedVideos.videos[index];
+  const queue = getQueue();
+  const entry = queue.videos[index];
   const endpoint = entry && entry.tileRenderer && entry.tileRenderer.onSelectCommand;
   if (!endpoint) return false;
-  window.queuedVideos.currentIndex = index;
-  window.queuedVideos.lastVideoId = getVideoId(entry) || null;
-  setTimeout(() => resolveCommand(endpoint), 500);
+  queue.currentIndex = index;
+  queue.lastVideoId = getVideoId(entry) || null;
+  scheduleTimeout(() => resolveCommand(endpoint), 500);
   return true;
 }
 
-window.queuedVideos.playNext = function () {
-  const queue = window.queuedVideos;
+export function playNextQueuedVideo() {
+  const queue = getQueue();
   if (!queue || !Array.isArray(queue.videos) || queue.videos.length === 0) return false;
   const nextIndex = queue.currentIndex + 1;
   if (nextIndex >= 0 && nextIndex < queue.videos.length) {
     return playQueueIndex(nextIndex);
   }
   return false;
-};
+}
 
-window.queuedVideos.playPrev = function () {
-  const queue = window.queuedVideos;
+export function playPrevQueuedVideo() {
+  const queue = getQueue();
   if (!queue || !Array.isArray(queue.videos) || queue.videos.length === 0) return false;
   const prevIndex = queue.currentIndex - 1;
   if (prevIndex >= 0 && prevIndex < queue.videos.length) {
     return playQueueIndex(prevIndex);
   }
   return false;
-};
+}
 
 function clearQueue() {
-  window.queuedVideos.currentIndex = -1;
-  window.queuedVideos.lastVideoId = null;
+  const queue = getQueue();
+  queue.currentIndex = -1;
+  queue.lastVideoId = null;
   resolveCommand({ customAction: { action: "CLEAR_QUEUE" } });
 }
 
 function handleStateChange(player) {
   const playerStateObject = player.getPlayerStateObject();
   const videoData = player.getVideoData();
-  const queue = window.queuedVideos;
+  const queue = getQueue();
   if (queue.videos.length === 0) {
     queue.currentIndex = -1;
     queue.lastVideoId = null;
@@ -114,4 +118,30 @@ function attachTo(player) {
   attached = { player, listener };
 }
 
-watchPlayer(attachTo);
+let unwatchQueuePlayer = null;
+let queuingInitialized = false;
+
+export function initVideoQueuing() {
+  if (queuingInitialized) return;
+  queuingInitialized = true;
+  const queue = getQueue();
+  queue.playNext = playNextQueuedVideo;
+  queue.playPrev = playPrevQueuedVideo;
+  if (typeof watchPlayer === "function") {
+    unwatchQueuePlayer = watchPlayer(attachTo);
+  }
+}
+
+export function destroyVideoQueuing() {
+  queuingInitialized = false;
+  if (typeof unwatchQueuePlayer === "function") {
+    try { unwatchQueuePlayer(); } catch (e) {}
+    unwatchQueuePlayer = null;
+  }
+  if (attached) {
+    try {
+      attached.player.removeEventListener("onStateChange", attached.listener);
+    } catch (e) {}
+    attached = null;
+  }
+}

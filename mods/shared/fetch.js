@@ -1,3 +1,4 @@
+import { scheduleTimeout } from "./scheduler.js";
 // Shared fetch helpers. Network-calling features (DeArrow, SponsorBlock,
 // web config, updater) reuse this deadline wrapper. The Promise.race deadline
 // is intentional: old Tizen may expose fetch without abortable-fetch
@@ -15,7 +16,7 @@ export function createFetchWithTimeout(timeout) {
     const requestOptions = controller ? { ...options, signal: controller.signal } : options;
     let timeoutId = null;
     const timeoutPromise = new Promise((_, reject) => {
-      timeoutId = setTimeout(() => {
+      timeoutId = scheduleTimeout(() => {
         try {
           if (controller) controller.abort();
         } catch (e) {}
@@ -24,7 +25,7 @@ export function createFetchWithTimeout(timeout) {
     });
 
     return Promise.race([fetch(url, requestOptions), timeoutPromise]).finally(() => {
-      if (timeoutId !== null) clearTimeout(timeoutId);
+      if (typeof timeoutId === "function") timeoutId();
     });
   };
 }

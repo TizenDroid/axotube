@@ -14,7 +14,9 @@
 //    and posts a lightweight, throttled fire-and-forget update to
 //    `/axotube/diagnostics/apis` when a local proxy is available.
 import { getJSON } from "./getJSON.js";
+import { setApiStats, getProxyUrl } from "../core/runtimeState.js";
 
+import { scheduleTimeout } from "./scheduler.js";
 export const DEFAULT_MAX_RETRIES = 2;
 export const DEFAULT_BACKOFF_MS = [400, 1000];
 export const DEFAULT_TIMEOUT_MS = 5000;
@@ -48,15 +50,13 @@ let diagnosticsPostTimer = null;
 let diagnosticsPostDisabled = false;
 
 function syncWindowStats() {
-  if (typeof window === "undefined") return;
-  window.__axotubeApiStats = {
+  if (typeof setApiStats !== "function") return;
+  setApiStats({
     sponsorblock: Object.assign({}, apiStats.sponsorblock),
     dearrow: Object.assign({}, apiStats.dearrow),
     ryd: Object.assign({}, apiStats.ryd),
-  };
+  });
 }
-
-syncWindowStats();
 
 export function getApiStats() {
   return {
@@ -72,7 +72,7 @@ export function resetApiClientState() {
   lastDiagnosticsPostAt = 0;
   diagnosticsPostDisabled = false;
   if (diagnosticsPostTimer !== null) {
-    clearTimeout(diagnosticsPostTimer);
+    if (typeof diagnosticsPostTimer === "function") diagnosticsPostTimer();
     diagnosticsPostTimer = null;
   }
   syncWindowStats();
@@ -103,8 +103,9 @@ function getDiagnosticsEndpoint() {
   if (typeof window === "undefined" || typeof XMLHttpRequest !== "function") return null;
   if (window.__axotubeDisableDiagnosticsPost) return null;
   if (window.webOSSystem) return null;
-  if (typeof window.__axotubeProxyUrl === "string" && window.__axotubeProxyUrl) {
-    return window.__axotubeProxyUrl.replace(/\/+$/, "") + "/axotube/diagnostics/apis";
+  const proxyUrl = typeof getProxyUrl === "function" ? getProxyUrl() : null;
+  if (typeof proxyUrl === "string" && proxyUrl) {
+    return proxyUrl.replace(/\/+$/, "") + "/axotube/diagnostics/apis";
   }
   if (typeof location === "undefined") return null;
   const proto = String(location.protocol || "");
@@ -151,7 +152,7 @@ function scheduleDiagnosticsPost() {
   if (delay === 0) {
     sendDiagnosticsSnapshot();
   } else {
-    diagnosticsPostTimer = setTimeout(sendDiagnosticsSnapshot, delay);
+    diagnosticsPostTimer = scheduleTimeout(sendDiagnosticsSnapshot, delay);
   }
 }
 
@@ -194,7 +195,7 @@ export function requestJsonWithRetry(url, options) {
 
     const cleanup = () => {
       if (retryTimer !== null) {
-        clearTimeout(retryTimer);
+        if (typeof retryTimer === "function") retryTimer();
         retryTimer = null;
       }
       if (shared && inFlight.get(key) === shared) {
@@ -250,7 +251,7 @@ export function requestJsonWithRetry(url, options) {
         if (attempt < maxRetries && isRetryableError(err)) {
           const delay = backoffMs[Math.min(attempt, backoffMs.length - 1)];
           attempt += 1;
-          retryTimer = setTimeout(() => {
+          retryTimer = scheduleTimeout(() => {
             retryTimer = null;
             runAttempt();
           }, delay);
@@ -275,7 +276,7 @@ export function requestJsonWithRetry(url, options) {
         if (aborted || settled) return;
         aborted = true;
         if (retryTimer !== null) {
-          clearTimeout(retryTimer);
+          if (typeof retryTimer === "function") retryTimer();
           retryTimer = null;
         }
         if (activeReq && typeof activeReq.abort === "function") {

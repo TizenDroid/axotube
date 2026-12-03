@@ -6,6 +6,7 @@
 //             + MainActivity.java & AndroidManifest.xml static verification
 //   - Pack 3: LG webOS magicRemote + lunaBridge
 const test = require("node:test");
+const { injectRuntimeBuses } = require("./support/runtime-buses.cjs");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -67,8 +68,8 @@ function makeLocalStorage(initial) {
 // ── Shared Remote Shortcut Dispatcher ────────────────────────────────────────
 
 function loadSharedShortcuts() {
-  const src = stripEsm(read("mods/platforms/shared/remoteShortcuts.js"));
-  const ctx = vm.createContext({
+  const src = stripEsm(read("mods/platforms/shared/remoteShortcuts/helpers.js")) + "\n" + stripEsm(read("mods/platforms/shared/remoteShortcuts/handlers.js")) + "\n" + stripEsm(read("mods/platforms/shared/remoteShortcuts.js"));
+  const ctx = injectRuntimeBuses(vm.createContext({
     configRead: () => undefined,
     configWrite: () => true,
     showToast: () => {},
@@ -86,7 +87,7 @@ function loadSharedShortcuts() {
     Object,
     isFinite,
     console,
-  });
+  }));
   vm.runInContext(
     src +
       "\n;globalThis.__out = { REMOTE_SHORTCUT_ACTIONS, isTextInputFocused, dispatchShortcutAction };",
@@ -221,7 +222,7 @@ test("shared remoteShortcuts dispatches all 8 customizable actions and shows toa
 function loadTizenRemoteShortcuts() {
   const shared = loadSharedShortcuts();
   const src = stripEsm(read("mods/platforms/tizen/remoteShortcuts.js"));
-  const ctx = vm.createContext({
+  const ctx = injectRuntimeBuses(vm.createContext({
     configRead: () => "none",
     dispatchShortcutAction: shared.dispatchShortcutAction,
     isTextInputFocused: shared.isTextInputFocused,
@@ -229,7 +230,7 @@ function loadTizenRemoteShortcuts() {
     Object,
     String,
     console,
-  });
+  }));
   vm.runInContext(
     src +
       "\n;globalThis.__out = { TIZEN_REMOTE_KEYS, TIZEN_LEGACY_MEDIA_KEYS, TIZEN_KEYCODE_TO_SETTING, initTizenRemoteShortcuts, destroyTizenRemoteShortcuts };",
@@ -333,7 +334,7 @@ test("Tizen remoteShortcuts registers batch keys, maps 403-406/457/427/428, igno
 
 function loadTizenPowerAndTuning() {
   const src = stripEsm(read("mods/platforms/tizen/powerAndTuning.js"));
-  const ctx = vm.createContext({
+  const ctx = injectRuntimeBuses(vm.createContext({
     configRead: () => true,
     configWrite: () => true,
     configChangeEmitter: makeEventBus(),
@@ -347,7 +348,7 @@ function loadTizenPowerAndTuning() {
     Array,
     parseInt,
     console,
-  });
+  }));
   vm.runInContext(
     src +
       "\n;globalThis.__out = { TIZEN_AUTOTUNE_STORAGE_KEY, parseTizenMajorVersion, initTizenPowerAndTuning, destroyTizenPowerAndTuning, getTizenHardwareProfile };",
@@ -446,7 +447,7 @@ test("Tizen powerAndTuning manages tizen.power screen-wake and auto-tunes Tizen 
 function loadAndroidBridge() {
   const src = stripEsm(read("mods/platforms/android/bridge.js"));
   const registered = {};
-  const ctx = vm.createContext({
+  const ctx = injectRuntimeBuses(vm.createContext({
     registerHostHooks: (h) => Object.assign(registered, h),
     configRead: () => true,
     configChangeEmitter: makeEventBus(),
@@ -456,7 +457,7 @@ function loadAndroidBridge() {
     String,
     Object,
     console,
-  });
+  }));
   vm.runInContext(
     src +
       "\n;globalThis.__out = { getAndroidBridge, setPreferredRefreshRate, enterPictureInPicture, setAutoPipOnLeave, updateMediaSession, getHardwareCodecs, initAndroidBridge, destroyAndroidBridge };",
@@ -505,7 +506,7 @@ test("Android bridge wraps window.AndroidBridge and wires HostBridge hooks", () 
 
 test("Android mediaSession syncs playback state and handles native transport callbacks", () => {
   const src = stripEsm(read("mods/platforms/android/mediaSession.js"));
-  const ctx = vm.createContext({
+  const ctx = injectRuntimeBuses(vm.createContext({
     updateMediaSession: () => true,
     watchVideo: () => () => {},
     watchPlayer: () => () => {},
@@ -519,7 +520,7 @@ test("Android mediaSession syncs playback state and handles native transport cal
     String,
     isFinite,
     console,
-  });
+  }));
   vm.runInContext(
     src + "\n;globalThis.__out = { initAndroidMediaSession, destroyAndroidMediaSession };",
     ctx,
@@ -611,7 +612,7 @@ test("autoFrameRate calls HostBridge.setPreferredRefreshRate on Android TV and r
   });
   const video = Object.assign(makeEventBus(), { paused: false, ended: false, seeking: false });
 
-  const ctx = vm.createContext({
+  const ctx = injectRuntimeBuses(vm.createContext({
     window: win,
     document: doc,
     nativeHost: () => null,
@@ -634,8 +635,8 @@ test("autoFrameRate calls HostBridge.setPreferredRefreshRate on Android TV and r
     clearTimeout: () => {},
     parseFloat,
     console,
-  });
-  vm.runInContext(src, ctx, { filename: "autoFrameRate.js" });
+  }));
+  vm.runInContext(src + "\n;initAutoFrameRate();", ctx, { filename: "autoFrameRate.js" });
 
   player.dispatch("onPlaybackStartExternal", {});
   assert.deepEqual(rateCalls, [24]);
@@ -650,7 +651,7 @@ test("autoFrameRate calls HostBridge.setPreferredRefreshRate on Android TV and r
 test("codecPreference consults HostBridge.getHardwareCodecs so unsupported SW AV1 is not forced", () => {
   const src = stripEsm(read("mods/features/codecPreference.js"));
   const win = { MediaSource: { isTypeSupported: () => true } };
-  const ctx = vm.createContext({
+  const ctx = injectRuntimeBuses(vm.createContext({
     window: win,
     MediaSource: win.MediaSource,
     location: { reload: () => {} },
@@ -664,8 +665,8 @@ test("codecPreference consults HostBridge.getHardwareCodecs so unsupported SW AV
     String,
     setTimeout,
     console,
-  });
-  vm.runInContext(src + "\n;globalThis.__out = { resolveBlockedPrefixes };", ctx, {
+  }));
+  vm.runInContext(src + "\n;initCodecPreference();globalThis.__out = { resolveBlockedPrefixes };", ctx, {
     filename: "codecPreference.js",
   });
 
@@ -691,7 +692,7 @@ test("pictureInPicture hooks native Android System PiP when enableAndroidSystemP
   let enteredSystemPip = 0;
   const win = { AndroidBridge: {}, addEventListener: () => {} };
   const doc = { readyState: "complete", querySelector: () => null };
-  const ctx = vm.createContext({
+  const ctx = injectRuntimeBuses(vm.createContext({
     window: win,
     document: doc,
     hasNativeResolver: () => false,
@@ -710,8 +711,8 @@ test("pictureInPicture hooks native Android System PiP when enableAndroidSystemP
     setTimeout: () => 1,
     clearTimeout: () => {},
     console,
-  });
-  vm.runInContext(src + "\n;globalThis.__out = { enablePip, tryAndroidSystemPip };", ctx, {
+  }));
+  vm.runInContext(read("mods/core/runtimeState.js").replace(/^export\s+\{[\s\S]*?\};?\s*$/gm, "").replace(/^export\s+(?=(?:var|function)\b)/gm, "") + "\n;exposeDebugHandle(window);\n" + src + "\n;initPictureInPicture();globalThis.__out = { enablePip, tryAndroidSystemPip };", ctx, {
     filename: "pictureInPicture.js",
   });
 
@@ -719,9 +720,9 @@ test("pictureInPicture hooks native Android System PiP when enableAndroidSystemP
   assert.equal(enteredSystemPip, 1);
 
   win.__AXOTUBE_ANDROID_PIP_CHANGE__(true);
-  assert.equal(win.isAndroidSystemPipActive, true);
+  assert.equal(win.__AXOTUBE__.isAndroidSystemPipActive, true);
   win.__AXOTUBE_ANDROID_PIP_CHANGE__(false);
-  assert.equal(win.isAndroidSystemPipActive, false);
+  assert.equal(win.__AXOTUBE__.isAndroidSystemPipActive, false);
 });
 
 test("MainActivity.java and AndroidManifest.xml pass static verification for Android TV Pack 2", () => {
@@ -764,7 +765,7 @@ test("MainActivity.java and AndroidManifest.xml pass static verification for And
 test("webOS magicRemote handles cursorStateChange auto-hide, wheel seek/volume, middle-click, LG color keys, and destroy()", () => {
   const shared = loadSharedShortcuts();
   const src = stripEsm(read("mods/platforms/webos/magicRemote.js"));
-  const ctx = vm.createContext({
+  const ctx = injectRuntimeBuses(vm.createContext({
     configRead: () => "seek",
     showToast: () => {},
     getCurrentVideo: () => null,
@@ -778,7 +779,7 @@ test("webOS magicRemote handles cursorStateChange auto-hide, wheel seek/volume, 
     setTimeout,
     clearTimeout,
     console,
-  });
+  }));
   vm.runInContext(
     src + "\n;globalThis.__out = { WEBOS_CURSOR_HIDDEN_CLASS, initWebOSMagicRemote, destroyWebOSMagicRemote };",
     ctx,
@@ -880,7 +881,7 @@ test("webOS magicRemote handles cursorStateChange auto-hide, wheel seek/volume, 
 test("webOS lunaBridge auto-tunes low-RAM/webOS<=6 TVs once and sends native LG createToast notifications", () => {
   const src = stripEsm(read("mods/platforms/webos/lunaBridge.js"));
   const registered = {};
-  const ctx = vm.createContext({
+  const ctx = injectRuntimeBuses(vm.createContext({
     configRead: () => false,
     configWrite: () => true,
     getWebOSVersion: () => 5,
@@ -893,7 +894,7 @@ test("webOS lunaBridge auto-tunes low-RAM/webOS<=6 TVs once and sends native LG 
     parseInt,
     isFinite,
     console,
-  });
+  }));
   vm.runInContext(
     src +
       "\n;globalThis.__out = { WEBOS_AUTOTUNE_STORAGE_KEY, WEBOS_APP_SOURCE_ID, callLuna, showLunaToast, getWebOSHardwareProfile, initWebOSLunaBridge, destroyWebOSLunaBridge };",

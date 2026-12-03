@@ -1,3 +1,4 @@
+import { getServiceUrl, getProxyUrl } from "../core/runtimeState.js";
 var ALLOW_ANDROID_BRIDGE = typeof __AXOTUBE_PLATFORM__ === "undefined" || __AXOTUBE_PLATFORM__ === "all" || __AXOTUBE_PLATFORM__ === "android";
 // Unified HostBridge + backward-compatible nativeHost() accessor.
 //
@@ -70,15 +71,17 @@ function resolvePlatform() {
 }
 
 function resolveControlBaseUrl() {
-  if (typeof window !== "undefined" && window && window.__axotubeServiceUrl) {
-    return String(window.__axotubeServiceUrl).replace(/\/+$/, "");
+  var svc = typeof getServiceUrl === "function" ? getServiceUrl() : null;
+  if (svc) {
+    return String(svc).replace(/\/+$/, "");
   }
   return DEFAULT_CONTROL_URL;
 }
 
 function resolveProxyBaseUrl() {
-  if (typeof window !== "undefined" && window && window.__axotubeProxyUrl) {
-    return String(window.__axotubeProxyUrl).replace(/\/+$/, "");
+  var proxy = typeof getProxyUrl === "function" ? getProxyUrl() : null;
+  if (proxy) {
+    return String(proxy).replace(/\/+$/, "");
   }
   if (typeof location !== "undefined" && location && location.port === "8081") {
     return location.protocol + "//" + location.hostname + ":8081";

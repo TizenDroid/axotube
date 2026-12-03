@@ -12,7 +12,7 @@ test("page feature gate no longer depends on isTizen or the user agent", () => {
   const src = read("mods/features/webConfig.js");
   assert.equal(src.includes("isTizen"), false, "isTizen should be fully replaced");
   assert.ok(src.includes("function serviceHost()"));
-  assert.ok(src.includes("window.__axotubeServiceUrl"));
+  assert.ok(src.includes("getServiceUrl"));
   assert.equal(/userAgent/.test(src), false, "webConfig must not read the UA");
 });
 

@@ -1,19 +1,9 @@
 // Thin lazy proxy for Video Details Modal & Share QR Modal (chunks/modals.js).
 // Keeps videoDetailsModal, shareQrModal, and qrcode-npm out of the main boot bundle.
-import { loadChunk, getLoadedChunk } from "../core/chunkLoader.js";
-import { reportNonFatal } from "../shared/diagTelemetry.js";
+import { loadChunk, getLoadedChunk, handleChunkError } from "../core/chunkLoader.js";
 
 export var VIDEO_DETAILS_MODAL_ID = "axotube_video_details_modal";
 export var SHARE_QR_MODAL_ID = "axotube-share-qr-modal";
-
-function onChunkError(tag, err) {
-  if (typeof reportNonFatal === "function") {
-    reportNonFatal(tag, err);
-  }
-  try {
-    console.warn("[AxoTube:modals] Failed to load modals chunk:", err);
-  } catch (e) {}
-}
 
 export function showVideoDetailsModal(details, deps) {
   var loaded = getLoadedChunk("modals");
@@ -27,7 +17,7 @@ export function showVideoDetailsModal(details, deps) {
       }
     },
     function (err) {
-      onChunkError("chunks:modals:videoDetails", err);
+      handleChunkError("chunks:modals:videoDetails", err);
     },
   );
 }
@@ -51,7 +41,7 @@ export function openShareQrModal(videoIdOrOpts, opts) {
       }
     },
     function (err) {
-      onChunkError("chunks:modals:shareQr", err);
+      handleChunkError("chunks:modals:shareQr", err);
     },
   );
 }

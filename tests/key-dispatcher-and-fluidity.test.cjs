@@ -1,5 +1,6 @@
 "use strict";
 const test = require("node:test");
+const { injectRuntimeBuses } = require("./support/runtime-buses.cjs");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -101,11 +102,11 @@ test("keyDispatcher enforces strict priority order (MODAL > AUDIO_MODE > OVERLAY
   const win = createTrackedTarget("window");
   const doc = createTrackedTarget("document");
   doc.activeElement = null;
-  const ctx = chrome47.createContext({
+  const ctx = injectRuntimeBuses(chrome47.createContext({
     window: win,
     document: doc,
     console,
-  });
+  }));
   ctx.window = win;
   vm.runInContext(stripModuleSyntax(read("mods/shared/ytSelectors.js")), ctx);
   vm.runInContext(stripModuleSyntax(read("mods/shared/keyDispatcher.js")), ctx);
@@ -233,7 +234,7 @@ test("Home inline preview playing + Hold-OK: isWatchPageActive returns false and
     return [];
   };
 
-  const ctx = chrome47.createContext({
+  const ctx = injectRuntimeBuses(chrome47.createContext({
     window: win,
     document: doc,
     console,
@@ -248,12 +249,12 @@ test("Home inline preview playing + Hold-OK: isWatchPageActive returns false and
     clearTimeout: (id) => timers.delete(id),
     setInterval: (fn, ms) => { const id = nextId++; timers.set(id, { at: now + ms, fn, every: ms }); return id; },
     clearInterval: (id) => timers.delete(id),
-  });
+  }));
   ctx.window = win;
   vm.runInContext(stripModuleSyntax(read("mods/shared/ytSelectors.js")), ctx);
   vm.runInContext(stripModuleSyntax(read("mods/shared/keyDispatcher.js")), ctx);
   vm.runInContext(stripModuleSyntax(read("mods/shared/diagTelemetry.js")), ctx);
-  vm.runInContext(stripModuleSyntax(read("mods/features/onePressMode.js")), ctx);
+  vm.runInContext(stripModuleSyntax(read("mods/core/runtimeState.js")) + "\n" + stripModuleSyntax(read("mods/features/onePressMode.js")) + "\n;initOnePressMode();", ctx);
 
   // Even if hash temporarily looks like watch while inline preview is active, isWatchPageActive rejects it
   win.location.hash = "#/watch?v=preview123";
@@ -297,7 +298,7 @@ test("Watch page Hold-OK triggers 2x speed and restores cleanly on keyup, blur, 
     duration: 600,
     parentNode: null,
   };
-  const ctx = chrome47.createContext({
+  const ctx = injectRuntimeBuses(chrome47.createContext({
     window: win,
     document: doc,
     console,
@@ -312,12 +313,12 @@ test("Watch page Hold-OK triggers 2x speed and restores cleanly on keyup, blur, 
     clearTimeout: (id) => timers.delete(id),
     setInterval: (fn, ms) => { const id = nextId++; timers.set(id, { at: now + ms, fn, every: ms }); return id; },
     clearInterval: (id) => timers.delete(id),
-  });
+  }));
   ctx.window = win;
   vm.runInContext(stripModuleSyntax(read("mods/shared/ytSelectors.js")), ctx);
   vm.runInContext(stripModuleSyntax(read("mods/shared/keyDispatcher.js")), ctx);
   vm.runInContext(stripModuleSyntax(read("mods/shared/diagTelemetry.js")), ctx);
-  vm.runInContext(stripModuleSyntax(read("mods/features/onePressMode.js")), ctx);
+  vm.runInContext(stripModuleSyntax(read("mods/core/runtimeState.js")) + "\n" + stripModuleSyntax(read("mods/features/onePressMode.js")) + "\n;initOnePressMode();", ctx);
 
   // 1. Keyup restore
   dispatchChain([win, doc], { type: "keydown", keyCode: 13 });
@@ -350,7 +351,7 @@ test("destroy() teardown on onePressMode, standaloneDiagnostics, ui, and webos/s
     win.location = { hash: "#/watch?v=abc", port: "8081", hostname: "127.0.0.1", protocol: "http:" };
     win.__AXOTUBE_REGISTRY_MANAGED__ = true;
     const doc = createTrackedTarget("document");
-    const ctx = chrome47.createContext({
+    const ctx = injectRuntimeBuses(chrome47.createContext({
       window: win,
       document: doc,
       console,
@@ -359,25 +360,25 @@ test("destroy() teardown on onePressMode, standaloneDiagnostics, ui, and webos/s
       getCurrentPlayer: () => null,
       isWithinUndoWallWindow: () => false,
       isAudioModeActive: () => false,
-    });
+    }));
     ctx.window = win;
     vm.runInContext(stripModuleSyntax(read("mods/shared/ytSelectors.js")), ctx);
     vm.runInContext(stripModuleSyntax(read("mods/shared/keyDispatcher.js")), ctx);
     vm.runInContext(stripModuleSyntax(read("mods/shared/diagTelemetry.js")), ctx);
-    vm.runInContext(stripModuleSyntax(read("mods/features/onePressMode.js")), ctx);
+    vm.runInContext(stripModuleSyntax(read("mods/core/runtimeState.js")) + "\n" + stripModuleSyntax(read("mods/features/onePressMode.js")), ctx);
 
-    const diagCtx = chrome47.createContext({
+    const diagCtx = injectRuntimeBuses(chrome47.createContext({
       window: win,
       document: doc,
       console,
       configRead: () => false,
       isAudioModeActive: () => false,
-    });
+    }));
     diagCtx.window = win;
     vm.runInContext(stripModuleSyntax(read("mods/shared/ytSelectors.js")), diagCtx);
     vm.runInContext(stripModuleSyntax(read("mods/shared/keyDispatcher.js")), diagCtx);
     vm.runInContext(stripModuleSyntax(read("mods/shared/diagTelemetry.js")), diagCtx);
-    vm.runInContext(stripModuleSyntax(read("mods/features/standaloneDiagnostics.js")), diagCtx);
+    vm.runInContext(stripModuleSyntax(read("mods/core/runtimeState.js")) + "\n" + stripModuleSyntax(read("mods/features/standaloneDiagnostics.js")), diagCtx);
 
     assert.equal(win.totalListeners(), 0);
     ctx.initOnePressMode();
@@ -410,7 +411,7 @@ test("destroy() teardown on onePressMode, standaloneDiagnostics, ui, and webos/s
     doc.createElement = () => ({ textContent: "" });
     doc.getElementById = () => null;
     const emitter = createTrackedTarget("configChangeEmitter");
-    const ctx = chrome47.createContext({
+    const ctx = injectRuntimeBuses(chrome47.createContext({
       window: win,
       document: doc,
       location: win.location,
@@ -434,11 +435,11 @@ test("destroy() teardown on onePressMode, standaloneDiagnostics, ui, and webos/s
       clearTimeout() {},
       setInterval: () => 1,
       clearInterval() {},
-    });
+    }));
     ctx.window = win;
     vm.runInContext(stripModuleSyntax(read("mods/shared/ytSelectors.js")), ctx);
     vm.runInContext(stripModuleSyntax(read("mods/shared/keyDispatcher.js")), ctx);
-    vm.runInContext(stripModuleSyntax(read("mods/ui/ui.js")), ctx);
+    vm.runInContext(stripModuleSyntax(read("mods/core/runtimeState.js")) + "\n" + stripModuleSyntax(read("mods/shared/styleManager.js")) + "\n" + stripModuleSyntax(read("mods/ui/ui.js")) + "\n;initUI();", ctx);
     assert.ok(win.totalListeners() > 0 || doc.totalListeners() > 0);
     ctx.destroyUI();
     assert.equal(win.totalListeners(), 0, "ui.js leaves 0 window listeners");
@@ -463,7 +464,7 @@ test("destroy() teardown on onePressMode, standaloneDiagnostics, ui, and webos/s
     doc.body = { classList: { contains: () => false } };
     doc.querySelector = () => null;
     doc.getElementById = () => null;
-    const ctx = chrome47.createContext({
+    const ctx = injectRuntimeBuses(chrome47.createContext({
       window: win,
       document: doc,
       console,
@@ -473,7 +474,7 @@ test("destroy() teardown on onePressMode, standaloneDiagnostics, ui, and webos/s
       clearTimeout,
       setInterval,
       clearInterval,
-    });
+    }));
     ctx.window = win;
     vm.runInContext(stripModuleSyntax(read("mods/platforms/webos/screensaverFix.js")), ctx);
     assert.equal(ctx.initWebOSScreensaverFix(), true);
@@ -498,7 +499,7 @@ test("videoDetailsModal Back dismissal stops propagation & webos/magicRemote ski
     doc.activeElement = null;
     win.document = doc;
     let pauseBlurCalls = 0;
-    const ctx = chrome47.createContext({
+    const ctx = injectRuntimeBuses(chrome47.createContext({
       window: win,
       document: doc,
       console,
@@ -515,7 +516,7 @@ test("videoDetailsModal Back dismissal stops propagation & webos/magicRemote ski
       fetchVoteData: () => Promise.resolve(null),
       getCachedSponsorBlockSegments: () => [],
       fetchSponsorBlockSegments: () => Promise.resolve([]),
-    });
+    }));
     ctx.window = win;
     vm.runInContext(stripModuleSyntax(read("mods/shared/ytSelectors.js")), ctx);
     vm.runInContext(stripModuleSyntax(read("mods/shared/keyDispatcher.js")), ctx);
@@ -553,7 +554,7 @@ test("videoDetailsModal Back dismissal stops propagation & webos/magicRemote ski
     doc.activeElement = null;
     win.document = doc;
     let dispatched = 0;
-    const ctx = chrome47.createContext({
+    const ctx = injectRuntimeBuses(chrome47.createContext({
       window: win,
       document: doc,
       console,
@@ -565,7 +566,7 @@ test("videoDetailsModal Back dismissal stops propagation & webos/magicRemote ski
       isTextInputFocused: () => false,
       setTimeout,
       clearTimeout,
-    });
+    }));
     ctx.window = win;
     vm.runInContext(stripModuleSyntax(read("mods/shared/ytSelectors.js")), ctx);
     vm.runInContext(stripModuleSyntax(read("mods/shared/keyDispatcher.js")), ctx);
@@ -585,19 +586,21 @@ test("reportNonFatal throttles per tag (60s), buffers on window.__axotubeDiagErr
   win.location = { hash: "#/", port: "8081", hostname: "127.0.0.1", protocol: "http:" };
   win.__AXOTUBE_REGISTRY_MANAGED__ = true;
   const doc = createTrackedTarget("document");
-  const ctx = chrome47.createContext({
+  const ctx = injectRuntimeBuses(chrome47.createContext({
     window: win,
     document: doc,
     console,
     Date: { now: () => now },
     configRead: () => false,
     isAudioModeActive: () => false,
-  });
+  }));
   ctx.window = win;
   vm.runInContext(stripModuleSyntax(read("mods/shared/ytSelectors.js")), ctx);
   vm.runInContext(stripModuleSyntax(read("mods/shared/keyDispatcher.js")), ctx);
+  vm.runInContext(stripModuleSyntax(read("mods/core/runtimeState.js")), ctx);
+  vm.runInContext("exposeDebugHandle(window);", ctx);
   vm.runInContext(stripModuleSyntax(read("mods/shared/diagTelemetry.js")), ctx);
-  vm.runInContext(stripModuleSyntax(read("mods/features/standaloneDiagnostics.js")), ctx);
+  vm.runInContext(stripModuleSyntax(read("mods/features/standaloneDiagnostics.js")) + "\n;initStandaloneDiagnostics();", ctx);
 
   assert.equal(ctx.reportNonFatal("tagA", new Error("first failure")), true);
   assert.equal(ctx.reportNonFatal("tagA", new Error("throttled failure")), false);
@@ -610,8 +613,8 @@ test("reportNonFatal throttles per tag (60s), buffers on window.__axotubeDiagErr
   const badObj = { toString() { throw new Error("boom"); } };
   assert.doesNotThrow(() => ctx.reportNonFatal("tagC", badObj));
 
-  assert.equal(win.__axotubeDiagErrors.length, 4);
-  const summary = win.__AXOTUBE_GET_DIAGNOSTICS_SUMMARY__();
+  assert.equal(win.__AXOTUBE__.diagErrors.length, 4);
+  const summary = win.__AXOTUBE__.getDiagnosticsSummary();
   assert.equal(summary.nonFatalErrors.length, 4);
   assert.equal(summary.nonFatalErrors[0].tag, "tagA");
 });
@@ -619,14 +622,16 @@ test("reportNonFatal throttles per tag (60s), buffers on window.__axotubeDiagErr
 test("keyDispatcher reports throwing handler via reportNonFatal and continues to lower-priority handlers", () => {
   const win = createTrackedTarget("window");
   const doc = createTrackedTarget("document");
-  const ctx = chrome47.createContext({
+  const ctx = injectRuntimeBuses(chrome47.createContext({
     window: win,
     document: doc,
     console,
     Date: { now: () => 123456 },
-  });
+  }));
   ctx.window = win;
   vm.runInContext(stripModuleSyntax(read("mods/shared/ytSelectors.js")), ctx);
+  vm.runInContext(stripModuleSyntax(read("mods/core/runtimeState.js")), ctx);
+  vm.runInContext("exposeDebugHandle(window);", ctx);
   vm.runInContext(stripModuleSyntax(read("mods/shared/diagTelemetry.js")), ctx);
   vm.runInContext(stripModuleSyntax(read("mods/shared/keyDispatcher.js")), ctx);
 
@@ -653,9 +658,9 @@ test("keyDispatcher reports throwing handler via reportNonFatal and continues to
 
   dispatchChain([win], { type: "keydown", keyCode: 13, isTrusted: true });
   assert.equal(lowerRan, true, "lower-priority handler must still run after higher-priority throws");
-  assert.equal(win.__axotubeDiagErrors.length, 1);
-  assert.equal(win.__axotubeDiagErrors[0].tag, "keyDispatcher:throwingModal");
-  assert.equal(win.__axotubeDiagErrors[0].message, "modal crash");
+  assert.equal(win.__AXOTUBE__.diagErrors.length, 1);
+  assert.equal(win.__AXOTUBE__.diagErrors[0].tag, "keyDispatcher:throwingModal");
+  assert.equal(win.__AXOTUBE__.diagErrors[0].message, "modal crash");
   ctx.clearAllKeyHandlers();
 });
 
@@ -692,7 +697,7 @@ test("audioMode wired through keyDispatcher respects MODAL (10) > AUDIO_MODE (20
   });
   doc.getElementById = () => null;
 
-  const ctx = chrome47.createContext({
+  const ctx = injectRuntimeBuses(chrome47.createContext({
     window: win,
     document: doc,
     console,
@@ -702,12 +707,13 @@ test("audioMode wired through keyDispatcher respects MODAL (10) > AUDIO_MODE (20
     PlayerController: null,
     formatClock: () => "12:00",
     showToast: () => {},
-  });
+  }));
   ctx.window = win;
   vm.runInContext(stripModuleSyntax(read("mods/shared/ytSelectors.js")), ctx);
   vm.runInContext(stripModuleSyntax(read("mods/shared/diagTelemetry.js")), ctx);
   vm.runInContext(stripModuleSyntax(read("mods/shared/keyDispatcher.js")), ctx);
-  vm.runInContext(stripModuleSyntax(read("mods/features/audioMode.js")), ctx);
+  vm.runInContext(stripModuleSyntax(read("mods/shared/featureDeps.js")), ctx);
+  vm.runInContext(stripModuleSyntax(read("mods/features/audioMode/platform.js")) + "\n" + stripModuleSyntax(read("mods/features/audioMode/overlay.js")) + "\n" + stripModuleSyntax(read("mods/features/audioMode.js")), ctx);
 
   // Register OVERLAY_UI first, then enter Audio Mode (AUDIO_MODE = 20), then register MODAL (10) LAST.
   const calls = [];

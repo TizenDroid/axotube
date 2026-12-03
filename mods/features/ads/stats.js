@@ -1,14 +1,15 @@
 import { debugLogsOn } from "../../shared/debugLog.js";
+import { getAdblockStats } from "../../core/runtimeState.js";
 
 /**
  * Counters and debug logging for the ad filters. Counters are always kept
- * (cheap, read from the console as window.__axotubeAdblockStats). Logging is
- * only emitted when window.__axotubeAdblockDebug === true.
+ * (cheap, read from the console as window.__AXOTUBE__.adblockStats). Logging is
+ * only emitted when window.__AXOTUBE__.adblockDebug === true.
  */
 export function bump(key, n) {
   try {
     if (typeof window === "undefined") return;
-    const stats = window.__axotubeAdblockStats || (window.__axotubeAdblockStats = {});
+    const stats = typeof getAdblockStats === "function" ? getAdblockStats() : (window.__AXOTUBE__ && window.__AXOTUBE__.adblockStats) || {};
     stats[key] = (stats[key] || 0) + (n === undefined ? 1 : n);
   } catch (err) {
     // Counters must never break a filter.

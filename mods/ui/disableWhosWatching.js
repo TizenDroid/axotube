@@ -1,26 +1,21 @@
 import { configChangeEmitter, configRead } from "../config.js";
 import { extractLaunchParams, hasLaunchTarget } from "../shared/webos.js";
+import { scheduleInterval, scheduleTimeout } from "../shared/scheduler.js";
 
 let interval = null;
 
 function clearPermanentInterval() {
-  if (interval) {
-    clearInterval(interval);
+  if (typeof interval === "function") {
+    try {
+      interval();
+    } catch (e) {}
     interval = null;
   }
 }
 
-configChangeEmitter.addEventListener("configChange", (event) => {
-  const { key, value } = event.detail;
-  if (key === "enableWhoIsWatchingMenu") {
-    disableWhosWatching(value);
-  } else if (key === "permanentlyEnableWhoIsWatchingMenu") {
-    disableWhosWatching(configRead("enableWhoIsWatchingMenu"));
-  } else if (key === "enableAutoSelectProfileOnLaunch") {
-    if (value) armAutoSelectOnLaunch();
-    else stopAutoSelect();
-  }
-});
+let configListener = null;
+let relaunchListener = null;
+let initialized = false;
 
 function disableWhosWatching(value) {
   if (!value) clearPermanentInterval();
@@ -76,7 +71,7 @@ function disableWhosWatching(value) {
       writeActions(stale.getTime());
     };
     setPermanentActions();
-    interval = setInterval(setPermanentActions, 60 * 1000);
+    interval = typeof scheduleInterval === "function" ? scheduleInterval(60 * 1000, setPermanentActions) : null;
   } else {
     writeActions(Date.now());
   }
@@ -100,7 +95,7 @@ let autoSelectDone = false;
 
 function stopAutoSelect() {
   if (autoSelectTimer !== null) {
-    clearTimeout(autoSelectTimer);
+    if (typeof autoSelectTimer === "function") autoSelectTimer();
     autoSelectTimer = null;
   }
 }
@@ -232,7 +227,7 @@ export function armAutoSelectOnLaunch(opts) {
       return;
     }
     if (autoSelectAttempts < AUTO_SELECT_MAX_ATTEMPTS) {
-      autoSelectTimer = setTimeout(step, AUTO_SELECT_RETRY_MS);
+      autoSelectTimer = scheduleTimeout(step, AUTO_SELECT_RETRY_MS);
     }
   }
 
@@ -240,10 +235,25 @@ export function armAutoSelectOnLaunch(opts) {
   return true;
 }
 
-if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
-  document.addEventListener(
-    "webOSRelaunch",
-    (evt) => {
+export function initDisableWhosWatching() {
+  if (initialized) return;
+  initialized = true;
+  if (configChangeEmitter && typeof configChangeEmitter.addEventListener === "function") {
+    configListener = (event) => {
+      const { key, value } = event.detail;
+      if (key === "enableWhoIsWatchingMenu") {
+        disableWhosWatching(value);
+      } else if (key === "permanentlyEnableWhoIsWatchingMenu") {
+        disableWhosWatching(configRead("enableWhoIsWatchingMenu"));
+      } else if (key === "enableAutoSelectProfileOnLaunch") {
+        if (value) armAutoSelectOnLaunch();
+        else stopAutoSelect();
+      }
+    };
+    configChangeEmitter.addEventListener("configChange", configListener);
+  }
+  if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
+    relaunchListener = (evt) => {
       let detail = evt && evt.detail;
       if (typeof detail === "string") {
         try {
@@ -255,10 +265,23 @@ if (typeof document !== "undefined" && typeof document.addEventListener === "fun
       if (hasLaunchTarget(detail)) {
         armAutoSelectOnLaunch({ reset: true, relaunchDetail: detail });
       }
-    },
-    true,
-  );
+    };
+    document.addEventListener("webOSRelaunch", relaunchListener, true);
+  }
+  disableWhosWatching(configRead("enableWhoIsWatchingMenu"));
+  armAutoSelectOnLaunch();
 }
 
-disableWhosWatching(configRead("enableWhoIsWatchingMenu"));
-armAutoSelectOnLaunch();
+export function destroyDisableWhosWatching() {
+  initialized = false;
+  clearPermanentInterval();
+  stopAutoSelect();
+  if (configListener && configChangeEmitter && typeof configChangeEmitter.removeEventListener === "function") {
+    configChangeEmitter.removeEventListener("configChange", configListener);
+    configListener = null;
+  }
+  if (relaunchListener && typeof document !== "undefined" && typeof document.removeEventListener === "function") {
+    document.removeEventListener("webOSRelaunch", relaunchListener, true);
+    relaunchListener = null;
+  }
+}

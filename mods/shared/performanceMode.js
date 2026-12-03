@@ -31,9 +31,22 @@ export function hqThumbnailMode() {
   return isReducedMotion() || isLowMemory() ? "hover" : "eager";
 }
 
-configChangeEmitter.addEventListener("configChange", (event) => {
-  if (event.detail?.key !== "enablePerformanceMode") return;
-  if (configRead("enablePerformanceMode")) return;
-  configWrite("enableReducedMotion", false);
-  configWrite("enableLowMemoryMode", false);
-});
+let perfListener = null;
+
+export function initPerformanceMode() {
+  if (perfListener || !configChangeEmitter || typeof configChangeEmitter.addEventListener !== "function") return;
+  perfListener = (event) => {
+    if (event.detail?.key !== "enablePerformanceMode") return;
+    if (configRead("enablePerformanceMode")) return;
+    configWrite("enableReducedMotion", false);
+    configWrite("enableLowMemoryMode", false);
+  };
+  configChangeEmitter.addEventListener("configChange", perfListener);
+}
+
+export function destroyPerformanceMode() {
+  if (perfListener && configChangeEmitter && typeof configChangeEmitter.removeEventListener === "function") {
+    configChangeEmitter.removeEventListener("configChange", perfListener);
+  }
+  perfListener = null;
+}

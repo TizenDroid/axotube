@@ -5,10 +5,14 @@
 // during active watch-page playback and appears immediately when paused, when an
 // overlay/controls menu is open, or when off the watch page.
 import { configRead, configChangeEmitter } from "../config.js";
+import { subscribeDom } from "../shared/domBus.js";
 import { getCurrentPlayer, getCurrentVideo, onWatchEnter, onWatchLeave } from "../shared/playerLifecycle.js";
 import { formatClock } from "../shared/clockFormat.js";
 import { hasOpenOverlayInDom } from "../shared/ytSelectors.js";
+import { setStyle, removeStyle } from "../shared/styleManager.js";
 
+import { subscribeRoute } from "../shared/eventBus.js";
+import { scheduleTimeout } from "../shared/scheduler.js";
 const CLOCK_ID = "axo-clock";
 const STYLE_ID = "axo-clock-style";
 const MEDIA_EVENTS = ["play", "playing", "pause", "ended", "emptied"];
@@ -47,16 +51,11 @@ let clockFallbackHash = false;
 let overlayObserver = null;
 
 function ensureStyle() {
-  if (document.getElementById(STYLE_ID)) return;
-  const style = document.createElement("style");
-  style.id = STYLE_ID;
-  style.textContent = CSS;
-  (document.head || document.documentElement).appendChild(style);
+  setStyle(STYLE_ID, CSS);
 }
 
-function removeStyle() {
-  const style = document.getElementById(STYLE_ID);
-  if (style && style.parentNode) style.parentNode.removeChild(style);
+function removeClockStyle() {
+  removeStyle(STYLE_ID);
 }
 
 // Only the watch page counts as playback. A video preview on a browse page plays in a
@@ -76,8 +75,7 @@ function isVideoPlaying() {
 function isClockEnabled() {
   const mode = configRead("clockMode");
   if (mode === "always" || mode === "notPlaying") return true;
-  if (mode === "off") return false;
-  return configRead("enableClock") === true;
+  return false;
 }
 
 function isOverlayOrControlsVisible() {
@@ -114,9 +112,9 @@ function shouldShow() {
 }
 
 function stopTimer() {
-  if (timer !== null) clearTimeout(timer);
+  if (typeof timer === "function") timer();
   timer = null;
-  if (startTimerId !== null) clearTimeout(startTimerId);
+  if (typeof startTimerId === "function") startTimerId();
   startTimerId = null;
 }
 
@@ -128,7 +126,7 @@ function msToNextMinute() {
 // so the clock waits for the minute instead of repainting every second.
 function startTimer(seconds) {
   timerSeconds = seconds;
-  timer = setTimeout(tick, seconds ? 1000 : msToNextMinute());
+  timer = scheduleTimeout(tick, seconds ? 1000 : msToNextMinute());
 }
 
 function tick() {
@@ -145,9 +143,9 @@ function removeNode() {
 }
 
 function disconnectOverlayObserver() {
-  if (overlayObserver) {
+  if (typeof overlayObserver === "function") {
     try {
-      overlayObserver.disconnect();
+      overlayObserver();
     } catch (e) {}
     overlayObserver = null;
   }
@@ -160,15 +158,10 @@ function syncOverlayObserver() {
     return;
   }
   if (overlayObserver) return;
-  if (typeof MutationObserver !== "function" || !document.body) return;
+  if (typeof subscribeDom !== "function" || !document.body) return;
   try {
-    overlayObserver = new MutationObserver(() => {
+    overlayObserver = subscribeDom(() => {
       syncClock();
-    });
-    overlayObserver.observe(document.body, {
-      childList: true,
-      attributes: true,
-      attributeFilter: ["class", "style", "aria-hidden"],
     });
   } catch (e) {
     overlayObserver = null;
@@ -212,7 +205,6 @@ function onConfigChange(event) {
   const key = event.detail && event.detail.key;
   if (
     key === "clockMode" ||
-    key === "enableClock" ||
     key === "clockOnlyWhenPaused" ||
     key === "clockFormat" ||
     key === "clockPosition" ||
@@ -227,7 +219,7 @@ function start() {
   startTimerId = null;
   if (!initialized) return;
   if (!document.body) {
-    startTimerId = setTimeout(start, 250);
+    startTimerId = scheduleTimeout(start, 250);
     return;
   }
   syncOverlayObserver();
@@ -250,9 +242,8 @@ export function initClock() {
   if (typeof onWatchEnter === "function" && typeof onWatchLeave === "function") {
     clockRouteUnsubs.push(onWatchEnter(onHashChange));
     clockRouteUnsubs.push(onWatchLeave(onHashChange));
-  } else if (typeof window.addEventListener === "function") {
-    window.addEventListener("hashchange", onHashChange);
-    clockFallbackHash = true;
+  } else if (typeof subscribeRoute === "function") {
+    clockRouteUnsubs.push(subscribeRoute(onHashChange));
   }
   configChangeEmitter.addEventListener("configChange", onConfigChange);
   start();
@@ -262,7 +253,7 @@ export function destroyClock() {
   if (!initialized) {
     disconnectOverlayObserver();
     removeNode();
-    removeStyle();
+    removeClockStyle();
     return;
   }
   initialized = false;
@@ -279,18 +270,15 @@ export function destroyClock() {
   }
   clockRouteUnsubs = [];
   if (clockFallbackHash && typeof window.removeEventListener === "function") {
-    window.removeEventListener("hashchange", onHashChange);
+    // route listener unsubscribed via clockRouteUnsubs
     clockFallbackHash = false;
   }
   if (configChangeEmitter && typeof configChangeEmitter.removeEventListener === "function") {
     configChangeEmitter.removeEventListener("configChange", onConfigChange);
   }
   removeNode();
-  removeStyle();
+  removeClockStyle();
 }
 
 export const destroy = destroyClock;
 
-if (typeof window === "undefined" || !window.__AXOTUBE_REGISTRY_MANAGED__) {
-  initClock();
-}

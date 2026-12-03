@@ -5,6 +5,7 @@ import { configRead, configChangeEmitter } from "../../config.js";
 import { registerNodeVisitor } from "../../shared/responsePipeline.js";
 import { PlayerController, getCurrentPlayer, getCurrentVideo, getPlayerVideoId } from "../../shared/playerLifecycle.js";
 import { getAndroidBridge } from "./bridge.js";
+import { createDepResolver } from "../../shared/featureDeps.js";
 
 export var MAX_HOME_CHANNEL_ITEMS = 12;
 export var HOME_CHANNEL_THROTTLE_MS = 5 * 60 * 1000; // 5 minutes
@@ -25,30 +26,21 @@ var lastHomePushAt = 0;
 var lastHomeSignature = "";
 var lastWatchNextTickAt = 0;
 
-function resolveDeps(deps) {
-  var d = deps || activeDeps || {};
+function getDefaultDeps(d) {
   return {
-    window: d.window !== undefined ? d.window : typeof window !== "undefined" ? window : null,
-    configRead: typeof d.configRead === "function" ? d.configRead : configRead,
-    configChangeEmitter:
-      d.configChangeEmitter !== undefined ? d.configChangeEmitter : configChangeEmitter,
-    registerNodeVisitor:
-      typeof d.registerNodeVisitor === "function" ? d.registerNodeVisitor : registerNodeVisitor,
-    playerController:
-      d.playerController !== undefined
-        ? d.playerController
-        : typeof PlayerController !== "undefined"
-          ? PlayerController
-          : null,
-    getCurrentPlayer:
-      typeof d.getCurrentPlayer === "function" ? d.getCurrentPlayer : getCurrentPlayer,
-    getCurrentVideo:
-      typeof d.getCurrentVideo === "function" ? d.getCurrentVideo : getCurrentVideo,
-    getAndroidBridge:
-      typeof d.getAndroidBridge === "function" ? d.getAndroidBridge : getAndroidBridge,
-    now: typeof d.now === "function" ? d.now : function () { return Date.now(); },
+    window: typeof window !== "undefined" ? window : null,
+    configRead: configRead,
+    configChangeEmitter: configChangeEmitter,
+    registerNodeVisitor: registerNodeVisitor,
+    playerController: typeof PlayerController !== "undefined" ? PlayerController : null,
+    getCurrentPlayer: getCurrentPlayer,
+    getCurrentVideo: getCurrentVideo,
+    getAndroidBridge: getAndroidBridge,
+    now: function () { return Date.now(); },
   };
 }
+
+var resolveDeps = createDepResolver(getDefaultDeps, function () { return activeDeps; });
 
 function readText(node) {
   if (!node) return "";

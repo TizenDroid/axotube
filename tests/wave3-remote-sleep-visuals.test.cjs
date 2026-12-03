@@ -163,7 +163,7 @@ test("Feature 1: navigation mode dispatches 1 Home, 2 Search, 5 Subscriptions, 3
   };
 
   const mod = loadWithKeyDispatcher(
-    ["mods/features/numberKeyShortcuts.js"],
+    ["mods/shared/featureDeps.js", "mods/features/numberKeyShortcuts.js"],
     {
       window: win,
       document: doc,
@@ -262,7 +262,7 @@ test("Feature 1: seekPercent mode seeks 0%-90% on watch page with toast, no-op o
   const video = { currentTime: 10, duration: 200, paused: false, ended: false };
 
   const mod = loadWithKeyDispatcher(
-    ["mods/features/numberKeyShortcuts.js"],
+    ["mods/shared/featureDeps.js", "mods/features/numberKeyShortcuts.js"],
     {
       window: win,
       document: doc,
@@ -438,7 +438,7 @@ test("Feature 2: refreshFeed action reloads current browse feed or navigates Hom
   let reloaded = 0;
 
   const mod = loadWithKeyDispatcher(
-    ["mods/platforms/shared/remoteShortcuts.js"],
+    ["mods/platforms/shared/remoteShortcuts/helpers.js", "mods/platforms/shared/remoteShortcuts/handlers.js", "mods/platforms/shared/remoteShortcuts.js"],
     {
       showVideoDetailsModal: () => {},
       toggleAudioMode: () => {},
@@ -564,7 +564,7 @@ test("Feature 3: Sleep Timer countdown pauses video, mounts wakeable blackout ov
   };
 
   const mod = loadWithKeyDispatcher(
-    ["mods/features/sleepTimer.js"],
+    ["mods/shared/featureDeps.js", "mods/features/sleepTimer.js"],
     { window: win, document: doc },
     [
       "SLEEP_TIMER_MODES",
@@ -687,8 +687,11 @@ test("Feature 4: clockOnlyWhenPaused hides clock while playing on watch page, sh
   const selectorsSrc = stripEsm(
     fs.readFileSync(path.join(ROOT, "mods", "shared", "ytSelectors.js"), "utf8"),
   );
+  const domBusSrc = stripEsm(
+    fs.readFileSync(path.join(ROOT, "mods", "shared", "domBus.js"), "utf8"),
+  );
   const clockSrc = stripEsm(
-    fs.readFileSync(path.join(ROOT, "mods", "features", "clock.js"), "utf8"),
+    fs.readFileSync(path.join(ROOT, "mods", "shared", "styleManager.js"), "utf8") + "\nvar removeManagedStyle = removeStyle;\n" + fs.readFileSync(path.join(ROOT, "mods", "features", "clock.js"), "utf8"),
   );
 
   const sandbox = {
@@ -711,7 +714,7 @@ test("Feature 4: clockOnlyWhenPaused hides clock while playing on watch page, sh
     },
   };
   vm.runInNewContext(
-    selectorsSrc + "\n" + clockSrc + "\nmodule.exports = { initClock, syncClock, destroyClock };",
+    stripEsm(fs.readFileSync(path.join(ROOT, "mods", "shared", "scheduler.js"), "utf8")) + "\n" + stripEsm(fs.readFileSync(path.join(ROOT, "mods", "shared", "eventBus.js"), "utf8")) + "\n" + selectorsSrc + "\n" + domBusSrc + "\n" + clockSrc + "\nmodule.exports = { initClock, syncClock, destroyClock };",
     sandbox,
   );
   const mod = sandbox.module.exports;

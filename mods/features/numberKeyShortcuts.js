@@ -16,18 +16,11 @@ import { getCurrentPlayer, getCurrentVideo } from "../shared/playerLifecycle.js"
 import { tryDispatchNativeCommand } from "../shared/nativeCommand.js";
 import { showToast } from "../ui/ytUI.js";
 import { t } from "../translations/t.js";
+import { createDepResolver } from "../shared/featureDeps.js";
 
 var initialized = false;
 var unregisterKeys = null;
 var boundDeps = null;
-
-function tr(translate, key, fallback) {
-  try {
-    var val = translate(key);
-    if (typeof val === "string" && val && val !== key) return val;
-  } catch (e) {}
-  return fallback;
-}
 
 export function extractDigitFromEvent(event) {
   if (!event) return -1;
@@ -146,41 +139,26 @@ function toggleStatsForNerds(player, deps) {
   return false;
 }
 
-function resolveDeps(deps) {
-  var d = deps || {};
+function getDefaultDeps(d) {
   var win = d.window !== undefined ? d.window : typeof window !== "undefined" ? window : null;
-  var doc =
-    d.document !== undefined
-      ? d.document
-      : win && win.document
-        ? win.document
-        : typeof document !== "undefined"
-          ? document
-          : null;
+  var doc = win && win.document ? win.document : typeof document !== "undefined" ? document : null;
   return {
     window: win,
     document: doc,
-    configRead: typeof d.configRead === "function" ? d.configRead : configRead,
-    isWatchPageActive:
-      typeof d.isWatchPageActive === "function" ? d.isWatchPageActive : isWatchPageActive,
-    hasOpenOverlayInDom:
-      typeof d.hasOpenOverlayInDom === "function" ? d.hasOpenOverlayInDom : hasOpenOverlayInDom,
-    isTextInputActive:
-      typeof d.isTextInputActive === "function" ? d.isTextInputActive : isTextInputActive,
-    getCurrentPlayer:
-      typeof d.getCurrentPlayer === "function" ? d.getCurrentPlayer : getCurrentPlayer,
-    getCurrentVideo:
-      typeof d.getCurrentVideo === "function" ? d.getCurrentVideo : getCurrentVideo,
-    tryDispatchNativeCommand:
-      typeof d.tryDispatchNativeCommand === "function"
-        ? d.tryDispatchNativeCommand
-        : tryDispatchNativeCommand,
-    showToast: typeof d.showToast === "function" ? d.showToast : showToast,
-    t: typeof d.t === "function" ? d.t : t,
-    registerKeyHandler:
-      typeof d.registerKeyHandler === "function" ? d.registerKeyHandler : registerKeyHandler,
+    configRead: configRead,
+    isWatchPageActive: isWatchPageActive,
+    hasOpenOverlayInDom: hasOpenOverlayInDom,
+    isTextInputActive: isTextInputActive,
+    getCurrentPlayer: getCurrentPlayer,
+    getCurrentVideo: getCurrentVideo,
+    tryDispatchNativeCommand: tryDispatchNativeCommand,
+    showToast: showToast,
+    t: t,
+    registerKeyHandler: registerKeyHandler,
   };
 }
+
+var resolveDeps = createDepResolver(getDefaultDeps);
 
 function handleNavigationDigit(digit, deps) {
   var onWatch = !!deps.isWatchPageActive(deps.window, deps.document);
@@ -188,8 +166,8 @@ function handleNavigationDigit(digit, deps) {
   if (digit === 1) {
     navigateBrowse("FEtopics", "#/", deps);
     deps.showToast(
-      tr(deps.t, "numberKeys.title", "Shortcut"),
-      tr(deps.t, "numberKeys.home", "Home"),
+      deps.t("numberKeys.title", "Shortcut"),
+      deps.t("numberKeys.home", "Home"),
     );
     return { handled: true };
   }
@@ -197,8 +175,8 @@ function handleNavigationDigit(digit, deps) {
   if (digit === 2) {
     navigateBrowse("FEsearch", "#/search", deps);
     deps.showToast(
-      tr(deps.t, "numberKeys.title", "Shortcut"),
-      tr(deps.t, "numberKeys.search", "Search"),
+      deps.t("numberKeys.title", "Shortcut"),
+      deps.t("numberKeys.search", "Search"),
     );
     return { handled: true };
   }
@@ -209,17 +187,17 @@ function handleNavigationDigit(digit, deps) {
     var subResult = toggleSubtitlesOnPlayer(playerForSub, deps.configRead);
     if (!subResult.ok) {
       deps.showToast(
-        tr(deps.t, "numberKeys.subtitles", "Subtitles"),
-        tr(deps.t, "shortcuts.subtitlesUnavailable", "No subtitles available"),
+        deps.t("numberKeys.subtitles", "Subtitles"),
+        deps.t("shortcuts.subtitlesUnavailable", "No subtitles available"),
       );
       return { handled: true };
     }
     deps.showToast(
-      tr(deps.t, "numberKeys.subtitles", "Subtitles"),
+      deps.t("numberKeys.subtitles", "Subtitles"),
       subResult.state === "on"
-        ? tr(deps.t, "shortcuts.subtitlesOn", "Subtitles on") +
+        ? deps.t("shortcuts.subtitlesOn", "Subtitles on") +
             (subResult.label ? " (" + subResult.label + ")" : "")
-        : tr(deps.t, "shortcuts.subtitlesOff", "Subtitles off"),
+        : deps.t("shortcuts.subtitlesOff", "Subtitles off"),
     );
     return { handled: true };
   }
@@ -230,8 +208,8 @@ function handleNavigationDigit(digit, deps) {
     var toggled = toggleStatsForNerds(playerForStats, deps);
     if (toggled) {
       deps.showToast(
-        tr(deps.t, "numberKeys.title", "Shortcut"),
-        tr(deps.t, "numberKeys.statsForNerds", "Stats for Nerds"),
+        deps.t("numberKeys.title", "Shortcut"),
+        deps.t("numberKeys.statsForNerds", "Stats for Nerds"),
       );
     }
     return { handled: true };
@@ -240,8 +218,8 @@ function handleNavigationDigit(digit, deps) {
   if (digit === 5) {
     navigateBrowse("FEsubscriptions", "#/browse/FEsubscriptions", deps);
     deps.showToast(
-      tr(deps.t, "numberKeys.title", "Shortcut"),
-      tr(deps.t, "numberKeys.subscriptions", "Subscriptions"),
+      deps.t("numberKeys.title", "Shortcut"),
+      deps.t("numberKeys.subscriptions", "Subscriptions"),
     );
     return { handled: true };
   }
@@ -254,8 +232,8 @@ function handleNavigationDigit(digit, deps) {
         video.currentTime = 0;
       } catch (e) {}
       deps.showToast(
-        tr(deps.t, "numberKeys.title", "Shortcut"),
-        tr(deps.t, "numberKeys.restarted", "Restarted (0:00)"),
+        deps.t("numberKeys.title", "Shortcut"),
+        deps.t("numberKeys.restarted", "Restarted (0:00)"),
       );
       return { handled: true };
     }
@@ -286,7 +264,7 @@ function handleSeekPercentDigit(digit, deps) {
   var pct = digit * 10;
   var ts = formatSeekTimestamp(target);
   deps.showToast(
-    tr(deps.t, "numberKeys.seekTitle", "Seek"),
+    deps.t("numberKeys.seekTitle", "Seek"),
     pct + "% (" + ts + ")",
   );
   return { handled: true };

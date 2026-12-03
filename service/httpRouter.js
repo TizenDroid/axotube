@@ -16,15 +16,9 @@ var MIME_TYPES = {
   css: "text/css; charset=utf-8"
 };
 
-function toBuffer(str) {
-  var s = String(str);
-  if (typeof Buffer.from === "function") {
-    try {
-      return Buffer.from(s, "utf8");
-    } catch (e) {}
-  }
-  return new Buffer(s, "utf8");
-}
+var httpUtils = require("./shared/httpUtils.cjs");
+var toBuffer = httpUtils.toBuffer;
+var applyCorsHeaders = httpUtils.applyCorsHeaders;
 
 function parseSizeLimit(limit) {
   if (typeof limit === "number" && isFinite(limit) && limit > 0) return limit;
@@ -342,11 +336,7 @@ function corsMiddleware(options) {
   var optionsStatus = typeof opts.optionsSuccessStatus === "number" ? opts.optionsSuccessStatus : 204;
 
   return function handleCors(req, res, next) {
-    res.setHeader("Access-Control-Allow-Origin", origin);
-    res.setHeader("Access-Control-Allow-Methods", methods);
-    if (credentials) {
-      res.setHeader("Access-Control-Allow-Credentials", "true");
-    }
+    applyCorsHeaders(res, { origin: origin, methods: methods, credentials: credentials });
     if (req.method === "OPTIONS") {
       var reqHeaders = req.headers && req.headers["access-control-request-headers"];
       if (reqHeaders) {

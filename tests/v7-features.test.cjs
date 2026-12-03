@@ -214,11 +214,13 @@ function loadSponsorBlockSplit(opts = {}) {
     stripEsm("mods/features/sponsorblock/fetcher.js"),
     stripEsm("mods/features/sponsorblock/skipper.js"),
     stripEsm("mods/features/sponsorblock/hud.js"),
+    stripEsm("mods/shared/styleManager.js"),
     stripEsm("mods/features/sponsorblock/controller.js"),
-    stripEsm("mods/features/sponsorblock.js"),
+    stripEsm("mods/core/runtimeState.js"),
+  stripEsm("mods/features/sponsorblock.js"),
   ].join("\n");
 
-  vm.runInContext(combined, ctx, { filename: "sponsorblock-split.js" });
+  vm.runInContext(combined + "\n;exposeDebugHandle(window);initSponsorBlock();", ctx, { filename: "sponsorblock-split.js" });
   return {
     ctx,
     win,
@@ -251,8 +253,8 @@ test("SponsorBlock split: 5s Undo Skip via Left key seeks back & exempts segment
   env.video.emit("timeupdate");
   assert.equal(env.video.currentTime, 60);
   env.video.emit("seeked");
-  assert.ok(env.win.sponsorblock.lastSkippedSegment);
-  assert.equal(env.win.sponsorblock.lastSkippedSegment.uuid, "seg-uuid-1");
+  assert.ok(env.win.__AXOTUBE__.sponsorblock.lastSkippedSegment);
+  assert.equal(env.win.__AXOTUBE__.sponsorblock.lastSkippedSegment.uuid, "seg-uuid-1");
   assert.ok(env.toasts.some((t) => t.msg.includes("sponsorblock.toasts.skippingUndo")));
 
   // Press Left within 5s window (at +2000ms) with no overlay open -> should undo
@@ -266,7 +268,7 @@ test("SponsorBlock split: 5s Undo Skip via Left key seeks back & exempts segment
   });
   assert.equal(prevented, true);
   assert.equal(env.video.currentTime, 30);
-  assert.equal(env.win.sponsorblock.exemptUuids["seg-uuid-1"], true);
+  assert.equal(env.win.__AXOTUBE__.sponsorblock.exemptUuids["seg-uuid-1"], true);
 
   // Even after seeked and re-playing through 30..45, segment is exempted and NOT re-skipped!
   env.video.emit("seeked");
@@ -336,7 +338,7 @@ test("SponsorBlock split: actionType 'full' records hasFullSponsor without mount
   const env = loadSponsorBlockSplit({ entries });
   await new Promise((r) => setImmediate(r));
 
-  assert.equal(env.win.sponsorblock.hasFullSponsor, true);
+  assert.equal(env.win.__AXOTUBE__.sponsorblock.hasFullSponsor, true);
   assert.equal(env.doc.getElementById("axo-sb-full-badge"), null, "top-left full-sponsor badge must not be mounted");
 
   env.setConfig("enableSponsorBlockFullBadge", true);
@@ -377,7 +379,6 @@ function loadLiveTweaks(opts = {}) {
   const doc = opts.doc || makeFakeDoc();
   const config = Object.assign(
     {
-      enableLiveEdgeSync: true,
       enableCompactLiveChat: false,
       hideLiveSuperChats: false,
       hideLivePolls: false,
@@ -424,7 +425,7 @@ function loadLiveTweaks(opts = {}) {
     console: { log() {}, warn() {}, error() {} },
   });
 
-  vm.runInContext(stripEsm("mods/features/liveTweaks.js"), ctx, { filename: "mods/features/liveTweaks.js" });
+  vm.runInContext(stripEsm("mods/shared/featureDeps.js") + "\n" + stripEsm("mods/features/liveTweaks.js"), ctx, { filename: "mods/features/liveTweaks.js" });
   return {
     ctx,
     doc,
@@ -442,7 +443,7 @@ function loadLiveTweaks(opts = {}) {
   };
 }
 
-test("liveTweaks: detects live stream, renders drift pill > 10s, jumpToLiveEdge seeks to end - 1, and cleans up", () => {
+test("liveTweaks: detects live stream, applies chat classes, jumpToLiveEdge seeks to end - 1, and cleans up", () => {
   const liveVideo = {
     duration: Infinity,
     currentTime: 100,
@@ -451,7 +452,6 @@ test("liveTweaks: detects live stream, renders drift pill > 10s, jumpToLiveEdge 
   const env = loadLiveTweaks({
     video: liveVideo,
     config: {
-      enableLiveEdgeSync: true,
       enableCompactLiveChat: true,
       hideLiveSuperChats: true,
       hideLivePolls: false,
@@ -553,7 +553,7 @@ test("Android homeChannel.js: extracts up to 12 ad-free non-Short items, pushes 
     console: { log() {}, warn() {}, error() {} },
   });
 
-  vm.runInContext(stripEsm("mods/platforms/android/homeChannel.js"), ctx, {
+  vm.runInContext(stripEsm("mods/shared/featureDeps.js") + "\n" + stripEsm("mods/platforms/android/homeChannel.js"), ctx, {
     filename: "mods/platforms/android/homeChannel.js",
   });
 

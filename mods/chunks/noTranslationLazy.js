@@ -4,10 +4,10 @@
 // enabled so Home/Browse focus-title restoration works immediately, on watch enter,
 // or when toggled on in settings. Strictly ES5-safe.
 import { configRead, configChangeEmitter } from "../config.js";
-import { loadChunk, getLoadedChunk } from "../core/chunkLoader.js";
+import { loadChunk, getLoadedChunk, handleChunkError } from "../core/chunkLoader.js";
 import { onWatchEnter } from "../shared/playerLifecycle.js";
-import { reportNonFatal } from "../shared/diagTelemetry.js";
 
+import { scheduleTimeout } from "../shared/scheduler.js";
 var enabled = false;
 var chunkInitialized = false;
 var unsubWatchEnter = null;
@@ -21,7 +21,7 @@ function isNoTranslationEnabled() {
 
 function clearBootIdleLoad() {
   if (bootIdleTimer !== null) {
-    clearTimeout(bootIdleTimer);
+    bootIdleTimer();
     bootIdleTimer = null;
   }
   if (bootIdleId !== null && typeof cancelIdleCallback === "function") {
@@ -54,16 +54,7 @@ function scheduleBootTitleLoad() {
       bootIdleId = null;
     }
   }
-  bootIdleTimer = setTimeout(run, 250);
-}
-
-function onChunkError(tag, err) {
-  if (typeof reportNonFatal === "function") {
-    reportNonFatal(tag, err);
-  }
-  try {
-    console.warn("[AxoTube:noTranslation] Failed to load no-translation chunk:", err);
-  } catch (e) {}
+  bootIdleTimer = scheduleTimeout(run, 250);
 }
 
 function ensureInit(mod) {
@@ -88,7 +79,7 @@ export function loadNoTranslationIfEnabled() {
       return mod;
     },
     function (err) {
-      onChunkError("chunks:no-translation:load", err);
+      handleChunkError("chunks:no-translation:load", err);
       return null;
     }
   );

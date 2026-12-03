@@ -4,6 +4,8 @@ import { debugLog } from "../shared/debugLog.js";
 import { isWatchPageActive } from "../shared/ytSelectors.js";
 import { reportNonFatal } from "../shared/diagTelemetry.js";
 
+import { subscribeRoute } from "../shared/eventBus.js";
+import { scheduleTimeout } from "../shared/scheduler.js";
 // Turns captions on when a video starts, in the language chosen in settings.
 // A manual track in that language is preferred. An auto-generated track is used only when no
 // manual one exists and auto-generated is allowed. When autoSubtitleForceEnglishAuto is enabled
@@ -23,12 +25,6 @@ const RETRY_MS = 1000;
 let generation = 0;
 let activeVideoId = null;
 let activeRefreshCleanup = null;
-
-function reportErr(tag, err) {
-  if (typeof reportNonFatal === "function") {
-    reportNonFatal(tag, err);
-  }
-}
 
 function baseLanguage(code) {
   return String(code || "").toLowerCase().split("-")[0];
@@ -90,7 +86,7 @@ function playerVideoId(player) {
     const data = player && typeof player.getVideoData === "function" ? player.getVideoData() : null;
     return data && data.video_id ? data.video_id : null;
   } catch (e) {
-    reportErr("autoSubtitles:getVideoData", e);
+    if (typeof reportNonFatal === "function") reportNonFatal("autoSubtitles:getVideoData", e);
     return null;
   }
 }
@@ -110,7 +106,7 @@ export function tryEnable(player, videoId, language, allowAuto, refresh, forceEn
     try {
       player.loadModule("captions");
     } catch (e) {
-      reportErr("autoSubtitles:loadModule", e);
+      if (typeof reportNonFatal === "function") reportNonFatal("autoSubtitles:loadModule", e);
     }
   }
   const options = player.getOptions() || [];
@@ -134,7 +130,7 @@ export function tryEnable(player, videoId, language, allowAuto, refresh, forceEn
     try {
       player.toggleSubtitlesOn();
     } catch (e) {
-      reportErr("autoSubtitles:toggleSubtitlesOn", e);
+      if (typeof reportNonFatal === "function") reportNonFatal("autoSubtitles:toggleSubtitlesOn", e);
     }
   }
   return "set";
@@ -143,12 +139,8 @@ export function tryEnable(player, videoId, language, allowAuto, refresh, forceEn
 function isWatchActive() {
   var win = typeof window !== "undefined" ? window : null;
   var doc = typeof document !== "undefined" ? document : null;
-  if (typeof isWatchPageActive === "function") {
-    return isWatchPageActive(win, doc);
-  }
-  if (!win || !win.location) return false;
-  var hash = String(win.location.hash || "");
-  return /^#\/watch(?:[?&]|$)/i.test(hash) && /[?&]v=[^&]+/.test(hash);
+  if (typeof isWatchPageActive === "function") return isWatchPageActive(win, doc);
+  return !!(win && win.location && String(win.location.hash || "").indexOf("#/watch") === 0);
 }
 
 function isAutoSubtitlesActive() {
@@ -240,7 +232,7 @@ let unsubWatchLeave = null;
 
 function clearRetryTimer() {
   if (retryTimerId !== null) {
-    clearTimeout(retryTimerId);
+    if (typeof retryTimerId === "function") retryTimerId();
     retryTimerId = null;
   }
 }
@@ -259,7 +251,7 @@ function startForVideo(videoId) {
     const result = tryEnable(player, videoId, s.language, s.allowAuto, false, s.forceEnglishAuto);
     attempts += 1;
     if (result === "retry") {
-      if (attempts < MAX_ATTEMPTS) retryTimerId = setTimeout(step, RETRY_MS);
+      if (attempts < MAX_ATTEMPTS) retryTimerId = scheduleTimeout(step, RETRY_MS);
       return;
     }
     if (result === "set") refreshOnPlaybackStart(player, videoId, current);
@@ -357,9 +349,8 @@ export function initAutoSubtitles() {
     if (!unsubWatchEnter) unsubWatchEnter = onWatchEnter(onRouteSync);
     if (!unsubWatchLeave) unsubWatchLeave = onWatchLeave(onRouteSync);
   }
-  if (typeof window !== "undefined" && window && typeof window.addEventListener === "function" && !hashChangeListener) {
-    hashChangeListener = onHashSync;
-    window.addEventListener("hashchange", hashChangeListener, false);
+  if (typeof subscribeRoute === "function" && !hashChangeListener) {
+    hashChangeListener = subscribeRoute(onHashSync);
   }
   const player = getCurrentPlayer();
   const vid = playerVideoId(player) || activeVideoId;
@@ -395,13 +386,10 @@ export function destroyAutoSubtitles() {
     unsubWatchLeave = null;
   }
   if (hashChangeListener && typeof window !== "undefined" && window && typeof window.removeEventListener === "function") {
-    window.removeEventListener("hashchange", hashChangeListener, false);
+    if (typeof hashChangeListener === "function") hashChangeListener();
     hashChangeListener = null;
   }
 }
 
 export const destroy = destroyAutoSubtitles;
 
-if (typeof window === "undefined" || !window.__AXOTUBE_REGISTRY_MANAGED__) {
-  initAutoSubtitles();
-}

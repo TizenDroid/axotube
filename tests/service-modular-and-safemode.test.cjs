@@ -275,6 +275,7 @@ test("Boot Watchdog trips Safe Mode on 3rd rapid failure within 10s, resets on m
     getElementById: () => null,
   };
 
+  const runtimeState = await import(url.pathToFileURL(path.join(ROOT, "mods/core/runtimeState.js")).href);
   const bootLoader = await import(url.pathToFileURL(path.join(ROOT, "mods/ui/bootLoader.js")).href);
   const registry = await import(url.pathToFileURL(path.join(ROOT, "mods/core/featureRegistry.js")).href);
 
@@ -296,7 +297,7 @@ test("Boot Watchdog trips Safe Mode on 3rd rapid failure within 10s, resets on m
   const s3 = bootLoader.recordBootStart({ storage: mockStorage, now: 8000 });
   assert.equal(s3.safeMode, true);
   assert.equal(s3.reason, "crash-loop");
-  assert.equal(globalThis.window.__AXOTUBE_SAFE_MODE__, true);
+  assert.equal(runtimeState.getSafeMode(), true);
   assert.equal(bootLoader.isSafeModeActive({ storage: mockStorage }), true);
 
   // FeatureRegistry skips non-essential features while keeping essential recovery modules active
@@ -325,7 +326,7 @@ test("Boot Watchdog trips Safe Mode on 3rd rapid failure within 10s, resets on m
   const cleared = bootLoader.clearSafeMode({ storage: mockStorage });
   assert.equal(cleared.safeMode, false);
   assert.equal(cleared.attempts.length, 0);
-  assert.equal(globalThis.window.__AXOTUBE_SAFE_MODE__, false);
+  assert.equal(runtimeState.getSafeMode(), false);
   assert.equal(bootLoader.isSafeModeActive({ storage: mockStorage }), false);
 
   // markBootHealthy resets counter so 2 failures + healthy + 2 failures never trips Safe Mode

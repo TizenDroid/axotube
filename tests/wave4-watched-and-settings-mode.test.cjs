@@ -146,6 +146,12 @@ function loadHideWatchedHarness(initialConfig = {}, hash = "#/", domTiles = []) 
     console,
   });
 
+  const domBusSrc = read("mods/shared/domBus.js")
+    .replace(BLANK_IMPORT, blank)
+    .replace(BLANK_EXPORT_LIST, blank)
+    .replace(BLANK_EXPORT, blank);
+  vm.runInContext(domBusSrc, ctx, { filename: "domBus.js" });
+
   let src = read("mods/features/hideWatchedVideos.js")
     .replace(BLANK_IMPORT, blank)
     .replace(BLANK_EXPORT_LIST, blank)
@@ -160,7 +166,7 @@ function loadHideWatchedHarness(initialConfig = {}, hash = "#/", domTiles = []) 
     initWatchedVideosDimmer,
     destroyWatchedVideosDimmer
   };`;
-  vm.runInContext(src, ctx, { filename: "hideWatchedVideos.js" });
+  vm.runInContext(src + "\n;initHideWatchedVideosVisitor();", ctx, { filename: "hideWatchedVideos.js" });
 
   return {
     api: ctx.__api,
@@ -327,6 +333,8 @@ function loadTvSettingsHarness(initial = {}) {
   const hostWindow = { h5vcc: { tizentube: { GetVersion: () => "1.0", SetFrameRate() {} } } };
   const SOURCE = [
     "mods/ui/settings/manifestSettings.generated.js",
+  "mods/ui/settings/metadata.js",
+  "mods/ui/settings/sections.js",
   "mods/ui/settings/treeBuilder.js",
     "mods/ui/settings/renderers.js",
     "mods/ui/settings/actions.js",

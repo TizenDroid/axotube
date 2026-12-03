@@ -7,10 +7,12 @@
 // ES5 / Chromium 38-47 safe.
 import { configRead, configWrite, configChangeEmitter } from "../config.js";
 import { PlayerController, getCurrentVideo, onWatchEnter, onWatchLeave, onVideoChange } from "../shared/playerLifecycle.js";
-import { isWatchPageActive } from "../shared/ytSelectors.js";
+import { isWatchPageActive, isInlinePreviewVideo } from "../shared/ytSelectors.js";
 import { showToast } from "../ui/ytUI.js";
 import { t } from "../translations/t.js";
+import { createDepResolver } from "../shared/featureDeps.js";
 
+import { subscribeRoute } from "../shared/eventBus.js";
 export var CINEMA_ZOOM_MODES = ["default", "zoom", "stretch"];
 
 var initialized = false;
@@ -34,56 +36,22 @@ function normalizeMode(mode) {
   return "default";
 }
 
-function resolveDeps(deps) {
-  var d = deps || activeDeps || {};
+function getDefaultDeps(d) {
   return {
-    window: d.window !== undefined ? d.window : typeof window !== "undefined" ? window : null,
-    document: d.document !== undefined ? d.document : typeof document !== "undefined" ? document : null,
-    configRead: typeof d.configRead === "function" ? d.configRead : configRead,
-    configWrite: typeof d.configWrite === "function" ? d.configWrite : configWrite,
-    configChangeEmitter:
-      d.configChangeEmitter !== undefined ? d.configChangeEmitter : configChangeEmitter,
-    playerController:
-      d.playerController !== undefined
-        ? d.playerController
-        : typeof PlayerController !== "undefined"
-          ? PlayerController
-          : null,
-    getCurrentVideo: typeof d.getCurrentVideo === "function" ? d.getCurrentVideo : getCurrentVideo,
-    isWatchPageActive:
-      typeof d.isWatchPageActive === "function" ? d.isWatchPageActive : isWatchPageActive,
-    showToast: typeof d.showToast === "function" ? d.showToast : showToast,
-    t: typeof d.t === "function" ? d.t : t,
+    window: typeof window !== "undefined" ? window : null,
+    document: typeof document !== "undefined" ? document : null,
+    configRead: configRead,
+    configWrite: configWrite,
+    configChangeEmitter: configChangeEmitter,
+    playerController: typeof PlayerController !== "undefined" ? PlayerController : null,
+    getCurrentVideo: getCurrentVideo,
+    isWatchPageActive: isWatchPageActive,
+    showToast: showToast,
+    t: t,
   };
 }
 
-function tr(translate, key, fallback) {
-  try {
-    var val = translate(key);
-    if (typeof val === "string" && val && val !== key) return val;
-  } catch (e) {}
-  return fallback;
-}
-
-function isInlinePreviewVideo(el) {
-  if (!el) return false;
-  if (typeof el.closest === "function") {
-    try {
-      if (el.closest("ytlr-inline-preview-player, #inline-preview-player")) return true;
-    } catch (e) {}
-  }
-  var node = el.parentNode;
-  var depth = 0;
-  while (node && depth < 12) {
-    var tag = node.tagName ? String(node.tagName).toLowerCase() : "";
-    if (tag === "ytlr-inline-preview-player" || node.id === "inline-preview-player") {
-      return true;
-    }
-    node = node.parentNode;
-    depth += 1;
-  }
-  return false;
-}
+var resolveDeps = createDepResolver(getDefaultDeps, function () { return activeDeps; });
 
 function findWatchVideo(d) {
   var video = null;
@@ -98,7 +66,7 @@ function findWatchVideo(d) {
     try {
       var list = d.document.querySelectorAll("video");
       for (var i = 0; i < list.length; i++) {
-        if (list[i] && !isInlinePreviewVideo(list[i])) {
+        if (list[i] && !(typeof isInlinePreviewVideo === "function" && isInlinePreviewVideo(list[i]))) {
           video = list[i];
           break;
         }
@@ -109,7 +77,7 @@ function findWatchVideo(d) {
       video = d.document.querySelector("video");
     } catch (e) {}
   }
-  if (!video || isInlinePreviewVideo(video)) return null;
+  if (!video || (typeof isInlinePreviewVideo === "function" && isInlinePreviewVideo(video))) return null;
   return video;
 }
 
@@ -136,12 +104,12 @@ export function getCinemaZoomLabel(translateFn, modeOverride) {
   var translate = typeof translateFn === "function" ? translateFn : t;
   var mode = normalizeMode(modeOverride !== undefined ? modeOverride : currentMode);
   if (mode === "zoom") {
-    return tr(translate, "settings.playback.cinemaZoom.zoom", "Zoom (21:9)");
+    return translate("settings.playback.cinemaZoom.zoom", "Zoom (21:9)");
   }
   if (mode === "stretch") {
-    return tr(translate, "settings.playback.cinemaZoom.stretch", "Stretch");
+    return translate("settings.playback.cinemaZoom.stretch", "Stretch");
   }
-  return tr(translate, "settings.playback.cinemaZoom.default", "Default");
+  return translate("settings.playback.cinemaZoom.default", "Default");
 }
 
 export function getCinemaZoom(depsOverride) {
@@ -250,8 +218,8 @@ export function cycleCinemaZoom(depsOverride) {
   }
   if (!onWatch) {
     d.showToast(
-      tr(d.t, "player.cinemaZoom", "Cinema Zoom"),
-      tr(d.t, "shortcuts.watchOnly", "Available while watching a video"),
+      d.t("player.cinemaZoom", "Cinema Zoom"),
+      d.t("shortcuts.watchOnly", "Available while watching a video"),
     );
     return currentMode;
   }
@@ -259,7 +227,7 @@ export function cycleCinemaZoom(depsOverride) {
   var next = CINEMA_ZOOM_MODES[(idx + 1) % CINEMA_ZOOM_MODES.length];
   setCinemaZoom(next, d);
   d.showToast(
-    tr(d.t, "player.cinemaZoom", "Cinema Zoom"),
+    d.t("player.cinemaZoom", "Cinema Zoom"),
     getCinemaZoomLabel(d.t, next),
   );
   return next;
@@ -298,10 +266,9 @@ export function initCinemaZoom(depsOverride) {
     if (typeof onVideoChange === "function") {
       unsubs.push(onVideoChange(reapply));
     }
-  } else if (d.window && typeof d.window.addEventListener === "function") {
-    hashChangeListener = reapply;
+  } else if (typeof subscribeRoute === "function") {
     boundWindow = d.window;
-    d.window.addEventListener("hashchange", hashChangeListener);
+    hashChangeListener = subscribeRoute(reapply, { window: d.window });
   }
 
   if (d.configChangeEmitter && typeof d.configChangeEmitter.addEventListener === "function") {
@@ -329,7 +296,7 @@ export function destroyCinemaZoom() {
 
   if (boundWindow && hashChangeListener && typeof boundWindow.removeEventListener === "function") {
     try {
-      boundWindow.removeEventListener("hashchange", hashChangeListener);
+      if (typeof hashChangeListener === "function") hashChangeListener();
     } catch (e) {}
   }
   boundWindow = null;

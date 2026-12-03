@@ -121,8 +121,20 @@ if (!coreText.includes("maxHeaderSize:5242880")) {
 assertEs5(core);
 
 // 3. The loader becomes index.js, the file the Tizen service entry runs.
+// Copy Node 4 shared helpers required by loader.js alongside index.js.
 fs.copyFileSync(path.join(ROOT, "service", "loader.js"), path.join(SERVICE_DIST, "index.js"));
 assertEs5(path.join(SERVICE_DIST, "index.js"));
+const serviceSharedSrc = path.join(ROOT, "service", "shared");
+const serviceSharedDst = path.join(SERVICE_DIST, "shared");
+fs.rmSync(serviceSharedDst, { recursive: true, force: true });
+fs.mkdirSync(serviceSharedDst, { recursive: true });
+for (const helperName of fs.readdirSync(serviceSharedSrc)) {
+  if (!helperName.endsWith(".cjs")) continue;
+  const srcHelper = path.join(serviceSharedSrc, helperName);
+  const dstHelper = path.join(serviceSharedDst, helperName);
+  fs.copyFileSync(srcHelper, dstHelper);
+  assertEs5(dstHelper);
+}
 
 // 4. The version this WGT ships, read by the loader to compare with downloads.
 fs.writeFileSync(

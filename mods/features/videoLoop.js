@@ -5,10 +5,12 @@
 // Resets "single" mode cleanly on video change (hashchange / new videoId).
 // ES5 / Chromium 38-47 safe.
 import { PlayerController, getCurrentVideo, watchVideo, onWatchLeave, onVideoChange } from "../shared/playerLifecycle.js";
-import { isWatchPageActive } from "../shared/ytSelectors.js";
+import { isWatchPageActive, isInlinePreviewVideo } from "../shared/ytSelectors.js";
 import { showToast } from "../ui/ytUI.js";
 import { t } from "../translations/t.js";
+import { createDepResolver } from "../shared/featureDeps.js";
 
+import { subscribeRoute } from "../shared/eventBus.js";
 export var LOOP_MODES = ["off", "single", "infinite"];
 export var LOOP_END_THRESHOLD_S = 0.5;
 var LOOP_DEBOUNCE_MS = 800;
@@ -32,54 +34,21 @@ function normalizeLoopMode(mode) {
   return "off";
 }
 
-function resolveDeps(deps) {
-  var d = deps || activeDeps || {};
+function getDefaultDeps(d) {
   return {
-    window: d.window !== undefined ? d.window : typeof window !== "undefined" ? window : null,
-    document: d.document !== undefined ? d.document : typeof document !== "undefined" ? document : null,
-    playerController:
-      d.playerController !== undefined
-        ? d.playerController
-        : typeof PlayerController !== "undefined"
-          ? PlayerController
-          : null,
-    watchVideo: typeof d.watchVideo === "function" ? d.watchVideo : watchVideo,
-    getCurrentVideo: typeof d.getCurrentVideo === "function" ? d.getCurrentVideo : getCurrentVideo,
-    isWatchPageActive:
-      typeof d.isWatchPageActive === "function" ? d.isWatchPageActive : isWatchPageActive,
-    showToast: typeof d.showToast === "function" ? d.showToast : showToast,
-    t: typeof d.t === "function" ? d.t : t,
-    now: typeof d.now === "function" ? d.now : function () { return Date.now(); },
+    window: typeof window !== "undefined" ? window : null,
+    document: typeof document !== "undefined" ? document : null,
+    playerController: typeof PlayerController !== "undefined" ? PlayerController : null,
+    watchVideo: watchVideo,
+    getCurrentVideo: getCurrentVideo,
+    isWatchPageActive: isWatchPageActive,
+    showToast: showToast,
+    t: t,
+    now: function () { return Date.now(); },
   };
 }
 
-function tr(translate, key, fallback) {
-  try {
-    var val = translate(key);
-    if (typeof val === "string" && val && val !== key) return val;
-  } catch (e) {}
-  return fallback;
-}
-
-function isInlinePreviewVideo(el) {
-  if (!el) return false;
-  if (typeof el.closest === "function") {
-    try {
-      if (el.closest("ytlr-inline-preview-player, #inline-preview-player")) return true;
-    } catch (e) {}
-  }
-  var node = el.parentNode;
-  var depth = 0;
-  while (node && depth < 12) {
-    var tag = node.tagName ? String(node.tagName).toLowerCase() : "";
-    if (tag === "ytlr-inline-preview-player" || node.id === "inline-preview-player") {
-      return true;
-    }
-    node = node.parentNode;
-    depth += 1;
-  }
-  return false;
-}
+var resolveDeps = createDepResolver(getDefaultDeps, function () { return activeDeps; });
 
 function extractHashVideoId(win) {
   if (!win || !win.location || typeof win.location.hash !== "string") return null;
@@ -100,12 +69,12 @@ export function getLoopButtonLabel(translateFn, modeOverride) {
   var translate = typeof translateFn === "function" ? translateFn : t;
   var mode = normalizeLoopMode(modeOverride !== undefined ? modeOverride : loopMode);
   if (mode === "single") {
-    return tr(translate, "player.loopSingle", "Loop: 1×");
+    return translate("player.loopSingle", "Loop: 1×") || "Loop: 1×";
   }
   if (mode === "infinite") {
-    return tr(translate, "player.loopInfinite", "Loop: ∞");
+    return translate("player.loopInfinite", "Loop: ∞") || "Loop: ∞";
   }
-  return tr(translate, "player.loopOff", "Loop: Off");
+  return translate("player.loopOff", "Loop: Off") || "Loop: Off";
 }
 
 export function cycleLoopMode(depsOverride) {
@@ -118,8 +87,8 @@ export function cycleLoopMode(depsOverride) {
   }
   if (!onWatch) {
     d.showToast(
-      tr(d.t, "player.loop", "Loop"),
-      tr(d.t, "shortcuts.watchOnly", "Available while watching a video"),
+      d.t("player.loop", "Loop"),
+      d.t("shortcuts.watchOnly", "Available while watching a video"),
     );
     return loopMode;
   }
@@ -128,7 +97,7 @@ export function cycleLoopMode(depsOverride) {
   loopMode = next;
   lastLoopTriggeredAt = 0;
   d.showToast(
-    tr(d.t, "app.name", "axotube"),
+    d.t("app.name", "axotube"),
     getLoopButtonLabel(d.t, next),
   );
   return next;
@@ -161,7 +130,7 @@ function triggerLoopSeek(video, d) {
 }
 
 export function handleLoopTimeUpdate(video, depsOverride) {
-  if (loopMode === "off" || !video || isInlinePreviewVideo(video)) return false;
+  if (loopMode === "off" || !video || (typeof isInlinePreviewVideo === "function" && isInlinePreviewVideo(video))) return false;
   var d = resolveDeps(depsOverride);
   var onWatch = false;
   try {
@@ -181,7 +150,7 @@ export function handleLoopTimeUpdate(video, depsOverride) {
 }
 
 export function handleLoopEnded(video, depsOverride) {
-  if (loopMode === "off" || !video || isInlinePreviewVideo(video)) return false;
+  if (loopMode === "off" || !video || (typeof isInlinePreviewVideo === "function" && isInlinePreviewVideo(video))) return false;
   var d = resolveDeps(depsOverride);
   var onWatch = false;
   try {
@@ -214,7 +183,7 @@ function detachVideo() {
 function attachVideo(video, d) {
   if (video === attachedVideo) return;
   detachVideo();
-  if (!video || isInlinePreviewVideo(video) || typeof video.addEventListener !== "function") {
+  if (!video || (typeof isInlinePreviewVideo === "function" && isInlinePreviewVideo(video)) || typeof video.addEventListener !== "function") {
     return;
   }
   attachedVideo = video;
@@ -307,7 +276,7 @@ export function initVideoLoop(depsOverride) {
     hashChangeListener = function () {
       handleVideoOrRouteChange(extractHashVideoId(d.window), d);
     };
-    boundWindow.addEventListener("hashchange", hashChangeListener);
+    hashChangeListener = subscribeRoute(hashChangeListener, { window: boundWindow });
   }
 
   return destroyVideoLoop;
@@ -324,7 +293,7 @@ export function destroyVideoLoop() {
 
   if (boundWindow && hashChangeListener && typeof boundWindow.removeEventListener === "function") {
     try {
-      boundWindow.removeEventListener("hashchange", hashChangeListener);
+      if (typeof hashChangeListener === "function") hashChangeListener();
     } catch (e) {}
   }
   boundWindow = null;

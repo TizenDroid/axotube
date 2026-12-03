@@ -155,7 +155,11 @@ export function deArrowify(items) {
   }
 }
 
-if (typeof registerNodeVisitor === "function") {
+let deArrowVisitorRegistered = false;
+
+export function initDeArrow() {
+  if (deArrowVisitorRegistered || typeof registerNodeVisitor !== "function") return;
+  deArrowVisitorRegistered = true;
   registerNodeVisitor(
     "tileRenderer",
     function deArrowVisitor(tileRenderer, ctx) {

@@ -1,5 +1,6 @@
 "use strict";
 const test = require("node:test");
+const { injectRuntimeBuses } = require("./support/runtime-buses.cjs");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -104,14 +105,14 @@ test("Bug 1: Tizen remoteShortcuts & webOS magicRemote ignore untrusted syntheti
     removeEventListener() {},
   };
   const dispatched = [];
-  const ctx = chrome47.createContext({
+  const ctx = injectRuntimeBuses(chrome47.createContext({
     window: {},
     document: doc,
     console,
     configRead: (k) => (k === "remoteKeyYellow" ? "openVideoDetails" : "none"),
     dispatchShortcutAction: (a) => dispatched.push(a),
     isTextInputFocused: () => false,
-  });
+  }));
   vm.runInContext(
     stripModuleSyntax(read("mods/platforms/tizen/remoteShortcuts.js")) +
       "\n;globalThis.__exports = { initTizenRemoteShortcuts, destroyTizenRemoteShortcuts };",
@@ -209,7 +210,7 @@ test("Bug 2: onePressMode OK_HOLD_MS is 650ms, hashchange clears 2x boost & badg
   };
   const player = { setPlaybackRate(r) { video.playbackRate = r; } };
 
-  const ctx = chrome47.createContext({
+  const ctx = injectRuntimeBuses(chrome47.createContext({
     window: win,
     document: doc,
     console,
@@ -227,11 +228,11 @@ test("Bug 2: onePressMode OK_HOLD_MS is 650ms, hashchange clears 2x boost & badg
     clearTimeout: (id) => timers.delete(id),
     setInterval: (fn, ms) => { const id = nextId++; timers.set(id, { at: now + ms, fn }); return id; },
     clearInterval: (id) => timers.delete(id),
-  });
+  }));
   ctx.window = win;
   vm.runInContext(
-    stripModuleSyntax(read("mods/features/onePressMode.js")) +
-      "\n;globalThis.__exports = { OK_HOLD_MS };",
+    stripModuleSyntax(read("mods/core/runtimeState.js")) + "\n" + stripModuleSyntax(read("mods/features/onePressMode.js")) +
+      "\n;initOnePressMode();globalThis.__exports = { OK_HOLD_MS };",
     ctx,
   );
 
@@ -282,7 +283,7 @@ test("Bug 2: onePressMode OK_HOLD_MS is 650ms, hashchange clears 2x boost & badg
 
   // Bug 4: Left key yields when SponsorBlock undo window is active
   advance(200);
-  win.sponsorblock = { lastSkippedSegment: { uuid: "u1", skippedAt: now } };
+  ctx.setSponsorBlock({ lastSkippedSegment: { uuid: "u1", skippedAt: now } });
   sbUndoActive = true;
   const leftEv = fire("keydown", 37);
   assert.equal(leftEv.stopped, false, "onePressMode must yield Left key during SB undo window");
@@ -303,7 +304,7 @@ test("Bug 2 & 3: speedUI guards non-1x speed to watch page and dispatches POPUP_
   const timers = [];
   const video = { playbackRate: 1, addEventListener() {}, removeEventListener() {} };
 
-  const ctx = chrome47.createContext({
+  const ctx = injectRuntimeBuses(chrome47.createContext({
     window: {},
     document: { readyState: "complete", addEventListener() {} },
     console,
@@ -320,7 +321,7 @@ test("Bug 2 & 3: speedUI guards non-1x speed to watch page and dispatches POPUP_
     isTextInputActive: () => false,
     setTimeout: (fn, ms) => { timers.push({ fn, ms }); return timers.length; },
     clearTimeout: () => {},
-  });
+  }));
   vm.runInContext(
     stripModuleSyntax(read("mods/ui/speedUI.js")) +
       "\n;globalThis.__exports = { speedSettings, applyConfiguredSpeed };",

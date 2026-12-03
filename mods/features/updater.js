@@ -1,3 +1,4 @@
+import { getProxyUrl } from "../core/runtimeState.js";
 import { debugLogsOn } from "../shared/debugLog.js";
 // Update popup. The standalone proxy (localhost:8081) compares the bundle in use
 // with the latest published one (standalone/service/bundleUpdates.js). This
@@ -9,13 +10,15 @@ import { buttonItem, showModal, showToast, overlayPanelItemListRenderer } from "
 import { configRead } from "../config.js";
 import { isWebOS } from "../shared/webos.js";
 
+import { scheduleTimeout } from "../shared/scheduler.js";
 const REMIND_LATER_S = 86400;
 const BOOT_CHECK_DELAY_MS = 3000;
 let serviceReadyToastShown = false;
 
 function proxyUrl(path) {
   // The CDP launch path runs this page on youtube.com, so the launcher names the proxy.
-  if (typeof window.__axotubeProxyUrl === "string") return window.__axotubeProxyUrl + path;
+  var proxyUrl = typeof getProxyUrl === "function" ? getProxyUrl() : null;
+  if (typeof proxyUrl === "string" && proxyUrl) return proxyUrl + path;
   const origin = window.location && window.location.origin ? window.location.origin : "http://localhost:8081";
   return origin + path;
 }
@@ -145,13 +148,27 @@ function applyUpdate() {
     });
 }
 
-// Automatic check shortly after load, unless the user chose "remind later".
-try {
-  if (!isWebOS() && configRead("enableUpdater") && configRead("dontCheckUpdateUntil") <= Math.floor(Date.now() / 1000)) {
-    setTimeout(() => checkForUpdates(false), BOOT_CHECK_DELAY_MS);
+let bootCheckTimer = null;
+
+export function initUpdater() {
+  if (bootCheckTimer) return;
+  try {
+    if (!isWebOS() && configRead("enableUpdater") && configRead("dontCheckUpdateUntil") <= Math.floor(Date.now() / 1000)) {
+      bootCheckTimer = scheduleTimeout(() => {
+        bootCheckTimer = null;
+        checkForUpdates(false);
+      }, BOOT_CHECK_DELAY_MS);
+    }
+  } catch (err) {
+    console.error("[AxoTube:updater] init failed, continuing without it", err);
   }
-} catch (err) {
-  console.error("[AxoTube:updater] init failed, continuing without it", err);
+}
+
+export function destroyUpdater() {
+  if (bootCheckTimer) {
+    if (typeof bootCheckTimer === "function") bootCheckTimer();
+    bootCheckTimer = null;
+  }
 }
 
 export { applyUpdate };

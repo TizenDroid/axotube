@@ -15,7 +15,9 @@ function load(file, ctx) {
     .readFileSync(path.join(ROOT, file), "utf8")
     .replace(BLANK_IMPORT, blank)
     .replace(BLANK_EXPORT_LIST, blank).replace(BLANK_EXPORT, blank);
-  vm.runInContext(src, ctx, { filename: file });
+  const rs = fs.readFileSync(path.join(ROOT, "mods/core/runtimeState.js"), "utf8").replace(/^export\s+\{[\s\S]*?\};?\s*$/gm, "").replace(/^export\s+(?=(?:var|function)\b)/gm, "");
+  const initCall = file.includes("experimentalResolution") ? "\n;initExperimentalResolution();" : file.includes("codecPreference") ? "\n;initCodecPreference();" : file.includes("userAgentSpoofing") ? "\n;initUserAgentSpoofing();" : "";
+  vm.runInContext(rs + "\n;exposeDebugHandle(window);\n" + src + initCall, ctx, { filename: file });
 }
 
 function makeWindow(extra = {}) {
@@ -221,7 +223,7 @@ function runSpoofer({ navigatorUA, session = new Map(), profile = "auto" }) {
   ctx.window = win;
   ctx.configRead = () => profile;
   load("mods/features/userAgentSpoofing.js", ctx);
-  return { applied, reloads, status: win.__axotubeUserAgent && win.__axotubeUserAgent.status };
+  return { applied, reloads, status: win.__AXOTUBE__ && win.__AXOTUBE__.userAgent && win.__AXOTUBE__.userAgent.status };
 }
 
 test("user agent: the exact agreed string is verified with no set and no reload", () => {
@@ -267,7 +269,7 @@ test("user agent: an unavailable setter is reported, not silently ignored", () =
   ctx.window = win;
   ctx.configRead = () => "auto";
   load("mods/features/userAgentSpoofing.js", ctx);
-  assert.equal(win.__axotubeUserAgent.status, "unavailable");
+  assert.equal(win.__AXOTUBE__.userAgent.status, "unavailable");
 });
 
 

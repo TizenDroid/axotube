@@ -59,7 +59,8 @@ function runDiagnosticsKey(href, port, extra) {
   };
   if (extra) Object.assign(sandbox.window, extra);
   sandbox.window.location = location;
-  chrome47.runInNewContext(src, sandbox);
+  const rs = read("mods/core/runtimeState.js").replace(/^export\s+\{[\s\S]*?\};?\s*$/gm, "").replace(/^export\s+(?=(?:var|function)\b)/gm, "");
+  chrome47.runInNewContext(rs + "\n" + src + "\n;initStandaloneDiagnostics();", sandbox);
   return {
     press: (keyCode) => {
       let stopped = false;

@@ -1,3 +1,4 @@
+import { getSponsorBlock } from "../../core/runtimeState.js";
 // SponsorBlock segment matching, auto-skip calculation, 5-second Undo Skip state
 // with per-video session exemption, and Jump to Highlight helper.
 // ES5 / Chromium 38-47 safe.
@@ -205,7 +206,7 @@ export function jumpToHighlight(handlerOverride, deps) {
   var translate = typeof d.t === "function" ? d.t : t;
   var handler =
     handlerOverride ||
-    (typeof window !== "undefined" && window.sponsorblock ? window.sponsorblock : null);
+    (typeof getSponsorBlock === "function" ? getSponsorBlock() : null);
 
   if (readCfg("enableSponsorBlockHighlight") === false) {
     return false;

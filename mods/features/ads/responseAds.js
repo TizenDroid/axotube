@@ -1,4 +1,5 @@
 import { isAdItem, isBannerShelf } from "./rules.js";
+import { walkJsonTree, REMOVE_NODE } from "../../shared/responsePipeline.js";
 
 // Top-level ad fields on a response: ad placements, player ads, ad slots and
 // the reel entries flagged as ads.
@@ -518,21 +519,60 @@ export function isAiDisclosedVideo(item) {
 
 export function prunePlayerCommerceClutter(root, opts) {
   if (!root || typeof root !== "object") return 0;
-  const hideSuperThanks = !!(opts && opts.hideSuperThanks);
-  const hideShopping = !!(opts && opts.hideShopping);
-  const hideAskAi = !!(opts && opts.hideAskAi);
-  const hideAiDisclosed = !!(opts && opts.hideAiDisclosed);
+  var hideSuperThanks = !!(opts && opts.hideSuperThanks);
+  var hideShopping = !!(opts && opts.hideShopping);
+  var hideAskAi = !!(opts && opts.hideAskAi);
+  var hideAiDisclosed = !!(opts && opts.hideAiDisclosed);
   if (!hideSuperThanks && !hideShopping && !hideAskAi && !hideAiDisclosed) return 0;
 
-  let removed = 0;
-  const stack = [root];
-  const seen = typeof Set === "function" ? new Set() : null;
-  let steps = 0;
-  const MAX_STEPS = 4000;
+  var extraProps = ["featuredProducts", "productsOverlay", "shoppingOverlay", "featuredProductsOverlay", "productList", "productShelf"];
+
+  if (typeof walkJsonTree === "function") {
+    var removed = 0;
+    walkJsonTree(root, [
+      {
+        types: ["*"],
+        fn: function (cur, ctx) {
+          if (ctx && Array.isArray(ctx.parent)) {
+            if (
+              (hideSuperThanks && isSuperThanksItem(cur)) ||
+              (hideShopping && isShoppingItem(cur)) ||
+              (hideAskAi && isAskAiItem(cur)) ||
+              (hideAiDisclosed && isAiDisclosedVideo(cur))
+            ) {
+              removed++;
+              return REMOVE_NODE;
+            }
+          }
+          if (hideShopping) {
+            for (var k = 0; k < SHOPPING_RENDERER_KEYS.length; k++) {
+              if (Object.prototype.hasOwnProperty.call(cur, SHOPPING_RENDERER_KEYS[k])) {
+                delete cur[SHOPPING_RENDERER_KEYS[k]];
+                removed++;
+              }
+            }
+            for (var p = 0; p < extraProps.length; p++) {
+              if (Object.prototype.hasOwnProperty.call(cur, extraProps[p])) {
+                delete cur[extraProps[p]];
+                removed++;
+              }
+            }
+          }
+        },
+      },
+    ]);
+    return removed;
+  }
+
+  var removedFallback = 0;
+  var stack = [root];
+  var seen = typeof Set === "function" ? new Set() : null;
+  var steps = 0;
+  var MAX_STEPS = 4000;
 
   while (stack.length > 0 && steps < MAX_STEPS) {
     steps++;
-    const cur = stack.pop();
+    var cur = stack.pop();
     if (!cur || typeof cur !== "object") continue;
     if (seen) {
       if (seen.has(cur)) continue;
@@ -540,8 +580,8 @@ export function prunePlayerCommerceClutter(root, opts) {
     }
 
     if (Array.isArray(cur)) {
-      for (let i = cur.length - 1; i >= 0; i--) {
-        const el = cur[i];
+      for (var i = cur.length - 1; i >= 0; i--) {
+        var el = cur[i];
         if (
           (hideSuperThanks && isSuperThanksItem(el)) ||
           (hideShopping && isShoppingItem(el)) ||
@@ -549,7 +589,7 @@ export function prunePlayerCommerceClutter(root, opts) {
           (hideAiDisclosed && isAiDisclosedVideo(el))
         ) {
           cur.splice(i, 1);
-          removed++;
+          removedFallback++;
         } else if (el && typeof el === "object") {
           stack.push(el);
         }
@@ -558,26 +598,25 @@ export function prunePlayerCommerceClutter(root, opts) {
     }
 
     if (hideShopping) {
-      for (let k = 0; k < SHOPPING_RENDERER_KEYS.length; k++) {
-        if (Object.prototype.hasOwnProperty.call(cur, SHOPPING_RENDERER_KEYS[k])) {
-          delete cur[SHOPPING_RENDERER_KEYS[k]];
-          removed++;
+      for (var k2 = 0; k2 < SHOPPING_RENDERER_KEYS.length; k2++) {
+        if (Object.prototype.hasOwnProperty.call(cur, SHOPPING_RENDERER_KEYS[k2])) {
+          delete cur[SHOPPING_RENDERER_KEYS[k2]];
+          removedFallback++;
         }
       }
-      const extraProps = ["featuredProducts", "productsOverlay", "shoppingOverlay", "featuredProductsOverlay", "productList", "productShelf"];
-      for (let p = 0; p < extraProps.length; p++) {
-        if (Object.prototype.hasOwnProperty.call(cur, extraProps[p])) {
-          delete cur[extraProps[p]];
-          removed++;
+      for (var p2 = 0; p2 < extraProps.length; p2++) {
+        if (Object.prototype.hasOwnProperty.call(cur, extraProps[p2])) {
+          delete cur[extraProps[p2]];
+          removedFallback++;
         }
       }
     }
 
-    const keys = Object.keys(cur);
-    for (let i = 0; i < keys.length; i++) {
-      const val = cur[keys[i]];
+    var keys = Object.keys(cur);
+    for (var j = 0; j < keys.length; j++) {
+      var val = cur[keys[j]];
       if (val && typeof val === "object") stack.push(val);
     }
   }
-  return removed;
+  return removedFallback;
 }

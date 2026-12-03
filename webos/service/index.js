@@ -31,119 +31,25 @@ var SERVICE_ID = "org.axotube.tv.service";
 var APP_ID = "org.axotube.tv";
 var DEFAULT_PORT = 8090;
 var DEFAULT_HOST = "0.0.0.0";
-var MAX_BODY_BYTES = 64 * 1024;
+var httpHelpers = require("./httpHelpers.cjs");
+var MAX_BODY_BYTES = httpHelpers.MAX_BODY_BYTES;
 var DIAL_ST = dialMod.DIAL_ST;
 var CHUNK_NAME_RE = /^[a-z0-9-]+\.js$/;
 var MAX_GZIP_CACHE_ENTRIES = 32;
-
-function acceptsGzip(req) {
-  var ae = req && req.headers && req.headers["accept-encoding"];
-  if (!ae) return false;
-  var str = String(ae);
-  if (/(?:^|,|\s)gzip\s*;\s*q\s*=\s*0(?:\.0+)?(?:\s|,|$)/i.test(str)) return false;
-  return /(?:^|,|\s)gzip(?:;|\s|,|$)/i.test(str);
-}
+var acceptsGzip = httpHelpers.acceptsGzip;
+var isSafeInt = httpHelpers.isSafeInt;
+var setCorsHeaders = httpHelpers.setCorsHeaders;
+var sendJson = httpHelpers.sendJson;
+var sendXml = httpHelpers.sendXml;
+var readRawBody = httpHelpers.readRawBody;
+var readJsonBody = httpHelpers.readJsonBody;
 
 function readServiceVersion() {
-  try {
-    var pkg = JSON.parse(fs.readFileSync(path.join(__dirname, "package.json"), "utf8"));
-    if (pkg && typeof pkg.version === "string" && pkg.version) return pkg.version;
-  } catch (e) {}
-  return "1.0.0";
-}
-
-function isSafeInt(val) {
-  return (
-    typeof val === "number" &&
-    isFinite(val) &&
-    Math.floor(val) === val &&
-    Math.abs(val) <= 9007199254740991
-  );
+  return httpHelpers.readServiceVersion(__dirname);
 }
 
 function resolveStoreDir(preferredDir) {
-  if (preferredDir) {
-    try {
-      fs.accessSync(preferredDir, fs.W_OK);
-      return preferredDir;
-    } catch (e) {}
-  }
-  try {
-    fs.accessSync(__dirname, fs.W_OK);
-    return __dirname;
-  } catch (e) {
-    return os.tmpdir();
-  }
-}
-
-function setCorsHeaders(req, res) {
-  res.setHeader("Access-Control-Allow-Origin", "*");
-  res.setHeader("Access-Control-Allow-Methods", "GET,HEAD,PUT,PATCH,POST,DELETE,OPTIONS");
-  res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Axotube-Token");
-}
-
-function sendJson(req, res, statusCode, payload) {
-  setCorsHeaders(req, res);
-  res.writeHead(statusCode, {
-    "Content-Type": "application/json; charset=utf-8",
-    "Cache-Control": "no-store"
-  });
-  res.end(JSON.stringify(payload));
-}
-
-function sendXml(req, res, statusCode, xml, extraHeaders) {
-  setCorsHeaders(req, res);
-  var headers = { "Content-Type": "application/xml; charset=utf-8", "Cache-Control": "no-store" };
-  if (extraHeaders) {
-    var keys = Object.keys(extraHeaders);
-    for (var i = 0; i < keys.length; i++) headers[keys[i]] = extraHeaders[keys[i]];
-  }
-  res.writeHead(statusCode, headers);
-  res.end(xml);
-}
-
-function readRawBody(req, callback) {
-  var chunks = [];
-  var total = 0;
-  var settled = false;
-  function finish(err, body) {
-    if (settled) return;
-    settled = true;
-    callback(err, body);
-  }
-  req.on("data", function (chunk) {
-    if (settled) return;
-    total += chunk.length;
-    if (total > MAX_BODY_BYTES) {
-      var err = new Error("Payload too large");
-      err.status = 413;
-      finish(err, null);
-      return;
-    }
-    chunks.push(chunk);
-  });
-  req.on("end", function () {
-    finish(null, Buffer.concat(chunks).toString("utf8"));
-  });
-  req.on("error", function (err) {
-    err.status = 400;
-    finish(err, null);
-  });
-}
-
-function readJsonBody(req, callback) {
-  readRawBody(req, function (err, raw) {
-    if (err) return callback(err, null);
-    var trimmed = String(raw || "").trim();
-    if (!trimmed) return callback(null, {});
-    try {
-      callback(null, JSON.parse(trimmed));
-    } catch (parseErr) {
-      var bad = new Error("Invalid JSON");
-      bad.status = 400;
-      callback(bad, null);
-    }
-  });
+  return httpHelpers.resolveStoreDir(preferredDir, __dirname);
 }
 
 function createWebOSService(options) {

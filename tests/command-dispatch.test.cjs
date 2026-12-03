@@ -1,4 +1,5 @@
 const { blank, BLANK_IMPORT, BLANK_EXPORT, BLANK_EXPORT_LIST } = require("./support/module-source.cjs");
+const { injectRuntimeBuses } = require("./support/runtime-buses.cjs");
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
@@ -18,7 +19,14 @@ function loadPipWithFakeHost(host) {
     .readFileSync(path.join(__dirname, "../mods/features/pictureInPicture.js"), "utf8")
     .replace(BLANK_IMPORT, blank)
     .replace(BLANK_EXPORT_LIST, blank).replace(BLANK_EXPORT, blank);
-  const context = chrome47.createContext(host);
+  const domBusSrc = fs
+    .readFileSync(path.join(__dirname, "../mods/shared/domBus.js"), "utf8")
+    .replace(BLANK_IMPORT, blank)
+    .replace(BLANK_EXPORT_LIST, blank).replace(BLANK_EXPORT, blank);
+  const context = injectRuntimeBuses(chrome47.createContext(
+    Object.assign({ requestAnimationFrame: (fn) => { fn(); return 1; }, cancelAnimationFrame() {} }, host),
+  ));
+  vm.runInContext(domBusSrc, context, { filename: "domBus.js" });
   vm.runInContext(source, context, { filename: "pictureInPicture.js" });
   return context;
 }

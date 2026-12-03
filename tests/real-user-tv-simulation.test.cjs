@@ -6,6 +6,7 @@
 // tizen/remoteShortcuts, webos/magicRemote, webos/index (+ relaunch, castBlock,
 // screensaverFix), and service/proxy + service/service timer cleanup.
 const test = require("node:test");
+const { injectRuntimeBuses } = require("./support/runtime-buses.cjs");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -384,7 +385,7 @@ test("Scenarios 2-7: Full Samsung Tizen 4 N5470 user session (Home preview -> Se
     getVideoData() { return { video_id: "dQw4w9WgXcQ", title: "Demo Track", author: "AxoChannel" }; },
   });
 
-  const ctx = chrome47.createContext({
+  const ctx = injectRuntimeBuses(chrome47.createContext({
     window: win,
     document: doc,
     location: win.location,
@@ -439,7 +440,7 @@ test("Scenarios 2-7: Full Samsung Tizen 4 N5470 user session (Home preview -> Se
     fetchSponsorBlockSegments: () => Promise.resolve([]),
     dispatchShortcutAction(action) { actions.push("shortcut:" + action); },
     isTextInputFocused: () => !!(doc.activeElement && doc.activeElement.tagName === "INPUT"),
-  });
+  }));
   ctx.window = win;
 
   // Load real modules in isolated module closures sharing the same window/document
@@ -448,10 +449,17 @@ test("Scenarios 2-7: Full Samsung Tizen 4 N5470 user session (Home preview -> Se
   vm.runInContext(stripModuleSyntax(read("mods/shared/keyDispatcher.js")), ctx, { filename: "keyDispatcher.js" });
   loadModule("mods/features/overlayState.js", ctx, ["isOverlayOpenCommand", "isOverlayCloseCommand"]);
   loadModule("mods/features/pauseOnBlur.js", ctx, ["initPauseOnBlur", "destroyPauseOnBlur", "handleOverlayCommand", "markOverlayTransition", "getPauseOnBlurState"]);
+  vm.runInContext(stripModuleSyntax(read("mods/shared/featureDeps.js")), ctx, { filename: "featureDeps.js" });
+  vm.runInContext(stripModuleSyntax(read("mods/features/audioMode/platform.js")) + "\n" + stripModuleSyntax(read("mods/features/audioMode/overlay.js")), ctx);
   loadModule("mods/features/audioMode.js", ctx, ["initAudioMode", "destroyAudioMode", "enterAudioMode", "exitAudioMode", "isAudioModeActive"]);
+  vm.runInContext(stripModuleSyntax(read("mods/core/runtimeState.js")), ctx);
   loadModule("mods/features/onePressMode.js", ctx, ["initOnePressMode", "destroyOnePressMode"]);
-  loadModule("mods/ui/speedUI.js", ctx, ["speedSettings", "destroySpeedUI"]);
+  loadModule("mods/ui/speedUI.js", ctx, ["initSpeedUI", "speedSettings", "destroySpeedUI"]);
+  loadModule("mods/shared/styleManager.js", ctx, ["setStyle", "removeStyle", "hasStyle", "clearAllStyles"]);
   loadModule("mods/ui/ui.js", ctx, ["initUI", "destroyUI"]);
+  ctx.initOnePressMode();
+  ctx.initSpeedUI();
+  ctx.initUI();
   loadModule("mods/features/standaloneDiagnostics.js", ctx, ["initStandaloneDiagnostics", "destroyStandaloneDiagnostics"]);
   loadModule("mods/features/videoDetailsModal.js", ctx, ["showVideoDetailsModal"]);
   loadModule("mods/platforms/tizen/remoteShortcuts.js", ctx, ["initTizenRemoteShortcuts", "destroyTizenRemoteShortcuts"]);
@@ -612,15 +620,15 @@ test("Scenarios 2-7: Full Samsung Tizen 4 N5470 user session (Home preview -> Se
 
   // 7b. SponsorBlock Undo yields cleanly from onePressMode (Left key 37)
   undoWallActive = true;
-  win.sponsorblock = {
+  ctx.setSponsorBlock({
     lastSkippedSegment: { uuid: "u1", startTime: 20, endTime: 40, skippedAt: timers.now },
-  };
+  });
   watchVideo.currentTime = 42;
   const undoLeft = dispatchChain([win, doc], { type: "keydown", keyCode: 37 });
   assert.equal(undoLeft.immediatePropagationStopped, false, "onePressMode yields Left (37) when SponsorBlock Undo window is active");
   assert.equal(watchVideo.currentTime, 42, "onePressMode does not seek during SponsorBlock Undo window");
   undoWallActive = false;
-  delete win.sponsorblock;
+  ctx.setSponsorBlock(null);
 
   // Cleanup shared session
   ctx.destroyAudioMode();
@@ -646,7 +654,7 @@ test("Scenario 8: Full Teardown & Zero-Leak Re-Init clears all listeners and int
     doc.getElementById = () => null;
     const emitter = createTrackedTarget("configChangeEmitter");
 
-    const ctx = chrome47.createContext({
+    const ctx = injectRuntimeBuses(chrome47.createContext({
       window: win,
       document: doc,
       console,
@@ -658,11 +666,12 @@ test("Scenario 8: Full Teardown & Zero-Leak Re-Init clears all listeners and int
       showToast: () => {},
       setInterval: (fn, ms) => timers.setInterval(fn, ms),
       clearInterval: (id) => timers.clearInterval(id),
-    });
+    }));
     ctx.window = win;
     vm.runInContext(stripModuleSyntax(read("mods/shared/ytSelectors.js")), ctx);
     vm.runInContext(stripModuleSyntax(read("mods/shared/keyDispatcher.js")), ctx);
-    vm.runInContext(stripModuleSyntax(read("mods/features/audioMode.js")), ctx);
+    vm.runInContext(stripModuleSyntax(read("mods/shared/featureDeps.js")), ctx);
+    vm.runInContext(stripModuleSyntax(read("mods/features/audioMode/platform.js")) + "\n" + stripModuleSyntax(read("mods/features/audioMode/overlay.js")) + "\n" + stripModuleSyntax(read("mods/features/audioMode.js")), ctx);
 
     const deps = {
       window: win,
@@ -705,7 +714,7 @@ test("Scenario 8: Full Teardown & Zero-Leak Re-Init clears all listeners and int
     doc.querySelector = () => null;
     doc.getElementById = () => null;
 
-    const ctx = chrome47.createContext({
+    const ctx = injectRuntimeBuses(chrome47.createContext({
       window: win,
       document: doc,
       navigator: win.navigator,
@@ -728,7 +737,7 @@ test("Scenario 8: Full Teardown & Zero-Leak Re-Init clears all listeners and int
       clearTimeout: (id) => timers.clearTimeout(id),
       setInterval: (fn, ms) => timers.setInterval(fn, ms),
       clearInterval: (id) => timers.clearInterval(id),
-    });
+    }));
     ctx.window = win;
     vm.runInContext(stripModuleSyntax(read("mods/shared/ytSelectors.js")), ctx, { filename: "ytSelectors.js" });
     vm.runInContext(stripModuleSyntax(read("mods/shared/keyDispatcher.js")), ctx, { filename: "keyDispatcher.js" });
@@ -847,6 +856,7 @@ test("Scenario 8: Full Teardown & Zero-Leak Re-Init clears all listeners and int
       }
       if (id === "./routes/diagnostics.js") return { mountControlDiagnosticsRoutes() {} };
       if (id === "./routes/qr.js") return { mountQrRoutes() {} };
+      if (id === "./shared/httpUtils.cjs") return require(path.join(ROOT, "service", "shared", "httpUtils.cjs"));
       if (id === "./routes/preview.js") {
         return {
           createPreviewStore: () => ({}),

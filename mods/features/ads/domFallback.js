@@ -5,7 +5,11 @@
  * never detached requestAnimationFrame).
  */
 import { configRead, configChangeEmitter } from "../../config.js";
+import { subscribeDom } from "../../shared/domBus.js";
+import { setStyle, removeStyle } from "../../shared/styleManager.js";
 
+import { subscribeRoute } from "../../shared/eventBus.js";
+import { scheduleTimeout } from "../../shared/scheduler.js";
 export const DOM_FALLBACK_STYLE_ID = "axotube-adblock-dom-fallback";
 export const HIDDEN_TILE_ATTR = "data-axotube-ad-hidden";
 
@@ -69,9 +73,9 @@ function cancelPendingFrame() {
 }
 
 function clearTimers() {
-  cancelPendingFrame();
+  pendingNodes = [];
   for (let i = 0; i < pendingTimers.length; i++) {
-    clearTimeout(pendingTimers[i]);
+    if (typeof pendingTimers[i] === "function") pendingTimers[i]();
   }
   pendingTimers = [];
 }
@@ -79,30 +83,40 @@ function clearTimers() {
 function ensureFallbackStyle(enabled, docOverride) {
   const doc = getDoc(docOverride);
   if (!doc) return;
-  let style = typeof doc.getElementById === "function" ? doc.getElementById(DOM_FALLBACK_STYLE_ID) : null;
   if (!enabled) {
-    if (style && style.parentNode) style.parentNode.removeChild(style);
-    else if (style) style.textContent = "";
+    removeStyle(DOM_FALLBACK_STYLE_ID, doc);
     return;
   }
-  if (!style) {
-    if (typeof doc.createElement !== "function") return;
-    style = doc.createElement("style");
-    style.id = DOM_FALLBACK_STYLE_ID;
-    const target = doc.head || doc.documentElement;
-    if (target && typeof target.appendChild === "function") {
-      target.appendChild(style);
+  setStyle(DOM_FALLBACK_STYLE_ID, AD_DOM_CSS, doc);
+}
+
+function resolveAdScopeRoot(doc, selectors) {
+  if (!doc) return null;
+  if (selectors && typeof doc.querySelector === "function") {
+    for (var i = 0; i < selectors.length; i++) {
+      try {
+        var el = doc.querySelector(selectors[i]);
+        if (el && typeof el.querySelectorAll === "function") return el;
+      } catch (e) {}
     }
   }
-  if (style.textContent !== AD_DOM_CSS) {
-    style.textContent = AD_DOM_CSS;
+  if (typeof doc.getElementById === "function") {
+    try {
+      var container = doc.getElementById("container");
+      if (container && typeof container.querySelectorAll === "function") return container;
+    } catch (e) {}
   }
+  return doc;
 }
 
 function unhideAdTiles(docOverride) {
   const doc = getDoc(docOverride);
-  if (!doc || typeof doc.querySelectorAll !== "function") return 0;
-  const hidden = doc.querySelectorAll("[" + HIDDEN_TILE_ATTR + '="1"]');
+  const scope = resolveAdScopeRoot(doc, null);
+  if (!scope || typeof scope.querySelectorAll !== "function") return 0;
+  let hidden = scope.querySelectorAll("[" + HIDDEN_TILE_ATTR + '="1"]');
+  if ((!hidden || !hidden.length) && scope !== doc && typeof doc.querySelectorAll === "function") {
+    hidden = doc.querySelectorAll("[" + HIDDEN_TILE_ATTR + '="1"]');
+  }
   let count = 0;
   for (let i = 0; i < hidden.length; i++) {
     if (typeof hidden[i].removeAttribute === "function") {
@@ -150,15 +164,20 @@ function inspectProductQrOverlay(el) {
 
 export function sweepAdTiles(docOverride) {
   const doc = getDoc(docOverride);
-  if (!doc || typeof doc.querySelectorAll !== "function") return 0;
-  const tiles = doc.querySelectorAll(TILE_SELECTOR);
+  if (!doc) return 0;
+  const tileScope = resolveAdScopeRoot(doc, ["ytlr-browse-page.zylon-focus", "ytlr-search-page.zylon-focus"]);
+  if (!tileScope || typeof tileScope.querySelectorAll !== "function") return 0;
+  const tiles = tileScope.querySelectorAll(TILE_SELECTOR);
   const limit = Math.min(tiles.length, MAX_TILES_PER_SWEEP);
   let hiddenCount = 0;
   for (let i = 0; i < limit; i++) {
     if (inspectTile(tiles[i])) hiddenCount++;
   }
   try {
-    const overlays = doc.querySelectorAll(PRODUCT_QR_OVERLAY_SELECTOR);
+    const watchScope = resolveAdScopeRoot(doc, ["ytlr-watch-default", "ytlr-player-overlay", ".html5-video-player"]);
+    const overlays = watchScope && typeof watchScope.querySelectorAll === "function"
+      ? watchScope.querySelectorAll(PRODUCT_QR_OVERLAY_SELECTOR)
+      : [];
     const oLimit = Math.min(overlays.length, 40);
     for (let j = 0; j < oLimit; j++) {
       if (inspectProductQrOverlay(overlays[j])) hiddenCount++;
@@ -190,37 +209,38 @@ function flushObservedNodes() {
   }
 }
 
-function startMutationObserver(docOverride) {
-  if (observer || typeof MutationObserver !== "function") return;
+function startDomSubscription(docOverride) {
+  if (observer || typeof subscribeDom !== "function") return;
   const doc = getDoc(docOverride);
   if (!doc) return;
   const root = (typeof doc.getElementById === "function" && doc.getElementById("container")) || doc.body;
   if (!root) return;
-  observer = new MutationObserver(function (mutations) {
-    for (let i = 0; i < mutations.length; i++) {
-      const added = mutations[i] && mutations[i].addedNodes;
-      if (!added) continue;
-      for (let j = 0; j < added.length; j++) {
-        const node = added[j];
-        if (node && node.nodeType === 1) pendingNodes.push(node);
+  observer = subscribeDom(
+    function (mutations) {
+      if (!mutations) return;
+      for (let i = 0; i < mutations.length; i++) {
+        const added = mutations[i] && mutations[i].addedNodes;
+        if (!added) continue;
+        for (let j = 0; j < added.length; j++) {
+          const node = added[j];
+          if (node && node.nodeType === 1) pendingNodes.push(node);
+        }
       }
-    }
-    if (pendingNodes.length === 0 || pendingFrame !== null) return;
-    if (typeof requestAnimationFrame === "function") {
-      pendingFrame = requestAnimationFrame(flushObservedNodes);
-    } else {
-      pendingFrame = setTimeout(flushObservedNodes, 16);
-    }
-  });
-  observer.observe(root, { childList: true, subtree: true });
+      if (pendingNodes.length === 0) return;
+      flushObservedNodes();
+    },
+    { doc: doc },
+  );
 }
 
-function stopMutationObserver() {
-  if (observer) {
-    observer.disconnect();
+function stopDomSubscription() {
+  if (typeof observer === "function") {
+    try {
+      observer();
+    } catch (e) {}
     observer = null;
   }
-  cancelPendingFrame();
+  pendingNodes = [];
 }
 
 function scheduleBoundedSweeps(docOverride) {
@@ -231,7 +251,7 @@ function scheduleBoundedSweeps(docOverride) {
       sweepAdTiles(docOverride);
     } else {
       pendingTimers.push(
-        setTimeout(() => {
+        scheduleTimeout(() => {
           if (configRead("enableAdBlock")) sweepAdTiles(docOverride);
         }, delay),
       );
@@ -260,10 +280,10 @@ export function syncDomAdFallback(docOverride) {
   ensureFallbackStyle(enabled, docOverride);
   if (enabled) {
     scheduleBoundedSweeps(docOverride);
-    startMutationObserver(docOverride);
+    startDomSubscription(docOverride);
   } else {
     clearTimers();
-    stopMutationObserver();
+    stopDomSubscription();
     unhideAdTiles(docOverride);
   }
 }
@@ -281,8 +301,8 @@ export function installDomAdFallback() {
     }
   }
 
-  if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
-    window.addEventListener("hashchange", () => {
+  if (typeof subscribeRoute === "function") {
+    subscribeRoute(function () {
       if (configRead("enableAdBlock")) scheduleBoundedSweeps();
     });
   }

@@ -4,6 +4,7 @@
 import { configRead } from "../config.js";
 import { getLanguageNames } from "../translations/language-names.js";
 
+import { scheduleTimeout } from "../shared/scheduler.js";
 let _cachedLanguageCodes = null;
 let _cachedComprehensiveList = null;
 
@@ -222,20 +223,42 @@ function patchSubtitleMenu() {
 let subtitlePollCount = 0;
 const SUBTITLE_POLL_LIMIT = 30;
 const SUBTITLE_POLL_DELAY_MS = 500;
+let subtitlePollCancel = null;
 
 function attemptSubtitlePatch() {
-  if (isPatched) return;
+  subtitlePollCancel = null;
+  if (isPatched || !subtitleBooted) return;
   subtitlePollCount += 1;
   if (patchSubtitleMenu()) return;
   if (subtitlePollCount >= SUBTITLE_POLL_LIMIT) {
     console.warn("[AxoTube:moreSubtitles] resolveCommand did not become ready in time.");
     return;
   }
-  setTimeout(attemptSubtitlePatch, SUBTITLE_POLL_DELAY_MS);
+  subtitlePollCancel = scheduleTimeout(attemptSubtitlePatch, SUBTITLE_POLL_DELAY_MS);
 }
 
-if (document.readyState === "loading") {
-  document.addEventListener("DOMContentLoaded", attemptSubtitlePatch);
-} else {
-  attemptSubtitlePatch();
+let subtitleDomListener = null;
+let subtitleBooted = false;
+
+export function initMoreSubtitles() {
+  if (subtitleBooted) return;
+  subtitleBooted = true;
+  if (typeof document !== "undefined" && document.readyState === "loading") {
+    subtitleDomListener = attemptSubtitlePatch;
+    document.addEventListener("DOMContentLoaded", subtitleDomListener);
+  } else {
+    attemptSubtitlePatch();
+  }
+}
+
+export function destroyMoreSubtitles() {
+  subtitleBooted = false;
+  if (typeof subtitlePollCancel === "function") {
+    subtitlePollCancel();
+    subtitlePollCancel = null;
+  }
+  if (subtitleDomListener && typeof document !== "undefined" && typeof document.removeEventListener === "function") {
+    document.removeEventListener("DOMContentLoaded", subtitleDomListener);
+    subtitleDomListener = null;
+  }
 }

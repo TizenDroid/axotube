@@ -1,6 +1,9 @@
+import { setPreferredVideoQualityHandler } from "../core/runtimeState.js";
 import { configRead, configChangeEmitter } from "../config.js";
 import { getCurrentPlayer, watchPlayer, watchVideoId, onWatchEnter, onWatchLeave } from "../shared/playerLifecycle.js";
 
+import { subscribeRoute } from "../shared/eventBus.js";
+import { scheduleTimeout } from "../shared/scheduler.js";
 const EVENTS = { YT_STATE_CHANGE: "onStateChange", CONFIG_CHANGE: "configChange" };
 const CONFIG_KEYS = { QUALITY: "preferredVideoQuality", PREVIEW_CAP: "previewMaxQuality" };
 // A preview on a browse page is capped here. The watch page keeps the preferred quality.
@@ -38,8 +41,8 @@ class PreferredQualityHandler {
     if (typeof onWatchEnter === "function" && typeof onWatchLeave === "function") {
       onWatchEnter(onRouteTransition);
       onWatchLeave(onRouteTransition);
-    } else if (window.addEventListener) {
-      window.addEventListener("hashchange", onRouteTransition);
+    } else if (typeof subscribeRoute === "function") {
+      subscribeRoute(onRouteTransition);
     }
     this.#setupConfigListener();
     watchPlayer((player) => this.#attachPlayer(player));
@@ -54,7 +57,7 @@ class PreferredQualityHandler {
 
   #clearApplyRetry() {
     if (this.#applyRetryTimer) {
-      clearTimeout(this.#applyRetryTimer);
+      if (typeof this.#applyRetryTimer === "function") this.#applyRetryTimer();
       this.#applyRetryTimer = null;
     }
   }
@@ -132,7 +135,7 @@ class PreferredQualityHandler {
       return;
 
     this.#applyRetryAttempts += 1;
-    this.#applyRetryTimer = setTimeout(() => {
+    this.#applyRetryTimer = scheduleTimeout(() => {
       this.#applyRetryTimer = null;
       try {
         const state = this.#player?.getPlayerStateObject?.();
@@ -222,11 +225,23 @@ class PreferredQualityHandler {
   }
 }
 
-try {
-  window.preferredVideoQualityHandler = new PreferredQualityHandler();
-} catch (e) {
-  console.error(
-    "[AxoTube:preferredVideoQuality] PreferredQualityHandler initialization failed:",
-    e,
-  );
+let qualityHandlerInstance = null;
+
+export function initPreferredVideoQuality() {
+  if (qualityHandlerInstance) return qualityHandlerInstance;
+  try {
+    qualityHandlerInstance = new PreferredQualityHandler();
+    setPreferredVideoQualityHandler(qualityHandlerInstance);
+  } catch (e) {
+    console.error(
+      "[AxoTube:preferredVideoQuality] PreferredQualityHandler initialization failed:",
+      e,
+    );
+  }
+  return qualityHandlerInstance;
+}
+
+export function destroyPreferredVideoQuality() {
+  qualityHandlerInstance = null;
+  setPreferredVideoQualityHandler(null);
 }

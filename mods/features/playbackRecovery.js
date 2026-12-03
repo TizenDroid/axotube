@@ -8,7 +8,10 @@ import { showToast } from "../ui/ytUI.js";
 import { PlayerController, onWatchEnter, onWatchLeave } from "../shared/playerLifecycle.js";
 import { isWatchPageActive, hasOpenOverlayInDom, isTextInputActive } from "../shared/ytSelectors.js";
 import { registerKeyHandler, KEY_PRIORITIES } from "../shared/keyDispatcher.js";
+import { subscribeDom } from "../shared/domBus.js";
+import { scheduleInterval, scheduleTimeout } from "../shared/scheduler.js";
 
+import { subscribeRoute } from "../shared/eventBus.js";
 var KEY_BLUE = 406;
 var CHECK_DELAY_MS = 500;
 var ERROR_SELECTOR = ".ytp-error";
@@ -78,11 +81,8 @@ function isWatchActive() {
   var doc = typeof document !== "undefined" ? document : null;
   var loc = (win && win.location) || (typeof location !== "undefined" ? location : null);
   var effectiveWin = win && win.location ? win : loc ? { location: loc, getComputedStyle: win && win.getComputedStyle } : null;
-  if (typeof isWatchPageActive === "function") {
-    return isWatchPageActive(effectiveWin, doc);
-  }
-  var hash = (loc && loc.hash) || "";
-  return /^#\/watch(?:[?&]|$)/i.test(hash) && /[?&]v=[^&]+/.test(hash);
+  if (typeof isWatchPageActive === "function") return isWatchPageActive(effectiveWin, doc);
+  return !!(loc && String(loc.hash || "").indexOf("#/watch") === 0);
 }
 
 function isAutoUnstallEnabled() {
@@ -124,8 +124,10 @@ function resetStallState() {
 }
 
 function stopUnstallPoll() {
-  if (unstallTimer !== null) {
-    clearInterval(unstallTimer);
+  if (typeof unstallTimer === "function") {
+    try {
+      unstallTimer();
+    } catch (e) {}
     unstallTimer = null;
   }
   resetStallState();
@@ -256,11 +258,11 @@ function startUnstallPoll() {
     stopUnstallPoll();
     return;
   }
-  if (unstallTimer === null) {
+  if (unstallTimer === null && typeof scheduleInterval === "function") {
     resetStallState();
-    unstallTimer = setInterval(function () {
+    unstallTimer = scheduleInterval(AUTO_UNSTALL_POLL_MS, function () {
       checkAutoUnstallTick();
-    }, AUTO_UNSTALL_POLL_MS);
+    });
   }
 }
 
@@ -302,7 +304,7 @@ function checkNow() {
 }
 
 function scheduleCheck() {
-  if (checkTimer === null) checkTimer = setTimeout(checkNow, CHECK_DELAY_MS);
+  if (checkTimer === null) checkTimer = scheduleTimeout(checkNow, CHECK_DELAY_MS);
 }
 
 // The error overlay exists only on the watch page, so the whole-page observer runs only there.
@@ -320,14 +322,17 @@ function syncBodyObserver() {
       if (!v.paused && !v.ended) startUnstallPoll();
     }
   }
-  if (onWatch && !bodyObserver) {
-    bodyObserver = new MutationObserver(scheduleCheck);
-    bodyObserver.observe(document.body, { childList: true, subtree: true });
+  if (onWatch && !bodyObserver && typeof subscribeDom === "function") {
+    bodyObserver = subscribeDom(scheduleCheck);
   } else if (!onWatch && bodyObserver) {
-    bodyObserver.disconnect();
+    if (typeof bodyObserver === "function") {
+      try {
+        bodyObserver();
+      } catch (e) {}
+    }
     bodyObserver = null;
     if (checkTimer !== null) {
-      clearTimeout(checkTimer);
+      if (typeof checkTimer === "function") checkTimer();
       checkTimer = null;
     }
   }
@@ -359,16 +364,15 @@ function start() {
   startTimer = null;
   if (destroyed) return;
   if (!document.body) {
-    startTimer = setTimeout(start, 200);
+    startTimer = scheduleTimeout(start, 200);
     return;
   }
   syncBodyObserver();
   if (typeof onWatchEnter === "function" && typeof onWatchLeave === "function") {
     if (!unsubWatchEnter) unsubWatchEnter = onWatchEnter(syncBodyObserver);
     if (!unsubWatchLeave) unsubWatchLeave = onWatchLeave(syncBodyObserver);
-  } else if (typeof window !== "undefined" && window && typeof window.addEventListener === "function") {
-    window.addEventListener("hashchange", syncBodyObserver);
-    fallbackHashAttached = true;
+  } else if (typeof subscribeRoute === "function") {
+    fallbackHashAttached = subscribeRoute(syncBodyObserver);
   }
   if (
     !unsubVideoChange &&
@@ -409,15 +413,17 @@ export function destroyPlaybackRecovery() {
   stopUnstallPoll();
   detachVideoListeners();
   if (startTimer !== null) {
-    clearTimeout(startTimer);
+    if (typeof startTimer === "function") startTimer();
     startTimer = null;
   }
   if (checkTimer !== null) {
-    clearTimeout(checkTimer);
+    if (typeof checkTimer === "function") checkTimer();
     checkTimer = null;
   }
-  if (bodyObserver) {
-    bodyObserver.disconnect();
+  if (typeof bodyObserver === "function") {
+    try {
+      bodyObserver();
+    } catch (e) {}
     bodyObserver = null;
   }
   if (typeof unsubVideoChange === "function") {
@@ -442,7 +448,7 @@ export function destroyPlaybackRecovery() {
   }
   if (typeof window !== "undefined" && window && typeof window.removeEventListener === "function") {
     if (fallbackHashAttached) {
-      window.removeEventListener("hashchange", syncBodyObserver);
+      if (typeof fallbackHashAttached === "function") fallbackHashAttached();
       fallbackHashAttached = false;
     }
     if (fallbackKeyAttached) {
@@ -457,4 +463,3 @@ export function destroyPlaybackRecovery() {
 
 export var destroy = destroyPlaybackRecovery;
 
-initPlaybackRecovery();

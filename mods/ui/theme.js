@@ -1,8 +1,11 @@
 import { configRead } from "../config.js";
+import { setStyle, removeStyle } from "../shared/styleManager.js";
 
+import { subscribeRoute } from "../shared/eventBus.js";
+import { scheduleTimeout } from "../shared/scheduler.js";
+const THEME_STYLE_ID = "axotube-theme-style";
 const THEME_BLOCK_PREFIX = "/* ytaf-theme-start */";
 const THEME_BLOCK_SUFFIX = "/* ytaf-theme-end */";
-const style = document.createElement("style");
 let css = "";
 
 const TEXT_THEMES = {
@@ -60,12 +63,18 @@ function textThemeCss(theme) {
   const seen = {};
   const els = container.querySelectorAll("*");
   for (let i = 0; i < els.length; i++) {
-    const lum = luminance(getComputedStyle(els[i]).color);
-    if (lum === null || lum < 0.3) continue;
-    const tier = lum > 0.8 ? 0 : lum > 0.55 ? 1 : 2;
-    const sel = elementSelector(els[i]);
+    const el = els[i];
+    if (!el || el.hidden || (el.style && el.style.display === "none")) continue;
+    const sel = elementSelector(el);
     if (!sel || seen[sel]) continue;
+    const inlineColor = el.style && el.style.color ? el.style.color : "";
+    let lum = inlineColor ? luminance(inlineColor) : null;
+    if (lum === null && typeof getComputedStyle === "function") {
+      lum = luminance(getComputedStyle(el).color);
+    }
+    if (lum === null || lum < 0.3) continue;
     seen[sel] = true;
+    const tier = lum > 0.8 ? 0 : lum > 0.55 ? 1 : 2;
     groups[tier].push(sel);
   }
   let textCss = "";
@@ -88,33 +97,52 @@ function updateStyle() {
   // paint a block over the content.
   const navbar = `\n      ytlr-guide-response {\n          background-image: none !important;\n          background-color: transparent !important;\n      }\n      ytlr-guide-response > div {\n          background-image: none !important;\n          background-color: transparent !important;\n      }\n      ytlr-guide-response .zylon-ve {\n          background-image: none !important;\n          background-color: transparent !important;\n      }`;
   const textTheme = textThemeCss(configRead("textTheme"));
-  css = `\n    ${THEME_BLOCK_PREFIX}\n    #container {\n        ${bg}\n    }\n    ${navbar}\n    ${textTheme}\n    ${THEME_BLOCK_SUFFIX}\n`;
+  css = `\n    #container {\n        ${bg}\n    }\n    ${navbar}\n    ${textTheme}\n`;
 
-  const existingStyle = document.querySelector("style[nonce]");
-  if (existingStyle) {
-    let text = existingStyle.textContent || "";
-    const startIdx = text.indexOf(THEME_BLOCK_PREFIX);
-    const endIdx = text.indexOf(THEME_BLOCK_SUFFIX);
-    if (startIdx !== -1 && endIdx !== -1) {
-      text = text.slice(0, startIdx) + text.slice(endIdx + THEME_BLOCK_SUFFIX.length);
-    }
-    existingStyle.textContent = text + css;
-  } else {
-    style.textContent = css;
-    if (!style.parentNode && document.head) document.head.appendChild(style);
+  setStyle(THEME_STYLE_ID, css, {
+    preferNonceStyle: true,
+    blockPrefix: THEME_BLOCK_PREFIX,
+    blockSuffix: THEME_BLOCK_SUFFIX,
+  });
+}
+
+let reapplyTimer = null;
+let initialTimer = null;
+let hashListener = null;
+let themeInitialized = false;
+
+export function initTheme() {
+  if (themeInitialized) {
+    updateStyle();
+    return;
+  }
+  themeInitialized = true;
+  updateStyle();
+  initialTimer = scheduleTimeout(updateStyle, 1500);
+  if (typeof window !== "undefined" && window.addEventListener) {
+    hashListener = function () {
+      if (typeof reapplyTimer === "function") reapplyTimer();
+      reapplyTimer = scheduleTimeout(updateStyle, 150);
+    };
+    hashListener = subscribeRoute(hashListener);
   }
 }
 
-if (document.head) document.head.appendChild(style);
-updateStyle();
-setTimeout(updateStyle, 1500);
-
-let reapplyTimer = null;
-if (window.addEventListener) {
-  window.addEventListener("hashchange", function () {
-    if (reapplyTimer) clearTimeout(reapplyTimer);
-    reapplyTimer = setTimeout(updateStyle, 150);
-  });
+export function destroyTheme() {
+  themeInitialized = false;
+  if (initialTimer) {
+    if (typeof initialTimer === "function") initialTimer();
+    initialTimer = null;
+  }
+  if (reapplyTimer) {
+    if (typeof reapplyTimer === "function") reapplyTimer();
+    reapplyTimer = null;
+  }
+  if (hashListener && typeof window !== "undefined" && window.removeEventListener) {
+    if (typeof hashListener === "function") hashListener();
+    hashListener = null;
+  }
+  removeStyle(THEME_STYLE_ID);
 }
 
 export default updateStyle;

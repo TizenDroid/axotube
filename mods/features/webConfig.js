@@ -1,3 +1,4 @@
+import { getServiceUrl } from "../core/runtimeState.js";
 import { nativeHost } from "../shared/nativeHost.js";
 import { isWebOS } from "../shared/webos.js";
 // Web config sync + phone control bridge.
@@ -14,6 +15,7 @@ import { showToast } from "../ui/ytUI.js";
 import { fetchWithTimeout } from "../shared/fetch.js";
 import { setPairingInfo, pairingInfoAge } from "../shared/pairingInfo.js";
 
+import { scheduleTimeout } from "../shared/scheduler.js";
 const WEB_CONFIG_URL = "http://127.0.0.1:8090";
 const POLL_INTERVAL_MS = 5000;
 // How often the pairing code is re-read while the service answers. It changes only
@@ -43,7 +45,7 @@ let lastExecutedCommandNeedsReload = false;
 // Tizen module. Youtube.com with Tampermonkey has none of these, so it stays off.
 function serviceHost() {
   if (typeof window === "undefined") return false;
-  return typeof window.__axotubeServiceUrl === "string" || !!nativeHost() || typeof window.tizen !== "undefined" || isWebOS();
+  return typeof getServiceUrl() === "string" || !!nativeHost() || typeof window.tizen !== "undefined" || isWebOS();
 }
 
 const hasResolver = hasNativeResolver;
@@ -84,12 +86,18 @@ function showPairingCode() {
   });
 }
 
+let pairingCodeTimer = null;
+
 function showServiceToast() {
   if (serviceToastShown || !serviceHost() || !hasResolver()) return;
   try {
     showToast(t("app.name"), t("toasts.serviceConnected"));
     serviceToastShown = true;
-    setTimeout(showPairingCode, 1200);
+    if (typeof pairingCodeTimer === "function") pairingCodeTimer();
+    pairingCodeTimer = scheduleTimeout(() => {
+      pairingCodeTimer = null;
+      showPairingCode();
+    }, 1200);
   } catch (err) {}
 }
 
@@ -158,14 +166,12 @@ function pushIfChanged() {
 
 function schedulePush() {
   if (!serviceHost()) return;
-  clearTimeout(pushTimer);
-  pushTimer = setTimeout(pushIfChanged, 250);
+  if (typeof pushTimer === "function") pushTimer();
+  pushTimer = scheduleTimeout(pushIfChanged, 250);
 }
-configChangeEmitter.addEventListener("configChange", (event) => {
-  if (applyingServerConfig) return;
-  if (typeof event?.detail?.key === "string") dirtyKeys.add(event.detail.key);
-  schedulePush();
-});
+let webConfigListener = null;
+let webConfigPollTimer = null;
+let webConfigActive = false;
 
 function pullAndApply() {
   if (!serviceHost() || configSyncing) return;
@@ -389,7 +395,41 @@ function pollOnce() {
   // Own timer, not gated on pollFailures: one failed config pull must not leave the
   // phone-sync code empty for as long as the pulls keep failing.
   if (serviceHost() && pairingInfoAge() > PAIRING_REFRESH_MS) fetchPairingInfo();
-  setTimeout(pollOnce, nextPollDelayMs());
+  if (webConfigActive) {
+    webConfigPollTimer = scheduleTimeout(pollOnce, nextPollDelayMs());
+  }
 }
 
-setTimeout(pollOnce, 3000);
+export function initWebConfig() {
+  if (webConfigActive) return;
+  webConfigActive = true;
+  if (configChangeEmitter && typeof configChangeEmitter.addEventListener === "function") {
+    webConfigListener = (event) => {
+      if (applyingServerConfig) return;
+      if (typeof event?.detail?.key === "string") dirtyKeys.add(event.detail.key);
+      schedulePush();
+    };
+    configChangeEmitter.addEventListener("configChange", webConfigListener);
+  }
+  webConfigPollTimer = scheduleTimeout(pollOnce, 3000);
+}
+
+export function destroyWebConfig() {
+  webConfigActive = false;
+  if (typeof pairingCodeTimer === "function") {
+    pairingCodeTimer();
+    pairingCodeTimer = null;
+  }
+  if (webConfigPollTimer) {
+    if (typeof webConfigPollTimer === "function") webConfigPollTimer();
+    webConfigPollTimer = null;
+  }
+  if (pushTimer) {
+    if (typeof pushTimer === "function") pushTimer();
+    pushTimer = null;
+  }
+  if (webConfigListener && configChangeEmitter && typeof configChangeEmitter.removeEventListener === "function") {
+    configChangeEmitter.removeEventListener("configChange", webConfigListener);
+    webConfigListener = null;
+  }
+}

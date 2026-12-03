@@ -13,6 +13,8 @@ const chrome47 = require("./support/chrome47.cjs");
 const ROOT = path.resolve(__dirname, "..");
 const SOURCE = [
   "mods/ui/settings/manifestSettings.generated.js",
+  "mods/ui/settings/metadata.js",
+  "mods/ui/settings/sections.js",
   "mods/ui/settings/treeBuilder.js",
   "mods/ui/settings/renderers.js",
   "mods/ui/settings/actions.js",

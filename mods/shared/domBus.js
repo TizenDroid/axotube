@@ -1,0 +1,185 @@
+// Shared DOM Mutation Bus for AxoTube.
+// Consolidates MutationObservers onto one shared root observer per document
+// (upgrading from documentElement to body) plus optional element-scoped
+// observers, batched per animation frame and auto-disconnecting at 0 subs.
+// Strictly ES5 / Chromium 38-47 safe.
+
+var ROOT_CFG = {
+  childList: true,
+  subtree: true,
+  attributes: true,
+  attributeFilter: ["class", "style", "aria-hidden", "src", "srcset"],
+};
+var rootBuses = [];
+var elBuses = [];
+
+function getDoc(o) { return o != null ? o : typeof document !== "undefined" ? document : null; }
+function isHidden(d) { try { return !!(d && d.hidden === true); } catch (e) { return false; } }
+function bodyCls(d) { try { return d && d.body && typeof d.body.className === "string" ? d.body.className : ""; } catch (e) { return ""; } }
+function rm(a, x) { var i = a.indexOf(x); if (i !== -1) a.splice(i, 1); }
+
+function clearDeb(s) {
+  if (s && s.dt !== null) { try { clearTimeout(s.dt); } catch (e) {} s.dt = null; }
+  if (s) s.pb = null;
+}
+
+function deliver(s, batch) {
+  if (!s || s.off) return;
+  if (s.deb > 0 && typeof setTimeout === "function") {
+    s.pb = s.pb ? s.pb.concat(batch) : batch.slice();
+    if (s.dt !== null) try { clearTimeout(s.dt); } catch (e) {}
+    s.dt = setTimeout(function () {
+      s.dt = null;
+      var out = s.pb || [];
+      s.pb = null;
+      if (!s.off) try { s.cb(out); } catch (e) {}
+    }, s.deb);
+    return;
+  }
+  try { s.cb(batch); } catch (e) {}
+}
+
+function killBus(b) {
+  if (b.obs) { try { b.obs.disconnect(); } catch (e) {} b.obs = null; }
+  b.node = null;
+  if (b.fh) {
+    try { (b.fh.r ? cancelAnimationFrame : clearTimeout)(b.fh.id); } catch (e) {}
+    b.fh = null;
+  }
+  b.pm = null;
+}
+
+function attachObs(b, target, cfg, doc, onFlush) {
+  if (typeof MutationObserver !== "function" || !target) return;
+  if (b.obs) try { b.obs.disconnect(); } catch (e) {}
+  else {
+    b.obs = new MutationObserver(function (muts) {
+      if (!muts || !muts.length) { if (!b.pm) b.pm = []; }
+      else if (b.pm) { for (var i = 0; i < muts.length; i++) b.pm.push(muts[i]); }
+      else b.pm = Array.prototype.slice.call(muts);
+      if (b.fh !== null) return;
+      var done = false;
+      var run = function () { done = true; b.fh = null; var batch = b.pm || []; b.pm = null; onFlush(batch); };
+      if (typeof requestAnimationFrame === "function" && !isHidden(doc)) b.fh = { r: 1, id: requestAnimationFrame(run) };
+      else if (typeof setTimeout === "function") b.fh = { r: 0, id: setTimeout(run, 16) };
+      else run();
+      if (done) b.fh = null;
+    });
+  }
+  try { b.obs.observe(target, cfg); b.node = target; } catch (e) { killBus(b); }
+}
+
+function ensureRoot(b) {
+  if (!b || !b.doc) return;
+  var target = b.doc.body || b.doc.documentElement;
+  if (!target || (b.obs && b.node === target)) return;
+  if (b.obs) killBus(b);
+  attachObs(b, target, ROOT_CFG, b.doc, function (batch) {
+    if (b.doc && b.doc.body && b.node !== b.doc.body && b.obs) ensureRoot(b);
+    if (b.cls.length) {
+      var cur = bodyCls(b.doc), cs = b.cls.slice();
+      for (var c = 0; c < cs.length; c++) {
+        if (!cs[c].off && cur !== cs[c].last) {
+          var prev = cs[c].last;
+          cs[c].last = cur;
+          try { cs[c].cb(cur, prev, batch); } catch (e) {}
+        }
+      }
+    }
+    var ds = b.dom.slice();
+    for (var d = 0; d < ds.length; d++) deliver(ds[d], batch);
+  });
+}
+
+function rootFor(doc) {
+  for (var i = 0; i < rootBuses.length; i++) if (rootBuses[i].doc === doc) return rootBuses[i];
+  var b = { doc: doc, obs: null, node: null, fh: null, pm: null, dom: [], cls: [] };
+  rootBuses.push(b);
+  return b;
+}
+
+function pruneRoot(b) {
+  if (!b.dom.length && !b.cls.length) { killBus(b); rm(rootBuses, b); }
+}
+
+export function subscribeDom(cb, opts) {
+  if (typeof cb !== "function") return function () {};
+  var o = opts || {}, doc = getDoc(o.doc);
+  if (!doc) return function () {};
+  var b = rootFor(doc);
+  var s = { cb: cb, deb: o.debounceMs > 0 ? Number(o.debounceMs) : 0, dt: null, pb: null, off: false };
+  b.dom.push(s);
+  ensureRoot(b);
+  return function () { if (s.off) return; s.off = true; clearDeb(s); rm(b.dom, s); pruneRoot(b); };
+}
+
+export function subscribeBodyClass(cb, opts) {
+  if (typeof cb !== "function") return function () {};
+  var doc = getDoc((opts || {}).doc);
+  if (!doc) return function () {};
+  var b = rootFor(doc);
+  var s = { cb: cb, last: bodyCls(doc), off: false };
+  b.cls.push(s);
+  ensureRoot(b);
+  return function () { if (s.off) return; s.off = true; rm(b.cls, s); pruneRoot(b); };
+}
+
+function syncEl(eb) {
+  if (!eb.subs.length) { killBus(eb); rm(elBuses, eb); return; }
+  var cfg = {}, af = [], allA = false;
+  for (var i = 0; i < eb.subs.length; i++) {
+    var o = eb.subs[i].o;
+    if (o.childList) cfg.childList = true;
+    if (o.subtree) cfg.subtree = true;
+    if (o.characterData) cfg.characterData = true;
+    if (o.attributes) {
+      cfg.attributes = true;
+      if (o.attributeFilter && o.attributeFilter.length) { for (var j = 0; j < o.attributeFilter.length; j++) if (af.indexOf(o.attributeFilter[j]) === -1) af.push(o.attributeFilter[j]); }
+      else allA = true;
+    }
+  }
+  if (!cfg.childList && !cfg.attributes && !cfg.characterData) { cfg.childList = true; cfg.subtree = true; }
+  if (cfg.attributes && !allA && af.length) cfg.attributeFilter = af;
+  attachObs(eb, eb.el, cfg, (eb.el && eb.el.ownerDocument) || getDoc(), function (batch) {
+    var ss = eb.subs.slice();
+    for (var s = 0; s < ss.length; s++) deliver(ss[s], batch);
+  });
+}
+
+export function subscribeElement(targetEl, cb, opts) {
+  if (!targetEl || typeof cb !== "function") return function () {};
+  var o = opts || {}, eb = null;
+  for (var i = 0; i < elBuses.length; i++) if (elBuses[i].el === targetEl) { eb = elBuses[i]; break; }
+  if (!eb) { eb = { el: targetEl, obs: null, node: null, fh: null, pm: null, subs: [] }; elBuses.push(eb); }
+  var s = {
+    cb: cb,
+    o: o,
+    deb: o.debounceMs > 0 ? Number(o.debounceMs) : 0,
+    dt: null, pb: null, off: false,
+  };
+  eb.subs.push(s);
+  syncEl(eb);
+  return function () { if (s.off) return; s.off = true; clearDeb(s); rm(eb.subs, s); syncEl(eb); };
+}
+
+export function getDomBusStats() {
+  var ro = 0, rs = 0, eo = 0, es = 0, i;
+  for (i = 0; i < rootBuses.length; i++) { if (rootBuses[i].obs) ro++; rs += rootBuses[i].dom.length + rootBuses[i].cls.length; }
+  for (i = 0; i < elBuses.length; i++) { if (elBuses[i].obs) eo++; es += elBuses[i].subs.length; }
+  return { rootObservers: ro, elementObservers: eo, rootSubscribers: rs, elementSubscribers: es };
+}
+
+export function resetDomBus() {
+  var i, j;
+  for (i = 0; i < rootBuses.length; i++) {
+    for (j = 0; j < rootBuses[i].dom.length; j++) { rootBuses[i].dom[j].off = true; clearDeb(rootBuses[i].dom[j]); }
+    for (j = 0; j < rootBuses[i].cls.length; j++) rootBuses[i].cls[j].off = true;
+    killBus(rootBuses[i]);
+  }
+  for (i = 0; i < elBuses.length; i++) {
+    for (j = 0; j < elBuses[i].subs.length; j++) { elBuses[i].subs[j].off = true; clearDeb(elBuses[i].subs[j]); }
+    killBus(elBuses[i]);
+  }
+  rootBuses = [];
+  elBuses = [];
+}

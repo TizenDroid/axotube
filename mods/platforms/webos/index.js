@@ -1,5 +1,6 @@
 // LG webOS platform module.
 // Consolidates webOS detection, version helpers, launch helpers, and webOS-only feature init.
+import { scheduleInterval } from "../../shared/scheduler.js";
 import {
   isWebOS,
   getWebOSVersion,
@@ -79,13 +80,14 @@ export function init() {
   if (initialized) return false;
   initialized = true;
   wakeWebOSService();
-  if (typeof setInterval === "function") {
-    serviceKeepAliveTimer = setInterval(function () {
-      keepAliveWebOSService();
-    }, SERVICE_KEEPALIVE_INTERVAL_MS);
-    if (serviceKeepAliveTimer && typeof serviceKeepAliveTimer.unref === "function") {
-      serviceKeepAliveTimer.unref();
-    }
+  if (typeof scheduleInterval === "function") {
+    serviceKeepAliveTimer = scheduleInterval(
+      SERVICE_KEEPALIVE_INTERVAL_MS,
+      function () {
+        keepAliveWebOSService();
+      },
+      { runWhenHidden: true },
+    );
   }
   initWebOSRelaunch();
   initWebOSCastBlock();
@@ -97,8 +99,10 @@ export function init() {
 
 export function destroyWebOSPlatform() {
   if (!initialized) return false;
-  if (serviceKeepAliveTimer !== null) {
-    clearInterval(serviceKeepAliveTimer);
+  if (typeof serviceKeepAliveTimer === "function") {
+    try {
+      serviceKeepAliveTimer();
+    } catch (e) {}
     serviceKeepAliveTimer = null;
   }
   destroyWebOSRelaunch();

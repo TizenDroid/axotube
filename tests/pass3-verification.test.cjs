@@ -18,21 +18,18 @@ test("android/app/build.gradle copyWebBundles inputs include legacy and modern b
   assert.match(gradle, /dist\/userScript\.js/);
 });
 
-test("mods/userScript.js imports core/registryManaged.js as its very first import", () => {
+test("mods/userScript.js calls initConfig() before feature registration and has no registryManaged shim", () => {
   const src = fs.readFileSync(path.join(ROOT, "mods/userScript.js"), "utf8");
-  const imports = src.match(/^import\s+.*$/gm) || [];
-  assert.ok(imports.length > 0, "expected static imports in mods/userScript.js");
-  assert.equal(imports[0].trim(), 'import "./core/registryManaged.js";');
+  assert.ok(!src.includes("registryManaged"), "registryManaged.js shim must be removed");
+  const idxInit = src.indexOf("initConfig();");
+  const idxReg = src.indexOf("registerFeature(");
+  assert.ok(idxInit !== -1 && idxInit < idxReg, "initConfig() must run before registerFeature()");
 });
 
-test("dist legacy and modern bundles set __AXOTUBE_REGISTRY_MANAGED__ before any feature guard reads it", () => {
+test("dist legacy and modern bundles contain zero __AXOTUBE_REGISTRY_MANAGED__ shims", () => {
   for (const rel of ["dist/userScript.legacy.js", "dist/userScript.modern.js"]) {
     const code = fs.readFileSync(path.join(ROOT, rel), "utf8");
-    const firstIdx = code.indexOf("__AXOTUBE_REGISTRY_MANAGED__");
-    assert.ok(firstIdx !== -1, `${rel} missing __AXOTUBE_REGISTRY_MANAGED__`);
-    const assignIdx = code.indexOf("__AXOTUBE_REGISTRY_MANAGED__=!0");
-    assert.ok(assignIdx !== -1, `${rel} missing __AXOTUBE_REGISTRY_MANAGED__=!0 assignment`);
-    assert.equal(firstIdx, assignIdx, `${rel} reads __AXOTUBE_REGISTRY_MANAGED__ before setting it`);
+    assert.equal(code.indexOf("__AXOTUBE_REGISTRY_MANAGED__"), -1, rel + " must not contain __AXOTUBE_REGISTRY_MANAGED__");
   }
 });
 

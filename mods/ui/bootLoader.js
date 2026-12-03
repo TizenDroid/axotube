@@ -1,9 +1,11 @@
+import { getSafeMode, setSafeMode, setReleaseBootLoader, setBootWatchdog } from "../core/runtimeState.js";
 // Hold the native YouTube TV splash screen (the #loader with the YouTube logo)
 // on screen until axotube has finished initializing (ui.js execute_once_dom_loaded).
 // Also implements the Crash-Loop Safe Mode & Boot Watchdog (Chromium 38-47 ES5 safe).
 
 import { setBootHeld } from "../shared/bootState.js";
 
+import { scheduleTimeout } from "../shared/scheduler.js";
 var WATCHDOG_STORAGE_KEY = "axotube:boot:watchdog";
 var WATCHDOG_WINDOW_MS = 10000;
 var WATCHDOG_FAILURE_LIMIT = 3;
@@ -129,7 +131,7 @@ function hasSafeModeUrlParam(options) {
 function setGlobalSafeMode(active) {
   try {
     if (typeof window !== "undefined" && window) {
-      window.__AXOTUBE_SAFE_MODE__ = !!active;
+      if (typeof setSafeMode === "function") setSafeMode(!!active);
     }
   } catch (e) {
     /* noop */
@@ -138,7 +140,7 @@ function setGlobalSafeMode(active) {
 
 export function isSafeModeActive(options) {
   try {
-    if (typeof window !== "undefined" && window && window.__AXOTUBE_SAFE_MODE__ === true) {
+    if (typeof getSafeMode === "function" && getSafeMode()) {
       return true;
     }
   } catch (e) {
@@ -183,7 +185,7 @@ export function recordBootStart(options) {
 
   var state = getWatchdogState(opts);
 
-  if (hasSafeModeUrlParam(opts) || (typeof window !== "undefined" && window && window.__AXOTUBE_SAFE_MODE__ === true)) {
+  if (hasSafeModeUrlParam(opts) || (typeof getSafeMode === "function" && getSafeMode())) {
     state.safeMode = true;
     if (!state.trippedAt) state.trippedAt = now;
     if (!state.reason) state.reason = "url-param";
@@ -319,7 +321,19 @@ export function showSafeModeBanner(options) {
   return banner;
 }
 
+function clearGrabTimers() {
+  for (var i = 0; i < grabTimers.length; i++) {
+    if (typeof grabTimers[i] === "function") grabTimers[i]();
+  }
+  grabTimers = [];
+}
+
 function release() {
+  if (typeof hardCapTimer === "function") {
+    hardCapTimer();
+    hardCapTimer = null;
+  }
+  clearGrabTimers();
   if (!held) return;
   held = false;
   setBootHeld(false);
@@ -348,14 +362,14 @@ function stopSettle() {
     settleObserver = null;
   }
   if (quietTimer !== null) {
-    clearTimeout(quietTimer);
+    if (typeof quietTimer === "function") quietTimer();
     quietTimer = null;
   }
 }
 
 function armQuiet() {
-  if (quietTimer !== null) clearTimeout(quietTimer);
-  quietTimer = setTimeout(function () {
+  if (typeof quietTimer === "function") quietTimer();
+  quietTimer = scheduleTimeout(function () {
     quietTimer = null;
     release();
   }, QUIET_MS);
@@ -374,25 +388,9 @@ function requestRelease() {
   scheduleBootHealthy();
 }
 
-window.__releaseBootLoader = requestRelease;
-window.__AXOTUBE_BOOT_WATCHDOG__ = {
-  WATCHDOG_STORAGE_KEY: WATCHDOG_STORAGE_KEY,
-  recordBootStart: recordBootStart,
-  markBootHealthy: markBootHealthy,
-  scheduleBootHealthy: scheduleBootHealthy,
-  isSafeModeActive: isSafeModeActive,
-  clearSafeMode: clearSafeMode,
-  getWatchdogState: getWatchdogState,
-  showSafeModeBanner: showSafeModeBanner
-};
-
-var hardCapTimer = setTimeout(function () {
-  stopSettle();
-  release();
-}, HARD_CAP_MS);
-if (hardCapTimer && typeof hardCapTimer.unref === "function") {
-  hardCapTimer.unref();
-}
+var hardCapTimer = null;
+var grabTimers = [];
+var bootLoaderInitialized = false;
 
 function grab() {
   if (held || grabbed) return;
@@ -401,38 +399,36 @@ function grab() {
   var loader = document.getElementById("loader");
   if (!loader) return;
 
-  var cs;
-  try {
-    cs = window.getComputedStyle(loader);
-  } catch (e) {
-    cs = null;
+  var inlineStyle = loader.style || null;
+  var hasInlineBg = !!(inlineStyle && inlineStyle.backgroundColor && inlineStyle.backgroundImage);
+  var cs = null;
+  if (!hasInlineBg && typeof window !== "undefined" && typeof window.getComputedStyle === "function") {
+    try {
+      cs = window.getComputedStyle(loader);
+    } catch (e) {
+      cs = null;
+    }
   }
 
   overlay = document.createElement("div");
   overlay.id = "ytaf-boot-overlay";
-  var bgColor = (cs && cs.backgroundColor) || "rgb(40, 40, 40)";
-  var bgImage = (cs && cs.backgroundImage) || "none";
+  var bgColor = (inlineStyle && inlineStyle.backgroundColor) || (cs && cs.backgroundColor) || "rgb(40, 40, 40)";
+  var bgImage = (inlineStyle && inlineStyle.backgroundImage) || (cs && cs.backgroundImage) || "none";
+  var bgPos = (inlineStyle && inlineStyle.backgroundPosition) || (cs && cs.backgroundPosition) || "center center";
+  var bgRep = (inlineStyle && inlineStyle.backgroundRepeat) || (cs && cs.backgroundRepeat) || "no-repeat";
+  var bgSize = (inlineStyle && inlineStyle.backgroundSize) || (cs && cs.backgroundSize) || "60%";
   overlay.style.cssText =
     "position:fixed;top:0;left:0;width:100%;height:100%;z-index:2147483647;" +
-    "background-color:" +
-    bgColor +
-    ";" +
-    "background-image:" +
-    bgImage +
-    ";" +
-    "background-position:" +
-    ((cs && cs.backgroundPosition) || "center center") +
-    ";" +
-    "background-repeat:" +
-    ((cs && cs.backgroundRepeat) || "no-repeat") +
-    ";" +
-    "background-size:" +
-    ((cs && cs.backgroundSize) || "60%") +
-    ";";
+    "background-color:" + bgColor + ";" +
+    "background-image:" + bgImage + ";" +
+    "background-position:" + bgPos + ";" +
+    "background-repeat:" + bgRep + ";" +
+    "background-size:" + bgSize + ";";
   (document.body || document.documentElement).appendChild(overlay);
   held = true;
   setBootHeld(true);
   grabbed = true;
+  clearGrabTimers();
 }
 
 function watch() {
@@ -453,16 +449,40 @@ function watch() {
   }
 
   grab();
-  setTimeout(grab, 50);
-  setTimeout(grab, 200);
-  setTimeout(grab, 800);
-  setTimeout(grab, 2000);
+  if (!grabbed) {
+    grabTimers.push(scheduleTimeout(grab, 50));
+    grabTimers.push(scheduleTimeout(grab, 200));
+    grabTimers.push(scheduleTimeout(grab, 800));
+    grabTimers.push(scheduleTimeout(grab, 2000));
+  }
 }
 
-(function start() {
-  if (document.documentElement) {
-    watch();
-  } else {
-    document.addEventListener("DOMContentLoaded", watch);
+export function initBootLoader() {
+  if (bootLoaderInitialized) return;
+  bootLoaderInitialized = true;
+  if (typeof setReleaseBootLoader === "function") setReleaseBootLoader(requestRelease);
+  if (typeof setBootWatchdog === "function") {
+    setBootWatchdog({
+      WATCHDOG_STORAGE_KEY: WATCHDOG_STORAGE_KEY,
+      recordBootStart: recordBootStart,
+      markBootHealthy: markBootHealthy,
+      scheduleBootHealthy: scheduleBootHealthy,
+      isSafeModeActive: isSafeModeActive,
+      clearSafeMode: clearSafeMode,
+      getWatchdogState: getWatchdogState,
+      showSafeModeBanner: showSafeModeBanner
+    });
   }
-})();
+  hardCapTimer = scheduleTimeout(function () {
+    hardCapTimer = null;
+    stopSettle();
+    release();
+  }, HARD_CAP_MS);
+  if (typeof document !== "undefined" && document) {
+    if (document.documentElement) {
+      watch();
+    } else if (typeof document.addEventListener === "function") {
+      document.addEventListener("DOMContentLoaded", watch);
+    }
+  }
+}

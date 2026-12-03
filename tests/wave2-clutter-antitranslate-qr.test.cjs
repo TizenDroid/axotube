@@ -180,6 +180,9 @@ function loadNoTranslation(overrides) {
     fs.readFileSync(path.join(ROOT, "mods", "shared", "boundedCache.js"), "utf8"),
   );
   const ntSrc = stripEsm(
+    fs.readFileSync(path.join(ROOT, "mods", "features", "noTranslation", "cache.js"), "utf8") + "\n" +
+    fs.readFileSync(path.join(ROOT, "mods", "features", "noTranslation", "audioTrack.js"), "utf8") + "\n" +
+    fs.readFileSync(path.join(ROOT, "mods", "features", "noTranslation", "domTitles.js"), "utf8") + "\n" +
     fs.readFileSync(path.join(ROOT, "mods", "features", "noTranslation.js"), "utf8"),
   );
   const cfg = Object.assign(
@@ -339,7 +342,7 @@ function loadExactUploadDate(enabled) {
     fs.readFileSync(path.join(ROOT, "mods", "shared", "boundedCache.js"), "utf8"),
   );
   const dateSrc = stripEsm(
-    fs.readFileSync(path.join(ROOT, "mods", "features", "exactUploadDate.js"), "utf8"),
+    fs.readFileSync(path.join(ROOT, "mods", "features", "exactUploadDate.js"), "utf8") + "\n;initExactUploadDate();",
   );
   const hooks = [];
   const sandbox = {

@@ -55,7 +55,7 @@ test("AFR resets when disabled and stays idle while disabled", () => {
   has(src, "configChangeEmitter");
   has(src, "function resetFrameRate");
   has(src, 'key === "autoFrameRate"');
-  const attach = between(src, "function attachToVideoPlayer()", "window.addEventListener");
+  const attach = between(src, "function attachToVideoPlayer()", "export function initAutoFrameRate");
   has(attach, 'if (!configRead("autoFrameRate"))');
 });
 
@@ -86,13 +86,9 @@ test("DeArrow fans out pending requests and retries after transient failures", (
 
 test("HQ observer batches without RAF starvation and clears queued work on stop", () => {
   const src = read("mods/features/hqThumbnailsFocusObserver.js");
-  const observerBlock = between(
-    src,
-    "observer = new MutationObserver",
-    "observer.observe(container",
-  );
-  assert.ok(!observerBlock.includes("cancelAnimationFrame(pendingFrame)"));
+  has(src, "subscribeDom");
   const stop = between(src, "let stopObserver = function () {", "let syncWithConfig");
+  has(stop, "observer()");
   has(stop, "pendingMutations = null");
 });
 

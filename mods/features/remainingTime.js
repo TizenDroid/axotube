@@ -5,6 +5,7 @@
 import { configRead, configChangeEmitter } from "../config.js";
 import { getCurrentPlayer, PlayerController } from "../shared/playerLifecycle.js";
 import { isWatchPageActive } from "../shared/ytSelectors.js";
+import { subscribeElement } from "../shared/domBus.js";
 
 let label = null;
 let labelObserver = null;
@@ -48,15 +49,22 @@ function getElapsedTextNode() {
 // observed and the remaining time is written again whenever that happens.
 function setLabel(next) {
   if (next === label) return;
-  if (labelObserver) labelObserver.disconnect();
+  if (typeof labelObserver === "function") {
+    try {
+      labelObserver();
+    } catch (e) {}
+  }
   labelObserver = null;
   label = next;
   showing = false;
-  if (label && typeof MutationObserver === "function") {
-    labelObserver = new MutationObserver(function () {
-      render();
-    });
-    labelObserver.observe(label, { characterData: true, childList: true, subtree: true });
+  if (label && typeof subscribeElement === "function") {
+    labelObserver = subscribeElement(
+      label,
+      function () {
+        render();
+      },
+      { characterData: true, childList: true, subtree: true },
+    );
   }
 }
 
@@ -141,9 +149,9 @@ export function destroyRemainingTime() {
     } catch (e) {}
   }
   unsubscribers = [];
-  if (labelObserver) {
+  if (typeof labelObserver === "function") {
     try {
-      labelObserver.disconnect();
+      labelObserver();
     } catch (e) {}
     labelObserver = null;
   }
@@ -162,6 +170,3 @@ export function destroyRemainingTime() {
 
 export const destroy = destroyRemainingTime;
 
-if (typeof window === "undefined" || !window.__AXOTUBE_REGISTRY_MANAGED__) {
-  initRemainingTime();
-}

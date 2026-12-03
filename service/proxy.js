@@ -37,12 +37,7 @@ var BUNDLED_DIR = (function () {
   return candidates[0];
 })();
 
-function mkdirp(dir) {
-  if (fs.existsSync(dir)) return;
-  var parent = path.dirname(dir);
-  if (parent !== dir) mkdirp(parent);
-  fs.mkdirSync(dir);
-}
+var mkdirp = require("./shared/fsUtils.cjs").mkdirp;
 
 var BUNDLE_CACHE_DIR = (function () {
   var preferred = path.join(DATA_DIR, "bundle-cache");

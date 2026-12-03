@@ -64,6 +64,7 @@ function runtime(overrides = {}) {
       .replace(BLANK_IMPORT, blank)
       .replace(BLANK_EXPORT_LIST, blank).replace(BLANK_EXPORT, blank);
     vm.runInContext(source, ctx, { filename: name });
+    if (name === "mods/features/adblock.js") vm.runInContext("if(typeof initAdblock==='function')initAdblock();", ctx);
   }
 
   evaluate("mods/ui/customGuideAction.js");

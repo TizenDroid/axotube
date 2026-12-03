@@ -1,3 +1,4 @@
+import { getSponsorBlock } from "../core/runtimeState.js";
 // On-demand chunk entry: Watch-only features (chunks/watch.js).
 // Bundles SponsorBlock (+ bar/controller/fetcher/hud/skipper), Return YouTube Dislike,
 // Cinema Zoom, Video Loop, Exact Upload Date, Remaining Time, and Live Tweaks.
@@ -117,7 +118,7 @@ function syncWatchFeatures(enabledFeatures, initializedFeatures, earlyDateRespon
 function isSponsorBlockUndoActive() {
   if (configRead("enableSponsorBlock") === false) return false;
   if (configRead("enableSponsorBlockUndoSkip") === false) return false;
-  var sb = typeof window !== "undefined" ? window.sponsorblock : null;
+  var sb = typeof getSponsorBlock === "function" ? getSponsorBlock() : null;
   if (!sb || !sb.lastSkippedSegment) return false;
   if (typeof isWithinUndoWallWindow === "function") {
     return isWithinUndoWallWindow(sb.lastSkippedSegment, Date.now());

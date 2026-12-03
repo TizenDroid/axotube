@@ -186,6 +186,7 @@ test("proxy.js resolves DATA_DIR, BUNDLED_DIR, BUNDLE_CACHE_DIR, SERVICE_VERSION
   const verEnd = src.indexOf("})();", verStart) + 5;
   const verBlock = src.slice(verStart, verEnd);
 
+  const serviceRequire = (id) => (id.startsWith("./") ? require(path.join(ROOT, "service", id)) : require(id));
   const fn = new Function(
     "global",
     "__dirname",
@@ -201,7 +202,7 @@ test("proxy.js resolves DATA_DIR, BUNDLED_DIR, BUNDLE_CACHE_DIR, SERVICE_VERSION
     serviceCache,
     fs,
     path,
-    require,
+    serviceRequire,
   );
   assert.equal(r1.DATA_DIR, shippedDist);
   assert.equal(r1.BUNDLED_DIR, userscriptDir);
@@ -209,7 +210,7 @@ test("proxy.js resolves DATA_DIR, BUNDLED_DIR, BUNDLE_CACHE_DIR, SERVICE_VERSION
   assert.equal(r1.SERVICE_VERSION, "1.52.0");
 
   // Case 2: global.axotubeServiceVersion absent -> reads DATA_DIR/version.json even though __dirname is service-cache/
-  const r2 = fn({ axotubeDataDir: shippedDist }, serviceCache, fs, path, require);
+  const r2 = fn({ axotubeDataDir: shippedDist }, serviceCache, fs, path, serviceRequire);
   assert.equal(r2.SERVICE_VERSION, "1.50.0");
 
   fs.rmSync(base, { recursive: true, force: true });
@@ -486,7 +487,7 @@ test("mods/features/updater.js handles status.service in checkForUpdates and app
   };
 
   vm.createContext(sandbox);
-  vm.runInContext(body + "\nthis._exports = { checkForUpdates, applyUpdate };", sandbox);
+  vm.runInContext(body.replace(/^export\s+(?=(?:function|const|let|var)\b)/gm, "") + "\nthis._exports = { checkForUpdates, applyUpdate };", sandbox);
   const { checkForUpdates, applyUpdate } = sandbox._exports;
 
   const flush = () => new Promise((r) => setTimeout(r, 10));
@@ -621,7 +622,7 @@ test("mods/features/updater.js surfaces ready service update on auto-check even 
     Error: Error,
   };
   vm.createContext(sandbox);
-  vm.runInContext(body + "\nthis._exports = { checkForUpdates, applyUpdate };", sandbox);
+  vm.runInContext(body.replace(/^export\s+(?=(?:function|const|let|var)\b)/gm, "") + "\nthis._exports = { checkForUpdates, applyUpdate };", sandbox);
   const { checkForUpdates, applyUpdate } = sandbox._exports;
   const flush = () => new Promise((r) => setTimeout(r, 10));
 

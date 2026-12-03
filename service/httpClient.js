@@ -12,16 +12,7 @@ var zlib = require("zlib");
 var MAX_REDIRECTS = 10;
 var MAX_HEADER_SIZE = 5 * 1024 * 1024;
 
-function toBuffer(value) {
-  if (Buffer.isBuffer(value)) return value;
-  var s = String(value);
-  if (typeof Buffer.from === "function") {
-    try {
-      return Buffer.from(s, "utf8");
-    } catch (e) {}
-  }
-  return new Buffer(s, "utf8");
-}
+var toBuffer = require("./shared/httpUtils.cjs").toBuffer;
 
 function createAbortError() {
   var err = new Error("The operation was aborted.");

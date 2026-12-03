@@ -1252,7 +1252,9 @@ test("Part 2A: Built Tizen 4 legacy bundle + all 6 chunks in strict Chrome 47 re
       if (!iv.cleared) iv.fn();
     }
   };
-  runIntervals(); // observe t=120 at fakeNow=1000000
+  runIntervals(); // sync scheduler wall clock to __axoFakeNow
+  vm.runInContext("__axoFakeNow += 2000;", realm.ctx);
+  runIntervals(); // observe t=120 at fakeNow=1002000 (past 2s poll period)
   vm.runInContext("__axoFakeNow += 9000;", realm.ctx);
   runIntervals(); // > 8000ms stall -> soft nudge
   assert.ok(
@@ -1330,11 +1332,11 @@ test("Part 2B: Built webOS legacy bundle + audio-mode chunk under LG webOS UA + 
 
   // 2. window.__axotubeCycleWebosAudioOutput
   assert.equal(
-    typeof realm.ctx.__axotubeCycleWebosAudioOutput,
+    typeof (realm.ctx.__AXOTUBE__ && realm.ctx.__AXOTUBE__.cycleWebosAudioOutput),
     "function",
     "webOS bundle must expose window.__axotubeCycleWebosAudioOutput",
   );
-  realm.ctx.__axotubeCycleWebosAudioOutput();
+  realm.ctx.__AXOTUBE__.cycleWebosAudioOutput();
   assert.ok(
     lunaCalls.some((c) => c.uri.includes("audio")),
     "__axotubeCycleWebosAudioOutput must invoke Luna audio service",

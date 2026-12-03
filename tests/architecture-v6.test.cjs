@@ -111,6 +111,10 @@ function makePlayerControllerEnv() {
   });
 
   loadEsmIntoContext("mods/shared/ytSelectors.js", ctx, ["YT_SELECTORS", "queryOne", "queryAll", "isElementClosingOrHidden", "hasOpenOverlayInDom", "checkSelectorHealth"]);
+  loadEsmIntoContext("mods/shared/domBus.js", ctx, ["subscribeDom", "subscribeBodyClass", "subscribeElement", "resetDomBus"]);
+  loadEsmIntoContext("mods/shared/scheduler.js", ctx, ["scheduleInterval", "resetScheduler"]);
+  loadEsmIntoContext("mods/shared/player/discovery.js", ctx, []);
+  loadEsmIntoContext("mods/shared/player/eventBus.js", ctx, []);
   const mod = loadEsmIntoContext("mods/shared/playerLifecycle.js", ctx, [
     "PlayerController",
     "getCurrentPlayer",
@@ -458,8 +462,8 @@ test("responsePipeline single-pass visitor traverses tree ONCE across multiple v
   assert.equal(items[0].tileRenderer.avatar.url, "https://yt3.ggpht.com/a=s176");
 
   // Single-pass verification: passCount === 1, and pruned tiles never reached later visitors!
-  const metrics = win.__AXOTUBE_PIPELINE_METRICS__;
-  assert.ok(metrics, "window.__AXOTUBE_PIPELINE_METRICS__ must be exposed");
+  const metrics = pipeline.getPipelineMetrics();
+  assert.ok(metrics, "pipeline metrics must be exposed via getPipelineMetrics/runtimeState");
   assert.equal(metrics.passCount, 1);
   assert.equal(metrics.visitorCount, 6);
   assert.ok(metrics.lastNodesVisited > 0 && metrics.lastNodesVisited < 30);

@@ -1,3 +1,4 @@
+import { setPipPlaying, getQueuedVideos } from "./core/runtimeState.js";
 import { nativeHost } from "./shared/nativeHost.js";
 import { t } from "./translations/t.js";
 import { configWrite, configRead } from "./config.js";
@@ -31,12 +32,6 @@ import checkForUpdates, { applyUpdate } from "./features/updater.js";
 import { dispatchNativeCommand, registerNativeResolverPatcher } from "./shared/nativeCommand.js";
 import { reportNonFatal } from "./shared/diagTelemetry.js";
 
-function reportErr(tag, err) {
-  if (typeof reportNonFatal === "function") {
-    reportNonFatal(tag, err);
-  }
-}
-
 export default function resolveCommand(cmd, _) {
   return dispatchNativeCommand(cmd, _);
 }
@@ -54,7 +49,7 @@ export function findFunction(funcName) {
       }
     }
   } catch (err) {
-    reportErr("resolveCommand:findFunction", err);
+    if (typeof reportNonFatal === "function") reportNonFatal("resolveCommand:findFunction", err);
   }
 }
 
@@ -315,11 +310,11 @@ function patchNativeResolverInstance(instance) {
           );
         }
       } catch (err) {
-        reportErr("resolveCommand:playbackSettingsPatch", err);
+        if (typeof reportNonFatal === "function") reportNonFatal("resolveCommand:playbackSettingsPatch", err);
         console.warn("[AxoTube:resolveCommand] Playback settings patch failed:", err);
       }
     } else if (cmd?.watchEndpoint?.videoId) {
-      window.isPipPlaying = false;
+      setPipPlaying(false);
       cleanupPipStyles();
     }
 
@@ -372,7 +367,7 @@ function patchNativeResolverInstance(instance) {
     instance.resolveCommand = patchedResolve;
     return instance.resolveCommand === patchedResolve;
   } catch (e) {
-    reportErr("resolveCommand:patchAssign", e);
+    if (typeof reportNonFatal === "function") reportNonFatal("resolveCommand:patchAssign", e);
     return false;
   }
 }
@@ -439,16 +434,17 @@ function customAction(action, parameters) {
     case "ADD_TO_QUEUE":
       // Confirm only what happened: an empty payload adds nothing.
       if (parameters) {
-        window.queuedVideos.videos.push(parameters);
+        getQueuedVideos().videos.push(parameters);
         showToast(t("app.name"), t("toasts.queueAdded"));
       } else {
         showToast(t("app.name"), t("toasts.queueAddFailed"));
       }
       break;
     case "CLEAR_QUEUE":
-      window.queuedVideos.videos = [];
-      window.queuedVideos.currentIndex = -1;
-      window.queuedVideos.lastVideoId = null;
+      const queue = getQueuedVideos();
+      queue.videos = [];
+      queue.currentIndex = -1;
+      queue.lastVideoId = null;
       showToast(t("app.name"), t("toasts.queueCleared"));
       break;
     case "CHECK_FOR_UPDATES":

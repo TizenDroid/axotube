@@ -1,11 +1,12 @@
 // Picture in Picture Mode for axotube
+import { subscribeDom, subscribeElement } from "../shared/domBus.js";
 import { hasNativeResolver, tryDispatchNativeCommand } from "../shared/nativeCommand.js";
 import { getHostBridge } from "../shared/nativeHost.js";
 import { queryOne } from "../shared/ytSelectors.js";
 import { configRead } from "../config.js";
+import { isPipPlaying, setPipPlaying, setAndroidSystemPipActive } from "../core/runtimeState.js";
 
-window.isPipPlaying = false;
-window.isAndroidSystemPipActive = false;
+import { scheduleTimeout } from "../shared/scheduler.js";
 let PlayerService = null;
 let pipLoadTimer = null;
 let pipLoadAttempts = 0;
@@ -32,12 +33,8 @@ function findPlayerContainerEl() {
     : document.querySelector("ytlr-player-container");
 }
 
-// Track Android TV native System PiP state transitions from MainActivity.
-if (typeof window !== "undefined") {
-  window.__AXOTUBE_ANDROID_PIP_CHANGE__ = function (isInPip) {
-    window.isAndroidSystemPipActive = !!isInPip;
-  };
-}
+let pipInitialized = false;
+let pipWindowLoadListener = null;
 
 function tryAndroidSystemPip() {
   try {
@@ -59,7 +56,7 @@ function tryAndroidSystemPip() {
 
 function schedulePipLoad() {
   if (pipLoadTimer || pipLoadAttempts >= MAX_PIP_LOAD_ATTEMPTS) return;
-  pipLoadTimer = setTimeout(() => {
+  pipLoadTimer = scheduleTimeout(() => {
     pipLoadTimer = null;
     pipLoad();
   }, 250);
@@ -89,13 +86,13 @@ function pipLoad() {
       const PlaybackPreviewServiceStop = PlaybackPreviewService.stop;
       if (typeof PlaybackPreviewServiceStart === "function") {
         PlaybackPreviewService.start = function (...args) {
-          if (window.isPipPlaying) return;
+          if (isPipPlaying()) return;
           return PlaybackPreviewServiceStart.apply(this, args);
         };
       }
       if (typeof PlaybackPreviewServiceStop === "function") {
         PlaybackPreviewService.stop = function (...args) {
-          if (window.isPipPlaying) return;
+          if (isPipPlaying()) return;
           return PlaybackPreviewServiceStop.apply(this, args);
         };
       }
@@ -109,11 +106,36 @@ function pipLoad() {
   }
 }
 
-if (document.readyState === "complete") pipLoad();
-else window.addEventListener("load", pipLoad);
+export function initPictureInPicture() {
+  if (pipInitialized) return;
+  pipInitialized = true;
+  if (typeof window !== "undefined") {
+    window.__AXOTUBE_ANDROID_PIP_CHANGE__ = function (isInPip) {
+      setAndroidSystemPipActive(!!isInPip);
+    };
+  }
+  if (typeof document !== "undefined" && document.readyState === "complete") {
+    pipLoad();
+  } else if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+    pipWindowLoadListener = pipLoad;
+    window.addEventListener("load", pipWindowLoadListener);
+  }
+}
+
+export function destroyPictureInPicture() {
+  pipInitialized = false;
+  if (pipLoadTimer) {
+    if (typeof pipLoadTimer === "function") pipLoadTimer();
+    pipLoadTimer = null;
+  }
+  if (pipWindowLoadListener && typeof window !== "undefined" && typeof window.removeEventListener === "function") {
+    window.removeEventListener("load", pipWindowLoadListener);
+    pipWindowLoadListener = null;
+  }
+}
 
 function rememberPipTimer(callback, delay) {
-  const timer = setTimeout(() => {
+  const timer = scheduleTimeout(() => {
     const index = pipTransitionTimers.indexOf(timer);
     if (index !== -1) pipTransitionTimers.splice(index, 1);
     callback();
@@ -123,7 +145,7 @@ function rememberPipTimer(callback, delay) {
 }
 
 function clearPipTransitionTimers() {
-  while (pipTransitionTimers.length) clearTimeout(pipTransitionTimers.pop());
+  while (pipTransitionTimers.length) { const c = pipTransitionTimers.pop(); if (typeof c === "function") c(); }
 }
 
 function copyCompatibleClasses(source, target, memory) {
@@ -143,7 +165,7 @@ function copyCompatibleClasses(source, target, memory) {
 }
 
 function ensurePipButton() {
-  if (!window.isPipPlaying) return;
+  if (!isPipPlaying()) return;
   try {
     const searchBar = document.querySelector("ytlr-search-bar");
     if (!searchBar || document.querySelector("#axo-pip-button")) return;
@@ -184,44 +206,39 @@ function ensurePipButton() {
   }
 }
 
-let pipUiFrame = null;
 
 function startPipUiObserver() {
-  if (pipUiObserver || !window.isPipPlaying || !document.body) return;
-  // Mutations arrive in bursts while the client renders; one check per frame
-  // is enough to put the button back if the search bar re-renders.
-  pipUiObserver = new MutationObserver(() => {
-    if (pipUiFrame !== null) return;
-    pipUiFrame = requestAnimationFrame(() => {
-      pipUiFrame = null;
-      if (!window.isPipPlaying) {
-        stopPipUiObserver();
-        return;
-      }
-      ensurePipButton();
-    });
+  if (pipUiObserver || !isPipPlaying() || !document.body) return;
+  if (typeof subscribeDom !== "function") return;
+  // domBus already batches bursts to one callback per frame.
+  pipUiObserver = subscribeDom(() => {
+    if (!isPipPlaying()) {
+      stopPipUiObserver();
+      return;
+    }
+    ensurePipButton();
   });
-  pipUiObserver.observe(document.body, { childList: true, subtree: true });
   ensurePipButton();
 }
 
 function stopPipUiObserver() {
-  if (pipUiObserver) {
-    pipUiObserver.disconnect();
+  if (typeof pipUiObserver === "function") {
+    try {
+      pipUiObserver();
+    } catch (e) {}
     pipUiObserver = null;
   }
-  if (pipUiFrame !== null) {
-    cancelAnimationFrame(pipUiFrame);
-    pipUiFrame = null;
-  }
+
   const button = document.querySelector("#axo-pip-button");
   if (button && button.parentNode) button.parentNode.removeChild(button);
 }
 
 function cleanupPipStyles() {
   clearPipTransitionTimers();
-  if (pipEntryObserver) {
-    pipEntryObserver.disconnect();
+  if (typeof pipEntryObserver === "function") {
+    try {
+      pipEntryObserver();
+    } catch (e) {}
     pipEntryObserver = null;
   }
   stopPipUiObserver();
@@ -265,7 +282,7 @@ function enablePip() {
 
     cleanupPipStyles();
     const timestamp = Math.floor(videoElement.currentTime);
-    pipEntryObserver = new MutationObserver((mutations) => {
+    pipEntryObserver = subscribeElement(ytlrPlayer, (mutations) => {
       for (const mutation of mutations) {
         if (mutation.attributeName !== "class") continue;
         if (ytlrPlayer.classList.contains("ytLrPlayerEnabled")) continue;
@@ -287,14 +304,16 @@ function enablePip() {
           video.style.height = `${window.innerHeight / 3.5}px`;
           video.style.top = "68vh";
           video.style.left = "68vw";
-          window.isPipPlaying = true;
+          setPipPlaying(true);
           startPipUiObserver();
           video.removeEventListener("play", onPipEnter);
         }
 
         videoElement.addEventListener("play", onPipEnter);
-        if (pipEntryObserver) {
-          pipEntryObserver.disconnect();
+        if (typeof pipEntryObserver === "function") {
+          try {
+            pipEntryObserver();
+          } catch (e) {}
           pipEntryObserver = null;
         }
         rememberPipTimer(() => {
@@ -315,9 +334,7 @@ function enablePip() {
         }, 1000);
         break;
       }
-    });
-
-    pipEntryObserver.observe(ytlrPlayer, { attributes: true, attributeFilter: ["class"] });
+    }, { attributes: true, attributeFilter: ["class"] });
     try {
       if (!tryDispatchNativeCommand({ signalAction: { signal: "HISTORY_BACK" } }).dispatched) {
         cleanupPipStyles();
@@ -351,7 +368,7 @@ function pipToFullscreen() {
       }).dispatched
     )
       return;
-    window.isPipPlaying = false;
+    setPipPlaying(false);
     cleanupPipStyles();
   } catch (e) {
     console.error("[AxoTube:pictureInPicture] PiP to fullscreen failed:", e);

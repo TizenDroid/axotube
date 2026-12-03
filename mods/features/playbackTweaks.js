@@ -1,3 +1,4 @@
+import { getQueuedVideos } from "../core/runtimeState.js";
 // Playback Tweaks:
 // 1. Start-From-Zero Playback (`enableStartFromZero`, default false):
 //    When a watch video loads and YouTube resumes from a prior timestamp
@@ -5,14 +6,15 @@
 //    (tracked via lastResetVideoId so manual seeking later is never undone).
 // 2. Go Home / Minimize When Video Ends (`enableGoHomeOnVideoEnd`, default false):
 //    On watch <video> ended event, when isWatchPageActive(), Loop mode is "off",
-//    no active AxoTube queue item is pending (window.queuedVideos), and not in a
+//    no active AxoTube queue item is pending (runtimeState queuedVideos), and not in a
 //    playlist (list= in hash/search), navigate cleanly back to "#/" and dismiss
 //    end-screen recommendations.
 // ES5 / Chromium 38-47 safe.
 import { configRead } from "../config.js";
 import { PlayerController, getCurrentVideo, getPlayerVideoId, getCurrentPlayer } from "../shared/playerLifecycle.js";
-import { isWatchPageActive } from "../shared/ytSelectors.js";
+import { isWatchPageActive, isInlinePreviewVideo } from "../shared/ytSelectors.js";
 import { getLoopMode } from "../chunks/watchLazy.js";
+import { createDepResolver } from "../shared/featureDeps.js";
 
 export var START_FROM_ZERO_THRESHOLD_S = 5;
 
@@ -21,47 +23,22 @@ var activeDeps = null;
 var unsubs = [];
 var lastResetVideoId = null;
 
-function resolveDeps(deps) {
-  var d = deps || activeDeps || {};
+function getDefaultDeps(d) {
   return {
-    window: d.window !== undefined ? d.window : typeof window !== "undefined" ? window : null,
-    document: d.document !== undefined ? d.document : typeof document !== "undefined" ? document : null,
-    configRead: typeof d.configRead === "function" ? d.configRead : configRead,
-    playerController:
-      d.playerController !== undefined
-        ? d.playerController
-        : typeof PlayerController !== "undefined"
-          ? PlayerController
-          : null,
-    getCurrentVideo: typeof d.getCurrentVideo === "function" ? d.getCurrentVideo : getCurrentVideo,
-    getCurrentPlayer: typeof d.getCurrentPlayer === "function" ? d.getCurrentPlayer : getCurrentPlayer,
-    getPlayerVideoId: typeof d.getPlayerVideoId === "function" ? d.getPlayerVideoId : getPlayerVideoId,
-    isWatchPageActive:
-      typeof d.isWatchPageActive === "function" ? d.isWatchPageActive : isWatchPageActive,
-    getLoopMode: typeof d.getLoopMode === "function" ? d.getLoopMode : getLoopMode,
-    resolveCommand: typeof d.resolveCommand === "function" ? d.resolveCommand : null,
+    window: typeof window !== "undefined" ? window : null,
+    document: typeof document !== "undefined" ? document : null,
+    configRead: configRead,
+    playerController: typeof PlayerController !== "undefined" ? PlayerController : null,
+    getCurrentVideo: getCurrentVideo,
+    getCurrentPlayer: getCurrentPlayer,
+    getPlayerVideoId: getPlayerVideoId,
+    isWatchPageActive: isWatchPageActive,
+    getLoopMode: getLoopMode,
+    resolveCommand: null,
   };
 }
 
-function isInlinePreviewVideo(el) {
-  if (!el) return false;
-  if (typeof el.closest === "function") {
-    try {
-      if (el.closest("ytlr-inline-preview-player, #inline-preview-player")) return true;
-    } catch (e) {}
-  }
-  var node = el.parentNode;
-  var depth = 0;
-  while (node && depth < 12) {
-    var tag = node.tagName ? String(node.tagName).toLowerCase() : "";
-    if (tag === "ytlr-inline-preview-player" || node.id === "inline-preview-player") {
-      return true;
-    }
-    node = node.parentNode;
-    depth += 1;
-  }
-  return false;
-}
+var resolveDeps = createDepResolver(getDefaultDeps, function () { return activeDeps; });
 
 function resolveVideoId(evt, d) {
   if (evt && evt.videoId) return String(evt.videoId);
@@ -91,7 +68,7 @@ export function isInPlaylist(win) {
 }
 
 export function hasPendingQueueItem(win) {
-  var q = win && win.queuedVideos;
+  var q = (win && win.queuedVideos) || (typeof getQueuedVideos === "function" ? getQueuedVideos() : null);
   if (!q || !Array.isArray(q.videos) || q.videos.length === 0) return false;
   var idx = typeof q.currentIndex === "number" ? q.currentIndex : -1;
   return idx < q.videos.length - 1;
@@ -118,7 +95,7 @@ export function checkStartFromZero(evt, depsOverride) {
   if (!onWatch) return false;
 
   var video = (evt && evt.video) || (typeof d.getCurrentVideo === "function" ? d.getCurrentVideo() : null);
-  if (!video || isInlinePreviewVideo(video)) return false;
+  if (!video || (typeof isInlinePreviewVideo === "function" && isInlinePreviewVideo(video))) return false;
 
   var videoId = resolveVideoId(evt, d);
   if (!videoId || videoId === lastResetVideoId) return false;
@@ -177,7 +154,7 @@ export function handleGoHomeOnVideoEnd(evt, depsOverride) {
   if (!onWatch) return false;
 
   var video = (evt && evt.video) || (typeof d.getCurrentVideo === "function" ? d.getCurrentVideo() : null);
-  if (video && isInlinePreviewVideo(video)) return false;
+  if (video && (typeof isInlinePreviewVideo === "function" && isInlinePreviewVideo(video))) return false;
 
   if (d.getLoopMode() !== "off") return false;
   if (hasPendingQueueItem(d.window)) return false;

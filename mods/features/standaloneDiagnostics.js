@@ -7,6 +7,7 @@ import { checkSelectorHealth, hasOpenOverlayInDom, isTextInputActive } from "../
 import { isAudioModeActive } from "../chunks/audioModeLazy.js";
 import { registerKeyHandler, KEY_PRIORITIES } from "../shared/keyDispatcher.js";
 import { getDiagErrors } from "../shared/diagTelemetry.js";
+import { getProxyUrl, getBootMetrics, getDiagErrors as getRuntimeDiagErrors, getSafeMode, setDiagnosticsSummaryFn, getSelectorHealthState, getBootWatchdog } from "../core/runtimeState.js";
 
 var KEY_RED = 403;
 var initialized = false;
@@ -14,22 +15,25 @@ var unregisterKeys = null;
 var fallbackKeyDown = null;
 
 function proxyBase() {
-  if (window.__axotubeProxyUrl) return window.__axotubeProxyUrl;
+  var proxyUrl = typeof getProxyUrl === "function" ? getProxyUrl() : (typeof window !== "undefined" ? window.__axotubeProxyUrl : null);
+  if (proxyUrl) return proxyUrl;
   if (location.port === "8081") return location.protocol + "//" + location.hostname + ":8081";
   return null;
 }
 
 function getBootMetricsSummary() {
-  var list = Array.isArray(window.__AXOTUBE_BOOT_METRICS__) ? window.__AXOTUBE_BOOT_METRICS__ : [];
+  var metrics = typeof getBootMetrics === "function" ? getBootMetrics() : null;
+  var list = Array.isArray(metrics) ? metrics : [];
   var selectorHealth =
     typeof checkSelectorHealth === "function"
       ? checkSelectorHealth()
-      : window.__AXOTUBE_SELECTOR_HEALTH__ || null;
+      : (typeof getSelectorHealthState === "function" ? getSelectorHealthState() : null);
+  var watchdogApi = typeof getBootWatchdog === "function" ? getBootWatchdog() : null;
   var nonFatalErrors =
     typeof getDiagErrors === "function"
       ? getDiagErrors()
-      : Array.isArray(window.__axotubeDiagErrors)
-        ? window.__axotubeDiagErrors.slice()
+      : (typeof getRuntimeDiagErrors === "function" && Array.isArray(getRuntimeDiagErrors()))
+        ? getRuntimeDiagErrors().slice()
         : [];
   var summary = {
     total: list.length,
@@ -43,11 +47,11 @@ function getBootMetricsSummary() {
     features: list,
     selectorHealth: selectorHealth,
     safeMode: Boolean(
-      (window.__AXOTUBE_BOOT_WATCHDOG__ && typeof window.__AXOTUBE_BOOT_WATCHDOG__.isSafeModeActive === "function" && window.__AXOTUBE_BOOT_WATCHDOG__.isSafeModeActive()) ||
-      window.__AXOTUBE_SAFE_MODE__ === true
+      (watchdogApi && typeof watchdogApi.isSafeModeActive === "function" && watchdogApi.isSafeModeActive()) ||
+      (typeof getSafeMode === "function" && getSafeMode())
     ),
-    watchdog: window.__AXOTUBE_BOOT_WATCHDOG__ && typeof window.__AXOTUBE_BOOT_WATCHDOG__.getWatchdogState === "function"
-      ? window.__AXOTUBE_BOOT_WATCHDOG__.getWatchdogState()
+    watchdog: watchdogApi && typeof watchdogApi.getWatchdogState === "function"
+      ? watchdogApi.getWatchdogState()
       : null,
   };
   for (var i = 0; i < list.length; i++) {
@@ -61,10 +65,6 @@ function getBootMetricsSummary() {
   }
   summary.totalDurationMs = Math.round(summary.totalDurationMs * 100) / 100;
   return summary;
-}
-
-if (typeof window !== "undefined") {
-  window.__AXOTUBE_GET_DIAGNOSTICS_SUMMARY__ = getBootMetricsSummary;
 }
 
 function onDiagnosticsKeyDown(event) {
@@ -87,8 +87,8 @@ function onDiagnosticsKeyDown(event) {
 export function initStandaloneDiagnostics() {
   if (initialized) return;
   initialized = true;
-  if (typeof window !== "undefined") {
-    window.__AXOTUBE_GET_DIAGNOSTICS_SUMMARY__ = getBootMetricsSummary;
+  if (typeof setDiagnosticsSummaryFn === "function") {
+    setDiagnosticsSummaryFn(getBootMetricsSummary);
   }
   if (typeof registerKeyHandler === "function") {
     unregisterKeys = registerKeyHandler({
@@ -120,6 +120,3 @@ export function destroyStandaloneDiagnostics() {
 
 export var destroy = destroyStandaloneDiagnostics;
 
-if (typeof window === "undefined" || !window.__AXOTUBE_REGISTRY_MANAGED__) {
-  initStandaloneDiagnostics();
-}

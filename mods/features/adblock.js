@@ -27,8 +27,10 @@
  */
 import { configRead } from "../config.js";
 import { PatchSettings } from "../ui/customYTSettings.js";
-import { filterGuideItems } from "../ui/customGuideAction.js";
-import "./avatarQuality.js";
+import { filterGuideItems, initCustomGuideAction } from "../ui/customGuideAction.js";
+import { initAvatarQuality } from "./avatarQuality.js";
+import { initDeArrow } from "./deArrow.js";
+import { initHqThumbnails } from "./hqThumbnails.js";
 import {
   installResponsePipeline,
   registerNodeVisitor,
@@ -55,7 +57,7 @@ import {
   SHOPPING_RENDERER_KEY_SET,
   textMayHaveCommerceClutter,
 } from "./ads/responseAds.js";
-import { stripPlayerTracking } from "./ads/player.js";
+import { stripPlayerTracking, initPlayerTrackingVisitor } from "./ads/player.js";
 import { processShelves, decorateItems } from "./ads/shelves.js";
 import { boundedAdSearch, FALLBACK_MIN_TEXT_LENGTH } from "./ads/fallback.js";
 import { installDomAdFallback } from "./ads/domFallback.js";
@@ -121,7 +123,7 @@ function filterYoutubeResponse(r, text) {
   const adsOn = flags.adBlock && scanAds;
 
   if (adsOn) runGuarded("topLevelAds", () => applyTopLevelAdFields(r));
-  if (scanAds && flags.blockPlayerTracking) {
+  if (!playerTrackingHandledByVisitor && scanAds && flags.blockPlayerTracking) {
     runGuarded("playerTracking", () => stripPlayerTracking(r));
   }
   runGuarded("streamFormats", () => applyStreamFormatFilter(r, flags.preferredCodec));
@@ -210,7 +212,7 @@ function filterYoutubeResponse(r, text) {
   // to report.
   if (adsOn && typeof text === "string" && text.length >= FALLBACK_MIN_TEXT_LENGTH) {
     runGuarded("fallback", () => {
-      const result = boundedAdSearch(r, { player: flags.blockPlayerTracking });
+      const result = boundedAdSearch(r, { player: !playerTrackingHandledByVisitor && flags.blockPlayerTracking });
       if (result.removed) {
         bump("knownPathMiss", result.removed);
         bump("fallbackRemoved", result.removed);
@@ -221,6 +223,19 @@ function filterYoutubeResponse(r, text) {
 }
 
 // Single-pass AST visitor for ad slots, banners, and ad-badged tiles/shelves.
+let adblockInitialized = false;
+let playerTrackingHandledByVisitor = false;
+
+export function initAdblock() {
+  if (adblockInitialized) return;
+  adblockInitialized = true;
+  if (typeof initPlayerTrackingVisitor === "function") {
+    playerTrackingHandledByVisitor = !!initPlayerTrackingVisitor();
+  }
+  if (typeof initAvatarQuality === "function") initAvatarQuality();
+  if (typeof initDeArrow === "function") initDeArrow();
+  if (typeof initHqThumbnails === "function") initHqThumbnails();
+  if (typeof initCustomGuideAction === "function") initCustomGuideAction();
 if (typeof registerNodeVisitor === "function") {
   registerNodeVisitor(
     ["adSlotRenderer", "tvMastheadRenderer", "tileRenderer", "shelfRenderer"],
@@ -314,7 +329,8 @@ if (typeof registerNodeVisitor === "function") {
   );
 }
 
-installTelemetryHooks(typeof window !== "undefined" ? window : null);
-installResponsePipeline([filterYoutubeResponse, filterGuideItems]);
-installPlaybackStringifyFix();
-if (typeof installDomAdFallback === "function") installDomAdFallback();
+  installTelemetryHooks(typeof window !== "undefined" ? window : null);
+  installResponsePipeline([filterYoutubeResponse, filterGuideItems]);
+  installPlaybackStringifyFix();
+  if (typeof installDomAdFallback === "function") installDomAdFallback();
+}

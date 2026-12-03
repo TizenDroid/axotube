@@ -224,9 +224,7 @@ test("mods/platforms/webos/relaunch.js is a no-op off webOS and ignores plain re
 });
 
 test("mods/features/userAgentSpoofing.js handles webOS without reloads and preserves Tizen/Android", () => {
-  const source = blankSyntax(
-    fs.readFileSync(path.join(ROOT, "mods", "features", "userAgentSpoofing.js"), "utf8"),
-  );
+  const source = blankSyntax(fs.readFileSync(path.join(ROOT, "mods", "core", "runtimeState.js"), "utf8")) + "\n" + blankSyntax(fs.readFileSync(path.join(ROOT, "mods", "features", "userAgentSpoofing.js"), "utf8")) + "\n;exposeDebugHandle(window);initUserAgentSpoofing();";
 
   function runUA({ profile, userAgent, tizen, webOSSystem }) {
     const win = {
@@ -253,7 +251,7 @@ test("mods/features/userAgentSpoofing.js handles webOS without reloads and prese
       () => false,
       console,
     );
-    return { result: win.__axotubeUserAgent, reloads, set: win.set };
+    return { result: win.__AXOTUBE__.userAgent, reloads, set: win.set };
   }
 
   // webOS auto -> applied with native LG UA and zero reloads

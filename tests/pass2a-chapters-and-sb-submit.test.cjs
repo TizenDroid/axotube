@@ -1,5 +1,6 @@
 "use strict";
 const test = require("node:test");
+const { injectRuntimeBuses } = require("./support/runtime-buses.cjs");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -165,9 +166,9 @@ function loadChapterStripHarness(opts = {}) {
 
   const boundedCacheSrc = stripModule(read("mods/shared/boundedCache.js"));
   const keyDispSrc = stripModule(read("mods/shared/keyDispatcher.js"));
-  const chapterSrc = stripModule(read("mods/features/chapterStrip.js"));
+  const chapterSrc = [read("mods/features/chapters/parser.js"), read("mods/features/chapters/overlay.js"), read("mods/features/chapterStrip.js")].map(stripModule).join("\n");
 
-  const ctx = chrome47.createContext({
+  const ctx = injectRuntimeBuses(chrome47.createContext({
     window: win,
     document: doc,
     console,
@@ -188,8 +189,8 @@ function loadChapterStripHarness(opts = {}) {
     hasOpenOverlayInDom: () => overlayOpen,
     isTextInputActive: () => false,
     showToast: (title, msg) => toasts.push({ title, msg }),
-    t: (k) => k,
-  });
+    t: (k, fb) => (typeof fb === "string" ? fb : k),
+  }));
 
   vm.runInContext(
     boundedCacheSrc +
@@ -233,14 +234,14 @@ function loadSubmitterHarness(opts = {}) {
   let watchLeaveCbs = [];
 
   const keyDispSrc = stripModule(read("mods/shared/keyDispatcher.js"));
-  const subSrc = stripModule(read("mods/features/sponsorblock/submitter.js"));
+  const subSrc = stripModule(read("mods/features/sponsorblock/submitterApi.js")) + "\n" + stripModule(read("mods/features/sponsorblock/submitterModal.js")) + "\n" + stripModule(read("mods/features/sponsorblock/submitter.js"));
 
   const mockFetch = (url, init) => {
     fetchCalls.push({ url, init, body: init && init.body ? JSON.parse(init.body) : null });
     return Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve("OK") });
   };
 
-  const ctx = chrome47.createContext({
+  const ctx = injectRuntimeBuses(chrome47.createContext({
     window: win,
     document: doc,
     localStorage: storage,
@@ -260,7 +261,7 @@ function loadSubmitterHarness(opts = {}) {
     hasOpenOverlayInDom: () => overlayOpen,
     isTextInputActive: () => false,
     showToast: (title, msg) => toasts.push({ title, msg }),
-    t: (k) => k,
+    t: (k, fb) => (typeof fb === "string" ? fb : k),
     getOrCreateSponsorBlockUserId: () => {
       let uid = storage.getItem("axotube:sb:uid");
       if (!uid) {
@@ -269,7 +270,7 @@ function loadSubmitterHarness(opts = {}) {
       }
       return uid;
     },
-  });
+  }));
 
   vm.runInContext(
     keyDispSrc +

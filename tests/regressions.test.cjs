@@ -43,7 +43,7 @@ test("default user agent is the Samsung TV string, set through tizen.websetting 
   has(src, "SamsungBrowser/2.1 TV Safari/537.3");
   has(src, "tizen.websetting.setUserAgentString(ua)");
   has(src, "axotube-user-agent-tried");
-  has(src, "window.__axotubeUserAgent");
+  has(src, "setUserAgentState");
   has(src, "location.reload()");
   // The splash applies it before anything navigates to YouTube.
   const splash = read("standalone/index.html");
@@ -91,7 +91,7 @@ test("Reduced Motion helper is module scoped and live", () => {
 test("dimming can be cancelled and restores opacity", () => {
   const src = read("mods/ui/ui.js");
   has(src, "function clearDimmingTimer()");
-  has(src, "clearTimeout(keyTimeout)");
+  has(src, "keyTimeout()");
   has(src, "restoreScreenOpacity()");
   has(src, 'key === "enableScreenDimming"');
 });
@@ -101,7 +101,7 @@ test("AFR resets on leave-watch and reattaches", () => {
   has(src, "function isWatchRoute()");
   has(src, "if (!isWatchRoute())");
   has(src, "SetFrameRate.call(nativeHost(), 0)");
-  has(src, "setTimeout(attachToVideoPlayer, 0)");
+  has(src, "scheduleTimeout(attachToVideoPlayer, 0)");
 });
 
 test("preview feature-map readiness retries actual capability", () => {
@@ -237,7 +237,7 @@ test("speed applies immediately and replacement video is watched", () => {
   has(src, "watchVideo(attachVideo)");
   has(
     read("mods/shared/playerLifecycle.js"),
-    "setInterval(refreshPlayerLifecycle, DISCOVERY_INTERVAL_MS)",
+    "scheduleInterval(DISCOVERY_INTERVAL_MS, refreshPlayerLifecycle)",
   );
 });
 

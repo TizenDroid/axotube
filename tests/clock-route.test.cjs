@@ -8,7 +8,7 @@ const path = require("node:path");
 const { blankSyntax } = require("./support/module-source.cjs");
 
 const ROOT = path.join(__dirname, "..");
-const SOURCE = blankSyntax(fs.readFileSync(path.join(ROOT, "mods/features/clock.js"), "utf8"));
+const SOURCE = blankSyntax(fs.readFileSync(path.join(ROOT, "mods/shared/scheduler.js"), "utf8")) + "\n" + blankSyntax(fs.readFileSync(path.join(ROOT, "mods/shared/eventBus.js"), "utf8")) + "\n" + blankSyntax(fs.readFileSync(path.join(ROOT, "mods/shared/styleManager.js"), "utf8")) + "\nvar removeManagedStyle = removeStyle;\n" + blankSyntax(fs.readFileSync(path.join(ROOT, "mods/features/clock.js"), "utf8")) + "\n;initClock();";
 
 function makeWorld({ hash, config = {}, previewVideo, mainVideo }) {
   const body = {

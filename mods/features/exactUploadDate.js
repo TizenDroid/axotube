@@ -5,6 +5,7 @@
 // it cleanly into the watch metadata bar without duplicating on re-renders.
 // ES5 / Chromium 38-47 safe.
 import { configRead, configChangeEmitter } from "../config.js";
+import { subscribeElement } from "../shared/domBus.js";
 import { createBoundedCache } from "../shared/boundedCache.js";
 import { registerResponseHook } from "../shared/responsePipeline.js";
 import {
@@ -17,6 +18,7 @@ import {
 } from "../shared/playerLifecycle.js";
 import { isWatchPageActive } from "../shared/ytSelectors.js";
 
+import { subscribeRoute } from "../shared/eventBus.js";
 export var MAX_EXACT_UPLOAD_DATE_CACHE = 100;
 export var EXACT_DATE_CLASS = "axotube-exact-upload-date";
 export var EXACT_DATE_ATTR = "data-axotube-exact-date";
@@ -307,9 +309,9 @@ export function renderExactUploadDate(videoIdOverride, docOverride, opts) {
 }
 
 function disconnectObserver() {
-  if (metaObserver) {
+  if (typeof metaObserver === "function") {
     try {
-      metaObserver.disconnect();
+      metaObserver();
     } catch (e) {}
     metaObserver = null;
   }
@@ -317,18 +319,21 @@ function disconnectObserver() {
 }
 
 function ensureMetadataObserver() {
-  if (typeof MutationObserver !== "function") return;
+  if (typeof subscribeElement !== "function") return;
   var target = findMetadataTarget();
   if (!target || target === observedContainer) return;
   disconnectObserver();
   observedContainer = target;
-  metaObserver = new MutationObserver(function () {
-    if (initialized && configRead("enableExactUploadDate")) {
-      renderExactUploadDate();
-    }
-  });
   try {
-    metaObserver.observe(target, { childList: true, subtree: true });
+    metaObserver = subscribeElement(
+      target,
+      function () {
+        if (initialized && configRead("enableExactUploadDate")) {
+          renderExactUploadDate();
+        }
+      },
+      { childList: true, subtree: true },
+    );
   } catch (e) {
     disconnectObserver();
   }
@@ -363,7 +368,6 @@ function ensureResponseHook() {
 
 // Register response hook at module evaluation so initial /player and /next
 // responses are captured immediately even before the watch UI mounts.
-ensureResponseHook();
 
 export function initExactUploadDate() {
   ensureResponseHook();
@@ -392,9 +396,8 @@ export function initExactUploadDate() {
     if (typeof onVideoChange === "function") {
       unsubscribers.push(onVideoChange(onRouteReset));
     }
-  } else if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
-    hashListener = onRouteReset;
-    window.addEventListener("hashchange", hashListener, false);
+  } else if (typeof subscribeRoute === "function") {
+    hashListener = subscribeRoute(onRouteReset);
   }
 
   if (
@@ -426,7 +429,7 @@ export function destroyExactUploadDate() {
   unsubscribers = [];
 
   if (hashListener && typeof window !== "undefined" && typeof window.removeEventListener === "function") {
-    window.removeEventListener("hashchange", hashListener, false);
+    if (typeof hashListener === "function") hashListener();
     hashListener = null;
   }
 

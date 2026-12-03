@@ -9,6 +9,7 @@ const vm = require("node:vm");
 const ROOT = path.resolve(__dirname, "..", "..");
 
 const MODULES = [
+  "mods/core/runtimeState.js",
   "mods/features/ads/stats.js",
   "mods/features/ads/breaker.js",
   "mods/features/ads/rules.js",
@@ -32,6 +33,7 @@ function bundleSource() {
     const src = fs.readFileSync(path.join(ROOT, rel), "utf8");
     return src
       .replace(/^import[\s\S]*?from\s+["'][^"']+["'];?\s*$/gm, "")
+      .replace(/^export\s+\{[\s\S]*?\};?\s*$/gm, "")
       .replace(/^export\s+(?=(function|const|let|var)\b)/gm, "");
   }).join("\n;\n");
 }
@@ -66,7 +68,7 @@ function loadBundle(settings, win) {
     Promise,
     console,
   });
-  vm.runInContext(bundleSource(), ctx, { filename: "adblock-bundle.js" });
+  vm.runInContext(bundleSource() + "\n;exposeDebugHandle(window);if(window.queuedVideos)setQueuedVideos(window.queuedVideos);if(window.sponsorblock)setSponsorBlock(window.sponsorblock);initAdblock();", ctx, { filename: "adblock-bundle.js" });
   return { filters: captured, ctx, window: windowStub };
 }
 

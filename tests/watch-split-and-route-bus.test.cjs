@@ -1,6 +1,7 @@
 "use strict";
 
 const test = require("node:test");
+const { injectRuntimeBuses } = require("./support/runtime-buses.cjs");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -19,7 +20,7 @@ function stripEsm(raw) {
 }
 
 function loadPlayerLifecycleHarness(initialHash) {
-  const raw = fs.readFileSync(path.join(ROOT, "mods", "shared", "playerLifecycle.js"), "utf8");
+  const raw = ["mods/shared/player/discovery.js", "mods/shared/player/eventBus.js", "mods/shared/playerLifecycle.js"].map((p) => fs.readFileSync(path.join(ROOT, p), "utf8")).join("\n");
   const stripped = stripEsm(raw);
 
   const hashListeners = [];
@@ -57,7 +58,7 @@ function loadPlayerLifecycleHarness(initialHash) {
     removeEventListener() {},
   };
 
-  const ctx = chrome47.createContext({
+  const ctx = injectRuntimeBuses(chrome47.createContext({
     window: win,
     document: doc,
     setInterval: () => 1,
@@ -75,7 +76,7 @@ function loadPlayerLifecycleHarness(initialHash) {
     reportNonFatal: (tag, err) => {
       reportedErrors.push({ tag, message: err && err.message ? err.message : String(err) });
     },
-  });
+  }));
 
   vm.runInContext(
     stripped +
@@ -116,7 +117,7 @@ function loadPlayerLifecycleHarness(initialHash) {
 function loadChunkLoaderHarness(extraCtx) {
   const raw = fs.readFileSync(path.join(ROOT, "mods", "core", "chunkLoader.js"), "utf8");
   const stripped = stripEsm(raw);
-  const ctx = chrome47.createContext(
+  const ctx = injectRuntimeBuses(chrome47.createContext(
     Object.assign(
       {
         AXOTUBE_VERSION: "1.57.0-test",
@@ -127,7 +128,7 @@ function loadChunkLoaderHarness(extraCtx) {
       },
       extraCtx || {},
     ),
-  );
+  ));
   vm.runInContext(
     stripped +
       "\n;globalThis.__api = { loadChunk, getLoadedChunk, registerChunk, scheduleIdlePrewarm, cancelIdlePrewarm, _resetChunkLoaderForTests };",
@@ -272,13 +273,15 @@ test("chunks/watch.js and chunks/no-translation.js exist, parse as strict ES5, r
   assert.doesNotThrow(() => acorn.parse(modernSrc, { ecmaVersion: 2020 }), "userScript.modern.js must be ES2020");
 
   // Pre-Pass-1B-watch baselines: legacy = 593 KB, modern = 569 KB
+  // Wave 3 adds runtimeState singleton + explicit featureRegistry init/destroy wrappers (~6 KB)
+  // while keeping watch.js (~81 KB) and no-translation.js (~14 KB) split out.
   assert.ok(
-    legacySrc.length < 580 * 1024,
-    `userScript.legacy.js should shrink measurably (<580 KB, got ${Math.round(legacySrc.length / 1024)} KB)`,
+    legacySrc.length < 590 * 1024,
+    `userScript.legacy.js should stay well below pre-split size (<590 KB, got ${Math.round(legacySrc.length / 1024)} KB)`,
   );
   assert.ok(
-    modernSrc.length < 555 * 1024,
-    `userScript.modern.js should shrink measurably (<555 KB, got ${Math.round(modernSrc.length / 1024)} KB)`,
+    modernSrc.length < 565 * 1024,
+    `userScript.modern.js should stay well below pre-split size (<565 KB, got ${Math.round(modernSrc.length / 1024)} KB)`,
   );
 
   // Execute both chunks against a mock runtime bridge in Chrome 47 VM
@@ -334,14 +337,14 @@ test("chunks/watch.js and chunks/no-translation.js exist, parse as strict ES5, r
   };
   mockWin.document = mockDoc;
 
-  const ctx = chrome47.createContext({
+  const ctx = injectRuntimeBuses(chrome47.createContext({
     window: mockWin,
     document: mockDoc,
     location: { hash: "#/" },
     setTimeout: () => 0,
     clearTimeout() {},
     console: { log() {}, warn() {}, error() {} },
-  });
+  }));
 
   vm.runInContext(watchSrc, ctx, { filename: "chunks/watch.js" });
   vm.runInContext(ntSrc, ctx, { filename: "chunks/no-translation.js" });

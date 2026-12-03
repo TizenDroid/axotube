@@ -1,4 +1,5 @@
 const { blank, BLANK_IMPORT, BLANK_EXPORT, BLANK_EXPORT_LIST } = require("./support/module-source.cjs");
+const { injectRuntimeBuses } = require("./support/runtime-buses.cjs");
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
@@ -88,7 +89,7 @@ function runtime() {
     }
     clock = until;
   }
-  const context = chrome47.createContext({
+  const context = injectRuntimeBuses(chrome47.createContext({
     nativeHost: () => (window.h5vcc && window.h5vcc.tizentube) || null,
     document,
     window,
@@ -104,7 +105,7 @@ function runtime() {
     requestAnimationFrame: (fn) => register(fn, 16, 0),
     cancelAnimationFrame: (id) => timers.delete(id),
     fetch: () => Promise.reject(new Error("Unexpected fetch")),
-  });
+  }));
 
   function load(filename) {
     const code = fs
@@ -114,6 +115,10 @@ function runtime() {
     vm.runInContext(code, context, { filename });
   }
   function loadLifecycle() {
+    load("mods/shared/domBus.js");
+    load("mods/shared/scheduler.js");
+    load("mods/shared/player/discovery.js");
+    load("mods/shared/player/eventBus.js");
     load("mods/shared/playerLifecycle.js");
     vm.runInContext(
       "globalThis.lifecycle = { watchPlayer, watchVideo, watchVideoId, refreshPlayerLifecycle }",
@@ -128,6 +133,7 @@ function runtime() {
     configChangeEmitter,
     calls,
     load,
+    exec(code) { return vm.runInContext(code, context); },
     loadLifecycle,
     advance,
     setPlayer: (value) => {
@@ -229,7 +235,9 @@ test("AFR only resumes its own uninterrupted media after the switch delay", () =
   r.setPlayer(p1);
   r.setVideo(v1);
   r.loadLifecycle();
+  r.load("mods/shared/keyDispatcher.js");
   r.load("mods/features/autoFrameRate.js");
+  r.exec("initAutoFrameRate();");
   p1.emit("onPlaybackStartExternal");
   assert.deepEqual(r.calls, [59.94]);
   assert.equal(v1.paused, true);
@@ -276,7 +284,10 @@ test("speed and preferred quality detach from old nodes and follow reused player
   r.context.buttonItem = () => {};
   r.context.overlayPanelItemListRenderer = () => {};
   r.load("mods/ui/speedUI.js");
+  r.exec("initSpeedUI();");
+  r.load("mods/core/runtimeState.js");
   r.load("mods/features/preferredVideoQuality.js");
+    r.exec("initPreferredVideoQuality();");
   assert.equal(v1.playbackRate, 1.5);
   assert.equal(v1.count("canplay"), 1);
   assert.equal(p1.count("onStateChange"), 1);

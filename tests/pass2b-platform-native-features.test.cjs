@@ -1,5 +1,6 @@
 "use strict";
 const test = require("node:test");
+const { injectRuntimeBuses } = require("./support/runtime-buses.cjs");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -179,7 +180,7 @@ test("standalone/index.html extracts cold-start & warm appcontrol PAYLOAD deep l
   const locationObj = { href: "" };
   const statusEl = { textContent: "" };
 
-  const sandbox = chrome47.createContext({
+  const sandbox = injectRuntimeBuses(chrome47.createContext({
     document: {
       readyState: "loading",
       addEventListener() {},
@@ -230,7 +231,7 @@ test("standalone/index.html extracts cold-start & warm appcontrol PAYLOAD deep l
       ApplicationControl: function () {},
       ApplicationControlData: function () {},
     },
-  });
+  }));
   sandbox.window = sandbox;
   sandbox.window.addEventListener = function (type, fn) {
     winListeners[type] = winListeners[type] || [];
@@ -285,7 +286,7 @@ test("smartHubPreview.js builds 3 sections (Continue Watching, Subscriptions & P
   const dispatched = [];
   const visitors = [];
 
-  const ctx = chrome47.createContext({
+  const ctx = injectRuntimeBuses(chrome47.createContext({
     window: win,
     configRead: () => true,
     configChangeEmitter: new FakeEventTarget(),
@@ -305,8 +306,11 @@ test("smartHubPreview.js builds 3 sections (Continue Watching, Subscriptions & P
     fetch: () => Promise.resolve({ ok: true }),
     setTimeout: () => 1,
     clearTimeout: () => {},
-  });
+  }));
 
+  loadEsmIntoContext("mods/shared/featureDeps.js", ctx);
+  loadEsmIntoContext("mods/platforms/tizen/smartHubExtractor.js", ctx, []);
+  loadEsmIntoContext("mods/platforms/tizen/smartHubBridge.js", ctx, []);
   const mod = loadEsmIntoContext("mods/platforms/tizen/smartHubPreview.js", ctx, [
     "buildSmartHubPreviewPayload",
     "parseActionData",
@@ -440,15 +444,17 @@ test("webOS lunaBridge turnOffWebOSScreen, turnOnWebOSScreen, and cycleWebosAudi
     localStorage: {},
   };
 
-  const ctx = chrome47.createContext({
+  const ctx = injectRuntimeBuses(chrome47.createContext({
     window: win,
     configRead: () => true,
     configWrite: () => {},
     getWebOSVersion: () => 22,
     registerHostHooks: () => {},
     showToast: (title, msg) => toasts.push({ title, msg }),
-  });
+  }));
 
+  loadEsmIntoContext("mods/core/runtimeState.js", ctx, []);
+  vm.runInContext("exposeDebugHandle(window);", ctx);
   const mod = loadEsmIntoContext("mods/platforms/webos/lunaBridge.js", ctx, [
     "turnOffWebOSScreen",
     "turnOnWebOSScreen",
@@ -471,7 +477,7 @@ test("webOS lunaBridge turnOffWebOSScreen, turnOnWebOSScreen, and cycleWebosAudi
 
   // Init exposes window.__axotubeCycleWebosAudioOutput
   mod.initWebOSLunaBridge({ window: win });
-  assert.equal(typeof win.__axotubeCycleWebosAudioOutput, "function");
+  assert.equal(typeof ctx.getCycleWebosAudioOutput(), "function");
 
   // Cycle tv_speaker -> external_arc -> external_optical -> bt_soundbar -> tv_speaker
   const expectedSequence = [
@@ -482,7 +488,7 @@ test("webOS lunaBridge turnOffWebOSScreen, turnOnWebOSScreen, and cycleWebosAudi
   ];
   for (const [expectedOut, expectedToast] of expectedSequence) {
     let res = null;
-    win.__axotubeCycleWebosAudioOutput((r) => (res = r));
+    win.__AXOTUBE__.cycleWebosAudioOutput((r) => (res = r));
     assert.equal(res.ok, true);
     assert.equal(res.output, expectedOut);
     assert.equal(res.message, expectedToast);
@@ -497,7 +503,7 @@ test("webOS lunaBridge turnOffWebOSScreen, turnOnWebOSScreen, and cycleWebosAudi
   assert.equal(fbRes.output, "external_arc");
 
   mod.destroyWebOSLunaBridge();
-  assert.equal(win.__axotubeCycleWebosAudioOutput, undefined);
+  assert.equal(ctx.getCycleWebosAudioOutput(), null);
 });
 
 test("webos/service/index.js exposes POST /api/webos/screen for hardware off/on", async () => {
@@ -564,7 +570,7 @@ test("audioMode.js calls webOS hardware screen off/on and keeps #000000 CSS over
   doc.createElement = (tag) => new FakeElement(tag);
   doc.getElementById = (id) => doc.body.children.find((c) => c.id === id) || null;
 
-  const ctx = chrome47.createContext({
+  const ctx = injectRuntimeBuses(chrome47.createContext({
     window: win,
     document: doc,
     configRead: (k) => cfg[k],
@@ -573,8 +579,11 @@ test("audioMode.js calls webOS hardware screen off/on and keeps #000000 CSS over
     getCurrentPlayer: () => null,
     setInterval: () => 1,
     clearInterval: () => {},
-  });
+  }));
 
+  loadEsmIntoContext("mods/shared/featureDeps.js", ctx);
+  loadEsmIntoContext("mods/features/audioMode/platform.js", ctx, []);
+  loadEsmIntoContext("mods/features/audioMode/overlay.js", ctx, []);
   const mod = loadEsmIntoContext("mods/features/audioMode.js", ctx, [
     "AUDIO_MODE_OVERLAY_ID",
     "enterAudioMode",
@@ -619,7 +628,7 @@ test("webOS Quick-Access deep-link destinations work on cold launch (webos/index
       location: { href: "" },
       navigator: { userAgent: "Mozilla/5.0 (Web0S; Linux/SmartTV) Chrome/108.0.0.0" },
     };
-    const ctx = chrome47.createContext({ window: win });
+    const ctx = injectRuntimeBuses(chrome47.createContext({ window: win }));
     vm.runInContext(indexSrc, ctx, { filename: "webos/index.js" });
     assert.ok(
       win.location.href.endsWith(expectedHash),
@@ -630,21 +639,21 @@ test("webOS Quick-Access deep-link destinations work on cold launch (webos/index
   // Warm relaunch via mods/shared/webos.js + mods/platforms/webos/relaunch.js
   const win = { webOSSystem: {}, location: { href: "" } };
   const doc = new FakeEventTarget();
-  const sharedCtx = chrome47.createContext({ window: win, document: doc });
+  const sharedCtx = injectRuntimeBuses(chrome47.createContext({ window: win, document: doc }));
   const sharedMod = loadEsmIntoContext("mods/shared/webos.js", sharedCtx, [
     "isWebOS",
     "hasLaunchTarget",
     "buildYouTubeLaunchUrl",
     "handleWebOSLaunch",
   ]);
-  const relaunchCtx = chrome47.createContext({
+  const relaunchCtx = injectRuntimeBuses(chrome47.createContext({
     window: win,
     document: doc,
     debugLogsOn: () => false,
     isWebOS: sharedMod.isWebOS,
     hasLaunchTarget: sharedMod.hasLaunchTarget,
     handleWebOSLaunch: sharedMod.handleWebOSLaunch,
-  });
+  }));
   const relaunchMod = loadEsmIntoContext("mods/platforms/webos/relaunch.js", relaunchCtx, [
     "initWebOSRelaunch",
     "destroyWebOSRelaunch",
@@ -725,14 +734,14 @@ test("mods/platforms/android/bridge.js wires setBackgroundAudioEnabled and notif
   const emitter = new FakeEventTarget();
   let registeredHooks = null;
 
-  const ctx = chrome47.createContext({
+  const ctx = injectRuntimeBuses(chrome47.createContext({
     window: win,
     configRead: (k) => cfg[k],
     configChangeEmitter: emitter,
     registerHostHooks: (h) => {
       registeredHooks = Object.assign(registeredHooks || {}, h);
     },
-  });
+  }));
 
   const mod = loadEsmIntoContext("mods/platforms/android/bridge.js", ctx, [
     "setBackgroundAudioEnabled",

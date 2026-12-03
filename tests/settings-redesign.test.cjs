@@ -9,6 +9,8 @@ const path = require("node:path");
 const root = path.join(__dirname, "..");
 const read = (rel) => fs.readFileSync(path.join(root, rel), "utf8");
 const settingsSrc = [
+  read("mods/ui/settings/metadata.js"),
+  read("mods/ui/settings/sections.js"),
   read("mods/ui/settings/treeBuilder.js"),
   read("mods/ui/settings/renderers.js"),
   read("mods/ui/settings/actions.js"),

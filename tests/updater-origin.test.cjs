@@ -18,7 +18,8 @@ function proxyUrlFor(win, p) {
   assert.ok(fnSource, "proxyUrl is defined in updater.js");
   const sandbox = { window: win };
   chrome47.createContext(sandbox);
-  vm.runInContext(fnSource[0] + ";\nresult = proxyUrl(" + JSON.stringify(p) + ");", Object.assign(sandbox, { result: null }));
+  const rs = fs.readFileSync(path.join(ROOT, "mods", "core", "runtimeState.js"), "utf8").replace(/^export\s+\{[\s\S]*?\};?\s*$/gm, "").replace(/^export\s+(?=(?:var|function)\b)/gm, "");
+  vm.runInContext(rs + "\n" + fnSource[0] + ";\nresult = proxyUrl(" + JSON.stringify(p) + ");", Object.assign(sandbox, { result: null }));
   return sandbox.result;
 }
 

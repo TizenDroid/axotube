@@ -16,9 +16,10 @@ function loadPauseOnBlur(initialConfig) {
   const overlaySrc = blankSyntax(
     fs.readFileSync(path.join(ROOT, "mods/features/overlayState.js"), "utf8"),
   );
-  const pauseSrc = blankSyntax(
-    fs.readFileSync(path.join(ROOT, "mods/features/pauseOnBlur.js"), "utf8"),
-  );
+  const pauseSrc =
+    blankSyntax(fs.readFileSync(path.join(ROOT, "mods/shared/scheduler.js"), "utf8")) + "\n" +
+    blankSyntax(fs.readFileSync(path.join(ROOT, "mods/shared/eventBus.js"), "utf8")) + "\n" +
+    blankSyntax(fs.readFileSync(path.join(ROOT, "mods/features/pauseOnBlur.js"), "utf8") + "\n;initPauseOnBlur();");
 
   const config = Object.assign(
     { enablePauseOnBlur: true, enableAutoResumeOnMenuClose: true },

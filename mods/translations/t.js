@@ -1,7 +1,7 @@
 // UI string lookup over the English resource file. Replaces i18next: the app only ever
-// used it for English lookups with {{name}} interpolation and optional defaultValue
-// fallback. A missing key returns defaultValue (when provided) or the key itself, so
-// a gap shows as readable text rather than an error.
+// used it for English lookups with {{name}} interpolation and optional fallback string
+// or defaultValue. A missing key returns fallback / defaultValue (when provided) or the
+// key itself, so a gap shows as readable text rather than an error.
 import en from "./resources/en.json";
 
 var PLACEHOLDER = /\{\{\s*([\w.]+)\s*\}\}/g;
@@ -19,9 +19,13 @@ function lookup(key) {
   return typeof node === "string" ? node : undefined;
 }
 
-export function t(key, values) {
+export function t(key, valuesOrFallback) {
   var text = lookup(key);
+  var values = valuesOrFallback && typeof valuesOrFallback === "object" ? valuesOrFallback : null;
   if (text === undefined) {
+    if (typeof valuesOrFallback === "string") {
+      return valuesOrFallback;
+    }
     if (values && typeof values.defaultValue === "string") {
       text = values.defaultValue;
     } else {

@@ -2,6 +2,8 @@
 import {
   getComprehensiveLanguageList,
   getCountryLanguage,
+  initMoreSubtitles,
+  destroyMoreSubtitles,
 } from "../features/moreSubtitles.js";
 
 (function () {
@@ -13,5 +15,7 @@ import {
   win.__AXOTUBE_CHUNKS__["subtitles"] = {
     getComprehensiveLanguageList: getComprehensiveLanguageList,
     getCountryLanguage: getCountryLanguage,
+    initMoreSubtitles: initMoreSubtitles,
+    destroyMoreSubtitles: destroyMoreSubtitles,
   };
 })();

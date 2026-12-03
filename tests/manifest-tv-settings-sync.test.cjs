@@ -20,6 +20,8 @@ function loadTreeBuilderWithGenerated(generatedSource, initialConfig = {}, capsO
   const hostWindow = { h5vcc: { tizentube: { GetVersion: () => "1.0", SetFrameRate() {} } } };
   const source = [
     generatedSource,
+    read("mods/ui/settings/metadata.js"),
+    read("mods/ui/settings/sections.js"),
     read("mods/ui/settings/treeBuilder.js"),
   ].join("\n");
 

@@ -1,5 +1,6 @@
 "use strict";
 const test = require("node:test");
+const { injectRuntimeBuses } = require("./support/runtime-buses.cjs");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -145,7 +146,7 @@ function makeAudioModeEnv(configOverrides = {}) {
     },
   };
 
-  const ctx = chrome47.createContext({
+  const ctx = injectRuntimeBuses(chrome47.createContext({
     window: win,
     document: doc,
     configRead: (k) => cfg[k],
@@ -164,8 +165,12 @@ function makeAudioModeEnv(configOverrides = {}) {
     },
     clearInterval: (id) => intervals.delete(id),
     console: { warn() {}, error() {}, log() {} },
-  });
+  }));
 
+  loadEsmIntoContext("mods/shared/featureDeps.js", ctx);
+  loadEsmIntoContext("mods/shared/scheduler.js", ctx, ["scheduleInterval", "resetScheduler"]);
+  loadEsmIntoContext("mods/features/audioMode/platform.js", ctx, []);
+  loadEsmIntoContext("mods/features/audioMode/overlay.js", ctx, []);
   const mod = loadEsmIntoContext("mods/features/audioMode.js", ctx, [
     "AUDIO_MODE_OVERLAY_ID",
     "AUDIO_MODE_HUD_ID",
@@ -230,10 +235,12 @@ test("audioMode.js is ES5-safe and mounts pure #000000 overlay with drifting ant
   assert.equal(hud.children[2].textContent, "Chill Channel");
   const initialPos = { top: hud.style.top, left: hud.style.left };
 
-  // Trigger 45s drift timer -> position changes
-  const driftEntry = Array.from(intervals.values()).find((t) => t.ms === mod.DRIFT_INTERVAL_MS);
-  assert.ok(driftEntry, "45s drift interval scheduled");
-  driftEntry.fn();
+  // Trigger consolidated scheduler heartbeat until 45s drift timer fires -> position changes
+  assert.equal(intervals.size, 1, "single consolidated scheduler heartbeat active");
+  const heartbeat = Array.from(intervals.values())[0];
+  assert.ok(heartbeat, "scheduler heartbeat scheduled");
+  const ticksNeeded = Math.ceil(mod.DRIFT_INTERVAL_MS / heartbeat.ms);
+  for (let i = 0; i < ticksNeeded; i++) heartbeat.fn();
   assert.notEqual(hud.style.top + "," + hud.style.left, initialPos.top + "," + initialPos.left);
 
   // PlayerController videoChange updates HUD title & channel dynamically
@@ -328,7 +335,7 @@ test("audioMode.js wakes cleanly on config disable and destroyAudioMode(), and s
   assert.equal(configEmitter.count("configChange"), 0);
 
   // Verify remoteShortcuts.js exposes and dispatches toggleAudioMode
-  const rsCtx = chrome47.createContext({
+  const rsCtx = injectRuntimeBuses(chrome47.createContext({
     configRead: (k) => k === "enableAudioOnlyMode",
     configWrite: () => {},
     showToast: () => {},
@@ -338,7 +345,9 @@ test("audioMode.js wakes cleanly on config disable and destroyAudioMode(), and s
     getPlayerVideoId: () => null,
     toggleAudioMode: () => { rsCtx.__toggled = true; return true; },
     t: (k) => k,
-  });
+  }));
+  loadEsmIntoContext("mods/platforms/shared/remoteShortcuts/helpers.js", rsCtx, ["isTextInputFocused", "isWatchActive", "resolveVideoDetails", "togglePlayerSubtitles", "refreshFeedAction"]);
+  loadEsmIntoContext("mods/platforms/shared/remoteShortcuts/handlers.js", rsCtx, ["executeShortcutAction"]);
   const rs = loadEsmIntoContext("mods/platforms/shared/remoteShortcuts.js", rsCtx, [
     "REMOTE_SHORTCUT_ACTIONS",
     "dispatchShortcutAction",
@@ -397,11 +406,11 @@ function makeSmartHubEnv(overrides = {}) {
     },
   };
 
-  const pipelineCtx = chrome47.createContext({
+  const pipelineCtx = injectRuntimeBuses(chrome47.createContext({
     configRead: () => true,
     console: { error() {}, warn() {} },
     performance: { now: () => 0 },
-  });
+  }));
   const pipeline = loadEsmIntoContext("mods/shared/responsePipeline.js", pipelineCtx, [
     "registerNodeVisitor",
     "runSinglePassVisitors",
@@ -427,7 +436,7 @@ function makeSmartHubEnv(overrides = {}) {
 
   const configEmitter = new FakeEventTarget();
 
-  const ctx = chrome47.createContext({
+  const ctx = injectRuntimeBuses(chrome47.createContext({
     window: win,
     configRead: (k) => cfg[k],
     configChangeEmitter: configEmitter,
@@ -445,8 +454,11 @@ function makeSmartHubEnv(overrides = {}) {
     },
     Date: { now: () => nowTs },
     console: { warn() {}, error() {}, log() {} },
-  });
+  }));
 
+  loadEsmIntoContext("mods/shared/featureDeps.js", ctx);
+  loadEsmIntoContext("mods/platforms/tizen/smartHubExtractor.js", ctx, []);
+  loadEsmIntoContext("mods/platforms/tizen/smartHubBridge.js", ctx, []);
   const mod = loadEsmIntoContext("mods/platforms/tizen/smartHubPreview.js", ctx, [
     "MAX_PREVIEW_TILES",
     "PREVIEW_THROTTLE_MS",

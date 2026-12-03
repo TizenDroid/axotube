@@ -1,6 +1,7 @@
 import { configRead, configChangeEmitter } from "../config.js";
 import { getHostBridge } from "../shared/nativeHost.js";
 
+import { scheduleTimeout } from "../shared/scheduler.js";
 // Preferred video codec. When a family is chosen, the other families are
 // refused through MediaSource.isTypeSupported, so YouTube's adaptive selection
 // only sees the preferred one. Same idea as h264ify (adapted from its MIT
@@ -85,7 +86,10 @@ export function installCodecPreference(preference, hwCodecsOverride) {
 }
 
 var OWNER_KEY = "__axotubeCodecOwner";
-if (!window[OWNER_KEY]) {
+var codecConfigListener = null;
+
+export function initCodecPreference() {
+  if (typeof window === "undefined" || window[OWNER_KEY]) return;
   window[OWNER_KEY] = true;
   try {
     installCodecPreference(configRead("videoPreferredCodec"));
@@ -93,11 +97,21 @@ if (!window[OWNER_KEY]) {
     console.warn("[AxoTube:codecPreference] Could not install codec preference:", e);
   }
 
-  configChangeEmitter.addEventListener("configChange", function (event) {
-    if ((event.detail && event.detail.key ? event.detail.key : "") === "videoPreferredCodec") {
-      setTimeout(function () {
-        location.reload();
-      }, 300);
-    }
-  });
+  if (configChangeEmitter && typeof configChangeEmitter.addEventListener === "function") {
+    codecConfigListener = function (event) {
+      if ((event.detail && event.detail.key ? event.detail.key : "") === "videoPreferredCodec") {
+        scheduleTimeout(function () {
+          location.reload();
+        }, 300);
+      }
+    };
+    configChangeEmitter.addEventListener("configChange", codecConfigListener);
+  }
+}
+
+export function destroyCodecPreference() {
+  if (codecConfigListener && configChangeEmitter && typeof configChangeEmitter.removeEventListener === "function") {
+    configChangeEmitter.removeEventListener("configChange", codecConfigListener);
+    codecConfigListener = null;
+  }
 }

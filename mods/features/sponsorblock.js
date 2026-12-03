@@ -1,3 +1,4 @@
+import { getSponsorBlock, setSponsorBlock } from "../core/runtimeState.js";
 // SponsorBlock orchestrator/facade.
 // Delegates fetching/voting to ./sponsorblock/fetcher.js, segment matching & undo/highlight
 // logic to ./sponsorblock/skipper.js, toasts/key-capture/full-sponsor badge to
@@ -24,8 +25,8 @@ import {
 } from "./sponsorblock/hud.js";
 import { SponsorBlockHandler } from "./sponsorblock/controller.js";
 
-window.sponsorblock = null;
 
+import { subscribeRoute } from "../shared/eventBus.js";
 var undoneKeyCode = 0;
 var sbInitialized = false;
 var sbDomReadyListener = null;
@@ -35,7 +36,7 @@ var fallbackKeyListeners = false;
 var fallbackHashListener = false;
 
 function onSponsorBlockKeyDown(event) {
-  var handler = window.sponsorblock;
+  var handler = getSponsorBlock();
   if (!handler || !handleUndoKeyPress(event, handler)) return false;
   undoneKeyCode = event.keyCode;
   if (typeof event.preventDefault === "function") event.preventDefault();
@@ -64,12 +65,8 @@ function onSponsorBlockKeyEvent(event) {
 function isWatchActive() {
   var win = typeof window !== "undefined" ? window : null;
   var doc = typeof document !== "undefined" ? document : null;
-  if (typeof isWatchPageActive === "function") {
-    return isWatchPageActive(win, doc);
-  }
-  if (!win || !win.location) return false;
-  var hash = String(win.location.hash || "");
-  return /^#\/watch(?:[?&]|$)/i.test(hash) && /[?&]v=[^&]+/.test(hash);
+  if (typeof isWatchPageActive === "function") return isWatchPageActive(win, doc);
+  return !!(win && win.location && String(win.location.hash || "").indexOf("#/watch") === 0);
 }
 
 function currentVideoID() {
@@ -79,12 +76,12 @@ function currentVideoID() {
 }
 
 function destroyCurrent() {
-  var handler = window.sponsorblock;
+  var handler = getSponsorBlock();
   if (!handler) {
     unmountFullSponsorBadge();
     return;
   }
-  window.sponsorblock = null;
+  setSponsorBlock(null);
   try {
     handler.destroy();
   } catch (err) {}
@@ -100,11 +97,12 @@ function syncSponsorBlockForCurrentRoute() {
     destroyCurrent();
     return;
   }
-  if (window.sponsorblock && window.sponsorblock.videoID === videoID) return;
+  var existing = getSponsorBlock();
+  if (existing && existing.videoID === videoID) return;
 
   destroyCurrent();
   var handler = new SponsorBlockHandler(videoID);
-  window.sponsorblock = handler;
+  setSponsorBlock(handler);
   handler.load();
   handler.attach(getCurrentVideo());
 }
@@ -112,7 +110,7 @@ function syncSponsorBlockForCurrentRoute() {
 function onSponsorBlockConfigChange(event) {
   var key = (event.detail && event.detail.key) || "";
   if (key.indexOf("enableSponsorBlock") !== 0 && key !== "sponsorBlockManualSkips") return;
-  var handler = window.sponsorblock;
+  var handler = getSponsorBlock();
   if (!handler || key === "enableSponsorBlock") {
     syncSponsorBlockForCurrentRoute();
     return;
@@ -146,14 +144,13 @@ export function initSponsorBlock() {
     if (typeof onVideoChange === "function") {
       sbUnsubs.push(onVideoChange(syncSponsorBlockForCurrentRoute));
     }
-  } else if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
-    window.addEventListener("hashchange", syncSponsorBlockForCurrentRoute, false);
-    fallbackHashListener = true;
+  } else if (typeof subscribeRoute === "function") {
+    sbUnsubs.push(subscribeRoute(syncSponsorBlockForCurrentRoute));
   }
   configChangeEmitter.addEventListener("configChange", onSponsorBlockConfigChange);
   if (typeof watchVideo === "function") {
     var u = watchVideo(function (video) {
-      var handler = window.sponsorblock;
+      var handler = getSponsorBlock();
       if (handler) handler.attach(video);
     });
     if (typeof u === "function") sbUnsubs.push(u);
@@ -200,7 +197,7 @@ export function destroySponsorBlock() {
     fallbackKeyListeners = false;
   }
   if (fallbackHashListener && typeof window !== "undefined" && typeof window.removeEventListener === "function") {
-    window.removeEventListener("hashchange", syncSponsorBlockForCurrentRoute, false);
+    // route listener unsubscribed via sbUnsubs
     fallbackHashListener = false;
   }
   configChangeEmitter.removeEventListener("configChange", onSponsorBlockConfigChange);
@@ -213,18 +210,14 @@ export function destroySponsorBlock() {
 export var destroy = destroySponsorBlock;
 
 export function undoLastSkip() {
-  var handler = typeof window !== "undefined" ? window.sponsorblock : null;
+  var handler = getSponsorBlock();
   if (!handler || typeof handler.tryUndoLastSkip !== "function") return false;
   return handler.tryUndoLastSkip({ fromLeftKey: false });
 }
 
 export function getLastSkippedSegment() {
-  var handler = typeof window !== "undefined" ? window.sponsorblock : null;
+  var handler = getSponsorBlock();
   return (handler && handler.lastSkippedSegment) || null;
-}
-
-if (typeof window === "undefined" || !window.__AXOTUBE_REGISTRY_MANAGED__) {
-  initSponsorBlock();
 }
 
 export {

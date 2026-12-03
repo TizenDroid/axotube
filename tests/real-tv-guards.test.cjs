@@ -8,6 +8,7 @@
 // Verifies every watch-only feature & capture-phase keydown/wheel/mouse listener stays silent.
 
 const test = require("node:test");
+const { injectRuntimeBuses } = require("./support/runtime-buses.cjs");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -273,7 +274,7 @@ test("ytSelectors.isWatchPageActive strictly rejects Home ?v= preview, Shorts, a
   assert.doesNotThrow(() => acorn.parse(src, { ecmaVersion: 5 }), "ytSelectors.js must stay ES5-safe");
 
   const env = makeFakeTvEnv("#/?v=abc12345678");
-  const ctx = vm.createContext({ window: env.win, document: env.doc });
+  const ctx = injectRuntimeBuses(vm.createContext({ window: env.win, document: env.doc }));
   vm.runInContext(src, ctx, { filename: "mods/shared/ytSelectors.js" });
 
   // Home page with ?v=abc12345678 in #/ hash -> MUST be false
@@ -332,7 +333,7 @@ test("onePressMode stays completely silent on Home inline preview (?v= in #/) an
   const intervals = [];
   let nextId = 1;
 
-  const ctx = vm.createContext({
+  const ctx = injectRuntimeBuses(vm.createContext({
     window: env.win,
     document: env.doc,
     configRead: (k) => (k === "enableOnePressMode" ? true : false),
@@ -357,10 +358,10 @@ test("onePressMode stays completely silent on Home inline preview (?v= in #/) an
       const t = intervals.find((x) => x.id === id);
       if (t) t.cleared = true;
     },
-  });
+  }));
 
   vm.runInContext(
-    stripEsm("mods/shared/ytSelectors.js") + "\n" + stripEsm("mods/features/onePressMode.js"),
+    stripEsm("mods/shared/ytSelectors.js") + "\n" + stripEsm("mods/features/onePressMode.js") + "\n;initOnePressMode();",
     ctx,
     { filename: "mods/features/onePressMode.js" },
   );
@@ -422,7 +423,7 @@ test("sponsorblock hud & controller never steal Left/Back on Home or overlays, a
     removeEventListener() {},
   };
 
-  const ctx = vm.createContext({
+  const ctx = injectRuntimeBuses(vm.createContext({
     window: env.win,
     document: env.doc,
     location: env.win.location,
@@ -441,7 +442,7 @@ test("sponsorblock hud & controller never steal Left/Back on Home or overlays, a
     voteOnSegment: () => Promise.resolve({ ok: true }),
     requestAnimationFrame: () => 1,
     cancelAnimationFrame: () => {},
-  });
+  }));
 
   vm.runInContext(
     stripEsm("mods/shared/ytSelectors.js") +
@@ -450,7 +451,7 @@ test("sponsorblock hud & controller never steal Left/Back on Home or overlays, a
       "\n" +
       stripEsm("mods/features/sponsorblock/hud.js") +
       "\n" +
-      stripEsm("mods/features/sponsorblock/controller.js") + "\nthis.SponsorBlockHandler = SponsorBlockHandler;",
+      stripEsm("mods/shared/styleManager.js") + "\n" + stripEsm("mods/features/sponsorblock/controller.js") + "\nthis.SponsorBlockHandler = SponsorBlockHandler;",
     ctx,
     { filename: "mods/features/sponsorblock/bundle.js" },
   );
@@ -520,7 +521,7 @@ test("liveTweaks never mounts drift pill on Home live preview and removes it imm
     },
   };
 
-  const ctx = vm.createContext({
+  const ctx = injectRuntimeBuses(vm.createContext({
     window: env.win,
     document: env.doc,
     configRead: () => true,
@@ -529,10 +530,10 @@ test("liveTweaks never mounts drift pill on Home live preview and removes it imm
     getCurrentVideo: () => liveVideo,
     showToast: () => {},
     t: (k) => k,
-  });
+  }));
 
   vm.runInContext(
-    stripEsm("mods/shared/ytSelectors.js") + "\n" + stripEsm("mods/features/liveTweaks.js"),
+    stripEsm("mods/shared/ytSelectors.js") + "\n" + stripEsm("mods/shared/featureDeps.js") + "\n" + stripEsm("mods/features/liveTweaks.js"),
     ctx,
     { filename: "mods/features/liveTweaks.js" },
   );
@@ -573,7 +574,7 @@ test("pauseOnBlur ignores Long-Press menus on Home while a tile preview plays", 
   };
   const timers = [];
 
-  const ctx = vm.createContext({
+  const ctx = injectRuntimeBuses(vm.createContext({
     window: env.win,
     document: env.doc,
     configRead: () => true,
@@ -590,7 +591,7 @@ test("pauseOnBlur ignores Long-Press menus on Home while a tile preview plays", 
       return timers.length;
     },
     clearTimeout: () => {},
-  });
+  }));
 
   vm.runInContext(
     stripEsm("mods/shared/ytSelectors.js") + "\n" + stripEsm("mods/features/pauseOnBlur.js"),
@@ -629,7 +630,7 @@ test("autoSubtitles never enables captions on Home inline previews", () => {
   };
   let videoWatcher = null;
 
-  const ctx = vm.createContext({
+  const ctx = injectRuntimeBuses(vm.createContext({
     window: env.win,
     document: env.doc,
     configRead: (k) => k === "enableAutoSubtitles" || k === "autoSubtitleForceEnglishAuto" || (k === "autoSubtitleLanguage" ? "en" : true),
@@ -643,10 +644,10 @@ test("autoSubtitles never enables captions on Home inline previews", () => {
     debugLog: () => {},
     setTimeout: () => 1,
     clearTimeout: () => {},
-  });
+  }));
 
   vm.runInContext(
-    stripEsm("mods/shared/ytSelectors.js") + "\n" + stripEsm("mods/features/autoSubtitles.js"),
+    stripEsm("mods/shared/ytSelectors.js") + "\n" + stripEsm("mods/features/autoSubtitles.js") + "\n;initAutoSubtitles();",
     ctx,
     { filename: "mods/features/autoSubtitles.js" },
   );
@@ -676,7 +677,7 @@ test("autoFrameRate never calls SetFrameRate on Home preview (?v= in #/ or visib
   };
   const previewVideo = { paused: false, ended: false, seeking: false, pause() {}, play() {} };
 
-  const ctx = vm.createContext({
+  const ctx = injectRuntimeBuses(vm.createContext({
     window: env.win,
     document: env.doc,
     nativeHost: () => ({ SetFrameRate: (r) => rateCalls.push(r) }),
@@ -696,10 +697,10 @@ test("autoFrameRate never calls SetFrameRate on Home preview (?v= in #/ or visib
     },
     clearTimeout: () => {},
     console: { warn() {}, error() {}, log() {} },
-  });
+  }));
 
   vm.runInContext(
-    stripEsm("mods/shared/ytSelectors.js") + "\n" + stripEsm("mods/features/autoFrameRate.js"),
+    stripEsm("mods/shared/ytSelectors.js") + "\n" + stripEsm("mods/features/autoFrameRate.js") + "\n;initAutoFrameRate();",
     ctx,
     { filename: "mods/features/autoFrameRate.js" },
   );
@@ -727,7 +728,7 @@ test("autoFrameRate never calls SetFrameRate on Home preview (?v= in #/ or visib
 test("audioMode refuses activation on Home preview (shows toast) and exits cleanly on leaving #/watch", () => {
   const env = makeFakeTvEnv("#/?v=abc12345678");
   const toasts = [];
-  const ctx = vm.createContext({
+  const ctx = injectRuntimeBuses(vm.createContext({
     window: env.win,
     document: env.doc,
     configRead: () => true,
@@ -738,10 +739,10 @@ test("audioMode refuses activation on Home preview (shows toast) and exits clean
     showToast: (t, m) => toasts.push([t, m]),
     setInterval: () => 1,
     clearInterval: () => {},
-  });
+  }));
 
   vm.runInContext(
-    stripEsm("mods/shared/ytSelectors.js") + "\n" + stripEsm("mods/features/audioMode.js"),
+    stripEsm("mods/shared/ytSelectors.js") + "\n" + stripEsm("mods/shared/featureDeps.js") + "\n" + stripEsm("mods/features/audioMode/platform.js") + "\n" + stripEsm("mods/features/audioMode/overlay.js") + "\n" + stripEsm("mods/features/audioMode.js"),
     ctx,
     { filename: "mods/features/audioMode.js" },
   );
@@ -770,7 +771,7 @@ test("webOS magicRemote wheel, middle-click, and pointer auto-hide stay silent o
   const timers = [];
   let now = 1000;
 
-  const ctx = vm.createContext({
+  const ctx = injectRuntimeBuses(vm.createContext({
     window: env.win,
     document: env.doc,
     configRead: (k) => {
@@ -788,7 +789,7 @@ test("webOS magicRemote wheel, middle-click, and pointer auto-hide stay silent o
       return timers.length;
     },
     clearTimeout: () => {},
-  });
+  }));
 
   vm.runInContext(
     stripEsm("mods/shared/ytSelectors.js") + "\n" + stripEsm("mods/platforms/webos/magicRemote.js"),
@@ -837,7 +838,7 @@ test("remoteShortcuts guards watch-only shortcuts on Home preview while allowing
   let liveCalled = false;
   const openedDetails = [];
 
-  const ctx = vm.createContext({
+  const ctx = injectRuntimeBuses(vm.createContext({
     window: env.win,
     document: env.doc,
     configRead: () => 1,
@@ -866,10 +867,10 @@ test("remoteShortcuts guards watch-only shortcuts on Home preview while allowing
     getCurrentVideo: () => previewVideo,
     getPlayerVideoId: () => "abc12345678",
     t: (k) => k,
-  });
+  }));
 
   vm.runInContext(
-    stripEsm("mods/shared/ytSelectors.js") + "\n" + stripEsm("mods/platforms/shared/remoteShortcuts.js"),
+    stripEsm("mods/shared/ytSelectors.js") + "\n" + stripEsm("mods/platforms/shared/remoteShortcuts/helpers.js") + "\n" + stripEsm("mods/platforms/shared/remoteShortcuts/handlers.js") + "\n" + stripEsm("mods/platforms/shared/remoteShortcuts.js"),
     ctx,
     { filename: "mods/platforms/shared/remoteShortcuts.js" },
   );
@@ -909,7 +910,7 @@ test("speedUI ignores '/' key (191) inside Search inputs and open overlays; play
   const env = makeFakeTvEnv("#/?v=abc12345678");
   let speedModalOpened = 0;
 
-  const speedCtx = vm.createContext({
+  const speedCtx = injectRuntimeBuses(vm.createContext({
     window: env.win,
     document: env.doc,
     configRead: (k) => (k === "videoSpeed" ? 1 : 0.25),
@@ -922,7 +923,7 @@ test("speedUI ignores '/' key (191) inside Search inputs and open overlays; play
     getCurrentVideo: () => null,
     watchVideo: () => () => {},
     console: { warn() {}, error() {} },
-  });
+  }));
 
   vm.runInContext(
     stripEsm("mods/shared/ytSelectors.js") + "\n" + stripEsm("mods/ui/speedUI.js"),
@@ -943,7 +944,7 @@ test("speedUI ignores '/' key (191) inside Search inputs and open overlays; play
   assert.equal(speedModalOpened, 0);
 
   // playbackRecovery on Home preview video error -> MUST NOT arm Blue (406) reload
-  const recCtx = vm.createContext({
+  const recCtx = injectRuntimeBuses(vm.createContext({
     window: env.win,
     document: env.doc,
     location: env.win.location,
@@ -952,7 +953,7 @@ test("speedUI ignores '/' key (191) inside Search inputs and open overlays; play
     PlayerController: { on: () => () => {} },
     setTimeout: () => 1,
     clearTimeout: () => {},
-  });
+  }));
 
   vm.runInContext(
     stripEsm("mods/shared/ytSelectors.js") + "\n" + stripEsm("mods/features/playbackRecovery.js"),

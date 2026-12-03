@@ -2,17 +2,19 @@
 // and Separate "Watched / Rewatch" Home shelf.
 // Registered on the single-pass responsePipeline visitor for tileRenderer nodes.
 import { configRead, configChangeEmitter } from "../config.js";
+import { subscribeDom } from "../shared/domBus.js";
 import { registerNodeVisitor, REMOVE_NODE } from "../shared/responsePipeline.js";
 import { ShelfRenderer } from "../ui/ytUI.js";
 import { isAdItem } from "./ads/rules.js";
 
+import { subscribeRoute } from "../shared/eventBus.js";
 var MAX_REWATCH_ITEMS = 20;
 var REWATCH_SHELF_TITLE = "Watched / Rewatch";
 var REWATCH_TITLE_RE = /^(watched\s*\/\s*rewatch|continue watching|watch again|rewatch)$/i;
 
 var dimmerActive = false;
+var hideVisitorRegistered = false;
 var dimmerObserver = null;
-var dimmerRafId = null;
 var dimmerListenersBound = false;
 
 function parseHashParams(hash) {
@@ -342,20 +344,7 @@ export function scanWatchedTiles(rootEl) {
   return marked;
 }
 
-function scheduleScan() {
-  if (dimmerRafId !== null) return;
-  if (typeof requestAnimationFrame === "function") {
-    dimmerRafId = requestAnimationFrame(function () {
-      dimmerRafId = null;
-      scanWatchedTiles();
-    });
-  } else {
-    dimmerRafId = setTimeout(function () {
-      dimmerRafId = null;
-      scanWatchedTiles();
-    }, 32);
-  }
-}
+
 
 export function syncWatchedDimMode() {
   if (typeof document === "undefined" || !document.body) return;
@@ -365,29 +354,21 @@ export function syncWatchedDimMode() {
   if (shouldDim) {
     document.body.classList.add("axo-dim-watched");
     scanWatchedTiles(document);
-    if (!dimmerObserver && typeof MutationObserver === "function") {
-      dimmerObserver = new MutationObserver(function () {
-        scheduleScan();
-      });
-      dimmerObserver.observe(document.body, {
-        childList: true,
-        subtree: true,
-        attributes: true,
-        attributeFilter: ["style", "class"],
+    if (!dimmerObserver && typeof subscribeDom === "function") {
+      dimmerObserver = subscribeDom(function () {
+        scanWatchedTiles();
       });
     }
     dimmerActive = true;
   } else {
     document.body.classList.remove("axo-dim-watched");
-    if (dimmerObserver) {
-      dimmerObserver.disconnect();
+    if (typeof dimmerObserver === "function") {
+      try {
+        dimmerObserver();
+      } catch (e) {}
       dimmerObserver = null;
     }
-    if (dimmerRafId !== null) {
-      if (typeof cancelAnimationFrame === "function") cancelAnimationFrame(dimmerRafId);
-      else clearTimeout(dimmerRafId);
-      dimmerRafId = null;
-    }
+
     if (dimmerActive) {
       scanWatchedTiles(document);
       dimmerActive = false;
@@ -412,13 +393,14 @@ function onHashChange() {
 }
 
 export function initWatchedVideosDimmer() {
+  initHideWatchedVideosVisitor();
   if (!dimmerListenersBound) {
     dimmerListenersBound = true;
     if (configChangeEmitter && typeof configChangeEmitter.addEventListener === "function") {
       configChangeEmitter.addEventListener("configChange", onWatchedConfigChange);
     }
-    if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
-      window.addEventListener("hashchange", onHashChange);
+    if (typeof subscribeRoute === "function") {
+      unsubWatchedHash = subscribeRoute(onHashChange);
     }
   }
   syncWatchedDimMode();
@@ -430,18 +412,14 @@ export function destroyWatchedVideosDimmer() {
     if (configChangeEmitter && typeof configChangeEmitter.removeEventListener === "function") {
       configChangeEmitter.removeEventListener("configChange", onWatchedConfigChange);
     }
-    if (typeof window !== "undefined" && typeof window.removeEventListener === "function") {
-      window.removeEventListener("hashchange", onHashChange);
+    if (typeof unsubWatchedHash === "function") {
+      unsubWatchedHash();
+      unsubWatchedHash = null;
     }
   }
-  if (dimmerObserver) {
-    dimmerObserver.disconnect();
+  if (typeof dimmerObserver === "function") {
+    try { dimmerObserver(); } catch (e) {}
     dimmerObserver = null;
-  }
-  if (dimmerRafId !== null) {
-    if (typeof cancelAnimationFrame === "function") cancelAnimationFrame(dimmerRafId);
-    else clearTimeout(dimmerRafId);
-    dimmerRafId = null;
   }
   if (typeof document !== "undefined" && document.body) {
     document.body.classList.remove("axo-dim-watched");
@@ -449,7 +427,11 @@ export function destroyWatchedVideosDimmer() {
   dimmerActive = false;
 }
 
-if (typeof registerNodeVisitor === "function") {
+var unsubWatchedHash = null;
+
+export function initHideWatchedVideosVisitor() {
+  if (hideVisitorRegistered || typeof registerNodeVisitor !== "function") return;
+  hideVisitorRegistered = true;
   registerNodeVisitor(
     "tileRenderer",
     function hideWatchedVideosVisitor(tileRenderer) {

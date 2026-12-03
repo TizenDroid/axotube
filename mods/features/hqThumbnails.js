@@ -31,10 +31,8 @@ function warmThumbnails(urls) {
   prefetcher.enqueue(urls);
 }
 
-// A new preferred size makes every cached tile list wrong.
-configChangeEmitter.addEventListener("configChange", (event) => {
-  if (event.detail && event.detail.key === "hqThumbnailQuality") hqThumbnailsCache.clear();
-});
+let hqConfigListener = null;
+let hqInitialized = false;
 
 export function buildHqThumbnails(videoID, preferredId) {
   return buildThumbnailArray(videoID, preferredId);
@@ -103,16 +101,33 @@ export function hqify(items) {
   if (warm.length > 0) warmThumbnails(warm);
 }
 
-if (typeof registerNodeVisitor === "function") {
-  registerNodeVisitor(
-    "tileRenderer",
-    function hqThumbnailsVisitor(tileRenderer) {
-      if (hqThumbnailMode() !== "eager") return;
-      hqifyTileRenderer(tileRenderer);
-    },
-    { name: "hqThumbnails", priority: 20 },
-  );
+export function initHqThumbnails() {
+  if (hqInitialized) return;
+  hqInitialized = true;
+  if (configChangeEmitter && typeof configChangeEmitter.addEventListener === "function") {
+    hqConfigListener = (event) => {
+      if (event.detail && event.detail.key === "hqThumbnailQuality") hqThumbnailsCache.clear();
+    };
+    configChangeEmitter.addEventListener("configChange", hqConfigListener);
+  }
+  if (typeof registerNodeVisitor === "function") {
+    registerNodeVisitor(
+      "tileRenderer",
+      function hqThumbnailsVisitor(tileRenderer) {
+        if (hqThumbnailMode() !== "eager") return;
+        hqifyTileRenderer(tileRenderer);
+      },
+      { name: "hqThumbnails", priority: 20 },
+    );
+  }
+  // Tiles the response did not cover, and images that fail later, step down to a file that exists.
+  installThumbnailFallback(typeof document !== "undefined" ? document : null);
 }
 
-// Tiles the response did not cover, and images that fail later, step down to a file that exists.
-installThumbnailFallback(typeof document !== "undefined" ? document : null);
+export function destroyHqThumbnails() {
+  hqInitialized = false;
+  if (hqConfigListener && configChangeEmitter && typeof configChangeEmitter.removeEventListener === "function") {
+    configChangeEmitter.removeEventListener("configChange", hqConfigListener);
+    hqConfigListener = null;
+  }
+}

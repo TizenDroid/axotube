@@ -100,24 +100,24 @@ test("Pass 2: mods/config.js preserves browser enableFixedUI on partial v2 confi
   assert.equal(fallback.api.configRead("enableSponsorBlock"), true);
 });
 
-test("Pass 2: managed features skip top-level auto-init when FeatureRegistry manages boot", () => {
+test("Pass 2: managed features have zero top-level auto-init shims and boot via FeatureRegistry", () => {
   const userScript = read("mods/userScript.js");
-  const idxFlag = userScript.indexOf("./core/registryManaged.js");
-  const idxClock = userScript.indexOf("./features/clock.js");
-  assert.ok(idxFlag !== -1 && idxFlag < idxClock, "registryManaged.js must be imported before features");
-
+  assert.ok(!userScript.includes("registryManaged"), "registryManaged.js shim must be removed");
+  assert.ok(userScript.includes("initConfig()"), "userScript.js must explicitly call initConfig()");
   for (const rel of [
     "mods/features/clock.js",
-    "mods/features/returnDislike.js",
+    "mods/features/focusPrefetch.js",
+    "mods/features/onePressMode.js",
     "mods/features/pauseOnBlur.js",
     "mods/features/autoSubtitles.js",
-    "mods/features/focusPrefetch.js",
+    "mods/features/sponsorblock.js",
+    "mods/features/returnDislike.js",
+    "mods/features/remainingTime.js",
+    "mods/features/standaloneDiagnostics.js",
+    "mods/features/autoFrameRate.js",
   ]) {
     const src = read(rel);
-    assert.ok(
-      src.includes("__AXOTUBE_REGISTRY_MANAGED__"),
-      `${rel} must guard top-level init behind __AXOTUBE_REGISTRY_MANAGED__`,
-    );
+    assert.ok(!src.includes("__AXOTUBE_REGISTRY_MANAGED__"), rel + " must not contain legacy shim");
   }
 });
 
@@ -160,7 +160,7 @@ test("Pass 2: host protocol auth and revision parity across Node, Android Java, 
 test("Pass 2: Tizen powerAndTuning, Android bridge, webOS magicRemote & lunaBridge clean up injected deps", () => {
   const powerSrc = read("mods/platforms/tizen/powerAndTuning.js");
   assert.ok(powerSrc.includes("boundEmitter.removeEventListener"));
-  assert.ok(powerSrc.includes("overlayObserver.disconnect()"));
+  assert.ok(powerSrc.includes("overlayObserver()"));
 
   const bridgeSrc = read("mods/platforms/android/bridge.js");
   assert.ok(bridgeSrc.includes("boundEmitter.removeEventListener"));

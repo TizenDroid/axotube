@@ -88,6 +88,10 @@ export function getPlatformCapabilities(win, nav) {
   return getPlatform(win, nav).capabilities;
 }
 
+export function getActivePlatformId(win, nav) {
+  return getPlatform(win, nav).id;
+}
+
 export function isTizen(win, nav) {
   return getPlatform(win, nav).id === "tizen";
 }

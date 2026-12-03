@@ -1,4 +1,5 @@
 const { blank, BLANK_IMPORT, BLANK_EXPORT, BLANK_EXPORT_LIST } = require("./support/module-source.cjs");
+const { injectRuntimeBuses } = require("./support/runtime-buses.cjs");
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
@@ -167,7 +168,7 @@ function openTvClient(origin, initialConfig) {
   function testSetTimeout(fn, delay) {
     const id = ++timerId;
     // The poll loop reschedules itself with setTimeout; track it as the poll tick.
-    if (fn.name === "pollOnce") interval = fn;
+    if (fn.name === "pollOnce" || (delay >= 3000 && boot)) interval = fn;
     if (delay === 3000) boot = fn;
     else if (delay === 250) pushTimer = fn;
     else if (delay !== 1200) timeouts.set(id, fn);
@@ -184,7 +185,7 @@ function openTvClient(origin, initialConfig) {
     .replace(/import\s*\{[\s\S]*?\}\s*from\s*"[^"]+";/g, "")
     .replace(BLANK_IMPORT, blank)
     .replace("http://127.0.0.1:8090", origin);
-  const context = chrome47.createContext({
+  const context = injectRuntimeBuses(chrome47.createContext({
     nativeHost: () => ({}),
     configRead(key) {
       return state[key];
@@ -228,8 +229,10 @@ function openTvClient(origin, initialConfig) {
       return 1;
     },
     console,
-  });
-  vm.runInContext(source, context, { filename: "mods/features/webConfig.js" });
+  }));
+  const rsSrc = fs.readFileSync(path.join(ROOT, "mods", "core", "runtimeState.js"), "utf8").replace(/^export\s+\{[\s\S]*?\};?\s*$/gm, "").replace(/^export\s+(?=(?:var|function)\b)/gm, "");
+  const cleanSrc = source.replace(/^export\s+(?=(?:function|const|let|var)\b)/gm, "");
+  vm.runInContext(rsSrc + "\n" + cleanSrc + "\n;initWebConfig();", context, { filename: "mods/features/webConfig.js" });
   assert.equal(typeof boot, "function");
   return {
     state,

@@ -2,17 +2,17 @@
 // and the TV draws them small. This asks for the 176px file instead. Only URLs and declared
 // sizes in the response change, and an avatar is never made smaller.
 // Registered as a single-pass AST visitor on responsePipeline.js.
-import { registerNodeVisitor } from "../shared/responsePipeline.js";
+import { registerResponseVisitor, walkJsonTree } from "../shared/responsePipeline.js";
 
-export const AVATAR_TARGET_PX = 176;
+export var AVATAR_TARGET_PX = 176;
 
-const AVATAR_HOST = /(ggpht\.com|googleusercontent\.com)\//;
-const SIZE_PARAM = /=s(\d+)/;
+var AVATAR_HOST = /(ggpht\.com|googleusercontent\.com)\//;
+var SIZE_PARAM = /=s(\d+)/;
 
 export function upgradeAvatarEntry(entry) {
   if (!entry || typeof entry.url !== "string") return;
   if (!AVATAR_HOST.test(entry.url)) return;
-  const match = SIZE_PARAM.exec(entry.url);
+  var match = SIZE_PARAM.exec(entry.url);
   if (!match) return;
   if (!(parseInt(match[1], 10) < AVATAR_TARGET_PX)) return;
   entry.url = entry.url.replace(SIZE_PARAM, "=s" + AVATAR_TARGET_PX);
@@ -25,15 +25,41 @@ function textHasAvatarHost(text) {
   return text.indexOf("ggpht.com") !== -1 || text.indexOf("googleusercontent.com") !== -1;
 }
 
-function walkForAvatars(node, depth) {
-  if (!node || typeof node !== "object" || depth > 60) return;
-  if (Array.isArray(node)) {
-    for (let i = 0; i < node.length; i++) walkForAvatars(node[i], depth + 1);
-    return;
+function avatarQualityVisitor(node) {
+  if (node && typeof node.url === "string") {
+    upgradeAvatarEntry(node);
   }
-  if (typeof node.url === "string") upgradeAvatarEntry(node);
-  for (const key in node) {
-    if (Object.prototype.hasOwnProperty.call(node, key)) walkForAvatars(node[key], depth + 1);
+}
+
+function walkForAvatarsIterative(root) {
+  if (!root || typeof root !== "object") return;
+  var stack = [{ node: root, depth: 0 }];
+  var seen = typeof WeakSet === "function" ? new WeakSet() : null;
+  while (stack.length > 0) {
+    var cur = stack.pop();
+    var node = cur.node;
+    var depth = cur.depth;
+    if (!node || typeof node !== "object" || depth > 60) continue;
+    if (seen) {
+      if (seen.has(node)) continue;
+      seen.add(node);
+    }
+    if (Array.isArray(node)) {
+      for (var i = node.length - 1; i >= 0; i--) {
+        if (node[i] && typeof node[i] === "object") {
+          stack.push({ node: node[i], depth: depth + 1 });
+        }
+      }
+      continue;
+    }
+    avatarQualityVisitor(node);
+    var keys = Object.keys(node);
+    for (var k = keys.length - 1; k >= 0; k--) {
+      var val = node[keys[k]];
+      if (val && typeof val === "object") {
+        stack.push({ node: val, depth: depth + 1 });
+      }
+    }
   }
 }
 
@@ -42,25 +68,29 @@ function walkForAvatars(node, depth) {
 export function filterAvatarQuality(result, text) {
   if (typeof text !== "string") return;
   if (!textHasAvatarHost(text)) return;
-  walkForAvatars(result, 0);
+  if (typeof walkJsonTree === "function") {
+    walkJsonTree(result, [avatarQualityVisitor], { text: text });
+  } else {
+    walkForAvatarsIterative(result);
+  }
 }
 
 // Register on the single-pass AST visitor pipeline so avatars are upgraded in
 // the same single sweep as tiles, shelves, DeArrow, and HQ thumbnails.
-if (typeof registerNodeVisitor === "function") {
-  registerNodeVisitor(
+var avatarVisitorRegistered = false;
+
+export function initAvatarQuality() {
+  if (avatarVisitorRegistered || typeof registerResponseVisitor !== "function") return;
+  avatarVisitorRegistered = true;
+  registerResponseVisitor(
     "*",
-    function avatarQualityVisitor(node) {
-      if (node && typeof node.url === "string") {
-        upgradeAvatarEntry(node);
-      }
-    },
+    avatarQualityVisitor,
     {
       name: "avatarQuality",
       priority: 50,
       shouldRun: function (_root, meta) {
         return !meta || textHasAvatarHost(meta.text);
       },
-    },
+    }
   );
 }

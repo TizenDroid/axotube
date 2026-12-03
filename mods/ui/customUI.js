@@ -5,6 +5,7 @@ import { configRead, configChangeEmitter } from "../config.js";
 import { ButtonRenderer } from "./ytUI.js";
 import { isSpeedControlAllowed } from "./speedUI.js";
 import { getLoopButtonLabel } from "../chunks/watchLazy.js";
+import { scheduleTimeout } from "../shared/scheduler.js";
 
 const FEATURED_ACTION = "TRANSPORT_CONTROLS_BUTTON_TYPE_FEATURED_ACTION";
 const CONTAINER_MARKER = "YtlrPlayerActionsContainer";
@@ -61,91 +62,89 @@ function makeRef(host, key, fn, isMap) {
 }
 
 function deepFindContainer(maxNodes, strict) {
-  const marker = CONTAINER_MARKER;
-  let visited = 0;
-  const seen = new WeakSet();
+  var marker = CONTAINER_MARKER;
+  var visited = 0;
+  var seen = typeof WeakSet === "function" ? new WeakSet() : null;
 
   function matches(fn) {
     if (visited > maxNodes || typeof fn !== "function") return false;
     visited += 1;
-    let flags = fnFlagCache.get(fn);
+    var flags = fnFlagCache.get(fn);
     if (flags === undefined) {
       flags = 0;
       try {
-        const src = fn.toString();
-        if (src.includes(FEATURED_ACTION)) flags |= 1;
-        if (src.includes(marker)) flags |= 2;
+        var src = fn.toString();
+        if (src.indexOf(FEATURED_ACTION) !== -1) flags |= 1;
+        if (src.indexOf(marker) !== -1) flags |= 2;
       } catch (e) {}
       fnFlagCache.set(fn, flags);
     }
     return (flags & 1) !== 0 && (!strict || (flags & 2) !== 0);
   }
 
-  function walk(node, depth, owner, ownerKey, ownerIsMap) {
-    if (!node || depth > 8 || visited > maxNodes) return null;
-    if (typeof node === "object" || typeof node === "function") {
-      if (seen.has(node)) return null;
+  var stack = [{ node: window._yttv, depth: 0, owner: null, ownerKey: undefined, ownerIsMap: false }];
+  while (stack.length > 0 && visited <= maxNodes) {
+    var frame = stack.pop();
+    var node = frame.node;
+    var depth = frame.depth;
+    if (!node || depth > 8) continue;
+    var tNode = typeof node;
+    if (tNode !== "object" && tNode !== "function") continue;
+    if (seen) {
+      if (seen.has(node)) continue;
       seen.add(node);
     }
 
-    if (typeof node === "function") {
+    if (tNode === "function") {
       if (matches(node)) {
-        const ref = makeRef(owner, ownerKey, node, ownerIsMap);
+        var ref = makeRef(frame.owner, frame.ownerKey, node, frame.ownerIsMap);
         if (ref) return ref;
       }
-      const proto = node.prototype;
-      if (proto && typeof proto === "object") return walk(proto, depth + 1, null, undefined, false);
-      return null;
+      var proto = node.prototype;
+      if (proto && typeof proto === "object") {
+        stack.push({ node: proto, depth: depth + 1, owner: null, ownerKey: undefined, ownerIsMap: false });
+      }
+      continue;
     }
 
-    if (typeof node !== "object") return null;
-
-    // The page wraps some of these in Proxies. A proxied Map/Set still passes
-    // instanceof, but its iterator throws "incompatible receiver", so fetch the
-    // iterator defensively and skip the node when it cannot be walked.
-    if (node instanceof Map) {
-      const entries = safeIterator(node, "entries");
+    if (typeof Map === "function" && node instanceof Map) {
+      var entries = safeIterator(node, "entries");
       if (entries) {
-        for (const [k, v] of entries) {
+        var step;
+        while (!(step = entries.next()).done) {
           if (visited > maxNodes) return null;
-          const r = walk(v, depth + 1, node, k, true);
-          if (r) return r;
+          stack.push({ node: step.value[1], depth: depth + 1, owner: node, ownerKey: step.value[0], ownerIsMap: true });
         }
       }
-      return null;
+      continue;
     }
 
-    if (node instanceof Set) {
-      const values = safeIterator(node, "values");
+    if (typeof Set === "function" && node instanceof Set) {
+      var values = safeIterator(node, "values");
       if (values) {
-        for (const v of values) {
+        var vStep;
+        while (!(vStep = values.next()).done) {
           if (visited > maxNodes) return null;
-          const r = walk(v, depth + 1, null, undefined, false);
-          if (r) return r;
+          stack.push({ node: vStep.value, depth: depth + 1, owner: null, ownerKey: undefined, ownerIsMap: false });
         }
       }
-      return null;
+      continue;
     }
 
-    const markerRead = safeRead(node, marker);
-    if (markerRead.ok && markerRead.value !== undefined) {
-      const r = walk(markerRead.value, depth + 1, node, marker, false);
-      if (r) return r;
-    }
-
-    const keys = Object.keys(node);
-    for (const k of keys) {
-      if (visited > maxNodes) return null;
+    var keys = Object.keys(node);
+    for (var i = keys.length - 1; i >= 0; i--) {
+      var k = keys[i];
       if (k === marker) continue;
-      const read = safeRead(node, k);
-      if (!read.ok) continue;
-      const r = walk(read.value, depth + 1, node, k, false);
-      if (r) return r;
+      var read = safeRead(node, k);
+      if (!read.ok || !read.value) continue;
+      stack.push({ node: read.value, depth: depth + 1, owner: node, ownerKey: k, ownerIsMap: false });
     }
-    return null;
+    var markerRead = safeRead(node, marker);
+    if (markerRead.ok && markerRead.value !== undefined) {
+      stack.push({ node: markerRead.value, depth: depth + 1, owner: node, ownerKey: marker, ownerIsMap: false });
+    }
   }
-
-  return walk(window._yttv, 0, null, undefined, false);
+  return null;
 }
 
 function getContainerClass() {
@@ -411,12 +410,13 @@ function schedulePatchRetry(reset) {
   if (customUIInitialized || !configRead("enablePatchingVideoPlayer")) return;
   if (reset) attempts = 0;
   if (retryTimer) return;
-  retryTimer = setTimeout(() => {
+  var runRetry = function () {
     retryTimer = null;
     attempts += 1;
     if (applyPatches()) return;
     if (attempts < MAX_ATTEMPTS) schedulePatchRetry(false);
-  }, 500);
+  };
+  retryTimer = typeof scheduleTimeout === "function" ? scheduleTimeout(runRetry, 500) : setTimeout(runRetry, 500);
 }
 
 function startPatching() {
@@ -424,12 +424,43 @@ function startPatching() {
   schedulePatchRetry(true);
 }
 
-if (document.readyState === "complete" || document.readyState === "interactive") startPatching();
-else window.addEventListener("DOMContentLoaded", startPatching);
+let customUIBooted = false;
+let customUIDomListener = null;
+let customUIConfigListener = null;
 
-configChangeEmitter.addEventListener("configChange", (event) => {
-  if (event.detail?.key === "enablePatchingVideoPlayer" && event.detail.value) {
-    containerRef = null;
-    schedulePatchRetry(true);
+export function initCustomUI() {
+  if (customUIBooted) return;
+  customUIBooted = true;
+  if (typeof document !== "undefined" && (document.readyState === "complete" || document.readyState === "interactive")) {
+    startPatching();
+  } else if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+    customUIDomListener = startPatching;
+    window.addEventListener("DOMContentLoaded", customUIDomListener);
   }
-});
+  if (configChangeEmitter && typeof configChangeEmitter.addEventListener === "function") {
+    customUIConfigListener = (event) => {
+      if (event.detail?.key === "enablePatchingVideoPlayer" && event.detail.value) {
+        containerRef = null;
+        schedulePatchRetry(true);
+      }
+    };
+    configChangeEmitter.addEventListener("configChange", customUIConfigListener);
+  }
+}
+
+export function destroyCustomUI() {
+  customUIBooted = false;
+  if (retryTimer) {
+    if (typeof retryTimer === "function") retryTimer();
+    else clearTimeout(retryTimer);
+    retryTimer = null;
+  }
+  if (customUIDomListener && typeof window !== "undefined" && typeof window.removeEventListener === "function") {
+    window.removeEventListener("DOMContentLoaded", customUIDomListener);
+    customUIDomListener = null;
+  }
+  if (customUIConfigListener && configChangeEmitter && typeof configChangeEmitter.removeEventListener === "function") {
+    configChangeEmitter.removeEventListener("configChange", customUIConfigListener);
+    customUIConfigListener = null;
+  }
+}

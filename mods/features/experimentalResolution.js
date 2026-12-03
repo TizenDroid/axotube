@@ -1,5 +1,6 @@
 import { configRead, configChangeEmitter } from "../config.js";
 
+import { scheduleTimeout } from "../shared/scheduler.js";
 // Experimental: lets YouTube offer 1440p and 2160p on a TV whose screen is
 // smaller. Ported from VacuumTube (h5vcc container size override and the
 // MediaSource.isTypeSupported checks), which it reads as the TV's real
@@ -90,7 +91,10 @@ function installCapabilityChecks() {
 // Installed once, by whichever bundle loads first. The early bundle wins when
 // the proxy injects it, so the late userscript does not wrap things again.
 const OWNER_KEY = "__axotubeResolutionOwner";
-if (!window[OWNER_KEY]) {
+let expResConfigListener = null;
+
+export function initExperimentalResolution() {
+  if (typeof window === "undefined" || window[OWNER_KEY]) return;
   window[OWNER_KEY] = true;
   if (configRead("enableExperimentalResolution")) {
     try {
@@ -104,12 +108,22 @@ if (!window[OWNER_KEY]) {
   // Both settings are read at load, so a change restarts the app to apply it.
   // The max setting only matters while the unlock is on, so it does not reload
   // otherwise.
-  configChangeEmitter.addEventListener("configChange", (event) => {
-    const key = event.detail?.key || "";
-    if (key === "enableExperimentalResolution") {
-      setTimeout(() => location.reload(), 300);
-    } else if (key === "experimentalMaxResolution" && configRead("enableExperimentalResolution")) {
-      setTimeout(() => location.reload(), 300);
-    }
-  });
+  if (configChangeEmitter && typeof configChangeEmitter.addEventListener === "function") {
+    expResConfigListener = (event) => {
+      const key = event.detail?.key || "";
+      if (key === "enableExperimentalResolution") {
+        scheduleTimeout(() => location.reload(), 300);
+      } else if (key === "experimentalMaxResolution" && configRead("enableExperimentalResolution")) {
+        scheduleTimeout(() => location.reload(), 300);
+      }
+    };
+    configChangeEmitter.addEventListener("configChange", expResConfigListener);
+  }
+}
+
+export function destroyExperimentalResolution() {
+  if (expResConfigListener && configChangeEmitter && typeof configChangeEmitter.removeEventListener === "function") {
+    configChangeEmitter.removeEventListener("configChange", expResConfigListener);
+    expResConfigListener = null;
+  }
 }

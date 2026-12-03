@@ -179,12 +179,14 @@ var dialServer = dialServerLib.createDialServer({
   }
 });
 
+var applyCorsHeaders = require("./shared/httpUtils.cjs").applyCorsHeaders;
+
 var dialHelpers = {
   setCorsHeaders: function (req, res) {
-    res.setHeader("Access-Control-Allow-Origin", "*");
+    applyCorsHeaders(res, { origin: "*" });
   },
   sendXml: function (req, res, status, xml, extraHeaders) {
-    res.setHeader("Access-Control-Allow-Origin", "*");
+    applyCorsHeaders(res, { origin: "*" });
     var headers = { "Content-Type": "application/xml; charset=utf-8" };
     if (extraHeaders) {
       var keys = Object.keys(extraHeaders);

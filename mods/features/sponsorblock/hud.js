@@ -1,3 +1,4 @@
+import { getSponsorBlock } from "../../core/runtimeState.js";
 // SponsorBlock HUD: Undo Skip toast & Left/Back key capture, Full-Sponsor badge,
 // and TV segment upvote/downvote feedback. ES5 / Chromium 38-47 safe.
 import { configRead } from "../../config.js";
@@ -22,12 +23,8 @@ function getWin(winOverride) {
 function isOnWatchPage(winOverride, docOverride) {
   var win = getWin(winOverride);
   var doc = getDoc(docOverride);
-  if (typeof isWatchPageActive === "function") {
-    return isWatchPageActive(win, doc);
-  }
-  if (!win || !win.location) return false;
-  var hash = String(win.location.hash || "");
-  return /^#\/watch(?:[?&]|$)/i.test(hash) && /[?&]v=[^&]+/.test(hash);
+  if (typeof isWatchPageActive === "function") return isWatchPageActive(win, doc);
+  return !!(win && win.location && String(win.location.hash || "").indexOf("#/watch") === 0);
 }
 
 export function isOverlayOpen(docOverride) {
@@ -123,7 +120,7 @@ export function voteLastSkippedSegment(voteType, deps) {
   var translate = typeof d.t === "function" ? d.t : t;
   var voteFn = typeof d.voteOnSegment === "function" ? d.voteOnSegment : voteOnSegment;
   var handler =
-    d.handler || (typeof window !== "undefined" && window.sponsorblock ? window.sponsorblock : null);
+    d.handler || (typeof getSponsorBlock === "function" ? getSponsorBlock() : null);
 
   var target = (handler && (handler.lastVotableSegment || handler.lastSkippedSegment)) || null;
   if (!target || !target.uuid) {

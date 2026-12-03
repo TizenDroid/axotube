@@ -13,6 +13,7 @@ import { tryDispatchNativeCommand } from "../shared/nativeCommand.js";
 import { registerKeyHandler, KEY_PRIORITIES } from "../shared/keyDispatcher.js";
 import { showToast } from "../ui/ytUI.js";
 import { t } from "../translations/t.js";
+import { createDepResolver } from "../shared/featureDeps.js";
 
 export var SLEEP_TIMER_MODES = ["off", 15, 30, 60, 90, "endOfVideo"];
 export var SLEEP_TIMER_OVERLAY_ID = "axo-sleep-timer-overlay";
@@ -28,56 +29,26 @@ var unregisterWakeKeys = null;
 var sleeping = false;
 var initDeps = null;
 
-function tr(translate, key, fallback) {
-  try {
-    var val = translate(key);
-    if (typeof val === "string" && val && val !== key) return val;
-  } catch (e) {}
-  return fallback;
-}
-
-function resolveDeps(deps) {
-  var d = deps || initDeps || {};
+function getDefaultDeps(d) {
   var win = d.window !== undefined ? d.window : typeof window !== "undefined" ? window : null;
-  var doc =
-    d.document !== undefined
-      ? d.document
-      : win && win.document
-        ? win.document
-        : typeof document !== "undefined"
-          ? document
-          : null;
+  var doc = win && win.document ? win.document : typeof document !== "undefined" ? document : null;
   return {
     window: win,
     document: doc,
-    configRead: typeof d.configRead === "function" ? d.configRead : configRead,
-    getCurrentVideo:
-      typeof d.getCurrentVideo === "function" ? d.getCurrentVideo : getCurrentVideo,
-    isWatchPageActive:
-      typeof d.isWatchPageActive === "function" ? d.isWatchPageActive : isWatchPageActive,
-    tryDispatchNativeCommand:
-      typeof d.tryDispatchNativeCommand === "function"
-        ? d.tryDispatchNativeCommand
-        : tryDispatchNativeCommand,
-    registerKeyHandler:
-      typeof d.registerKeyHandler === "function" ? d.registerKeyHandler : registerKeyHandler,
-    showToast: typeof d.showToast === "function" ? d.showToast : showToast,
-    t: typeof d.t === "function" ? d.t : t,
-    setTimeout:
-      typeof d.setTimeout === "function"
-        ? d.setTimeout
-        : typeof setTimeout === "function"
-          ? setTimeout
-          : null,
-    clearTimeout:
-      typeof d.clearTimeout === "function"
-        ? d.clearTimeout
-        : typeof clearTimeout === "function"
-          ? clearTimeout
-          : null,
-    now: typeof d.now === "function" ? d.now : function () { return Date.now(); },
+    configRead: configRead,
+    getCurrentVideo: getCurrentVideo,
+    isWatchPageActive: isWatchPageActive,
+    tryDispatchNativeCommand: tryDispatchNativeCommand,
+    registerKeyHandler: registerKeyHandler,
+    showToast: showToast,
+    t: t,
+    setTimeout: typeof setTimeout === "function" ? setTimeout : null,
+    clearTimeout: typeof clearTimeout === "function" ? clearTimeout : null,
+    now: function () { return Date.now(); },
   };
 }
+
+var resolveDeps = createDepResolver(getDefaultDeps, function () { return initDeps; });
 
 function normalizeMode(mode) {
   if (mode === "off" || mode === null || mode === undefined || mode === false || mode === 0) {
@@ -169,7 +140,7 @@ function mountSleepOverlay(deps) {
   }
 
   var titleEl = doc.createElement("div");
-  titleEl.textContent = tr(deps.t, "sleepTimer.endedTitle", "Sleep Timer Ended");
+  titleEl.textContent = deps.t("sleepTimer.endedTitle", "Sleep Timer Ended");
   if (titleEl.style) {
     titleEl.style.fontSize = "36px";
     titleEl.style.fontWeight = "600";
@@ -177,7 +148,7 @@ function mountSleepOverlay(deps) {
   }
 
   var subEl = doc.createElement("div");
-  subEl.textContent = tr(deps.t, "sleepTimer.wakeHint", "Playback paused · Press any key to wake");
+  subEl.textContent = deps.t("sleepTimer.wakeHint", "Playback paused · Press any key to wake");
   if (subEl.style) {
     subEl.style.fontSize = "22px";
     subEl.style.opacity = "0.8";
@@ -290,8 +261,8 @@ export function setSleepTimer(mode, deps) {
 
   if (normalized === "off") {
     d.showToast(
-      tr(d.t, "sleepTimer.title", "Sleep Timer"),
-      tr(d.t, "sleepTimer.off", "Off"),
+      d.t("sleepTimer.title", "Sleep Timer"),
+      d.t("sleepTimer.off", "Off"),
     );
     return true;
   }
@@ -311,8 +282,8 @@ export function setSleepTimer(mode, deps) {
       doc.addEventListener("ended", endedListener, true);
     }
     d.showToast(
-      tr(d.t, "sleepTimer.title", "Sleep Timer"),
-      tr(d.t, "sleepTimer.endOfVideo", "End of current video"),
+      d.t("sleepTimer.title", "Sleep Timer"),
+      d.t("sleepTimer.endOfVideo", "End of current video"),
     );
     return true;
   }
@@ -326,8 +297,8 @@ export function setSleepTimer(mode, deps) {
     }, delayMs);
   }
   d.showToast(
-    tr(d.t, "sleepTimer.title", "Sleep Timer"),
-    normalized + " " + tr(d.t, "sleepTimer.minShort", "min"),
+    d.t("sleepTimer.title", "Sleep Timer"),
+    normalized + " " + d.t("sleepTimer.minShort", "min"),
   );
   return true;
 }
@@ -361,13 +332,13 @@ export function getSleepTimerLabel(translate) {
   var fn = typeof translate === "function" ? translate : t;
   var state = getSleepTimerState();
   if (!state.active) {
-    return tr(fn, "sleepTimer.off", "Off");
+    return fn("sleepTimer.off", "Off");
   }
   if (state.mode === "endOfVideo") {
-    return tr(fn, "sleepTimer.endOfVideo", "End of current video");
+    return fn("sleepTimer.endOfVideo", "End of current video");
   }
   var mins = state.remainingMinutes > 0 ? state.remainingMinutes : state.mode;
-  return mins + "m " + tr(fn, "sleepTimer.left", "left");
+  return mins + "m " + fn("sleepTimer.left", "left");
 }
 
 export function initSleepTimer(deps) {

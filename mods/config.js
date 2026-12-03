@@ -72,7 +72,7 @@ function hasExplicitKey(parsed, key) {
   return Object.prototype.hasOwnProperty.call(parsed, key);
 }
 
-function initConfig() {
+export function initConfig() {
   localConfig = clone(defaultConfig);
   try {
     if (!window.localStorage || !window.localStorage[CONFIG_KEY]) return;
@@ -90,12 +90,12 @@ function initConfig() {
   }
 }
 
-initConfig();
 
 // Values are validated on load (initConfig) and on write (configWrite), so a
 // read is a plain lookup. configRead runs per tile and per response filter, and
 // re-validating on every call was pure overhead.
 export function configRead(key) {
+  if (!localConfig) initConfig();
   if (!Object.prototype.hasOwnProperty.call(defaultConfig, key)) {
     console.warn("[AxoTube:config] Unknown config key", key);
     return undefined;
@@ -105,6 +105,7 @@ export function configRead(key) {
 }
 
 export function configWrite(key, value) {
+  if (!localConfig) initConfig();
   if (!validateConfigValue(key, value)) {
     console.warn("[AxoTube:config] Rejected invalid config value", key, value);
     return false;
@@ -120,6 +121,7 @@ export function configWrite(key, value) {
 export const configChangeEmitter = new EventTarget();
 
 export function configSnapshot() {
+  if (!localConfig) initConfig();
   return clone(localConfig);
 }
 

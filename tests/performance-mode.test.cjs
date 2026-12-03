@@ -14,8 +14,7 @@ function load(settings) {
   const source = fs
     .readFileSync(path.join(ROOT, "mods/shared/performanceMode.js"), "utf8")
     .replace(BLANK_IMPORT, blank)
-    .replace(BLANK_EXPORT_LIST, blank).replace(BLANK_EXPORT, blank)
-    .replace(/configChangeEmitter\.addEventListener[\s\S]*$/m, "");
+    .replace(BLANK_EXPORT_LIST, blank).replace(BLANK_EXPORT, blank);
   const ctx = chrome47.createContext({
     configRead: (key) => settings[key],
     configWrite: () => {},

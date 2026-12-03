@@ -1,5 +1,6 @@
 "use strict";
 const test = require("node:test");
+const { injectRuntimeBuses } = require("./support/runtime-buses.cjs");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -344,7 +345,7 @@ function mountAllKeyHandlers(opts = {}) {
     if (t) t.cleared = true;
   };
 
-  const ctx = chrome47.createContext({
+  const ctx = injectRuntimeBuses(chrome47.createContext({
     window: win,
     document: doc,
     location: win.location,
@@ -408,10 +409,12 @@ function mountAllKeyHandlers(opts = {}) {
       destroy() {}
     },
     __AXOTUBE_REGISTRY_MANAGED__: true,
-  });
+  }));
 
   // 1. Load shared selectors & overlay state
+  vm.runInContext(stripModuleSyntax(read("mods/core/runtimeState.js")) + "\n;exposeDebugHandle(window);", ctx, { filename: "runtimeState.js" });
   vm.runInContext(stripModuleSyntax(read("mods/shared/ytSelectors.js")), ctx, { filename: "ytSelectors.js" });
+  vm.runInContext(stripModuleSyntax(read("mods/shared/featureDeps.js")), ctx, { filename: "featureDeps.js" });
   vm.runInContext(stripModuleSyntax(read("mods/features/overlayState.js")), ctx, { filename: "overlayState.js" });
 
   // 2. Load Tizen remoteShortcuts & webOS magicRemote (pre-boot on document capture)
@@ -435,6 +438,7 @@ function mountAllKeyHandlers(opts = {}) {
   const loadUiAndSpeed = () => {
     vm.runInContext(
       "(function(){\n" +
+        stripModuleSyntax(read("mods/shared/styleManager.js")) + "\n" +
         stripModuleSyntax(read("mods/ui/ui.js")) +
         "\nexecute_once_dom_loaded();\n})();",
       ctx,
@@ -443,7 +447,7 @@ function mountAllKeyHandlers(opts = {}) {
     vm.runInContext(
       "(function(){\n" +
         stripModuleSyntax(read("mods/ui/speedUI.js")) +
-        "\nglobalThis.speedSettings = speedSettings;\n})();",
+        "\ninitSpeedUI();\nglobalThis.speedSettings = speedSettings;\n})();",
       ctx,
       { filename: "speedUI.js" },
     );
@@ -469,7 +473,7 @@ function mountAllKeyHandlers(opts = {}) {
   // 3. Load audioMode (exports isAudioModeActive, enterAudioMode, exitAudioMode)
   vm.runInContext(
     "(function(){\n" +
-      stripModuleSyntax(read("mods/features/audioMode.js")) +
+      stripModuleSyntax(read("mods/features/audioMode/platform.js")) + "\n" + stripModuleSyntax(read("mods/features/audioMode/overlay.js")) + "\n" + stripModuleSyntax(read("mods/features/audioMode.js")) +
       "\nglobalThis.isAudioModeActive = isAudioModeActive;\nglobalThis.enterAudioMode = enterAudioMode;\nglobalThis.exitAudioMode = exitAudioMode;\nglobalThis.initAudioMode = initAudioMode;\n})();",
     ctx,
     { filename: "audioMode.js" },
@@ -493,7 +497,7 @@ function mountAllKeyHandlers(opts = {}) {
   vm.runInContext(
     "(function(){\n" +
       stripModuleSyntax(read("mods/features/sponsorblock.js")) +
-      "\n})();",
+      "\ninitSponsorBlock();\n})();",
     ctx,
     { filename: "sponsorblock.js" },
   );
@@ -512,7 +516,7 @@ function mountAllKeyHandlers(opts = {}) {
   vm.runInContext(
     "(function(){\n" +
       stripModuleSyntax(read("mods/features/onePressMode.js")) +
-      "\n})();",
+      "\ninitOnePressMode();\n})();",
     ctx,
     { filename: "onePressMode.js" },
   );
@@ -521,7 +525,7 @@ function mountAllKeyHandlers(opts = {}) {
   vm.runInContext(
     "(function(){\n" +
       stripModuleSyntax(read("mods/features/playbackRecovery.js")) +
-      "\nglobalThis.__armPlaybackRecovery = arm;\n})();",
+      "\ninitPlaybackRecovery();\nglobalThis.__armPlaybackRecovery = arm;\n})();",
     ctx,
     { filename: "playbackRecovery.js" },
   );
@@ -530,7 +534,7 @@ function mountAllKeyHandlers(opts = {}) {
   vm.runInContext(
     "(function(){\n" +
       stripModuleSyntax(read("mods/features/standaloneDiagnostics.js")) +
-      "\n})();",
+      "\ninitStandaloneDiagnostics();\n})();",
     ctx,
     { filename: "standaloneDiagnostics.js" },
   );
@@ -669,7 +673,7 @@ test("E2E: Audio Mode active -> pressing Green, Blue, Red, OK, Left, or Right ON
 test("E2E: SponsorBlock 5s Undo active + Left (37) fires ONLY Undo, NOT onePressMode -10s seek", () => {
   const env = mountAllKeyHandlers({ platform: "tizen" });
   let undoCalled = 0;
-  env.harness.win.sponsorblock = {
+  env.ctx.setSponsorBlock({
     lastSkippedSegment: {
       uuid: "seg-1",
       startTime: 45,
@@ -682,7 +686,7 @@ test("E2E: SponsorBlock 5s Undo active + Left (37) fires ONLY Undo, NOT onePress
       env.video.currentTime = 45;
       return true;
     },
-  };
+  });
 
   env.clearActions();
   env.video.currentTime = 95;
@@ -704,7 +708,7 @@ test("E2E: Three-Dots without native speed injects Speed item, dispatches POPUP_
       dispatchedNative.push(cmd);
     },
   };
-  const rcCtx = chrome47.createContext({
+  const rcCtx = injectRuntimeBuses(chrome47.createContext({
     window: env.harness.win,
     document: env.harness.doc,
     configRead: (k) => env.cfg[k],
@@ -757,7 +761,7 @@ test("E2E: Three-Dots without native speed injects Speed item, dispatches POPUP_
     applyUpdate: () => {},
     dispatchNativeCommand: (cmd) => nativeInstance.resolveCommand(cmd),
     registerNativeResolverPatcher: (patcher) => patcher(nativeInstance),
-  });
+  }));
   vm.runInContext(
     stripModuleSyntax(read("mods/resolveCommand.js")) + "\npatchResolveCommand();",
     rcCtx,
@@ -845,7 +849,7 @@ test("E2E: longPressMenu does NOT inject watch-only actions onto Home tiles, and
   function runLongPressAt(hash) {
     const win = { location: { hash } };
     const doc = { querySelector: () => null, querySelectorAll: () => [] };
-    const ctx = chrome47.createContext({
+    const ctx = injectRuntimeBuses(chrome47.createContext({
       window: win,
       document: doc,
       configRead: () => true,
@@ -869,7 +873,7 @@ test("E2E: longPressMenu does NOT inject watch-only actions onto Home tiles, and
       sbUpvoteMenuItem: () => ({ menuServiceItemRenderer: { serviceEndpoint: { signalAction: { customAction: { action: "AXO_SB_UPVOTE" } } } } }),
       sbDownvoteMenuItem: () => ({ menuServiceItemRenderer: { serviceEndpoint: { signalAction: { customAction: { action: "AXO_SB_DOWNVOTE" } } } } }),
       liveEdgeMenuItem: () => ({ menuServiceItemRenderer: { serviceEndpoint: { signalAction: { customAction: { action: "AXO_JUMP_TO_LIVE_EDGE" } } } } }),
-    });
+    }));
     vm.runInContext(
       stripModuleSyntax(read("mods/shared/ytSelectors.js")) +
         "\n" +

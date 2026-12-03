@@ -1,3 +1,4 @@
+import { setCycleWebosAudioOutput } from "../../core/runtimeState.js";
 // LG webOS Luna Service Bridge helper, hardware auto-tuning, native LG toasts,
 // hardware OLED panel-off control, and live audio output switcher.
 // ES5 / Chromium 38 safe.
@@ -339,9 +340,12 @@ export function initWebOSLunaBridge(deps) {
   });
 
   if (win) {
-    win.__axotubeCycleWebosAudioOutput = function (cb) {
+    var cycleAudioFn = function (cb) {
       return cycleWebosAudioOutput(cb, { window: win });
     };
+    if (typeof setCycleWebosAudioOutput === "function") {
+      setCycleWebosAudioOutput(cycleAudioFn);
+    }
     win.__axotubeWebosScreen = {
       turnOff: function (cb) {
         return turnOffWebOSScreen(cb, win);
@@ -394,10 +398,8 @@ export function destroyWebOSLunaBridge() {
   var unreg = typeof boundRegHooks === "function" ? boundRegHooks : registerHostHooks;
   unreg({ showNativeToast: null });
   if (boundWin) {
-    try {
-      delete boundWin.__axotubeCycleWebosAudioOutput;
-    } catch (e) {
-      boundWin.__axotubeCycleWebosAudioOutput = undefined;
+    if (typeof setCycleWebosAudioOutput === "function") {
+      setCycleWebosAudioOutput(null);
     }
     try {
       delete boundWin.__axotubeWebosScreen;

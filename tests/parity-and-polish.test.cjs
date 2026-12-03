@@ -44,9 +44,9 @@ test("service/service.js uses moduleName 'axotube' instead of legacy '@foxreis/t
 
 // ── 3. webOS settings hiding & updater boot skip ─────────────────────────────
 test("mods/ui/settings.js imports getPlatformCapabilities and gates proxy/service-only items", () => {
-  const src = read("mods/ui/settings/treeBuilder.js") + "\n" + read("mods/ui/settings.js");
+  const src = read("mods/ui/settings/metadata.js") + "\n" + read("mods/ui/settings/sections.js") + "\n" + read("mods/ui/settings/treeBuilder.js") + "\n" + read("mods/ui/settings.js");
   assert.match(src, /import\s+\{\s*getPlatformCapabilities\s*\}\s+from\s+"(?:\.\.\/)+platforms\/index\.js"/);
-  assert.match(src, /const caps = platformCaps\(\);/);
+  assert.match(src, /(?:const|var) caps = platformCaps\(\);/);
   assert.match(src, /!caps\.hasControlServer\s*\?\s*null\s*:\s*withHint\(/);
   assert.match(src, /!caps\.hasNativeUpdater\s*\?\s*null\s*:\s*submenu\(\s*t\("settings\.system\.updates\.title"\)/);
   assert.match(src, /!caps\.hasControlServer\s*\?\s*null\s*:\s*\{\s*name:\s*t\("settings\.system\.restartCast"\)/);
@@ -104,7 +104,7 @@ test("webosCastBlock.js blocks /wake_cast_core, passes other URLs, and gates on 
   assert.equal(forwarded, "https://www.youtube.com/tv");
 
   const us = read("mods/userScript.js");
-  assert.match(us, /import \{ initActivePlatform \} from "\.\/platforms\/index\.js";/);
+  assert.match(us, /import \{[^}]*initActivePlatform[^}]*\} from "\.\/platforms\/index\.js";/);
   assert.match(us, /initActivePlatform\(\);/);
 });
 

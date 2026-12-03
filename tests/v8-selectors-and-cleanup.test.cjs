@@ -186,7 +186,7 @@ test("ytSelectors checkSelectorHealth reports healthy vs drifted DOM and wires i
   assert.deepEqual(Array.from(healthyReport.missingKeys), []);
   assert.equal(typeof healthyReport.checkedAt, "number");
   assert.equal(healthyReport.results.video.matchedSelector, "video");
-  assert.equal(winHealthy.__AXOTUBE_SELECTOR_HEALTH__, healthyReport);
+  assert.equal(healthyReport.okCount, 5);
 
   const driftedDoc = {
     querySelector(sel) {
@@ -213,11 +213,11 @@ test("ytSelectors checkSelectorHealth reports healthy vs drifted DOM and wires i
     console,
   });
   const diagSrc =
-    stripModule("mods/shared/ytSelectors.js") + "\n" + stripModule("mods/features/standaloneDiagnostics.js");
+    stripModule("mods/core/runtimeState.js") + "\n" + stripModule("mods/shared/ytSelectors.js") + "\n" + stripModule("mods/features/standaloneDiagnostics.js") + "\n;exposeDebugHandle(window);setBootMetrics([{ id: 'sponsorblock', stage: 'idle', status: 'ok', durationMs: 2.5 }]);initStandaloneDiagnostics();";
   vm.runInContext(diagSrc, diagCtx, { filename: "standaloneDiagnostics-integration.js" });
 
-  assert.equal(typeof diagWin.__AXOTUBE_GET_DIAGNOSTICS_SUMMARY__, "function");
-  const summary = diagWin.__AXOTUBE_GET_DIAGNOSTICS_SUMMARY__();
+  assert.equal(typeof (diagWin.__AXOTUBE__ && diagWin.__AXOTUBE__.getDiagnosticsSummary), "function");
+  const summary = diagWin.__AXOTUBE__.getDiagnosticsSummary();
   assert.equal(summary.ok, 1);
   assert.ok(summary.selectorHealth, "diagnostics summary includes selectorHealth");
   assert.equal(summary.selectorHealth.okCount, 2);
@@ -269,7 +269,7 @@ test("v8 cleanup: mods/ui/settings.js (<500 lines) and mods/features/sponsorbloc
 
   // Verify migrated consumers import from ytSelectors.js
   for (const rel of [
-    "mods/shared/playerLifecycle.js",
+    "mods/shared/player/discovery.js",
     "mods/features/pauseOnBlur.js",
     "mods/features/overlayState.js",
     "mods/features/standaloneDiagnostics.js",

@@ -29,20 +29,9 @@ function sha256Hex(bytes) {
   return crypto.createHash("sha256").update(bytes).digest("hex");
 }
 
-function readJson(file) {
-  try {
-    return JSON.parse(fs.readFileSync(file, "utf8"));
-  } catch (err) {
-    return null;
-  }
-}
-
-function mkdirp(dir) {
-  if (fs.existsSync(dir)) return;
-  var parent = path.dirname(dir);
-  if (parent !== dir) mkdirp(parent);
-  fs.mkdirSync(dir);
-}
+var fsUtils = require("./shared/fsUtils.cjs");
+var readJson = fsUtils.readJson;
+var mkdirp = fsUtils.mkdirp;
 
 function parseRemoteVersion(text) {
   var parsed = JSON.parse(text);

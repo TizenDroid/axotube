@@ -1,16 +1,6 @@
 // Thin lazy proxy for TV Settings UI (loads chunks/settings.js on first open).
 // Keeps the full settings tree, manifest metadata, and QR generator out of the boot bundle.
-import { loadChunk, getLoadedChunk } from "../core/chunkLoader.js";
-import { reportNonFatal } from "../shared/diagTelemetry.js";
-
-function onChunkError(err) {
-  if (typeof reportNonFatal === "function") {
-    reportNonFatal("chunks:settings", err);
-  }
-  try {
-    console.warn("[AxoTube:settings] Failed to load settings chunk:", err);
-  } catch (e) {}
-}
+import { loadChunk, getLoadedChunk, handleChunkError } from "../core/chunkLoader.js";
 
 export default function modernUI() {
   var loaded = getLoadedChunk("settings");
@@ -21,7 +11,9 @@ export default function modernUI() {
     if (mod && typeof mod.modernUI === "function") {
       return mod.modernUI();
     }
-  }, onChunkError);
+  }, function (err) {
+    handleChunkError("settings", err);
+  });
 }
 
 export function handleSettingsAction(action, parameters) {
@@ -33,5 +25,7 @@ export function handleSettingsAction(action, parameters) {
     if (mod && typeof mod.handleSettingsAction === "function") {
       return mod.handleSettingsAction(action, parameters);
     }
-  }, onChunkError);
+  }, function (err) {
+    handleChunkError("settings", err);
+  });
 }

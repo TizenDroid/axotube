@@ -163,7 +163,7 @@ test("large response: fallback runs after known paths and keeps recommendations"
   filters[0](json, text);
   assert.deepEqual(titlesOf(json), ["Recommended"]);
   assert.equal(json.contents.tvBrowseRenderer.content.tvSurfaceContentRenderer.content.sectionListRenderer.contents[0].shelfRenderer.content.horizontalListRenderer.items.length, 1);
-  assert.ok(window.__axotubeAdblockStats.bannerRemoved >= 1);
+  assert.ok(window.__AXOTUBE__.adblockStats.bannerRemoved >= 1);
 });
 
 test("telemetry rules: ad tracking on by default, view stats blocks qoe/atr only, watch-history never blocked", () => {
@@ -275,5 +275,5 @@ test("stats counters record what was removed", () => {
   const json = browse([shelf("Only ad", [{ adSlotRenderer: {} }])]);
   const { filters, window } = loadBundle(BASE);
   filters[0](json);
-  assert.equal(window.__axotubeAdblockStats.emptyShelfRemoved, 1);
+  assert.equal(window.__AXOTUBE__.adblockStats.emptyShelfRemoved, 1);
 });

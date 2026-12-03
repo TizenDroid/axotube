@@ -1,3 +1,4 @@
+import { getSafeMode, setBootMetrics } from "./runtimeState.js";
 // Staged Feature Registry & Lifecycle manager (Chromium 38-47 ES5 safe).
 //
 // Execution stages in strict order:
@@ -58,7 +59,7 @@ function isSafeModeEnabled(ctx) {
     return ctx.safeMode;
   }
   try {
-    if (typeof window !== "undefined" && window && window.__AXOTUBE_SAFE_MODE__ === true) {
+    if (typeof getSafeMode === "function" && getSafeMode()) {
       return true;
     }
   } catch (e) {
@@ -68,8 +69,8 @@ function isSafeModeEnabled(ctx) {
 }
 
 function publishMetrics() {
-  if (typeof window !== "undefined" && window) {
-    window.__AXOTUBE_BOOT_METRICS__ = getFeatureMetrics();
+  if (typeof setBootMetrics === "function") {
+    setBootMetrics(getFeatureMetrics());
   }
 }
 

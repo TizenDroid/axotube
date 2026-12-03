@@ -17,20 +17,26 @@ function applyLowMemory(environment) {
 }
 
 let environment;
-try {
-  const existing = window.environment;
-  Object.defineProperty(window, "environment", {
-    configurable: true,
-    get() {
-      return environment;
-    },
-    set(value) {
-      applyLowMemory(value);
-      environment = value;
-    },
-  });
-  environment = existing;
-  applyLowMemory(existing);
-} catch (err) {
-  console.warn("[AxoTube:lowMemoryMode] low memory mode unavailable:", err);
+let lowMemoryInstalled = false;
+
+export function initLowMemoryMode() {
+  if (lowMemoryInstalled || typeof window === "undefined") return;
+  lowMemoryInstalled = true;
+  try {
+    const existing = window.environment;
+    Object.defineProperty(window, "environment", {
+      configurable: true,
+      get() {
+        return environment;
+      },
+      set(value) {
+        applyLowMemory(value);
+        environment = value;
+      },
+    });
+    environment = existing;
+    applyLowMemory(existing);
+  } catch (err) {
+    console.warn("[AxoTube:lowMemoryMode] low memory mode unavailable:", err);
+  }
 }

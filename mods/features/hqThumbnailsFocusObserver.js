@@ -10,6 +10,7 @@
 //    does not flash to a blank or to the small image while the sharp one arrives.
 
 import { configChangeEmitter, configRead } from "../config.js";
+import { subscribeDom } from "../shared/domBus.js";
 import { hqThumbnailMode } from "../shared/performanceMode.js";
 import {
   extractVideoIdFromThumbnailUrl,
@@ -17,6 +18,7 @@ import {
   resolveThumbnailQuality,
 } from "../shared/hqThumbnails.js";
 
+import { scheduleTimeout } from "../shared/scheduler.js";
 // Marks a tile as handled for one preference and one video.
 function lockFor(preferred, videoId) {
   return preferred + ":" + videoId;
@@ -77,12 +79,7 @@ function upgradeThumbnailQuality(element) {
 }
 
 function initFocusObserver() {
-  let observerConfig = {
-    subtree: true,
-    childList: true,
-    attributes: true,
-    attributeFilter: ["class", "src", "srcset"],
-  };
+
 
   let findTargetsAndUpgrade = function (container) {
     if (!container) return;
@@ -109,17 +106,22 @@ function initFocusObserver() {
     }
   };
 
+  let getScopeRoot = function () {
+    return (typeof document !== "undefined" && document.getElementById && document.getElementById("container")) || document;
+  };
+
   let settleTimer = null;
   let settleTarget = null;
   let scheduleUpgrade = function (container) {
     settleTarget = container;
-    if (settleTimer !== null) clearTimeout(settleTimer);
-    settleTimer = setTimeout(function () {
+    if (typeof settleTimer === "function") settleTimer();
+    settleTimer = scheduleTimeout(function () {
       settleTimer = null;
       const target = settleTarget;
       settleTarget = null;
       if (!target || target.isConnected === false) return;
-      const focused = document.querySelector(".zylon-focus");
+      const scopeRoot = getScopeRoot();
+      const focused = (scopeRoot && scopeRoot.querySelector ? scopeRoot.querySelector(".zylon-focus") : null) || document.querySelector(".zylon-focus");
       if (!focused) return;
       // Still the focused tile, or one that contains it, or one inside it.
       if (focused !== target && !target.contains(focused) && !focused.contains(target)) return;
@@ -185,7 +187,10 @@ function initFocusObserver() {
         }
 
         if (mutation.type === "childList") {
-          if (!focusedEl) focusedEl = document.querySelector(".zylon-focus");
+          if (!focusedEl) {
+            let scopeRoot = getScopeRoot();
+            focusedEl = (scopeRoot && scopeRoot.querySelector ? scopeRoot.querySelector(".zylon-focus") : null) || document.querySelector(".zylon-focus");
+          }
           let upgradedOnce = false;
           for (let n = 0; n < mutation.addedNodes.length; n++) {
             let node = mutation.addedNodes[n];
@@ -215,33 +220,22 @@ function initFocusObserver() {
 
   let observer = null;
   let pendingMutations = null;
-  let pendingFrame = null;
 
   let startObserver = function () {
-    if (observer) return;
+    if (observer || typeof subscribeDom !== "function") return;
     let container = document.getElementById("container") || document.body;
     if (!container) return;
-    observer = new MutationObserver(function (mutations) {
-      pendingMutations = pendingMutations ? pendingMutations.concat(mutations) : mutations;
-      if (pendingFrame) return;
-      pendingFrame = requestAnimationFrame(function () {
-        pendingFrame = null;
-        let batch = pendingMutations || [];
-        pendingMutations = null;
-        processMutations(batch);
-      });
+    observer = subscribeDom(function (mutations) {
+      processMutations(mutations || []);
     });
-    observer.observe(container, observerConfig);
   };
 
   let stopObserver = function () {
-    if (observer) {
-      observer.disconnect();
+    if (typeof observer === "function") {
+      try {
+        observer();
+      } catch (e) {}
       observer = null;
-    }
-    if (pendingFrame) {
-      cancelAnimationFrame(pendingFrame);
-      pendingFrame = null;
     }
     pendingMutations = null;
   };
@@ -266,10 +260,31 @@ function initFocusObserver() {
   syncWithConfig();
 }
 
-if (document.readyState === "loading") {
-  document.addEventListener("DOMContentLoaded", function () {
-    setTimeout(initFocusObserver, 1000);
-  });
-} else {
-  setTimeout(initFocusObserver, 1000);
+let focusObserverBooted = false;
+let focusDomListener = null;
+let focusBootTimer = null;
+
+export function initHqThumbnailsFocusObserver() {
+  if (focusObserverBooted) return;
+  focusObserverBooted = true;
+  if (typeof document !== "undefined" && document.readyState === "loading") {
+    focusDomListener = function () {
+      focusBootTimer = scheduleTimeout(initFocusObserver, 1000);
+    };
+    document.addEventListener("DOMContentLoaded", focusDomListener);
+  } else {
+    focusBootTimer = scheduleTimeout(initFocusObserver, 1000);
+  }
+}
+
+export function destroyHqThumbnailsFocusObserver() {
+  focusObserverBooted = false;
+  if (focusBootTimer) {
+    if (typeof focusBootTimer === "function") focusBootTimer();
+    focusBootTimer = null;
+  }
+  if (focusDomListener && typeof document !== "undefined" && typeof document.removeEventListener === "function") {
+    document.removeEventListener("DOMContentLoaded", focusDomListener);
+    focusDomListener = null;
+  }
 }

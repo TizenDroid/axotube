@@ -17,30 +17,12 @@
     },
     "seconds": "{{count}} s",
     "minutes": "{{count}} min",
-    "hintBack": "◀ Back",
-    "hintClose": "◀ Close",
-    "common": {
-      "auto": "Auto",
-      "any": "Any"
-    },
     "segmentModes": {
       "skip": "Skip automatically",
       "show": "Show skip button",
       "off": "Off"
     },
     "ads": {
-      "title": "Ads & SponsorBlock",
-      "subtitle": "Ad blocking, SponsorBlock, and clutter filters",
-      "blockAds": "Block ads",
-      "paidPromotion": "Show paid promotion notices",
-      "sponsorBlock": "Use SponsorBlock",
-      "playerTracking": "Block player ad tracking",
-      "adTelemetry": "Block ad tracking",
-      "viewStats": "Block extra stats",
-      "eventLogging": "Block click tracking",
-      "liveVideos": "Hide Live shelf",
-      "topLiveGames": "Hide Top Live Games shelf",
-      "mostRelevant": "Hide Most Relevant shelf",
       "segmentTypes": {
         "title": "Segment Categories",
         "subtitle": "Press OK to cycle: Skip automatically, Show skip button, or Off."
@@ -54,243 +36,51 @@
         "preview": "Previews and recaps",
         "filler": "Tangents and jokes",
         "music_offtopic": "Off-topic music"
-      },
-      "highlightButton": "Show highlight button",
-      "notices": "Show SponsorBlock notices",
-      "progressBar": "Show SponsorBlock bar segments",
-      "undoSkip": "Undo SponsorBlock skip (5s Left/Back)",
-      "fullBadge": "Show full-video sponsor badge",
-      "hideAskAiButton": "Hide \"Ask\" AI button",
-      "hideAiDisclosedVideos": "Hide AI-disclosed videos"
+      }
     },
     "playback": {
-      "title": "Playback",
-      "subtitle": "Quality, speed and captions",
-      "quality": {
-        "title": "Video quality",
-        "subtitle": "Quality used when a video starts. The closest available one is used if needed."
-      },
-      "codec": {
-        "title": "Video codec",
-        "subtitle": "Preferred codec. Any lets YouTube choose."
-      },
-      "speedStep": {
-        "title": "Speed step",
-        "subtitle": "How much each speed button press changes the playback speed."
-      },
-      "frameRate": {
-        "title": "Frame rate",
-        "subtitle": "Switch the TV's refresh rate to match the video.",
-        "match": "Match video frame rate",
-        "pause": {
-          "title": "Pause during switch",
-          "subtitle": "Playback pauses for this long while the TV changes its refresh rate."
-        }
-      },
-      "pauseInBackground": "Out-of-focus pause (also when menus or panels open)",
-      "remainingTime": "Show time remaining",
-      "captions": {
-        "title": "Captions",
-        "subtitle": "Turn captions on by default, and choose the language they use.",
-        "onByDefault": "Subtitles on by default",
-        "language": {
-          "title": "Subtitle language",
-          "subtitle": "Preferred language for automatic captions."
-        },
-        "allowAuto": "Allow auto-generated captions",
-        "myLanguage": "Show captions in my language",
-        "otherLanguages": "Show other languages",
-        "forceEnglishAuto": "Force English auto-generated subtitles"
-      },
-      "languages": {
-        "en": "English",
-        "hi": "Hindi",
-        "es": "Spanish",
-        "fr": "French",
-        "de": "German",
-        "pt": "Portuguese",
-        "ja": "Japanese",
-        "ko": "Korean",
-        "ru": "Russian"
-      },
-      "experimental": {
-        "title": "Higher resolutions (experimental)",
-        "subtitle": "Lets YouTube offer resolutions above the TV screen size. Can stutter on limited TVs. Restarts the app when changed.",
-        "unlock": "Unlock 1440p and 4K",
-        "max": {
-          "title": "Maximum resolution",
-          "subtitle": "Highest resolution YouTube may offer while the unlock is on."
-        }
-      },
-      "panelShrink": {
-        "title": "Video size while reading",
-        "subtitle": "Shrinks the video when the description or comments are open.",
-        "on": "Shrink video for description and comments",
-        "size": {
-          "title": "Video size",
-          "subtitle": "How large the video stays while a panel is open."
-        }
-      },
-      "returnDislike": "Show dislike counts (RYD)",
-      "autoResumeOnMenuClose": "Auto-resume when menu or panel closes",
       "androidSystemPip": "Android TV system Picture-in-Picture",
-      "audioMode": {
-        "title": "OLED Screen-Off",
-        "subtitle": "Allow turning the screen pure black while audio keeps playing.",
-        "enable": "Audio-only screen off",
-        "showClock": "Drifting clock",
-        "dropQuality": "Lower video quality"
-      },
-      "live": {
-        "title": "Live streams & chat",
-        "subtitle": "Live edge drift indicator and compact live chat tweaks.",
-        "edgeSync": "Live edge sync indicator",
-        "compactChat": "Compact live chat",
-        "hideSuperChats": "Hide live SuperChats",
-        "hidePolls": "Hide live chat polls"
-      },
       "cinemaZoom": {
-        "title": "Cinema Zoom (Ultrawide)",
-        "subtitle": "Crop or stretch 21:9 letterboxed videos to fill the TV screen.",
         "default": "Default",
         "zoom": "Zoom (21:9)",
         "stretch": "Stretch"
       },
-      "startFromZero": "Always start videos from 0:00",
-      "goHomeOnVideoEnd": "Go Home when video ends",
-      "noTranslationAudio": "Always use original audio track",
-      "noTranslationTitles": "Show original untranslated titles",
-      "exactUploadDate": "Show exact upload date",
       "sleepTimer": {
-        "title": "Sleep Timer",
-        "subtitle": "Pause playback automatically after a set duration or at the end of the current video.",
         "cycle": "Sleep Timer",
         "exitApp": "Exit app when sleep timer finishes"
       }
     },
     "playerControls": {
-      "title": "Player controls",
-      "subtitle": "Extra buttons in the player. Turn on the first option to use the others.",
-      "customize": "Extra player buttons",
-      "previousNext": "Previous and next",
-      "speed": "Speed button",
-      "superThanks": "Super Thanks button",
-      "miniPlayer": "Mini player button",
-      "pipInsteadOfMini": "Use picture-in-picture instead of mini player",
-      "onePress": "One-press remote mode (OK plays or pauses, left and right skip 10 s)",
-      "hints": {
-        "customize": "Master switch for the extra buttons below. Off shows YouTube's own player buttons only.",
-        "previousNext": "Adds previous and next buttons to the player. Needs the switch above.",
-        "speed": "Shows a button that changes the playback speed.",
-        "superThanks": "Shows or hides the Super Thanks button.",
-        "miniPlayer": "Adds a button that shrinks the video into a mini player.",
-        "pipInsteadOfMini": "That button opens picture-in-picture instead of the mini player.",
-        "paidPromotion": "Shows a notice on videos with paid promotion.",
-        "onePress": "Remote-friendly controls: OK plays or pauses, left and right skip 10 seconds."
-      },
       "numberKeys": {
-        "title": "Number keys (0-9)",
-        "subtitle": "Use remote digits 0-9 for shortcuts or jumping by percent.",
-        "off": "Off",
-        "navigation": "Quick shortcuts (0-5)",
-        "seekPercent": "Jump to percent (0%-90%)"
+        "navigation": "Quick shortcuts (0-5)"
       }
     },
     "browsing": {
-      "title": "Browsing",
-      "subtitle": "Thumbnails, previews and what appears on screen",
-      "thumbnails": {
-        "title": "Thumbnails and titles",
-        "subtitle": "DeArrow shows community titles and thumbnails in place of clickbait. Service: dearrow.ajay.app"
-      },
-      "hqThumbnails": "High-quality thumbnails",
-      "hqQuality": {
-        "title": "Preferred size",
-        "subtitle": "The largest thumbnail to use. Sizes above it are never downloaded. A smaller one is used when a video has no larger one.",
-        "hq": "HQ (360p)",
-        "max": "Max (720p), default",
-        "sd": "SD (480p)",
-        "mq": "Medium (180p)",
-        "default": "Low (90p)"
-      },
-      "prefetch": "Preload next rows",
-      "deArrowTitles": "DeArrow titles",
-      "deArrowThumbnails": "DeArrow thumbnails",
-      "previews": {
-        "title": "Video previews",
-        "subtitle": "Plays a short preview when a video is focused.",
-        "on": "Show video previews",
-        "length": "Preview length",
-        "quality": {
-          "title": "Maximum preview quality",
-          "subtitle": "Previews play at most at this quality, to save CPU and GPU. Watching a video is not affected.",
-          "off": "No limit",
-          "480p": "480p",
-          "720p": "720p"
-        },
-        "sound": "Preview sound"
-      },
       "hideWatched": {
         "title": "Watched Videos",
         "subtitle": "Dim, hide, or move watched videos to a Rewatch row.",
-        "on": "Hide watched videos",
-        "mode": {
-          "title": "Watched videos",
-          "subtitle": "Choose whether watched videos stay normal, dim & grayscale, or are hidden.",
-          "off": "Off",
-          "dim": "Dim & Grayscale",
-          "hide": "Hide"
-        },
-        "threshold": {
-          "title": "Watched threshold",
-          "subtitle": "Videos watched past this percentage count as watched."
-        },
-        "separateShelf": "Separate Rewatch row",
         "pages": {
           "title": "Pages",
           "subtitle": "Choose which pages apply (leave empty for all pages)."
         }
-      },
-      "shorts": "Show Shorts",
-      "endScreens": "Hide end screen cards",
-      "longPress": "Long press OK to add to queue",
-      "stillWatching": "Show \"Are you still watching?\" prompts",
-      "deArrowPeek": "Long press shows the other title and thumbnail"
+      }
     },
     "home": {
-      "title": "Home & sidebar",
-      "subtitle": "Startup page and sidebar items",
       "startup": {
         "title": "Startup page",
         "subtitle": "The page AxoTube opens at launch."
       },
-      "reloadHome": "Reload home on startup",
       "sidebarItems": {
         "title": "Hidden sidebar items",
         "subtitle": "Selected items are hidden from the sidebar."
       },
-      "hideChannels": "Hide channels from the sidebar",
-      "sortSubscriptions": "Sort subscriptions A to Z",
       "refreshFeed": "Refresh Feed"
     },
     "appearance": {
-      "title": "Appearance",
-      "subtitle": "Colours, clock, dimming and performance",
       "theme": {
-        "title": "Theme",
-        "subtitle": "Colours used across the interface.",
-        "presets": {
-          "title": "Preset",
-          "subtitle": "A ready-made colour set."
-        },
         "background": {
-          "useCustom": "Custom background image (set on the phone)",
           "title": "Background color",
           "subtitle": "Color behind the main content."
-        },
-        "text": {
-          "title": "Text color",
-          "subtitle": "Colour of the text in the interface."
         }
       },
       "colors": {
@@ -313,79 +103,23 @@
         "purple": "Purple",
         "yellow": "Yellow"
       },
-      "dimming": {
-        "title": "Screen dimming",
-        "subtitle": "Dims the screen when you stop interacting.",
-        "on": "Dim the screen when idle",
-        "timeout": {
-          "title": "Dim after",
-          "subtitle": "How long to wait before the screen dims."
-        },
-        "opacity": {
-          "title": "Dimming strength",
-          "subtitle": "How dark the screen gets."
-        }
-      },
-      "fullAnimations": "Full-quality animations",
-      "performance": "Performance mode (memory part applies after reload)",
       "clock": {
-        "title": "Clock",
-        "subtitle": "Show the time on screen.",
-        "show": {
-          "title": "When to show",
-          "subtitle": "Always, or only while no video is playing.",
-          "off": "Off",
-          "always": "Always",
-          "notPlaying": "When no video is playing"
-        },
-        "format": {
-          "title": "Time format",
-          "subtitle": "24-hour, or 12-hour with or without AM and PM.",
-          "h24": "24-hour (14:05)",
-          "h12": "12-hour with AM/PM (2:05 PM)",
-          "h12NoAmPm": "12-hour, no AM/PM (2:05)"
-        },
-        "position": {
-          "title": "Position",
-          "subtitle": "Corner of the screen for the clock.",
-          "topLeft": "Top left",
-          "topRight": "Top right",
-          "bottomLeft": "Bottom left",
-          "bottomRight": "Bottom right"
-        },
-        "seconds": "Show seconds",
         "onlyWhenPaused": "Show clock only when paused"
       },
       "reducedThumbnailBrightness": "Reduced thumbnail brightness (Dark-Room Mode)"
     },
     "system": {
-      "title": "System",
-      "subtitle": "Memory, accounts and updates",
-      "whosWatching": {
-        "title": "Who's watching menu",
-        "subtitle": "Choose a profile when the app starts.",
-        "on": "Show who's watching menu",
-        "always": "Always show it",
-        "onExit": "Show when leaving the app",
-        "autoSelectOnLaunch": "Auto-select profile on cast / deep-link"
-      },
-      "signInReminder": "Sign-in reminder for guests",
-      "welcome": "Welcome message",
       "updates": {
         "title": "Updates",
         "subtitle": "Version {{version}}. Checks for new releases.",
-        "checkNow": "Check for updates",
-        "onStartup": "Check for updates on startup"
+        "checkNow": "Check for updates"
       },
       "reload": "Reload App",
       "restartCast": "Restart Casting",
-      "tizenScreenWake": "Keep TV screen awake during playback",
-      "tizenSmartHubPreview": "Samsung Smart Hub preview suggestions",
-      "androidHomeChannel": "Android TV Home Screen Channel & Watch Next"
+      "tizenScreenWake": "Keep TV screen awake during playback"
     },
     "about": {
       "title": "About",
-      "version": "Version {{version}}",
       "scanMessage": "Scan the QR code to open {{name}}.",
       "subtitle": "App version, status, and community links",
       "userscript": "✅ Userscript {{version}}, running",
@@ -418,16 +152,9 @@
       "checking": "Checking the services…"
     },
     "advanced": {
-      "title": "Advanced",
-      "subtitle": "Diagnostics, user agent and launch mode",
       "diagnostics": {
-        "title": "Diagnostics",
-        "subtitle": "Launch log, versions and what the app last did"
+        "title": "Diagnostics"
       },
-      "debugLogs": "Verbose logs",
-      "lowMemory": "Low memory mode",
-      "reducedMotion": "Reduced motion",
-      "stripTracking": "Clean tracking links",
       "userAgent": {
         "title": "TV identity",
         "subtitle": "How AxoTube identifies your TV to YouTube. Applies after reload.",
@@ -448,73 +175,23 @@
     "moreOnWeb": {
       "text": "More settings, like a background image, are on the web config page."
     },
-    "axotube": {
-      "title": "AxoTube",
-      "subtitle": "Web config, updates, who’s watching and startup behaviour of AxoTube"
-    },
     "remoteShortcuts": {
       "title": "Remote shortcuts",
-      "subtitle": "Choose what color and TV remote shortcut buttons do",
-      "red": "Red button",
-      "green": "Green button",
-      "yellow": "Yellow button",
-      "blue": "Blue button",
-      "info": "Info button",
-      "channelUp": "Channel Up",
-      "channelDown": "Channel Down",
-      "chooseAction": "Select an action for this button",
       "actions": {
         "none": "Default (Built-in)",
         "toggleSponsorBlock": "Toggle SponsorBlock",
-        "toggle2xSpeed": "Toggle 2x speed",
-        "openVideoDetails": "Open Video Details",
-        "toggleForceEnglishSubtitles": "Toggle force English subtitles",
-        "toggleSubtitles": "Toggle subtitles",
-        "queueNext": "Next queued video",
-        "queuePrev": "Previous queued video",
-        "toggleAudioMode": "OLED Audio-Only Mode",
-        "jumpToHighlight": "Jump to SponsorBlock highlight",
-        "undoSponsorSkip": "Undo last SponsorBlock skip",
-        "jumpToLiveEdge": "Jump to live edge",
-        "cycleCinemaZoom": "Cycle Cinema Zoom",
-        "cycleLoop": "Cycle Video Loop",
-        "openShareQr": "Share Video (QR)",
         "refreshFeed": "Refresh Feed",
         "cycleSleepTimer": "Cycle Sleep Timer"
       }
     },
-    "platformPacks": {
-      "tizenScreenWake": "Keep TV screen awake during playback",
-      "androidSystemPip": "Android TV system Picture-in-Picture",
-      "webosWheelAction": {
-        "title": "Magic Remote wheel action",
-        "subtitle": "Choose what the scroll wheel does during video playback.",
-        "seek": "Seek (+/-10s)",
-        "volume": "Volume (+/-5%)",
-        "off": "Off"
-      },
-      "webosPointerAutoHide": "Auto-hide Magic Remote pointer",
-      "webosNativeToasts": "Show native LG webOS toasts",
-      "tizenSmartHubPreview": "Samsung Smart Hub preview suggestions",
-      "webosExperimentalSpeed": "Experimental playback speed controls"
-    },
     "webos": {
       "title": "LG Magic Remote & webOS",
-      "subtitle": "Magic Remote wheel, pointer, and native webOS notifications",
-      "wheelAction": "Magic Remote wheel action",
-      "wheelActionSubtitle": "What scrolling the wheel does on the watch page",
       "wheelOptions": {
-        "seek": "Seek (+/-10s)",
-        "volume": "Volume (+/-5%)",
-        "off": "Off"
-      },
-      "pointerAutoHide": "Auto-hide Magic Remote pointer",
-      "nativeToasts": "Show native LG webOS toasts",
-      "experimentalSpeed": "Experimental playback speed controls"
+        "seek": "Seek (+/-10s)"
+      }
     },
     "mode": {
       "title": "Settings Mode",
-      "subtitle": "Simple shows everyday essentials. Advanced shows all settings.",
       "simple": "Simple",
       "advanced": "Advanced",
       "simpleHint": "Simple: tap for Advanced",
@@ -590,10 +267,6 @@
       "thumbnails": {
         "title": "Thumbnails",
         "subtitle": "Choose thumbnail sharpness and max download size."
-      },
-      "homeSidebar": {
-        "title": "Home & Sidebar",
-        "subtitle": "Startup page, hidden rows, and sidebar items."
       },
       "autoSubtitles": {
         "title": "Auto Subtitles",
@@ -696,7 +369,6 @@
     },
     "toasts": {
       "skipping": "Skipping {{segment}}",
-      "notSkipping": "Not skipping {{segment}} (was skipped {{count}} times)",
       "skip": "Skip {{segment}}",
       "skipToHighlight": "Skip to highlight",
       "undone": "Skip undone: {{segment}}",
@@ -707,9 +379,6 @@
       "downvoted": "Downvoted last skipped segment",
       "noSkipToVote": "No recent SponsorBlock skip to vote on",
       "voteFailed": "Could not submit SponsorBlock vote"
-    },
-    "badges": {
-      "fullSponsor": "Sponsored Video"
     },
     "submitTitle": "Submit Segment",
     "submitInvalid": "Invalid segment times or category",
@@ -753,9 +422,7 @@
     "queueAdded": "Video added to queue.",
     "queueAddFailed": "Nothing to add to the queue.",
     "queueCleared": "Video queue cleared.",
-    "updateDownloading": "Downloading update, please wait...",
     "upToDate": "You are on the latest version ({{version}}).",
-    "updateNoApk": "Version {{version}} is available, but no compatible APK was found in the release.",
     "updateCheckFailed": "Could not check for updates.",
     "serviceUpdateReady": "Service {{version}} is ready. Restart AxoTube or the TV to finish the update.",
     "serviceUpdateFailed": "Could not check for service updates.",
@@ -768,8 +435,7 @@
     "castRestarting": "Restarting cast receiver…",
     "castRestartWait": "Cast receiver was just restarted. Try again in a few seconds.",
     "castRestartFailed": "Could not restart the cast receiver.",
-    "castRestartNotRunning": "Cast discovery is not running. Restart the app to bring it back.",
-    "castRestartUnsupported": "Restarting cast is not available on this device."
+    "castRestartNotRunning": "Cast discovery is not running. Restart the app to bring it back."
   },
   "playback": {
     "retryPrompt": "Playback stopped at {{time}}. Press blue to retry from there."
@@ -778,7 +444,6 @@
     "reloadWhenPaused": "Update installed. It takes effect when playback pauses or the video ends.",
     "modalTitle": "Update Available",
     "modalBody": "A new version of axotube is available: {{latest}}\nCurrent version: {{current}}\nRelease date: {{date}}\nRelease notes:",
-    "unknownDate": "Unknown",
     "updateNow": "Update Now",
     "updateNowSubtitle": "Click to download the latest version.",
     "remindLater": "Remind Me Later",
@@ -791,7 +456,6 @@
     "originalTitle": "Original title",
     "deArrowTitle": "DeArrow title",
     "channel": "Channel",
-    "duration": "Duration",
     "ratings": "Ratings (RYD)",
     "ratingsLoading": "Loading ratings…",
     "ratingsUnavailable": "Unavailable",

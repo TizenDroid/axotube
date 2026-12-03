@@ -1,6 +1,9 @@
 import { debugLogsOn } from "../../shared/debugLog.js";
 import { isWebOS } from "../../shared/webos.js";
+import { subscribeDom, subscribeBodyClass, subscribeElement } from "../../shared/domBus.js";
+import { scheduleInterval, scheduleTimeout } from "../../shared/scheduler.js";
 
+import { subscribeRoute } from "../../shared/eventBus.js";
 // Keeps the LG webOS TV screensaver from activating during playback and recovers
 // from hardware decoder stalls after a video screensaver ran while paused.
 // Ported from youtube-webos (src/features/screensaver-fix/*), kept lightweight
@@ -156,48 +159,60 @@ export function initWebOSScreensaverFix() {
         if (style.top !== "0px") style.top = "0px";
       } catch (e) {
         if (debugLogsOn()) console.warn("[AxoTube:screensaver] style update failed:", e);
-        if (videoStyleObs) videoStyleObs.disconnect();
+        stopVideoStyleWatch();
       }
     });
   };
 
-  const videoStyleObs =
-    typeof MutationObserver === "function"
-      ? new MutationObserver(function (mutations) {
-          if (lastPageType !== "WATCH") {
-            videoStyleObs.disconnect();
-            return;
-          }
-          const video = mutations && mutations[0] ? mutations[0].target : null;
-          if (!isVideoElement(video) || !isNodeConnected(video)) {
-            videoStyleObs.disconnect();
-            currentVideo = null;
-            setTimeout(updateState, 0);
-            return;
-          }
-          scheduleStyleFix(video);
-        })
-      : null;
+  let unsubVideoStyle = null;
+
+  function stopVideoStyleWatch() {
+    if (typeof unsubVideoStyle === "function") {
+      try {
+        unsubVideoStyle();
+      } catch (e) {}
+      unsubVideoStyle = null;
+    }
+  }
 
   function stopVideoMountWait() {
-    if (videoMountObs) {
-      videoMountObs.disconnect();
+    if (typeof videoMountObs === "function") {
+      try {
+        videoMountObs();
+      } catch (e) {}
       videoMountObs = null;
     }
   }
 
   function unbindVideo() {
-    if (videoStyleObs) videoStyleObs.disconnect();
+    stopVideoStyleWatch();
     stopVideoMountWait();
     currentVideo = null;
   }
 
   function attachVideo(video) {
     if (!video || lastPageType !== "WATCH" || video === currentVideo) return;
-    if (videoStyleObs) videoStyleObs.disconnect();
+    stopVideoStyleWatch();
     currentVideo = video;
-    if (videoStyleObs && isNodeConnected(video)) {
-      videoStyleObs.observe(video, { attributes: true, attributeFilter: ["style"] });
+    if (typeof subscribeElement === "function" && isNodeConnected(video)) {
+      unsubVideoStyle = subscribeElement(
+        video,
+        function (mutations) {
+          if (lastPageType !== "WATCH") {
+            stopVideoStyleWatch();
+            return;
+          }
+          const targetVideo = (mutations && mutations[0] && mutations[0].target) || currentVideo;
+          if (!isVideoElement(targetVideo) || !isNodeConnected(targetVideo)) {
+            stopVideoStyleWatch();
+            currentVideo = null;
+            scheduleTimeout(updateState, 0);
+            return;
+          }
+          scheduleStyleFix(targetVideo);
+        },
+        { attributes: true, attributeFilter: ["style"] },
+      );
       scheduleStyleFix(video);
     }
   }
@@ -208,44 +223,45 @@ export function initWebOSScreensaverFix() {
       attachVideo(existing);
       return;
     }
-    if (typeof MutationObserver !== "function") return;
+    if (typeof subscribeDom !== "function") return;
     stopVideoMountWait();
     const searchRoot = document.getElementById(PLAYER_CONTAINER) || document.body;
     if (!searchRoot) return;
-    videoMountObs = new MutationObserver(function () {
+    videoMountObs = subscribeDom(function () {
       const found = document.querySelector("video");
       if (found) {
         stopVideoMountWait();
         attachVideo(found);
       }
     });
-    videoMountObs.observe(searchRoot, { childList: true, subtree: true });
   }
 
-  // ── 2. Shorts keep-alive (synthetic Yellow key every 30s while playing) ────
+  // -- 2. Shorts keep-alive (synthetic Yellow key every 30s while playing) --
   let shortsKeepAliveTimer = null;
   let shortsAltTimer = null;
 
   function setShortsKeepAlive(enable) {
     if (enable) {
-      if (shortsKeepAliveTimer) return;
-      shortsKeepAliveTimer = window.setInterval(function () {
+      if (shortsKeepAliveTimer || typeof scheduleInterval !== "function") return;
+      shortsKeepAliveTimer = scheduleInterval(SHORTS_KEEP_ALIVE_MS, function () {
         if (!isShortsPlaying()) return;
         const target = document.activeElement || document.body;
         dispatchSyntheticKey(YELLOW_KEY_CODE, 0, target);
-        if (shortsAltTimer) clearTimeout(shortsAltTimer);
-        shortsAltTimer = window.setTimeout(function () {
+        if (typeof shortsAltTimer === "function") shortsAltTimer();
+        shortsAltTimer = scheduleTimeout(function () {
           dispatchSyntheticKey(YELLOW_ALT_CODE, YELLOW_ALT_CODE, target);
           shortsAltTimer = null;
         }, SHORTS_ALT_DELAY_MS);
-      }, SHORTS_KEEP_ALIVE_MS);
+      });
     } else {
-      if (shortsKeepAliveTimer) {
-        clearInterval(shortsKeepAliveTimer);
+      if (typeof shortsKeepAliveTimer === "function") {
+        try {
+          shortsKeepAliveTimer();
+        } catch (e) {}
         shortsKeepAliveTimer = null;
       }
       if (shortsAltTimer) {
-        clearTimeout(shortsAltTimer);
+        if (typeof shortsAltTimer === "function") shortsAltTimer();
         shortsAltTimer = null;
       }
     }
@@ -268,14 +284,13 @@ export function initWebOSScreensaverFix() {
 
   function startPageObservers() {
     if (!initialized) return;
-    if (typeof MutationObserver === "function" && document.body && !pageObs) {
-      pageObs = new MutationObserver(updateState);
-      pageObs.observe(document.body, { attributes: true, attributeFilter: ["class"] });
+    if (typeof subscribeBodyClass === "function" && document.body && !pageObs) {
+      pageObs = subscribeBodyClass(updateState);
     }
     updateState();
   }
 
-  window.addEventListener("hashchange", updateState);
+  var unsubRoute = typeof subscribeRoute === "function" ? subscribeRoute(updateState) : null;
   let domReadyAdded = false;
   if (document.body) {
     startPageObservers();
@@ -290,7 +305,7 @@ export function initWebOSScreensaverFix() {
 
   function cancelPendingCheck() {
     if (!pendingCheck) return;
-    clearTimeout(pendingCheck.timer);
+    if (typeof pendingCheck.timer === "function") pendingCheck.timer();
     pendingCheck = null;
   }
 
@@ -313,7 +328,7 @@ export function initWebOSScreensaverFix() {
 
     const startTime = video.currentTime;
     const check = { video: video, timer: 0 };
-    check.timer = setTimeout(function () {
+    check.timer = scheduleTimeout(function () {
       if (pendingCheck !== check) return;
       pendingCheck = null;
       if (!isNodeConnected(video) || video.paused || video.seeking || video.readyState < 3) return;
@@ -332,15 +347,17 @@ export function initWebOSScreensaverFix() {
   cleanupFns.push(function () {
     if (typeof window.removeEventListener === "function") {
       window.removeEventListener("resize", readScreenSize);
-      window.removeEventListener("hashchange", updateState);
+      if (typeof unsubRoute === "function") { unsubRoute(); unsubRoute = null; }
     }
     if (typeof document.removeEventListener === "function") {
       if (domReadyAdded) document.removeEventListener("DOMContentLoaded", startPageObservers);
       document.removeEventListener("pause", onPause, true);
       document.removeEventListener("playing", onPlaying, true);
     }
-    if (pageObs) {
-      pageObs.disconnect();
+    if (typeof pageObs === "function") {
+      try {
+        pageObs();
+      } catch (e) {}
       pageObs = null;
     }
     unbindVideo();

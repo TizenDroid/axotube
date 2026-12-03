@@ -60,6 +60,11 @@ test("supports optional defaultValue fallback with interpolation for missing key
   );
 });
 
+test("supports optional string fallback as 2nd parameter for missing keys", () => {
+  assert.equal(t("no.such.key", "Plain fallback"), "Plain fallback");
+  assert.equal(t("app.name", "Ignored fallback"), en.app.name);
+});
+
 test("returns the key itself for a missing key, as i18next did", () => {
   assert.equal(t("no.such.key"), "no.such.key");
   assert.equal(t("app"), "app", "an object node is not a string, so it is treated as missing");

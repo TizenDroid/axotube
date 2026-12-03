@@ -1,3 +1,4 @@
+import { getServiceUrl } from "../core/runtimeState.js";
 // Share Video via Clean QR Code Modal (Zero si= / pp= Tracking)
 // Generates https://youtu.be/<videoId> with zero tracking parameters, displays a
 // scannable QR code via local service GET /api/qr (with automatic pure-ES5
@@ -11,6 +12,7 @@ import { registerKeyHandler, KEY_PRIORITIES } from "../shared/keyDispatcher.js";
 import { getCurrentPlayer, getPlayerVideoId } from "../shared/playerLifecycle.js";
 import { isTextInputActive } from "../shared/ytSelectors.js";
 
+import { subscribeRoute } from "../shared/eventBus.js";
 export var SHARE_QR_MODAL_ID = "axotube-share-qr-modal";
 var VIDEO_ID_RE = /^[A-Za-z0-9_-]{11}$/;
 var SERVICE_QR_BASE = "http://127.0.0.1:8090/api/qr?url=";
@@ -18,14 +20,6 @@ var DISMISS_KEY_CODES = [27, 8, 13, 461, 10009];
 
 var isModalOpen = false;
 var detachListeners = null;
-
-function tr(key, fallback) {
-  try {
-    var val = t(key);
-    if (typeof val === "string" && val && val !== key) return val;
-  } catch (e) {}
-  return fallback;
-}
 
 export function buildCleanShareUrl(videoId) {
   if (typeof videoId !== "string") return null;
@@ -164,7 +158,7 @@ function attachModalListeners(winOverride, docOverride) {
   } else {
     win.addEventListener("keydown", onKeyDown, true);
   }
-  win.addEventListener("hashchange", onHashChange, false);
+  var unsubHash = typeof subscribeRoute === "function" ? subscribeRoute(onHashChange, { window: win }) : null;
 
   detachListeners = function () {
     if (typeof unregisterKeys === "function") {
@@ -176,7 +170,7 @@ function attachModalListeners(winOverride, docOverride) {
       win.removeEventListener("keydown", onKeyDown, true);
     }
     if (typeof win.removeEventListener === "function") {
-      win.removeEventListener("hashchange", onHashChange, false);
+      if (typeof unsubHash === "function") unsubHash();
     }
   };
 }
@@ -206,8 +200,8 @@ export function openShareQrModal(videoIdOrOpts, opts) {
   if (!cleanUrl) {
     if (typeof showToast === "function") {
       showToast(
-        tr("shareQr.title", "Share Video"),
-        tr("shareQr.noVideo", "No active video to share"),
+        t("shareQr.title", "Share Video"),
+        t("shareQr.noVideo", "No active video to share"),
       );
     }
     return false;
@@ -253,7 +247,7 @@ export function openShareQrModal(videoIdOrOpts, opts) {
   });
 
   var heading = doc.createElement("div");
-  heading.textContent = tr("shareQr.title", "Share Video");
+  heading.textContent = t("shareQr.title", "Share Video");
   applyStyles(heading, {
     fontSize: "26px",
     fontWeight: "700",
@@ -297,7 +291,7 @@ export function openShareQrModal(videoIdOrOpts, opts) {
       ? !!options.useLocalService
       : !!(
           win &&
-          (typeof win.__axotubeServiceUrl === "string" ||
+          (typeof getServiceUrl(win) === "string" ||
             typeof win.tizen !== "undefined" ||
             typeof win.webOSSystem !== "undefined" ||
             typeof win.PalmSystem !== "undefined")
@@ -348,7 +342,7 @@ export function openShareQrModal(videoIdOrOpts, opts) {
   card.appendChild(urlEl);
 
   var noteEl = doc.createElement("div");
-  noteEl.textContent = tr("shareQr.noTrackingNote", "Clean link · Zero tracking parameters");
+  noteEl.textContent = t("shareQr.noTrackingNote", "Clean link · Zero tracking parameters");
   applyStyles(noteEl, {
     fontSize: "14px",
     color: "rgba(255, 255, 255, 0.65)",
@@ -357,7 +351,7 @@ export function openShareQrModal(videoIdOrOpts, opts) {
   card.appendChild(noteEl);
 
   var hintEl = doc.createElement("div");
-  hintEl.textContent = tr("shareQr.dismissHint", "Press Back or OK to close");
+  hintEl.textContent = t("shareQr.dismissHint", "Press Back or OK to close");
   applyStyles(hintEl, {
     fontSize: "13px",
     color: "rgba(255, 255, 255, 0.5)",

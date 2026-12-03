@@ -352,7 +352,7 @@ function probeInjectionState(session, callback) {
     " return {" +
     "   injected: !!(window.__AXOTUBE_INJECTED__ || window.__axotubeCdp)," +
     "   readyState: typeof document !== 'undefined' ? String(document.readyState || '') : ''," +
-    "   bootMetrics: typeof window.__AXOTUBE_BOOT_METRICS__ !== 'undefined' ? window.__AXOTUBE_BOOT_METRICS__ : null" +
+    "   bootMetrics: (typeof window.__AXOTUBE__ !== 'undefined' && window.__AXOTUBE__ && window.__AXOTUBE__.bootMetrics) ? window.__AXOTUBE__.bootMetrics : (typeof window.__AXOTUBE_BOOT_METRICS__ !== 'undefined' ? window.__AXOTUBE_BOOT_METRICS__ : null)" +
     " };" +
     "})()";
   session.send("Runtime.evaluate", { expression: expr, returnByValue: true }, function (err, res) {

@@ -4,6 +4,7 @@
 import { configRead } from "../../config.js";
 import { getCurrentVideo } from "../../shared/playerLifecycle.js";
 import { isWatchPageActive } from "../../shared/ytSelectors.js";
+import { setStyle, removeStyle } from "../../shared/styleManager.js";
 import { OVERLAY_ID, renderSponsorBlockOverlay, clearSponsorBlockOverlay } from "../sponsorBlockBar.js";
 import { segmentCache, colorOf, modeOf, normalize, requestSegments } from "./fetcher.js";
 import {
@@ -47,26 +48,16 @@ var BAR_BASE_RULE =
 function isOnWatchPage() {
   var win = typeof window !== "undefined" ? window : null;
   var doc = typeof document !== "undefined" ? document : null;
-  if (typeof isWatchPageActive === "function") {
-    return isWatchPageActive(win, doc);
-  }
-  if (!win || !win.location) return false;
-  var hash = String(win.location.hash || "");
-  return /^#\/watch(?:[?&]|$)/i.test(hash) && /[?&]v=[^&]+/.test(hash);
+  if (typeof isWatchPageActive === "function") return isWatchPageActive(win, doc);
+  return !!(win && win.location && String(win.location.hash || "").indexOf("#/watch") === 0);
 }
 
 function setSegmentStyle(css) {
-  var style = document.getElementById(STYLE_ID);
   if (!css) {
-    if (style) style.textContent = "";
+    removeStyle(STYLE_ID);
     return;
   }
-  if (!style) {
-    style = document.createElement("style");
-    style.id = STYLE_ID;
-    (document.head || document.documentElement).appendChild(style);
-  }
-  if (style.textContent !== css) style.textContent = css;
+  setStyle(STYLE_ID, css);
 }
 
 function layersFor(items, from, to) {

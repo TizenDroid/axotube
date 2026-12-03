@@ -13,6 +13,11 @@
 
 var fs = require("fs");
 var path = require("path");
+var fsUtils = require("./shared/fsUtils.cjs");
+var semverUtils = require("./shared/semver.cjs");
+var mkdirp = fsUtils.mkdirp;
+var readJson = fsUtils.readJson;
+var compareSemver = semverUtils.compareSemver;
 
 var CDN = "https://cdn.jsdelivr.net/npm/";
 // Name of the published npm package. Change this to match the package you publish.
@@ -33,25 +38,7 @@ var MIN_CHUNK_BYTES = 64;
 
 // Semver-style compare on major.minor.patch. Returns 1, 0 or -1. Pre-release tags
 // are ignored: this project does not publish them to the bundle channel.
-function compareSemver(a, b) {
-    var pa = String(a || "0").split("-")[0].split(".");
-    var pb = String(b || "0").split("-")[0].split(".");
-    for (var i = 0; i < 3; i++) {
-        var x = parseInt(pa[i] || "0", 10) || 0;
-        var y = parseInt(pb[i] || "0", 10) || 0;
-        if (x > y) return 1;
-        if (x < y) return -1;
-    }
-    return 0;
-}
-
-function readJson(file) {
-    try {
-        return JSON.parse(fs.readFileSync(file, "utf8"));
-    } catch (e) {
-        return null;
-    }
-}
+// compareSemver and readJson imported from ./shared/semver.cjs and ./shared/fsUtils.cjs
 
 function exists(file) {
     try {
@@ -169,12 +156,6 @@ function createBundleUpdater(options) {
         return path.join(bundledDir, name);
     }
 
-    // Node 4 (the TV service runtime) has no mkdirSync({ recursive: true }).
-    function mkdirp(dir) {
-        if (fs.existsSync(dir)) return;
-        mkdirp(path.dirname(dir));
-        fs.mkdirSync(dir);
-    }
 
     function writeAtomic(file, text) {
         var tmp = file + ".tmp";

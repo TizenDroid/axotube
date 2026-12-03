@@ -1,4 +1,5 @@
 const { blank, BLANK_IMPORT, BLANK_EXPORT, BLANK_EXPORT_LIST } = require("./support/module-source.cjs");
+const { injectRuntimeBuses } = require("./support/runtime-buses.cjs");
 // Drives the real mods/features/sponsorblock.js against a virtual clock and a
 // simulated <video> that seeks asynchronously, the way a browser does.
 const test = require("node:test");
@@ -20,7 +21,9 @@ const SOURCE = [
   stripMod("mods/features/sponsorblock/fetcher.js"),
   stripMod("mods/features/sponsorblock/skipper.js"),
   stripMod("mods/features/sponsorblock/hud.js"),
+  stripMod("mods/shared/styleManager.js"),
   stripMod("mods/features/sponsorblock/controller.js"),
+  stripMod("mods/core/runtimeState.js"),
   stripMod("mods/features/sponsorblock.js"),
 ].join("\n");
 
@@ -156,7 +159,7 @@ function makeWorld(opts = {}) {
   const defaultApi = () => Promise.resolve(opts.entries === undefined ? [] : opts.entries);
   const api = opts.api || defaultApi;
 
-  const ctx = chrome47.createContext({
+  const ctx = injectRuntimeBuses(chrome47.createContext({
     document: doc,
     window: win,
     location: win.location,
@@ -196,8 +199,8 @@ function makeWorld(opts = {}) {
     cancelAnimationFrame: (id) => timers.delete(id),
     Date: { now: () => clock + 1700000000000 },
     console: { log() {}, warn() {}, error() {}, info() {}, debug() {} },
-  });
-  vm.runInContext(SOURCE, ctx, { filename: "mods/features/sponsorblock.js" });
+  }));
+  vm.runInContext(SOURCE + "\n;exposeDebugHandle(window);initSponsorBlock();", ctx, { filename: "mods/features/sponsorblock.js" });
 
   const step = () => {
     clock += 16;

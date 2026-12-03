@@ -14,6 +14,7 @@
 //      seek, grid watch next, ...) that other chunks likely read.
 import { configChangeEmitter } from "../config.js";
 
+import { scheduleTimeout } from "../shared/scheduler.js";
 const tweaks = {
   enablePremiumHbrSupport: true,
   abortPendingPageRequests: true,
@@ -85,17 +86,38 @@ const RETRY_ATTEMPTS = 50;
 const RETRY_DELAY_MS = 200;
 let retries = 0;
 
+let tweakTimer = null;
+let tweakConfigListener = null;
+let tweakInitialized = false;
+
 function tryApply() {
   if (apply()) return;
   retries += 1;
   if (retries >= RETRY_ATTEMPTS) return;
-  setTimeout(tryApply, RETRY_DELAY_MS);
+  tweakTimer = scheduleTimeout(tryApply, RETRY_DELAY_MS);
 }
 
-tryApply();
+export function initFeatureTweaks() {
+  if (tweakInitialized) return;
+  tweakInitialized = true;
+  retries = 0;
+  tryApply();
+  if (configChangeEmitter && typeof configChangeEmitter.addEventListener === "function") {
+    tweakConfigListener = () => {
+      apply();
+    };
+    configChangeEmitter.addEventListener("configChange", tweakConfigListener);
+  }
+}
 
-// Any later config change (e.g. remote web-config edit) re-applies the silent
-// tweaks so a stray push can't flip them back.
-configChangeEmitter.addEventListener("configChange", () => {
-  apply();
-});
+export function destroyFeatureTweaks() {
+  tweakInitialized = false;
+  if (tweakTimer) {
+    if (typeof tweakTimer === "function") tweakTimer();
+    tweakTimer = null;
+  }
+  if (tweakConfigListener && configChangeEmitter && typeof configChangeEmitter.removeEventListener === "function") {
+    configChangeEmitter.removeEventListener("configChange", tweakConfigListener);
+    tweakConfigListener = null;
+  }
+}

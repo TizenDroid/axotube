@@ -1,3 +1,4 @@
+import { getServiceUrl } from "./runtimeState.js";
 // On-Demand Chunk Loader for AxoTube.
 // Loads optional heavy feature chunks via <script async src="..."> (zero eval(),
 // CSP-friendly) with caching, concurrent call deduplication, timeout/retry cleanup,
@@ -6,7 +7,9 @@
 
 import { isWebOS } from "../shared/webos.js";
 import AXOTUBE_VERSION from "../version.js";
+import { reportNonFatal } from "../shared/diagTelemetry.js";
 
+import { scheduleTimeout } from "../shared/scheduler.js";
 var CHUNK_NAME_RE = /^[a-z0-9-]+$/;
 var DEFAULT_TIMEOUT_MS = 10000;
 var inFlight = {};
@@ -112,8 +115,8 @@ export function resolveChunkBaseUrls(opts) {
   // 4. On LG webOS -> local companion service with jsDelivr CDN fallback
   if (webos) {
     var svcBase =
-      win && typeof win.__axotubeServiceUrl === "string" && win.__axotubeServiceUrl.trim()
-        ? trimTrailingSlashes(win.__axotubeServiceUrl.trim())
+      (typeof getServiceUrl === "function" && getServiceUrl(win))
+        ? trimTrailingSlashes(String(getServiceUrl(win)).trim())
         : "http://127.0.0.1:8090";
     return [svcBase + "/chunks", cdnChunksBase(version)];
   }
@@ -176,7 +179,7 @@ function loadScriptFromUrl(url, name, win, doc, timeoutMs) {
 
     function cleanup(removeNode) {
       if (timer !== null) {
-        clearTimeout(timer);
+        timer();
         timer = null;
       }
       script.onload = null;
@@ -207,7 +210,7 @@ function loadScriptFromUrl(url, name, win, doc, timeoutMs) {
       fail(new Error("Failed to load chunk script: " + url));
     };
 
-    timer = setTimeout(function () {
+    timer = scheduleTimeout(function () {
       fail(new Error("Timed out loading chunk: " + name + " (" + url + ")"));
     }, timeoutMs);
 
@@ -288,7 +291,7 @@ export function cancelIdlePrewarm() {
   prewarmCancelled = true;
   prewarmGeneration += 1;
   if (prewarmDelayTimer !== null) {
-    clearTimeout(prewarmDelayTimer);
+    prewarmDelayTimer();
     prewarmDelayTimer = null;
   }
   if (prewarmIdleHandle !== null) {
@@ -301,7 +304,7 @@ export function cancelIdlePrewarm() {
         prewarmIdleWin.cancelIdleCallback(prewarmIdleHandle);
       } catch (e) {}
     } else {
-      clearTimeout(prewarmIdleHandle);
+      prewarmIdleHandle();
     }
     prewarmIdleHandle = null;
     prewarmIdleIsRic = false;
@@ -336,7 +339,7 @@ export function scheduleIdlePrewarm(chunkNames, delayMs, opts) {
     } else {
       prewarmIdleIsRic = false;
       prewarmIdleWin = null;
-      prewarmIdleHandle = setTimeout(function () {
+      prewarmIdleHandle = scheduleTimeout(function () {
         prewarmIdleHandle = null;
         if (!prewarmCancelled && gen === prewarmGeneration) fn();
       }, 0);
@@ -372,13 +375,24 @@ export function scheduleIdlePrewarm(chunkNames, delayMs, opts) {
     }
   }
 
-  prewarmDelayTimer = setTimeout(function () {
+  prewarmDelayTimer = scheduleTimeout(function () {
     prewarmDelayTimer = null;
     if (prewarmCancelled || gen !== prewarmGeneration) return;
     scheduleIdleStep(pumpNext);
   }, delay);
 
   return cancelIdlePrewarm;
+}
+
+export function handleChunkError(chunkName, err) {
+  var name = chunkName ? String(chunkName) : "unknown";
+  var tag = name.indexOf("chunks:") === 0 ? name : "chunks:" + name;
+  if (typeof reportNonFatal === "function") {
+    reportNonFatal(tag, err);
+  }
+  try {
+    console.warn("[AxoTube:" + name + "] Failed to load chunk:", err);
+  } catch (e) {}
 }
 
 export function _resetChunkLoaderForTests() {

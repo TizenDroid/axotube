@@ -1,5 +1,6 @@
 "use strict";
 const test = require("node:test");
+const { injectRuntimeBuses } = require("./support/runtime-buses.cjs");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -138,10 +139,12 @@ test("PlayerController detaches ALL listeners from old <video> on SPA replacemen
   const intervals = new Map();
   let nextTimerId = 0;
 
-  const ctx = chrome47.createContext({
+  const ctx = injectRuntimeBuses(chrome47.createContext({
     window: win,
     document: doc,
     MutationObserver: FakeMutationObserver,
+    requestAnimationFrame: (fn) => { fn(); return 1; },
+    cancelAnimationFrame: () => {},
     setInterval: (fn, ms) => {
       const id = ++nextTimerId;
       intervals.set(id, { fn, ms });
@@ -149,9 +152,13 @@ test("PlayerController detaches ALL listeners from old <video> on SPA replacemen
     },
     clearInterval: (id) => intervals.delete(id),
     console: { warn() {}, error() {}, log() {} },
-  });
+  }));
 
   loadEsmIntoContext("mods/shared/ytSelectors.js", ctx, ["YT_SELECTORS", "queryOne", "queryAll", "isElementClosingOrHidden", "hasOpenOverlayInDom", "checkSelectorHealth"]);
+  loadEsmIntoContext("mods/shared/domBus.js", ctx, ["subscribeDom", "subscribeBodyClass", "subscribeElement", "resetDomBus"]);
+  loadEsmIntoContext("mods/shared/scheduler.js", ctx, ["scheduleInterval", "resetScheduler"]);
+  loadEsmIntoContext("mods/shared/player/discovery.js", ctx, []);
+  loadEsmIntoContext("mods/shared/player/eventBus.js", ctx, []);
   const { PlayerController, refreshPlayerLifecycle } = loadEsmIntoContext(
     "mods/shared/playerLifecycle.js",
     ctx,
@@ -245,18 +252,19 @@ test("responsePipeline visitor priorities guarantee adblock (10) runs before hid
 
 test("responsePipeline consecutive REMOVE_NODE pruning never skips adjacent elements and counts removedCount accurately", () => {
   const win = {};
-  const ctx = chrome47.createContext({
+  const ctx = injectRuntimeBuses(chrome47.createContext({
     window: win,
     configRead: () => true,
     console: { error() {}, warn() {}, log() {} },
     performance: { now: () => Date.now() },
-  });
+  }));
 
   const pipeline = loadEsmIntoContext("mods/shared/responsePipeline.js", ctx, [
     "REMOVE_NODE",
     "registerNodeVisitor",
     "runSinglePassVisitors",
     "resetPipelineForTests",
+    "getPipelineMetrics",
   ]);
   pipeline.resetPipelineForTests();
 
@@ -299,9 +307,10 @@ test("responsePipeline consecutive REMOVE_NODE pruning never skips adjacent elem
     "consecutive ad tiles pruned without skipping adjacent elements",
   );
   assert.deepEqual(downstreamSeen, ["good1", "good2"], "downstream visitor never saw pruned ad tiles");
-  assert.equal(win.__AXOTUBE_PIPELINE_METRICS__.removedCount, 4, "removedCount must not double-count single-key wrappers");
-  assert.equal(win.__AXOTUBE_PIPELINE_METRICS__.passCount, 1);
-  assert.ok(win.__AXOTUBE_PIPELINE_METRICS__.totalNodesVisited > 0);
+  const metrics = pipeline.getPipelineMetrics();
+  assert.equal(metrics.removedCount, 4, "removedCount must not double-count single-key wrappers");
+  assert.equal(metrics.passCount, 1);
+  assert.ok(metrics.totalNodesVisited > 0);
 });
 
 // ============================================================================
@@ -340,7 +349,7 @@ test("audioMode passes through ALL TV & browser media keyCodes (447/448/449/173/
     },
   };
 
-  const ctx = chrome47.createContext({
+  const ctx = injectRuntimeBuses(chrome47.createContext({
     window: win,
     document: doc,
     configRead: (k) => cfg[k],
@@ -355,8 +364,12 @@ test("audioMode passes through ALL TV & browser media keyCodes (447/448/449/173/
     },
     clearInterval: (id) => intervals.delete(id),
     console: { warn() {}, error() {}, log() {} },
-  });
+  }));
 
+  loadEsmIntoContext("mods/shared/featureDeps.js", ctx);
+  loadEsmIntoContext("mods/shared/scheduler.js", ctx, ["scheduleInterval", "resetScheduler"]);
+  loadEsmIntoContext("mods/features/audioMode/platform.js", ctx, []);
+  loadEsmIntoContext("mods/features/audioMode/overlay.js", ctx, []);
   const mod = loadEsmIntoContext("mods/features/audioMode.js", ctx, [
     "initAudioMode",
     "enterAudioMode",
@@ -399,7 +412,7 @@ test("audioMode passes through ALL TV & browser media keyCodes (447/448/449/173/
   configEmitter.emit("configChange", { detail: { key: "audioModeShowClock", value: false } });
   assert.equal(intervals.size, 0, "toggling clock off clears drift & clock intervals");
   configEmitter.emit("configChange", { detail: { key: "audioModeShowClock", value: true } });
-  assert.equal(intervals.size, 2, "toggling clock back on restarts drift & clock intervals");
+  assert.equal(intervals.size, 1, "toggling clock back on restarts consolidated scheduler heartbeat");
 
   // Re-enter with working player quality API and verify live player replacement restores quality on new player
   mod.exitAudioMode();
@@ -423,12 +436,12 @@ test("audioMode passes through ALL TV & browser media keyCodes (447/448/449/173/
 // ============================================================================
 
 test("smartHubPreview parseActionData handles cyclic objects safely and destroy unregisters responsePipeline visitor", () => {
-  const pipelineCtx = chrome47.createContext({
+  const pipelineCtx = injectRuntimeBuses(chrome47.createContext({
     window: {},
     configRead: () => true,
     console: { error() {}, warn() {} },
     performance: { now: () => 0 },
-  });
+  }));
   const pipeline = loadEsmIntoContext("mods/shared/responsePipeline.js", pipelineCtx, [
     "registerNodeVisitor",
     "getPipelineMetrics",
@@ -438,7 +451,7 @@ test("smartHubPreview parseActionData handles cyclic objects safely and destroy 
 
   const win = new FakeEventTarget();
   win.location = { hash: "#/" };
-  const ctx = chrome47.createContext({
+  const ctx = injectRuntimeBuses(chrome47.createContext({
     window: win,
     configRead: () => true,
     configChangeEmitter: new FakeEventTarget(),
@@ -450,8 +463,11 @@ test("smartHubPreview parseActionData handles cyclic objects safely and destroy 
     fetch: null,
     Date: { now: () => 1000 },
     console: { warn() {}, error() {}, log() {} },
-  });
+  }));
 
+  loadEsmIntoContext("mods/shared/featureDeps.js", ctx);
+  loadEsmIntoContext("mods/platforms/tizen/smartHubExtractor.js", ctx, []);
+  loadEsmIntoContext("mods/platforms/tizen/smartHubBridge.js", ctx, []);
   const mod = loadEsmIntoContext("mods/platforms/tizen/smartHubPreview.js", ctx, [
     "parseActionData",
     "initTizenSmartHubPreview",
