@@ -278,9 +278,11 @@ test("Wave 5: scheduleTimeout fires, auto-cleans, cancels idempotently, and clea
   assert.equal(firedC, 0);
 });
 
-test("Wave 5: eventBus.js, scheduler.js, and responsePipeline.js are strict ES5 with zero em-dashes and version is 1.60.0", () => {
+test("Wave 5: eventBus.js, scheduler.js, and responsePipeline.js are strict ES5 with zero em-dashes and version is >= 1.60.0", () => {
   const pkg = JSON.parse(read("package.json"));
-  assert.equal(pkg.version, "1.60.0");
+  assert.match(pkg.version, /^\d+\.\d+\.\d+$/);
+  const parts = pkg.version.split(".").map(Number);
+  assert.ok(parts[0] > 1 || (parts[0] === 1 && parts[1] >= 60), "version must be >= 1.60.0");
 
   for (const rel of [
     "mods/shared/eventBus.js",

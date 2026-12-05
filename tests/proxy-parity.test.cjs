@@ -54,6 +54,7 @@ const TIZEN_ONLY_PROXY_ROUTES = [
   "/axotube/diagnostics.txt",
   "/axotube/diagnostics/qr",
   "/axotube/diagnostics/apis",
+  "/axotube/service/restart",
 ];
 const TIZEN_ONLY_CONTROL_ROUTES = ["/api/launch", "/api/diagnostics", "/api/diagnostics/export", "/api/diagnostics/qr"];
 

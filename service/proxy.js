@@ -24,8 +24,11 @@ var updateRoutes = require("./routes/updates.js");
 var diagnosticsRoutes = require("./routes/diagnostics.js");
 
 var DATA_DIR = global.axotubeDataDir || __dirname;
+var SHIPPED_DIR = global.axotubeShippedDir || __dirname;
 var BUNDLED_DIR = (function () {
   var candidates = [
+    path.join(SHIPPED_DIR, "..", "..", "userscript"),
+    path.join(SHIPPED_DIR, "..", "standalone", "userscript"),
     path.join(DATA_DIR, "..", "..", "userscript"),
     path.join(DATA_DIR, "..", "standalone", "userscript"),
     path.join(__dirname, "..", "..", "userscript"),
@@ -142,7 +145,11 @@ var SERVICE_VERSION = (function () {
   if (typeof global.axotubeServiceVersion === "string" && global.axotubeServiceVersion) {
     return global.axotubeServiceVersion;
   }
-  var files = [path.join(DATA_DIR, "version.json"), path.join(__dirname, "version.json")];
+  var files = [
+    path.join(SHIPPED_DIR, "version.json"),
+    path.join(DATA_DIR, "version.json"),
+    path.join(__dirname, "version.json")
+  ];
   for (var i = 0; i < files.length; i++) {
     try {
       var v = JSON.parse(fs.readFileSync(files[i], "utf8")).version;
@@ -177,6 +184,7 @@ function bundlesChanged() {
 bundleServe.mountBundleRoutes(app, bundleUpdater, {
   chunkDirs: [
     path.join(BUNDLED_DIR, "chunks"),
+    path.join(SHIPPED_DIR, "..", "..", "userscript", "chunks"),
     path.join(__dirname, "..", "dist", "chunks")
   ]
 });

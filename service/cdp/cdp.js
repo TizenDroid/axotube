@@ -149,7 +149,7 @@ function pathOf(wsUrl) {
 
 function isMethodNotFoundError(err) {
   if (!err) return false;
-  if (err.cdpCode === -32601) return true;
+  if (err.cdpCode === -32601 || err.code === -32601) return true;
   var msg = String(err.message || "").toLowerCase();
   return msg.indexOf("wasn't found") !== -1 ||
     msg.indexOf("not found") !== -1 ||

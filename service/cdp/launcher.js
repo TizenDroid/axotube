@@ -470,7 +470,13 @@ function createLauncher(deps) {
       // The proxy strips YouTube's CSP. Without the bypass, the eval of the bundles
       // would be refused.
       session.send("Page.setBypassCSP", { enabled: true }, function (cspErr) {
-        if (cspErr) return fail("Page.setBypassCSP: " + cspErr.message, cspErr);
+        if (cspErr) {
+          if (cdp.isMethodNotFoundError(cspErr)) {
+            log("Page.setBypassCSP not supported on this Chromium build; continuing without CSP bypass");
+          } else {
+            return fail("Page.setBypassCSP: " + cspErr.message, cspErr);
+          }
+        }
         cdp.registerPersistentScript(session, source, function (regErr, reg) {
           if (regErr) {
             return fail("Page.addScriptToEvaluateOnNewDocument: " + regErr.message, regErr);

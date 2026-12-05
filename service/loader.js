@@ -166,15 +166,90 @@ function canWrite(dir) {
   }
 }
 
-function chooseCacheDir() {
-  var preferred = path.join(SHIPPED_DIR, CACHE_DIR_NAME);
-  try {
-    mkdirp(preferred);
-    if (canWrite(preferred)) return preferred;
-  } catch (err) {
-    // Fall through to the temp folder.
+function detectPackageId(shippedDir) {
+  if (typeof tizen !== "undefined" && tizen && tizen.application) {
+    try {
+      if (typeof tizen.application.getAppInfo === "function") {
+        var info = tizen.application.getAppInfo();
+        if (info && info.packageId) return String(info.packageId);
+        if (info && info.id) return String(info.id).split(".")[0];
+      }
+    } catch (e) {}
+    try {
+      if (typeof tizen.application.getCurrentApplication === "function") {
+        var app = tizen.application.getCurrentApplication();
+        var appInfo = app && app.appInfo;
+        if (appInfo && appInfo.packageId) return String(appInfo.packageId);
+        if (appInfo && appInfo.id) return String(appInfo.id).split(".")[0];
+      }
+    } catch (e) {}
   }
-  var fallback = path.join(os.tmpdir(), FALLBACK_CACHE_NAME);
+  var dir = String(shippedDir || SHIPPED_DIR || "").split("\\").join("/");
+  var parts = dir.split("/");
+  var idx = parts.indexOf("apps");
+  if (idx !== -1 && parts[idx + 1]) return parts[idx + 1];
+  return "";
+}
+
+function tryPersistentCandidate(dir, allowGrandparent) {
+  try {
+    if (fs.existsSync(dir)) {
+      if (canWrite(dir)) return dir;
+      return null;
+    }
+    var parent = path.dirname(dir);
+    var grandParent = path.dirname(parent);
+    var anchorExists = fs.existsSync(parent) || (allowGrandparent && fs.existsSync(grandParent));
+    if (!anchorExists) return null;
+    mkdirp(dir);
+    if (canWrite(dir)) return dir;
+  } catch (err) {
+    // Try next candidate.
+  }
+  return null;
+}
+
+function chooseDataDir(options) {
+  var opts = options || {};
+  var shippedDir = opts.shippedDir || SHIPPED_DIR;
+  var homeDir = typeof opts.homeDir === "string" ? opts.homeDir : (process.env && process.env.HOME ? process.env.HOME : "");
+  var tmpDir = opts.tmpDir || os.tmpdir();
+  var pkg = typeof opts.packageId === "string" ? opts.packageId : detectPackageId(shippedDir);
+
+  if (pkg) {
+    var tizenCandidates = [];
+    if (homeDir) {
+      tizenCandidates.push({ dir: path.join(homeDir, "apps_rw", pkg, "data"), allowGrandparent: true });
+    }
+    tizenCandidates.push({ dir: path.join("/opt/usr/home/owner/apps_rw", pkg, "data"), allowGrandparent: true });
+    tizenCandidates.push({ dir: path.join("/home/owner/apps_rw", pkg, "data"), allowGrandparent: true });
+    tizenCandidates.push({ dir: path.join("/opt/usr/apps", pkg, "data"), allowGrandparent: false });
+    for (var i = 0; i < tizenCandidates.length; i++) {
+      var found = tryPersistentCandidate(tizenCandidates[i].dir, tizenCandidates[i].allowGrandparent);
+      if (found) return found;
+    }
+  }
+
+  if (shippedDir && canWrite(shippedDir)) {
+    return shippedDir;
+  }
+  return tmpDir;
+}
+
+function chooseCacheDir(dataDir, options) {
+  var opts = options || {};
+  var tmpDir = opts.tmpDir || os.tmpdir();
+  var resolvedDataDir = dataDir || chooseDataDir(opts);
+  if (resolvedDataDir && path.resolve(resolvedDataDir) !== path.resolve(tmpDir)) {
+    var preferred = path.join(resolvedDataDir, CACHE_DIR_NAME);
+    try {
+      mkdirp(preferred);
+      if (canWrite(preferred)) return preferred;
+    } catch (err) {
+      // Fall through to the temp folder.
+    }
+  }
+  var fallback = path.join(tmpDir, FALLBACK_CACHE_NAME);
   try {
     mkdirp(fallback);
     if (canWrite(fallback)) return fallback;
@@ -322,11 +397,12 @@ function start() {
   var shippedVersion = shippedMeta && isVersion(shippedMeta.version) ? shippedMeta.version : "0.0.0";
   var safeMode = isSafeModeFlagSet(process.argv, process.env);
 
+  var dataDir = chooseDataDir();
   var cacheDir = null;
   var state = emptyState();
   var choice;
   try {
-    cacheDir = chooseCacheDir();
+    cacheDir = chooseCacheDir(dataDir);
     if (cacheDir) state = loadState(cacheDir);
     choice = decide(shippedVersion, cacheDir, state);
     if (cacheDir) saveState(cacheDir, state);
@@ -342,7 +418,8 @@ function start() {
   var stateFile = cacheDir ? path.join(cacheDir, STATE_NAME) : null;
 
   // The core reports through these hooks. They must never throw into the service.
-  global.axotubeDataDir = SHIPPED_DIR;
+  global.axotubeShippedDir = SHIPPED_DIR;
+  global.axotubeDataDir = dataDir;
   global.axotubeSelectUserScriptBundle = selectUserScriptBundle;
   global.axotubeSafeMode = safeMode;
   global.axotubeHasSafeModeQuery = hasSafeModeQuery;
@@ -435,6 +512,9 @@ module.exports = {
   hasSafeModeQuery: hasSafeModeQuery,
   isSafeModeFlagSet: isSafeModeFlagSet,
   getWatchdogStatus: getWatchdogStatus,
+  detectPackageId: detectPackageId,
+  chooseDataDir: chooseDataDir,
+  chooseCacheDir: chooseCacheDir,
   start: start,
   onStart: start
 };

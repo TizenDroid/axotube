@@ -79,7 +79,10 @@ test("the launch mode file is in the loader's shared folder, not the running cop
 
 test("the loader publishes the shared folder before it starts any core", () => {
   const loader = read("service/loader.js");
-  const set = loader.indexOf("global.axotubeDataDir = SHIPPED_DIR;");
-  assert.ok(set >= 0, "shared folder is set");
-  assert.ok(set < loader.indexOf("require(choice.file)"), "set before the core is required");
+  const setData = loader.indexOf("global.axotubeDataDir = dataDir;");
+  const setShipped = loader.indexOf("global.axotubeShippedDir = SHIPPED_DIR;");
+  assert.ok(setData >= 0, "shared writable data folder is set");
+  assert.ok(setShipped >= 0, "shipped folder is set");
+  assert.ok(setData < loader.indexOf("require(choice.file)"), "data dir set before the core is required");
+  assert.ok(setShipped < loader.indexOf("require(choice.file)"), "shipped dir set before the core is required");
 });

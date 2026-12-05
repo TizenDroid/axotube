@@ -45,6 +45,9 @@ function mountUpdateRoutes(app, deps) {
   var bundleUpdater = deps.bundleUpdater;
   var diagnostics = deps.diagnostics;
   var onBundlesChanged = typeof deps.onBundlesChanged === "function" ? deps.onBundlesChanged : function () {};
+  var restartService = typeof deps.restartService === "function"
+    ? deps.restartService
+    : function () { process.exit(0); };
 
   app.get("/axotube/update/status", function (req, res) {
     res.json(bundleUpdater.status());
@@ -106,6 +109,18 @@ function mountUpdateRoutes(app, deps) {
         withServiceStatus({ current: null, latest: null, available: false, error: msg }, getServiceUpdateStatus())
       );
     });
+  });
+
+  var restarting = false;
+  app.post("/axotube/service/restart", function (req, res) {
+    if (restarting) {
+      return res.status(200).json({ ok: true, restarting: true });
+    }
+    restarting = true;
+    diagnostics.record("info", "service restart requested");
+    res.status(200).json({ ok: true, restarting: true });
+    var timer = setTimeout(restartService, 250);
+    if (timer && typeof timer.unref === "function") timer.unref();
   });
 }
 
