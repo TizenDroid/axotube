@@ -20,6 +20,40 @@ var EXACT_CORS_HOSTS = {
   "youtube.com": true
 };
 
+var BASE_BLOCKED_HEADERS = {
+  host: true,
+  connection: true,
+  "proxy-connection": true,
+  "content-length": true,
+  "transfer-encoding": true,
+  "accept-encoding": true
+};
+
+var CORS_COOKIE_BLOCKED_HEADERS = {
+  host: true,
+  connection: true,
+  "proxy-connection": true,
+  "content-length": true,
+  "transfer-encoding": true,
+  "accept-encoding": true,
+  authorization: true,
+  "proxy-authorization": true,
+  "x-axotube-token": true
+};
+
+var CORS_NO_COOKIE_BLOCKED_HEADERS = {
+  host: true,
+  connection: true,
+  "proxy-connection": true,
+  "content-length": true,
+  "transfer-encoding": true,
+  "accept-encoding": true,
+  cookie: true,
+  authorization: true,
+  "proxy-authorization": true,
+  "x-axotube-token": true
+};
+
 function buildHostMap(list, fallback) {
   var map = {};
   var items = Array.isArray(list) && list.length > 0 ? list : fallback;
@@ -115,7 +149,7 @@ function applyCors(req, res) {
     origin: origin || "*",
     exposeHeaders: "Content-Length, Content-Range, Accept-Ranges, Content-Type",
     credentials: !!origin,
-    varyOrigin: !!origin,
+    varyOrigin: !!origin
   });
 }
 
@@ -164,22 +198,9 @@ function createAuthHeaderTracker() {
     var headers = {};
     var host = String((parsedTarget && parsedTarget.hostname) || "").toLowerCase();
     var sendCookies = !isCorsBypass || !!COOKIE_CORS_HOSTS[host];
-    var blocked = {
-      host: true,
-      connection: true,
-      "proxy-connection": true,
-      "content-length": true,
-      "transfer-encoding": true,
-      "accept-encoding": true
-    };
-    if (isCorsBypass) {
-      if (!sendCookies) {
-        blocked.cookie = true;
-      }
-      blocked.authorization = true;
-      blocked["proxy-authorization"] = true;
-      blocked["x-axotube-token"] = true;
-    }
+    var blocked = isCorsBypass
+      ? (sendCookies ? CORS_COOKIE_BLOCKED_HEADERS : CORS_NO_COOKIE_BLOCKED_HEADERS)
+      : BASE_BLOCKED_HEADERS;
 
     var reqHeaders = (req && req.headers) || {};
     var keys = Object.keys(reqHeaders);
@@ -246,6 +267,9 @@ module.exports = {
   COOKIE_CORS_HOSTS: COOKIE_CORS_HOSTS,
   ACCOUNT_CORS_HOSTS: ACCOUNT_CORS_HOSTS,
   FORWARDED_HEADERS: FORWARDED_HEADERS,
+  BASE_BLOCKED_HEADERS: BASE_BLOCKED_HEADERS,
+  CORS_COOKIE_BLOCKED_HEADERS: CORS_COOKIE_BLOCKED_HEADERS,
+  CORS_NO_COOKIE_BLOCKED_HEADERS: CORS_NO_COOKIE_BLOCKED_HEADERS,
   isPrivateHostname: isPrivateHostname,
   isAllowedCorsTarget: isAllowedCorsTarget,
   parseCorsTarget: parseCorsTarget,

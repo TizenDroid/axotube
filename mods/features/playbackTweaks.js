@@ -4,6 +4,8 @@ import { getQueuedVideos } from "../core/runtimeState.js";
 //    When a watch video loads and YouTube resumes from a prior timestamp
 //    (video.currentTime > 5), seek video.currentTime = 0 once per video ID
 //    (tracked via lastResetVideoId so manual seeking later is never undone).
+//    Allows a startup window after video change so transitional currentTime in
+//    (0.5, 5] before YouTube applies the resume offset does not prematurely latch.
 // 2. Go Home / Minimize When Video Ends (`enableGoHomeOnVideoEnd`, default false):
 //    On watch <video> ended event, when isWatchPageActive(), Loop mode is "off",
 //    no active AxoTube queue item is pending (runtimeState queuedVideos), and not in a
@@ -17,11 +19,15 @@ import { getLoopMode } from "../chunks/watchLazy.js";
 import { createDepResolver } from "../shared/featureDeps.js";
 
 export var START_FROM_ZERO_THRESHOLD_S = 5;
+export var START_FROM_ZERO_WINDOW_MS = 4000;
 
 var initialized = false;
 var activeDeps = null;
 var unsubs = [];
 var lastResetVideoId = null;
+var pendingVideoId = null;
+var pendingVideoSince = 0;
+var pendingLastTime = null;
 
 function getDefaultDeps(d) {
   return {
@@ -35,6 +41,7 @@ function getDefaultDeps(d) {
     isWatchPageActive: isWatchPageActive,
     getLoopMode: getLoopMode,
     resolveCommand: null,
+    now: function () { return Date.now(); },
   };
 }
 
@@ -80,6 +87,9 @@ export function getLastResetVideoId() {
 
 export function resetStartFromZeroState() {
   lastResetVideoId = null;
+  pendingVideoId = null;
+  pendingVideoSince = 0;
+  pendingLastTime = null;
 }
 
 export function checkStartFromZero(evt, depsOverride) {
@@ -103,8 +113,29 @@ export function checkStartFromZero(evt, depsOverride) {
   var cur = video.currentTime;
   if (typeof cur !== "number" || !isFinite(cur)) return false;
 
+  var now = typeof d.now === "function" ? d.now() : Date.now();
+  if (videoId !== pendingVideoId) {
+    pendingVideoId = videoId;
+    pendingVideoSince = now;
+    pendingLastTime = cur;
+  }
+
   if (cur > START_FROM_ZERO_THRESHOLD_S) {
+    var wasEarlyPlayback =
+      pendingLastTime !== null &&
+      pendingLastTime > 0.5 &&
+      pendingLastTime <= START_FROM_ZERO_THRESHOLD_S;
+    var withinWindow = now - pendingVideoSince < START_FROM_ZERO_WINDOW_MS;
+    var jumpedResume =
+      pendingLastTime === null ||
+      pendingLastTime > START_FROM_ZERO_THRESHOLD_S ||
+      pendingLastTime <= 0.5 ||
+      (withinWindow && cur - pendingLastTime > START_FROM_ZERO_THRESHOLD_S);
+
     lastResetVideoId = videoId;
+    if (wasEarlyPlayback && !jumpedResume) {
+      return false;
+    }
     try {
       video.currentTime = 0;
     } catch (e) {
@@ -113,9 +144,11 @@ export function checkStartFromZero(evt, depsOverride) {
     return true;
   }
 
-  // If the video is already playing naturally past 0.5s (but <= 5s), mark it as
-  // handled so normal playback crossing the 5s mark never snaps back to 0.
-  if (cur > 0.5 && cur <= START_FROM_ZERO_THRESHOLD_S) {
+  pendingLastTime = cur;
+
+  // Latch once the startup window expires during normal early playback so
+  // natural playback crossing 5s or later manual seeks never snap back to 0.
+  if (cur > 0.5 && now - pendingVideoSince >= START_FROM_ZERO_WINDOW_MS) {
     lastResetVideoId = videoId;
   }
   return false;
@@ -179,7 +212,7 @@ export function initPlaybackTweaks(depsOverride) {
   activeDeps = depsOverride || null;
   var d = resolveDeps(depsOverride);
   initialized = true;
-  lastResetVideoId = null;
+  resetStartFromZeroState();
 
   if (d.playerController && typeof d.playerController.on === "function") {
     unsubs.push(
@@ -214,7 +247,7 @@ export function destroyPlaybackTweaks() {
     } catch (e) {}
   }
   unsubs = [];
-  lastResetVideoId = null;
+  resetStartFromZeroState();
   initialized = false;
   activeDeps = null;
 }

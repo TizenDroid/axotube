@@ -4,12 +4,11 @@ import { shouldBlockRequestUrl } from "./endpoints.js";
 
 // A request that is cancelled is replaced by an empty JSON document. This
 // keeps the page's callbacks running without the request leaving the device.
-const BLANK_JSON_URL = "data:application/json,{}";
+var BLANK_JSON_URL = "data:application/json,{}";
 
 function currentFlags() {
   return {
-    // Ad telemetry follows the ad blocker, like player ad tracking.
-    ads: !!configRead("enableAdBlock") && configRead("blockAdTelemetry") !== false,
+    ads: configRead("blockAdTelemetry") !== false,
     viewStats: !!configRead("blockViewStatsTelemetry"),
     eventLogging: !!configRead("blockEventLogging"),
   };
@@ -28,11 +27,11 @@ export function installTelemetryHooks(win) {
   if (!win || win.__axotubeTelemetryHooks) return;
   win.__axotubeTelemetryHooks = true;
 
-  const XHR = win.XMLHttpRequest;
+  var XHR = win.XMLHttpRequest;
   if (XHR && XHR.prototype && typeof XHR.prototype.open === "function") {
-    const origOpen = XHR.prototype.open;
+    var origOpen = XHR.prototype.open;
     XHR.prototype.open = function (method, url) {
-      const args = Array.prototype.slice.call(arguments);
+      var args = Array.prototype.slice.call(arguments);
       try {
         if (isBlocked(url)) {
           bump("telemetryBlocked");
@@ -48,10 +47,10 @@ export function installTelemetryHooks(win) {
   }
 
   if (typeof win.fetch === "function") {
-    const origFetch = win.fetch;
+    var origFetch = win.fetch;
     win.fetch = function (input) {
       try {
-        const url = typeof input === "string" ? input : input && input.url;
+        var url = typeof input === "string" ? input : input && input.url;
         if (isBlocked(url)) {
           bump("telemetryBlocked");
           debugLog("blocked fetch", url);
@@ -69,9 +68,9 @@ export function installTelemetryHooks(win) {
     };
   }
 
-  const nav = win.navigator;
+  var nav = win.navigator;
   if (nav && typeof nav.sendBeacon === "function") {
-    const origBeacon = nav.sendBeacon;
+    var origBeacon = nav.sendBeacon;
     nav.sendBeacon = function (url) {
       try {
         if (isBlocked(url)) {

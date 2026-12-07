@@ -26,7 +26,7 @@ export function stripPlayerTracking(r) {
       r,
       [
         {
-          types: ["*"],
+          types: ["$root", "playerResponse"],
           fn: function (node, ctx) {
             if (!ctx || ctx.parent === null || ctx.key === "playerResponse") {
               n += stripKeys(node);
@@ -53,7 +53,7 @@ export function initPlayerTrackingVisitor() {
   if (typeof registerResponseVisitor !== "function") return false;
   playerTrackingVisitorRegistered = true;
   registerResponseVisitor(
-    ["playerResponse", "*"],
+    ["playerResponse", "$root"],
     function playerTrackingVisitor(node, ctx) {
       if (!ctx || ctx.parent === null || ctx.key === "playerResponse") {
         var n = stripKeys(node);
@@ -65,7 +65,7 @@ export function initPlayerTrackingVisitor() {
       priority: 8,
       shouldRun: function (_root, meta) {
         if (typeof configRead === "function") {
-          if (!configRead("enableAdBlock") || configRead("blockPlayerAdTracking") === false) {
+          if (configRead("blockPlayerAdTracking") === false) {
             return false;
           }
         }

@@ -14,16 +14,32 @@ import {
   isVideoThumbnailArray,
 } from "../shared/hqThumbnails.js";
 import { createBoundedCache } from "../shared/boundedCache.js";
-import { installThumbnailFallback } from "./thumbnailFallback.js";
+import { installThumbnailFallback, uninstallThumbnailFallback } from "./thumbnailFallback.js";
 import { hqThumbnailMode } from "../shared/performanceMode.js";
 import { configRead, configChangeEmitter } from "../config.js";
 import { registerNodeVisitor } from "../shared/responsePipeline.js";
 
 const hqThumbnailsCache = createBoundedCache(MAX_HQ_CACHE_ENTRIES);
+
+function getHqMode() {
+  if (typeof hqThumbnailMode === "function") {
+    return hqThumbnailMode();
+  }
+  return configRead("enableHqThumbnails") ? "eager" : "off";
+}
+
+function capPreferredForMode(preferred, mode) {
+  if (mode === "hover" && preferred === "max") {
+    return "sd";
+  }
+  return preferred;
+}
+
 // The browser fetches each new tile's preferred image before the TV asks for it. Created on
 // first use, so evaluating this module needs no Image.
 let prefetcher = null;
 function warmThumbnails(urls) {
+  if (getHqMode() === "off") return;
   if (!prefetcher) {
     if (typeof Image === "undefined") return;
     prefetcher = createPrefetcher(Image);
@@ -50,8 +66,11 @@ function deepSetThumbnails(obj, thumbnails) {
 }
 
 export function hqifyTileRenderer(tileRenderer, preferredOverride, warmOut) {
+  const mode = getHqMode();
+  if (mode === "off") return;
   if (!tileRenderer || typeof tileRenderer !== "object") return;
-  const preferred = preferredOverride || resolveThumbnailQuality(configRead("hqThumbnailQuality"));
+  const rawPreferred = preferredOverride || resolveThumbnailQuality(configRead("hqThumbnailQuality"));
+  const preferred = capPreferredForMode(rawPreferred, mode);
   try {
     const videoID = tileRenderer.onSelectCommand?.watchEndpoint?.videoId;
     if (!videoID) return;
@@ -90,8 +109,9 @@ export function hqifyTileRenderer(tileRenderer, preferredOverride, warmOut) {
 }
 
 export function hqify(items) {
-  // In performance mode the focus observer upgrades only the tile being focused.
-  if (hqThumbnailMode() !== "eager") return;
+  // In performance mode the focus observer upgrades only the tile being focused,
+  // and in ultra / off mode thumbnail upgrades and warming are skipped completely.
+  if (getHqMode() !== "eager") return;
   const preferred = resolveThumbnailQuality(configRead("hqThumbnailQuality"));
   const warm = [];
   for (const item of items) {
@@ -114,10 +134,16 @@ export function initHqThumbnails() {
     registerNodeVisitor(
       "tileRenderer",
       function hqThumbnailsVisitor(tileRenderer) {
-        if (hqThumbnailMode() !== "eager") return;
+        if (getHqMode() !== "eager") return;
         hqifyTileRenderer(tileRenderer);
       },
-      { name: "hqThumbnails", priority: 20 },
+      {
+        name: "hqThumbnails",
+        priority: 20,
+        shouldRun: function () {
+          return getHqMode() === "eager";
+        },
+      },
     );
   }
   // Tiles the response did not cover, and images that fail later, step down to a file that exists.
@@ -129,5 +155,8 @@ export function destroyHqThumbnails() {
   if (hqConfigListener && configChangeEmitter && typeof configChangeEmitter.removeEventListener === "function") {
     configChangeEmitter.removeEventListener("configChange", hqConfigListener);
     hqConfigListener = null;
+  }
+  if (typeof uninstallThumbnailFallback === "function") {
+    uninstallThumbnailFallback();
   }
 }

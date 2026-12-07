@@ -1354,6 +1354,32 @@
         "accessibility"
       ]
     },
+    "performanceMode": {
+      "label": "Performance Mode",
+      "description": "Off: defaults. Medium: strips telemetry, keeps animations, previews, prefetching, and HQ thumbnails. Balanced: disables animations and previews for older TVs. Ultra: max speed.",
+      "section": "system",
+      "group": "Speed & Memory",
+      "order": 9,
+      "control": "select",
+      "tier": "simple",
+      "options": {
+        "off": "Off",
+        "medium": "Medium (Keep Visuals)",
+        "balanced": "Balanced (Old TVs)",
+        "ultra": "Ultra (Max Speed)"
+      },
+      "searchAliases": [
+        "performance",
+        "speed",
+        "smooth",
+        "lag",
+        "slow",
+        "turbo",
+        "ultra",
+        "balanced",
+        "medium"
+      ]
+    },
     "enablePerformanceMode": {
       "label": "Performance Mode",
       "description": "Reduce visual effects for smoother browsing on older TVs.",

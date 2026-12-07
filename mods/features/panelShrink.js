@@ -2,10 +2,9 @@
 // and the other panels that use the same shell). Only on the watch page, and only
 // when enablePanelShrink is on. The size is panelShrinkPercent (50, 60 or 70).
 //
-// The open state is read from the page, not from commands. The probe data showed
-// that Escape and other closers do not always send a command, and that panels
-// overlap. But every panel uses one root element, which is removed from the DOM when
-// the panel closes. While it is closing, its inner overlay gets the class "frHKed".
+// The open state is read from the page, not from commands. Escape and other closers
+// do not always send a command, and panels overlap. Open/closing state is checked
+// via visibility, opacity, aria-hidden, zylon-hidden, and legacy closing class.
 import { configRead, configChangeEmitter } from "../config.js";
 import { queryOne, isElementClosingOrHidden } from "../shared/ytSelectors.js";
 import { subscribeDom, subscribeElement } from "../shared/domBus.js";
@@ -13,11 +12,13 @@ import { setStyle, removeStyle } from "../shared/styleManager.js";
 
 import { subscribeRoute } from "../shared/eventBus.js";
 import { scheduleTimeout } from "../shared/scheduler.js";
+
 const BODY_CLASS = "axo-panel-shrink";
 const STYLE_ID = "axo-panel-shrink-style";
-const PANEL_SELECTOR = "ytlr-engagement-panel-section-list-renderer";
+const PANEL_SELECTOR =
+  "yt-unified-overlay-stage ytlr-overlay-panel-renderer, ytlr-engagement-panel-section-list-renderer";
 const PANEL_INNER_SELECTOR = "ytlr-animated-overlay";
-const CLOSING_CLASS = "frHKed";
+const LEGACY_CLOSING_CLASS = "frHKed";
 const CSS = `
 body.${BODY_CLASS} ytlr-player-container {
   transform: scale(var(--axo-panel-scale, 0.6));
@@ -26,16 +27,48 @@ body.${BODY_CLASS} ytlr-player-container {
 }
 `;
 
+function isNodeClosingOrHiddenFallback(el) {
+  if (!el) return true;
+  if (el.hidden === true) return true;
+  if (el.classList && typeof el.classList.contains === "function") {
+    if (el.classList.contains("zylon-hidden") || el.classList.contains(LEGACY_CLOSING_CLASS)) {
+      return true;
+    }
+  }
+  if (typeof el.getAttribute === "function") {
+    try {
+      if (el.getAttribute("aria-hidden") === "true" || el.getAttribute("hidden") !== null) {
+        return true;
+      }
+    } catch (e) {}
+  }
+  if (el.style) {
+    if (el.style.display === "none" || el.style.visibility === "hidden" || el.style.opacity === "0") {
+      return true;
+    }
+  }
+  if (typeof window !== "undefined" && typeof window.getComputedStyle === "function") {
+    try {
+      var st = window.getComputedStyle(el);
+      if (st && (st.display === "none" || st.visibility === "hidden" || st.opacity === "0")) {
+        return true;
+      }
+    } catch (e) {}
+  }
+  return false;
+}
+
 // Pure check on a panel root element (or null when there is no panel).
-// Open: the root exists and its inner overlay is not closing.
+// Open: the root exists and neither it nor its inner overlay is closing or hidden.
 export function engagementPanelOpen(root) {
   if (!root) return false;
   if (typeof isElementClosingOrHidden === "function") {
     return !isElementClosingOrHidden(root);
   }
+  if (isNodeClosingOrHiddenFallback(root)) return false;
   const inner = typeof root.querySelector === "function" ? root.querySelector(PANEL_INNER_SELECTOR) : null;
   if (!inner) return true;
-  return !inner.classList.contains(CLOSING_CLASS);
+  return !isNodeClosingOrHiddenFallback(inner);
 }
 
 function onWatchPage() {
@@ -43,7 +76,7 @@ function onWatchPage() {
 }
 
 function ensureStyle() {
-  setStyle(STYLE_ID, CSS);
+  setStyle(STYLE_ID, CSS, { preferNonceStyle: true });
 }
 
 let lastScale = null;
@@ -97,7 +130,7 @@ function scheduleSync() {
   frame = requestAnimationFrame(sync);
 }
 
-// Watches the panel root's own class changes, which is where "closing" appears.
+// Watches the panel root's class, style, and aria-hidden changes for closing transitions.
 function attachRootObserver(root) {
   if (root === observedRoot) return;
   if (typeof rootObserver === "function") {
@@ -111,7 +144,7 @@ function attachRootObserver(root) {
   rootObserver = subscribeElement(root, scheduleSync, {
     subtree: true,
     attributes: true,
-    attributeFilter: ["class"],
+    attributeFilter: ["class", "style", "aria-hidden"],
   });
 }
 

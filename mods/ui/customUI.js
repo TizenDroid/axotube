@@ -6,17 +6,34 @@ import { ButtonRenderer } from "./ytUI.js";
 import { isSpeedControlAllowed } from "./speedUI.js";
 import { getLoopButtonLabel } from "../chunks/watchLazy.js";
 import { scheduleTimeout } from "../shared/scheduler.js";
+import { onWatchEnter } from "../shared/playerLifecycle.js";
+import { subscribeRoute } from "../shared/eventBus.js";
 
 const FEATURED_ACTION = "TRANSPORT_CONTROLS_BUTTON_TYPE_FEATURED_ACTION";
+const PLAYBACK_SETTINGS = "TRANSPORT_CONTROLS_BUTTON_TYPE_PLAYBACK_SETTINGS";
 const CONTAINER_MARKER = "YtlrPlayerActionsContainer";
-// fn -> bit flags (1: has FEATURED_ACTION, 2: has CONTAINER_MARKER). A function's
-// source never changes, so each one is stringified once across scans and retries.
+const DYNAMIC_BAR_CONFIG_KEYS = [
+  "enablePatchingVideoPlayer",
+  "enableSpeedControlsButton",
+  "enablePreviousNextButtons",
+  "enableMPButton",
+  "enableSwapMPWithPIP",
+  "enableSuperThanksButton",
+];
+// fn -> bit flags (1: FEATURED_ACTION, 2: PLAYBACK_SETTINGS, 4: CONTAINER_MARKER, 8: transport helpers).
+// A function's source never changes, so each one is stringified once across scans and retries.
 const fnFlagCache = new WeakMap();
 let customUIInitialized = false;
 let containerRef = null;
+let patchedRef = null;
+let origContainerFn = null;
 let retryTimer = null;
 let attempts = 0;
 const MAX_ATTEMPTS = 10;
+
+export function isPlayerBarPatched() {
+  return !!(customUIInitialized && configRead("enablePatchingVideoPlayer"));
+}
 
 function safeRead(node, key) {
   try {
@@ -36,17 +53,13 @@ function safeIterator(node, method) {
   }
 }
 
-function findPlayer() {
-  return document.querySelector(".html5-video-player") || document.querySelector("ytlr-player");
-}
-
 function makeRef(host, key, fn, isMap) {
   if (!host || key === undefined || typeof fn !== "function") return null;
   return {
-    host,
-    key,
-    fn,
-    write(replacement) {
+    host: host,
+    key: key,
+    fn: fn,
+    write: function (replacement) {
       try {
         if (isMap) {
           host.set(key, replacement);
@@ -61,13 +74,18 @@ function makeRef(host, key, fn, isMap) {
   };
 }
 
-function deepFindContainer(maxNodes, strict) {
+// Single-pass BFS over window._yttv so direct own properties (such as minified
+// 2026 Leanback window._yttv.fW) are inspected at depth 1 before descending into
+// nested objects or prototypes. Matches functions referencing PLAYBACK_SETTINGS
+// + transport/engagement helpers (or FEATURED_ACTION / legacy CONTAINER_MARKER).
+function deepFindContainer(maxNodes) {
   var marker = CONTAINER_MARKER;
   var visited = 0;
   var seen = typeof WeakSet === "function" ? new WeakSet() : null;
+  var fallbackRef = null;
 
-  function matches(fn) {
-    if (visited > maxNodes || typeof fn !== "function") return false;
+  function classify(fn) {
+    if (visited > maxNodes || typeof fn !== "function") return 0;
     visited += 1;
     var flags = fnFlagCache.get(fn);
     if (flags === undefined) {
@@ -75,16 +93,25 @@ function deepFindContainer(maxNodes, strict) {
       try {
         var src = fn.toString();
         if (src.indexOf(FEATURED_ACTION) !== -1) flags |= 1;
-        if (src.indexOf(marker) !== -1) flags |= 2;
+        if (src.indexOf(PLAYBACK_SETTINGS) !== -1) flags |= 2;
+        if (src.indexOf(marker) !== -1) flags |= 4;
+        if (
+          src.indexOf("skipNextButton") !== -1 ||
+          src.indexOf("skipPreviousButton") !== -1 ||
+          src.indexOf("engagementActions") !== -1
+        ) {
+          flags |= 8;
+        }
       } catch (e) {}
       fnFlagCache.set(fn, flags);
     }
-    return (flags & 1) !== 0 && (!strict || (flags & 2) !== 0);
+    return flags;
   }
 
-  var stack = [{ node: window._yttv, depth: 0, owner: null, ownerKey: undefined, ownerIsMap: false }];
-  while (stack.length > 0 && visited <= maxNodes) {
-    var frame = stack.pop();
+  var queue = [{ node: window._yttv, depth: 0, owner: null, ownerKey: undefined, ownerIsMap: false }];
+  var head = 0;
+  while (head < queue.length && visited <= maxNodes) {
+    var frame = queue[head++];
     var node = frame.node;
     var depth = frame.depth;
     if (!node || depth > 8) continue;
@@ -96,13 +123,21 @@ function deepFindContainer(maxNodes, strict) {
     }
 
     if (tNode === "function") {
-      if (matches(node)) {
+      var flags = classify(node);
+      var isStrongMatch =
+        ((flags & 2) !== 0 && ((flags & 1) !== 0 || (flags & 4) !== 0 || (flags & 8) !== 0)) ||
+        ((flags & 1) !== 0 && (flags & 4) !== 0);
+      var isFallbackMatch = (flags & 2) !== 0 || (flags & 1) !== 0;
+      if (isStrongMatch || isFallbackMatch) {
         var ref = makeRef(frame.owner, frame.ownerKey, node, frame.ownerIsMap);
-        if (ref) return ref;
+        if (ref) {
+          if (isStrongMatch) return ref;
+          if (!fallbackRef) fallbackRef = ref;
+        }
       }
       var proto = node.prototype;
       if (proto && typeof proto === "object") {
-        stack.push({ node: proto, depth: depth + 1, owner: null, ownerKey: undefined, ownerIsMap: false });
+        queue.push({ node: proto, depth: depth + 1, owner: null, ownerKey: undefined, ownerIsMap: false });
       }
       continue;
     }
@@ -112,8 +147,8 @@ function deepFindContainer(maxNodes, strict) {
       if (entries) {
         var step;
         while (!(step = entries.next()).done) {
-          if (visited > maxNodes) return null;
-          stack.push({ node: step.value[1], depth: depth + 1, owner: node, ownerKey: step.value[0], ownerIsMap: true });
+          if (visited > maxNodes) return fallbackRef;
+          queue.push({ node: step.value[1], depth: depth + 1, owner: node, ownerKey: step.value[0], ownerIsMap: true });
         }
       }
       continue;
@@ -124,38 +159,78 @@ function deepFindContainer(maxNodes, strict) {
       if (values) {
         var vStep;
         while (!(vStep = values.next()).done) {
-          if (visited > maxNodes) return null;
-          stack.push({ node: vStep.value, depth: depth + 1, owner: null, ownerKey: undefined, ownerIsMap: false });
+          if (visited > maxNodes) return fallbackRef;
+          queue.push({ node: vStep.value, depth: depth + 1, owner: null, ownerKey: undefined, ownerIsMap: false });
         }
       }
       continue;
     }
 
+    var markerRead = safeRead(node, marker);
+    if (markerRead.ok && markerRead.value !== undefined) {
+      queue.push({ node: markerRead.value, depth: depth + 1, owner: node, ownerKey: marker, ownerIsMap: false });
+    }
     var keys = Object.keys(node);
-    for (var i = keys.length - 1; i >= 0; i--) {
+    for (var i = 0; i < keys.length; i++) {
       var k = keys[i];
       if (k === marker) continue;
       var read = safeRead(node, k);
       if (!read.ok || !read.value) continue;
-      stack.push({ node: read.value, depth: depth + 1, owner: node, ownerKey: k, ownerIsMap: false });
-    }
-    var markerRead = safeRead(node, marker);
-    if (markerRead.ok && markerRead.value !== undefined) {
-      stack.push({ node: markerRead.value, depth: depth + 1, owner: node, ownerKey: marker, ownerIsMap: false });
+      queue.push({ node: read.value, depth: depth + 1, owner: node, ownerKey: k, ownerIsMap: false });
     }
   }
-  return null;
+  return fallbackRef;
 }
 
 function getContainerClass() {
   if (containerRef && typeof containerRef.fn === "function") return containerRef;
-  containerRef = deepFindContainer(20000, true) || deepFindContainer(20000, false);
+  containerRef = deepFindContainer(20000);
   return containerRef;
+}
+
+function buildPipOrMpCommand() {
+  var swapPip = !!configRead("enableSwapMPWithPIP");
+  return {
+    type: "TRANSPORT_CONTROLS_BUTTON_TYPE_PIP",
+    button: {
+      buttonRenderer: ButtonRenderer(
+        false,
+        swapPip ? t("player.pictureInPicture") : t("player.miniPlayer"),
+        "CLEAR_COOKIES",
+        {
+          customAction: {
+            action: swapPip ? "ENTER_PIP" : "ENTER_MP",
+          },
+        },
+      ),
+    },
+  };
+}
+
+function cancelRetryTimer() {
+  if (retryTimer) {
+    if (typeof retryTimer === "function") retryTimer();
+    else clearTimeout(retryTimer);
+    retryTimer = null;
+  }
+}
+
+function restoreOriginalContainer() {
+  cancelRetryTimer();
+  if (patchedRef && typeof origContainerFn === "function") {
+    try {
+      patchedRef.write(origContainerFn);
+    } catch (e) {}
+  }
+  patchedRef = null;
+  origContainerFn = null;
+  containerRef = null;
+  customUIInitialized = false;
 }
 
 function applyPatches() {
   if (customUIInitialized || !configRead("enablePatchingVideoPlayer")) return false;
-  if (!window._yttv || !findPlayer()) return false;
+  if (!window._yttv) return false;
 
   const ref = getContainerClass();
   if (!ref || typeof ref.write !== "function") return false;
@@ -198,23 +273,6 @@ function applyPatches() {
       try {
         const functions =
           assignedFunctions || (assignedFunctions = extractAssignedFunctions(origSource));
-        const pipCommand = {
-          type: "TRANSPORT_CONTROLS_BUTTON_TYPE_PIP",
-          button: {
-            buttonRenderer: ButtonRenderer(
-              false,
-              configRead("enableSwapMPWithPIP")
-                ? t("player.pictureInPicture")
-                : t("player.miniPlayer"),
-              "CLEAR_COOKIES",
-              {
-                customAction: {
-                  action: configRead("enableSwapMPWithPIP") ? "ENTER_PIP" : "ENTER_MP",
-                },
-              },
-            ),
-          },
-        };
 
         const settingActionGroup = functions
           .find((func) => func.rhs.includes("TRANSPORT_CONTROLS_BUTTON_TYPE_PLAYBACK_SETTINGS"))
@@ -225,7 +283,7 @@ function applyPatches() {
           if (typeof origSettingActionGroup === "function") {
             inst[settingActionGroup] = function () {
               const res = origSettingActionGroup.apply(this, arguments);
-              if (!Array.isArray(res)) return res;
+              if (!configRead("enablePatchingVideoPlayer") || !Array.isArray(res)) return res;
               if (
                 configRead("enableMPButton") &&
                 !res.find((item) => item.type === "TRANSPORT_CONTROLS_BUTTON_TYPE_PIP")
@@ -233,7 +291,7 @@ function applyPatches() {
                 const settingsIdx = res.findIndex(
                   (item) => item.type === "TRANSPORT_CONTROLS_BUTTON_TYPE_PLAYBACK_SETTINGS",
                 );
-                if (settingsIdx !== -1) res.splice(settingsIdx, 0, pipCommand);
+                if (settingsIdx !== -1) res.splice(settingsIdx, 0, buildPipOrMpCommand());
               }
               if (
                 configRead("enableLoopButton") !== false &&
@@ -328,14 +386,16 @@ function applyPatches() {
           .find((func) => func.rhs.includes("props.data.engagementActions"))
           ?.left?.split(".")[1];
 
-        if (engagementActionButton && configRead("enableSpeedControlsButton")) {
+        if (engagementActionButton) {
           const origEngagementActionButton = inst[engagementActionButton];
           if (typeof origEngagementActionButton === "function") {
             inst[engagementActionButton] = function () {
-              const res = origEngagementActionButton.apply(this, arguments);
+              const raw = origEngagementActionButton.apply(this, arguments);
+              if (!configRead("enablePatchingVideoPlayer") || !Array.isArray(raw)) return raw;
+              let res = raw;
               if (
+                configRead("enableSpeedControlsButton") &&
                 (typeof isSpeedControlAllowed !== "function" || isSpeedControlAllowed()) &&
-                Array.isArray(res) &&
                 !res.find((item) => item.type === "TRANSPORT_CONTROLS_BUTTON_TYPE_SPEED")
               ) {
                 res.push({
@@ -352,36 +412,40 @@ function applyPatches() {
                   },
                 });
               }
+              if (!configRead("enableSuperThanksButton")) {
+                res = res.filter(
+                  (item) =>
+                    item.type !== "TRANSPORT_CONTROLS_BUTTON_TYPE_SUPER_THANKS" &&
+                    item.type !== "TRANSPORT_CONTROLS_BUTTON_TYPE_SHOPPING",
+                );
+              }
               return res;
             };
           }
         }
 
-        if (!configRead("enableSuperThanksButton") && engagementActionButton) {
-          const currentEngagementActionButton = inst[engagementActionButton];
-          if (typeof currentEngagementActionButton === "function") {
-            inst[engagementActionButton] = function () {
-              const res = currentEngagementActionButton.apply(this, arguments);
-              if (!Array.isArray(res)) return res;
-              return res.filter(
-                (item) =>
-                  item.type !== "TRANSPORT_CONTROLS_BUTTON_TYPE_SUPER_THANKS" &&
-                  item.type !== "TRANSPORT_CONTROLS_BUTTON_TYPE_SHOPPING",
-              );
-            };
-          }
-        }
-
-        if (configRead("enablePreviousNextButtons") && previousButtonName && nextButtonName) {
+        if (previousButtonName && nextButtonName) {
+          const origPreviousButton = inst[previousButtonName];
+          const origNextButton = inst[nextButtonName];
           inst[previousButtonName] = function () {
-            return ButtonRenderer(false, t("player.previous"), "SKIP_PREVIOUS", {
-              signalAction: { signal: "PLAYER_PLAY_PREVIOUS" },
-            });
+            if (configRead("enablePatchingVideoPlayer") && configRead("enablePreviousNextButtons")) {
+              return ButtonRenderer(false, t("player.previous"), "SKIP_PREVIOUS", {
+                signalAction: { signal: "PLAYER_PLAY_PREVIOUS" },
+              });
+            }
+            return typeof origPreviousButton === "function"
+              ? origPreviousButton.apply(this, arguments)
+              : undefined;
           };
           inst[nextButtonName] = function () {
-            return ButtonRenderer(false, t("player.next"), "SKIP_NEXT", {
-              signalAction: { signal: "PLAYER_PLAY_NEXT" },
-            });
+            if (configRead("enablePatchingVideoPlayer") && configRead("enablePreviousNextButtons")) {
+              return ButtonRenderer(false, t("player.next"), "SKIP_NEXT", {
+                signalAction: { signal: "PLAYER_PLAY_NEXT" },
+              });
+            }
+            return typeof origNextButton === "function"
+              ? origNextButton.apply(this, arguments)
+              : undefined;
           };
         }
       } catch (e) {
@@ -396,6 +460,8 @@ function applyPatches() {
       containerRef = null;
       return false;
     }
+    patchedRef = ref;
+    origContainerFn = origMethod;
     ref.fn = YtlrPlayerActionsContainer;
     customUIInitialized = true;
     return true;
@@ -427,6 +493,15 @@ function startPatching() {
 let customUIBooted = false;
 let customUIDomListener = null;
 let customUIConfigListener = null;
+let customUIRouteUnsub = null;
+
+function retryOnWatchRoute() {
+  if (customUIInitialized || !configRead("enablePatchingVideoPlayer")) return;
+  var hash = typeof location !== "undefined" && location ? String(location.hash || "") : "";
+  if (/#\/watch/i.test(hash)) {
+    startPatching();
+  }
+}
 
 export function initCustomUI() {
   if (customUIBooted) return;
@@ -437,9 +512,27 @@ export function initCustomUI() {
     customUIDomListener = startPatching;
     window.addEventListener("DOMContentLoaded", customUIDomListener);
   }
+  if (typeof onWatchEnter === "function") {
+    customUIRouteUnsub = onWatchEnter(function () {
+      if (!customUIInitialized) startPatching();
+    });
+  } else if (typeof subscribeRoute === "function") {
+    customUIRouteUnsub = subscribeRoute(retryOnWatchRoute);
+  }
   if (configChangeEmitter && typeof configChangeEmitter.addEventListener === "function") {
-    customUIConfigListener = (event) => {
-      if (event.detail?.key === "enablePatchingVideoPlayer" && event.detail.value) {
+    customUIConfigListener = function (event) {
+      var key = event && event.detail ? event.detail.key : null;
+      if (!key || DYNAMIC_BAR_CONFIG_KEYS.indexOf(key) === -1) return;
+      if (key === "enablePatchingVideoPlayer") {
+        if (event.detail.value) {
+          containerRef = null;
+          startPatching();
+        } else {
+          restoreOriginalContainer();
+        }
+        return;
+      }
+      if (configRead("enablePatchingVideoPlayer") && !customUIInitialized) {
         containerRef = null;
         schedulePatchRetry(true);
       }
@@ -450,10 +543,12 @@ export function initCustomUI() {
 
 export function destroyCustomUI() {
   customUIBooted = false;
-  if (retryTimer) {
-    if (typeof retryTimer === "function") retryTimer();
-    else clearTimeout(retryTimer);
-    retryTimer = null;
+  restoreOriginalContainer();
+  if (typeof customUIRouteUnsub === "function") {
+    try {
+      customUIRouteUnsub();
+    } catch (e) {}
+    customUIRouteUnsub = null;
   }
   if (customUIDomListener && typeof window !== "undefined" && typeof window.removeEventListener === "function") {
     window.removeEventListener("DOMContentLoaded", customUIDomListener);

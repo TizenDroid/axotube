@@ -72,8 +72,12 @@ export function applySpeedToPlayer(speed, targetVideo) {
 }
 
 function applyConfiguredSpeed(video) {
-  if (!isSpeedControlAllowed()) return;
-  if (!video || isPreviewVideoEl(video)) return;
+  if (video && isPreviewVideoEl(video)) return;
+  if (!isSpeedControlAllowed()) {
+    applySpeedToPlayer(1, video || null);
+    return;
+  }
+  if (!video) return;
   const configuredSpeed = Number(configRead("videoSpeed")) || 1;
   if (
     configuredSpeed !== 1 &&

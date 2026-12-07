@@ -7,33 +7,66 @@
 import resolveCommand from "../resolveCommand.js";
 import { watchPlayer } from "../shared/playerLifecycle.js";
 import { getQueuedVideos } from "../core/runtimeState.js";
-
 import { scheduleTimeout } from "../shared/scheduler.js";
+
 function getQueue() {
   return typeof getQueuedVideos === "function"
     ? getQueuedVideos()
     : (typeof window !== "undefined" && window.queuedVideos) || { videos: [], lastVideoId: null, currentIndex: -1 };
 }
 
-function getVideoId(entry) {
-  return entry && entry.tileRenderer && entry.tileRenderer.contentId;
+export function getQueuedVideoId(entry) {
+  if (!entry || typeof entry !== "object") return null;
+  if (entry.tileRenderer && typeof entry.tileRenderer === "object") {
+    if (entry.tileRenderer.contentId) return entry.tileRenderer.contentId;
+    if (
+      entry.tileRenderer.onSelectCommand &&
+      entry.tileRenderer.onSelectCommand.watchEndpoint &&
+      entry.tileRenderer.onSelectCommand.watchEndpoint.videoId
+    ) {
+      return entry.tileRenderer.onSelectCommand.watchEndpoint.videoId;
+    }
+  }
+  if (entry.contentId) return entry.contentId;
+  if (entry.videoId) return entry.videoId;
+  if (
+    entry.onSelectCommand &&
+    entry.onSelectCommand.watchEndpoint &&
+    entry.onSelectCommand.watchEndpoint.videoId
+  ) {
+    return entry.onSelectCommand.watchEndpoint.videoId;
+  }
+  return null;
+}
+
+function getQueueEndpoint(entry) {
+  if (!entry || typeof entry !== "object") return null;
+  if (entry.tileRenderer && entry.tileRenderer.onSelectCommand) {
+    return entry.tileRenderer.onSelectCommand;
+  }
+  if (entry.onSelectCommand) {
+    return entry.onSelectCommand;
+  }
+  return null;
 }
 
 function playQueueIndex(index) {
-  const queue = getQueue();
-  const entry = queue.videos[index];
-  const endpoint = entry && entry.tileRenderer && entry.tileRenderer.onSelectCommand;
+  var queue = getQueue();
+  var entry = queue.videos[index];
+  var endpoint = getQueueEndpoint(entry);
   if (!endpoint) return false;
   queue.currentIndex = index;
-  queue.lastVideoId = getVideoId(entry) || null;
-  scheduleTimeout(() => resolveCommand(endpoint), 500);
+  queue.lastVideoId = getQueuedVideoId(entry) || null;
+  scheduleTimeout(function () {
+    resolveCommand(endpoint);
+  }, 500);
   return true;
 }
 
 export function playNextQueuedVideo() {
-  const queue = getQueue();
+  var queue = getQueue();
   if (!queue || !Array.isArray(queue.videos) || queue.videos.length === 0) return false;
-  const nextIndex = queue.currentIndex + 1;
+  var nextIndex = queue.currentIndex + 1;
   if (nextIndex >= 0 && nextIndex < queue.videos.length) {
     return playQueueIndex(nextIndex);
   }
@@ -41,9 +74,9 @@ export function playNextQueuedVideo() {
 }
 
 export function playPrevQueuedVideo() {
-  const queue = getQueue();
+  var queue = getQueue();
   if (!queue || !Array.isArray(queue.videos) || queue.videos.length === 0) return false;
-  const prevIndex = queue.currentIndex - 1;
+  var prevIndex = queue.currentIndex - 1;
   if (prevIndex >= 0 && prevIndex < queue.videos.length) {
     return playQueueIndex(prevIndex);
   }
@@ -51,53 +84,71 @@ export function playPrevQueuedVideo() {
 }
 
 function clearQueue() {
-  const queue = getQueue();
+  var queue = getQueue();
   queue.currentIndex = -1;
   queue.lastVideoId = null;
   resolveCommand({ customAction: { action: "CLEAR_QUEUE" } });
 }
 
+function findIndexByVideoId(videos, videoId) {
+  if (!Array.isArray(videos) || !videoId) return -1;
+  for (var i = 0; i < videos.length; i++) {
+    if (getQueuedVideoId(videos[i]) === videoId) return i;
+  }
+  return -1;
+}
+
 function handleStateChange(player) {
-  const playerStateObject = player.getPlayerStateObject();
-  const videoData = player.getVideoData();
-  const queue = getQueue();
-  if (queue.videos.length === 0) {
-    queue.currentIndex = -1;
-    queue.lastVideoId = null;
+  if (!player || typeof player.getPlayerStateObject !== "function" || typeof player.getVideoData !== "function") {
+    return;
+  }
+  var playerStateObject = player.getPlayerStateObject();
+  var videoData = player.getVideoData();
+  if (!playerStateObject || !videoData) return;
+
+  var queue = getQueue();
+  if (!queue || !Array.isArray(queue.videos) || queue.videos.length === 0) {
+    if (queue) {
+      queue.currentIndex = -1;
+      queue.lastVideoId = null;
+    }
     return;
   }
 
   if (playerStateObject.isEnded) {
-    let index = queue.currentIndex;
+    var index = queue.currentIndex;
     if (index < 0 || index >= queue.videos.length) {
-      index = queue.videos.findIndex((v) => getVideoId(v) === videoData.video_id);
+      index = findIndexByVideoId(queue.videos, videoData.video_id);
     }
 
     if (index !== -1) {
-      const nextIndex = index + 1;
+      var nextIndex = index + 1;
       if (nextIndex < queue.videos.length && playQueueIndex(nextIndex)) return;
       clearQueue();
       return;
     }
 
-    if (queue.currentIndex + 1 < queue.videos.length && playQueueIndex(queue.currentIndex + 1))
+    if (queue.currentIndex + 1 < queue.videos.length && playQueueIndex(queue.currentIndex + 1)) {
       return;
+    }
     if (playQueueIndex(0)) return;
     clearQueue();
     return;
   }
 
   if (playerStateObject.isPlaying) {
-    const container = document.getElementById("container");
-    if (container) container.style.setProperty("opacity", "1", "important");
+    var container = typeof document !== "undefined" && document ? document.getElementById("container") : null;
+    if (container && container.style && typeof container.style.setProperty === "function") {
+      container.style.setProperty("opacity", "1", "important");
+    }
 
-    const current = queue.videos[queue.currentIndex];
-    if (getVideoId(current) === videoData.video_id) {
+    var current = queue.videos[queue.currentIndex];
+    if (getQueuedVideoId(current) === videoData.video_id) {
       queue.lastVideoId = videoData.video_id;
       return;
     }
 
-    const match = queue.videos.findIndex((v) => getVideoId(v) === videoData.video_id);
+    var match = findIndexByVideoId(queue.videos, videoData.video_id);
     if (match !== -1) {
       queue.currentIndex = match;
       queue.lastVideoId = videoData.video_id;
@@ -105,7 +156,7 @@ function handleStateChange(player) {
   }
 }
 
-let attached = null; // { player, listener } for the player that currently has the listener
+var attached = null; // { player, listener } for the player that currently has the listener
 
 function attachTo(player) {
   if (attached) {
@@ -113,18 +164,20 @@ function attachTo(player) {
     attached = null;
   }
   if (!player || typeof player.addEventListener !== "function") return;
-  const listener = () => handleStateChange(player);
+  var listener = function () {
+    handleStateChange(player);
+  };
   player.addEventListener("onStateChange", listener);
-  attached = { player, listener };
+  attached = { player: player, listener: listener };
 }
 
-let unwatchQueuePlayer = null;
-let queuingInitialized = false;
+var unwatchQueuePlayer = null;
+var queuingInitialized = false;
 
 export function initVideoQueuing() {
   if (queuingInitialized) return;
   queuingInitialized = true;
-  const queue = getQueue();
+  var queue = getQueue();
   queue.playNext = playNextQueuedVideo;
   queue.playPrev = playPrevQueuedVideo;
   if (typeof watchPlayer === "function") {
@@ -135,7 +188,9 @@ export function initVideoQueuing() {
 export function destroyVideoQueuing() {
   queuingInitialized = false;
   if (typeof unwatchQueuePlayer === "function") {
-    try { unwatchQueuePlayer(); } catch (e) {}
+    try {
+      unwatchQueuePlayer();
+    } catch (e) {}
     unwatchQueuePlayer = null;
   }
   if (attached) {

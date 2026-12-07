@@ -9,7 +9,7 @@ import {
   getCurrentPlayer,
   getCurrentVideo,
   getPlayerVideoId,
-  getCurrentVideoId,
+  getCurrentVideoId as discoveryGetCurrentVideoId,
   evaluateWatchActive,
   readVideoMetrics,
   detectOverlayOpenInDom,
@@ -66,6 +66,20 @@ var explicitlyStarted = false;
 var attachedVideo = null;
 var boundVideoHandlers = null;
 
+function getCurrentVideoId() {
+  return discoveryGetCurrentVideoId(currentPlayer);
+}
+
+function syncVideoMetrics(video) {
+  var m = readVideoMetrics(video, { currentTime: lastCurrentTime });
+  lastCurrentTime = m.currentTime;
+  lastDuration = m.duration;
+  lastPlaybackRate = m.playbackRate;
+  lastPlaying = m.isPlaying;
+  lastPaused = m.isPaused;
+  return m;
+}
+
 function detachVideoListeners() {
   if (!attachedVideo || !boundVideoHandlers) {
     attachedVideo = null;
@@ -93,7 +107,7 @@ function attachVideoListeners(video) {
   lastTimeTickAt = 0;
 
   var handlePlay = function () {
-    var m = readVideoMetrics(video);
+    var m = syncVideoMetrics(video);
     lastPlaying = true;
     lastPaused = false;
     emitEvent("play", {
@@ -106,7 +120,7 @@ function attachVideoListeners(video) {
   };
 
   var handlePause = function () {
-    var m = readVideoMetrics(video);
+    var m = syncVideoMetrics(video);
     lastPlaying = false;
     lastPaused = true;
     emitEvent("pause", {
@@ -118,7 +132,7 @@ function attachVideoListeners(video) {
   };
 
   var handleEnded = function () {
-    readVideoMetrics(video);
+    syncVideoMetrics(video);
     lastPlaying = false;
     lastPaused = true;
     emitEvent("ended", {
@@ -133,7 +147,7 @@ function attachVideoListeners(video) {
       return;
     }
     lastTimeTickAt = now;
-    var m = readVideoMetrics(video);
+    var m = syncVideoMetrics(video);
     emitEvent("timeTick", {
       videoId: currentVideoId,
       video: video,
@@ -145,7 +159,7 @@ function attachVideoListeners(video) {
 
   var handleMetadataOrDuration = function () {
     lastTimeTickAt = Date.now();
-    var m = readVideoMetrics(video);
+    var m = syncVideoMetrics(video);
     emitEvent("timeTick", {
       videoId: currentVideoId,
       video: video,
@@ -156,7 +170,7 @@ function attachVideoListeners(video) {
   };
 
   var handleSeeking = function () {
-    var m = readVideoMetrics(video);
+    var m = syncVideoMetrics(video);
     emitEvent("seek", {
       videoId: currentVideoId,
       video: video,
@@ -166,7 +180,7 @@ function attachVideoListeners(video) {
   };
 
   var handleSeeked = function () {
-    var m = readVideoMetrics(video);
+    var m = syncVideoMetrics(video);
     emitEvent("seek", {
       videoId: currentVideoId,
       video: video,
@@ -176,7 +190,7 @@ function attachVideoListeners(video) {
   };
 
   var handleRateChange = function () {
-    var m = readVideoMetrics(video);
+    var m = syncVideoMetrics(video);
     emitEvent("rateChange", {
       videoId: currentVideoId,
       video: video,
@@ -204,7 +218,7 @@ function attachVideoListeners(video) {
     } catch (e) {}
   }
 
-  readVideoMetrics(video);
+  syncVideoMetrics(video);
 }
 
 function notifyOverlayState(isOpen, source) {
@@ -252,7 +266,7 @@ function refreshPlayerLifecycle() {
   if (video !== oldVideo) {
     attachVideoListeners(video);
   } else if (video) {
-    readVideoMetrics(video);
+    syncVideoMetrics(video);
   }
 
   if (player !== oldPlayer) notifyLegacy("player", player, oldPlayer);
@@ -282,7 +296,59 @@ function refreshPlayerLifecycle() {
   }
 }
 
-function onDomMutation() {
+var BROWSE_TILE_ATTRS = {
+  "class": true,
+  "style": true,
+  "tabindex": true,
+  "aria-label": true,
+  "data-hq-upgraded": true,
+};
+
+var BROWSE_TILE_TAGS = {
+  "ytlr-tile-renderer": true,
+  "ytlr-thumbnail-details": true,
+  "ytlr-tile-header-renderer": true,
+  "ytlr-tile-metadata-renderer": true,
+  "ytlr-shelf-renderer": true,
+  "yt-virtual-list": true,
+  "ytlr-avatar-lockup": true,
+};
+
+function hasTargetClassName(el, cls) {
+  if (!el || !cls) return false;
+  if (el.classList && typeof el.classList.contains === "function") {
+    try { if (el.classList.contains(cls)) return true; } catch (e) {}
+  }
+  return typeof el.className === "string" && (" " + el.className + " ").replace(/\s+/g, " ").indexOf(" " + cls + " ") !== -1;
+}
+
+function isPureBrowseTileFocusBatch(records) {
+  if (!records || !records.length) return false;
+  for (var i = 0; i < records.length; i++) {
+    var rec = records[i];
+    if (!rec || rec.type !== "attributes") return false;
+    var attr = rec.attributeName;
+    if (!attr || !BROWSE_TILE_ATTRS[attr]) return false;
+    var target = rec.target;
+    if (!target) return false;
+    var tag = target.tagName ? String(target.tagName).toLowerCase() : "";
+    if (!BROWSE_TILE_TAGS[tag] && !(tag === "div" && hasTargetClassName(target, "NUDen"))) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function isWatchHashNow() {
+  var win = getWin();
+  var hash = win && win.location && typeof win.location.hash === "string" ? win.location.hash : "";
+  return /^#\/watch(?:[?&]|$)/i.test(hash);
+}
+
+function onDomMutation(records) {
+  if (!lastWatchActive && !isWatchHashNow() && isPureBrowseTileFocusBatch(records)) {
+    return;
+  }
   refreshPlayerLifecycle();
   var domOpen = detectOverlayOpenInDom();
   if (domOpen !== lastDomOverlayOpen) {
@@ -299,7 +365,7 @@ function attachSharedObserver() {
   var root = doc && (doc.body || doc.documentElement);
   if (!root) return;
   try {
-    sharedObserver = subscribeDom(onDomMutation, { doc: doc });
+    sharedObserver = subscribeDom(onDomMutation, { doc: doc, debounceMs: 80 });
   } catch (e) {
     sharedObserver = null;
   }
@@ -348,7 +414,6 @@ function stopWatching() {
   }
   detachSharedObserver();
   detachVideoListeners();
-  var win = getWin();
   var doc = getDoc();
   if (typeof unsubRoute === "function") {
     try { unsubRoute(); } catch (e) {}
@@ -379,8 +444,11 @@ function maybeStopWatching() {
 
 function subscribeLegacy(kind, listener) {
   if (typeof listener !== "function") return function () {};
-  var unsub = addLegacyListener(kind, listener);
+  // Start watching BEFORE registering the listener so the initial
+  // refreshPlayerLifecycle() inside startWatching() does not double-invoke
+  // the newly added first subscriber.
   startWatching();
+  var unsub = addLegacyListener(kind, listener);
   if (kind === "player" && currentPlayer) {
     try { listener(currentPlayer, null); } catch (e) { reportLifecycleError("playerLifecycle:player", e); }
   } else if (kind === "video" && currentVideo) {
@@ -400,8 +468,8 @@ function watchVideoId(listener) { return subscribeLegacy("videoId", listener); }
 
 function subscribeLifecycleRoute(kind, cb) {
   if (typeof cb !== "function") return function () {};
-  var unsub = addRouteListener(kind, cb);
   startWatching();
+  var unsub = addRouteListener(kind, cb);
   return function () {
     unsub();
     maybeStopWatching();
@@ -462,7 +530,7 @@ function getState() {
   var video = currentVideo || getCurrentVideo();
   var player = currentPlayer || getCurrentPlayer();
   var metrics = video
-    ? readVideoMetrics(video)
+    ? syncVideoMetrics(video)
     : {
         currentTime: lastCurrentTime,
         duration: lastDuration,

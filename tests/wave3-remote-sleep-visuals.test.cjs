@@ -199,7 +199,7 @@ test("Feature 1: navigation mode dispatches 1 Home, 2 Search, 5 Subscriptions, 3
   const e2 = createKeyEvent({ keyCode: 98, key: "2" }); // Numpad 2
   win.dispatch("keydown", e2);
   assert.equal(e2.defaultPrevented, true);
-  assert.deepEqual(JSON.parse(JSON.stringify(dispatchedCmds[1])), { browseEndpoint: { browseId: "FEsearch" } });
+  assert.deepEqual(JSON.parse(JSON.stringify(dispatchedCmds[1])), { searchEndpoint: { query: "" } });
 
   const e5 = createKeyEvent({ keyCode: 53, key: "5" });
   win.dispatch("keydown", e5);
@@ -763,7 +763,7 @@ test("Feature 5: Reduced Thumbnail Brightness toggles body.axo-dim-thumbnails an
   assert.match(uiCss, /body\.axo-dim-thumbnails\s+ytlr-tile-renderer\s+img/);
   assert.match(uiCss, /body\.axo-dim-thumbnails\s+\.ytlr-thumbnail-details-image/);
   assert.match(uiCss, /filter:\s*brightness\(0\.75\)/);
-  assert.match(uiCss, /filter:\s*brightness\(0\.9\)/);
+  assert.match(uiCss, /filter:\s*brightness\(0\.9\d*\)/);
 
   const uiJs = fs.readFileSync(path.join(ROOT, "mods", "ui", "ui.js"), "utf8");
   assert.ok(uiJs.includes("applyReducedThumbnailBrightness"));

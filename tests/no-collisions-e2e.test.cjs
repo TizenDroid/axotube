@@ -718,6 +718,7 @@ test("E2E: Three-Dots without native speed injects Speed item, dispatches POPUP_
     enablePip: () => {},
     cleanupPipStyles: () => {},
     handleOverlayCommand: (cmd) => env.ctx.handleOverlayCommand(cmd),
+    isPlayerBarPatched: () => env.cfg.enablePatchingVideoPlayer !== false,
     applyDeArrowPeek: () => {},
     showVideoDetailsModal: () => {},
     dismissVideoDetailsModal: () => {},

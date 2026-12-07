@@ -16,7 +16,12 @@ import {
   OverlayPanelHeaderRenderer,
   QrCodeRenderer,
 } from "../ui/ytUI.js";
-import { registerKeyHandler, KEY_PRIORITIES } from "../shared/keyDispatcher.js";
+import {
+  registerKeyHandler,
+  KEY_PRIORITIES,
+  consumeKeyUp,
+  swallowNextKeyUp,
+} from "../shared/keyDispatcher.js";
 import * as ytSelectors from "../shared/ytSelectors.js";
 import { getPlatformCapabilities, getActivePlatformId } from "../platforms/index.js";
 import { isWebOS } from "../shared/webos.js";
@@ -85,6 +90,8 @@ export function installRuntimeBridge(winOverride) {
     QrCodeRenderer: QrCodeRenderer,
     registerKeyHandler: registerKeyHandler,
     KEY_PRIORITIES: KEY_PRIORITIES,
+    consumeKeyUp: consumeKeyUp,
+    swallowNextKeyUp: swallowNextKeyUp,
     ytSelectors: ytSelectors,
     YT_SELECTORS: ytSelectors.YT_SELECTORS,
     isTextInputActive: ytSelectors.isTextInputActive,
@@ -92,6 +99,8 @@ export function installRuntimeBridge(winOverride) {
     isInlinePreviewVideo: ytSelectors.isInlinePreviewVideo,
     hasOpenOverlayInDom: ytSelectors.hasOpenOverlayInDom,
     isElementClosingOrHidden: ytSelectors.isElementClosingOrHidden,
+    getFocusedLeaf: ytSelectors.getFocusedLeaf,
+    isPlayerControlsVisible: ytSelectors.isPlayerControlsVisible,
     queryOne: ytSelectors.queryOne,
     queryAll: ytSelectors.queryAll,
     getActiveScopeRoot: ytSelectors.getActiveScopeRoot,

@@ -322,11 +322,14 @@ function nowPlayingWorld(hash) {
     "document",
     "Date",
     "serviceHost",
+    "serviceBaseUrl",
     "fetchWithTimeout",
     "nativeJSONStringify",
     "WEB_CONFIG_URL",
+    "circuitOpen",
+    "pollFailures",
     decls + "\n" + fns + "\nreturn { pushNowPlaying };",
-  )(loc, document, { now: () => now }, () => "http://service", fetchWithTimeout, JSON.stringify, "http://service");
+  )(loc, document, { now: () => now }, () => "http://service", () => "http://service", fetchWithTimeout, JSON.stringify, "http://service", false, 0);
   const settle = () => new Promise((resolve) => setImmediate(resolve));
   return {
     push: async () => {

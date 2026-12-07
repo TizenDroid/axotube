@@ -1,13 +1,16 @@
 // Watched videos: 3-way visibility (off / dim / hide), DOM dimming observer,
 // and Separate "Watched / Rewatch" Home shelf.
 // Registered on the single-pass responsePipeline visitor for tileRenderer nodes.
-import { configRead, configChangeEmitter } from "../config.js";
+import { configRead, configWrite, configChangeEmitter } from "../config.js";
 import { subscribeDom } from "../shared/domBus.js";
 import { registerNodeVisitor, REMOVE_NODE } from "../shared/responsePipeline.js";
+import { isUltraPerformance } from "../shared/performanceMode.js";
 import { ShelfRenderer } from "../ui/ytUI.js";
 import { isAdItem } from "./ads/rules.js";
 
 import { subscribeRoute } from "../shared/eventBus.js";
+import { scheduleTimeout } from "../shared/scheduler.js";
+
 var MAX_REWATCH_ITEMS = 20;
 var REWATCH_SHELF_TITLE = "Watched / Rewatch";
 var REWATCH_TITLE_RE = /^(watched\s*\/\s*rewatch|continue watching|watch again|rewatch)$/i;
@@ -16,6 +19,29 @@ var dimmerActive = false;
 var hideVisitorRegistered = false;
 var dimmerObserver = null;
 var dimmerListenersBound = false;
+var syncingWatchedConfig = false;
+var bodyReadyListener = null;
+var bodyRetryTimer = null;
+var bodyRetryCount = 0;
+var MAX_BODY_RETRIES = 20;
+
+function isUltraMode() {
+  return typeof isUltraPerformance === "function" ? !!isUltraPerformance() : false;
+}
+
+function clearBodyReadyWait() {
+  if (bodyReadyListener && typeof document !== "undefined" && typeof document.removeEventListener === "function") {
+    document.removeEventListener("DOMContentLoaded", bodyReadyListener);
+    bodyReadyListener = null;
+  }
+  if (typeof bodyRetryTimer === "function") {
+    try {
+      bodyRetryTimer();
+    } catch (e) {}
+    bodyRetryTimer = null;
+  }
+  bodyRetryCount = 0;
+}
 
 function parseHashParams(hash) {
   var params = {};
@@ -270,7 +296,7 @@ export function hideVideo(items) {
   });
 }
 
-// ── DOM Dim & Grayscale mode ────────────────────────────────────────────────
+// -- DOM Dim & Grayscale mode --
 
 function parsePercentFromElement(el) {
   if (!el) return 0;
@@ -306,10 +332,10 @@ function getDomTileWatchedPercent(tileEl) {
   if (direct > 0) return direct;
 
   var bar =
-    overlay.querySelector(".ytLrThumbnailOverlayResumePlaybackRendererProgress") ||
     overlay.querySelector('[idomkey="progress"]') ||
     overlay.querySelector("#progress") ||
-    overlay.querySelector('[style*="width"]');
+    overlay.querySelector('[style*="width"]') ||
+    overlay.querySelector(".ytLrThumbnailOverlayResumePlaybackRendererProgress");
   if (bar) {
     var pct = parsePercentFromElement(bar);
     if (pct > 0) return pct;
@@ -320,6 +346,7 @@ function getDomTileWatchedPercent(tileEl) {
 export function scanWatchedTiles(rootEl) {
   var ctx = getHideContext();
   var isDim = !!(ctx && ctx.mode === "dim");
+  var ultra = isUltraMode();
   var root = rootEl || (typeof document !== "undefined" ? document : null);
   if (!root || typeof root.querySelectorAll !== "function") return 0;
 
@@ -328,40 +355,86 @@ export function scanWatchedTiles(rootEl) {
   for (var i = 0; i < tiles.length; i++) {
     var tile = tiles[i];
     if (!tile || !tile.classList) continue;
+    var canCheck = typeof tile.classList.contains === "function";
+    var hasClass = canCheck ? tile.classList.contains("axo-watched-tile") : false;
     if (!isDim) {
-      tile.classList.remove("axo-watched-tile");
+      if (!canCheck || hasClass) tile.classList.remove("axo-watched-tile");
+      if (tile.style && tile.style.filter) tile.style.filter = "";
       continue;
     }
     var pct = getDomTileWatchedPercent(tile);
     var meetsThreshold = pct > 0 && (ctx.threshold === 0 ? pct > 0 : pct >= ctx.threshold);
     if (meetsThreshold) {
-      tile.classList.add("axo-watched-tile");
+      if (!canCheck || !hasClass) tile.classList.add("axo-watched-tile");
+      // In ultra mode, avoid expensive CSS filter: grayscale(...) on tiles.
+      if (ultra && tile.style && tile.style.filter) {
+        tile.style.filter = "";
+      }
       marked++;
     } else {
-      tile.classList.remove("axo-watched-tile");
+      if (!canCheck || hasClass) tile.classList.remove("axo-watched-tile");
     }
   }
   return marked;
 }
 
-
+function scheduleBodyReadySync() {
+  if (typeof document === "undefined") return;
+  if (document.body) {
+    clearBodyReadyWait();
+    syncWatchedDimMode();
+    return;
+  }
+  if (!bodyReadyListener && typeof document.addEventListener === "function") {
+    bodyReadyListener = function () {
+      clearBodyReadyWait();
+      syncWatchedDimMode();
+    };
+    document.addEventListener("DOMContentLoaded", bodyReadyListener);
+  }
+  if (!bodyRetryTimer && bodyRetryCount < MAX_BODY_RETRIES && typeof scheduleTimeout === "function") {
+    bodyRetryCount += 1;
+    bodyRetryTimer = scheduleTimeout(function () {
+      bodyRetryTimer = null;
+      if (typeof document !== "undefined" && document.body) {
+        clearBodyReadyWait();
+        syncWatchedDimMode();
+      } else if (dimmerListenersBound && bodyRetryCount < MAX_BODY_RETRIES) {
+        scheduleBodyReadySync();
+      }
+    }, 250);
+  }
+}
 
 export function syncWatchedDimMode() {
-  if (typeof document === "undefined" || !document.body) return;
+  if (typeof document === "undefined" || !document.body) {
+    if (dimmerListenersBound) scheduleBodyReadySync();
+    return;
+  }
+  clearBodyReadyWait();
   var ctx = getHideContext();
   var shouldDim = !!(ctx && ctx.mode === "dim");
 
   if (shouldDim) {
     document.body.classList.add("axo-dim-watched");
+    if (isUltraMode()) {
+      document.body.classList.add("axo-dim-watched-ultra");
+    } else {
+      document.body.classList.remove("axo-dim-watched-ultra");
+    }
     scanWatchedTiles(document);
     if (!dimmerObserver && typeof subscribeDom === "function") {
-      dimmerObserver = subscribeDom(function () {
-        scanWatchedTiles();
-      });
+      dimmerObserver = subscribeDom(
+        function () {
+          scanWatchedTiles();
+        },
+        { debounceMs: 150 },
+      );
     }
     dimmerActive = true;
   } else {
     document.body.classList.remove("axo-dim-watched");
+    document.body.classList.remove("axo-dim-watched-ultra");
     if (typeof dimmerObserver === "function") {
       try {
         dimmerObserver();
@@ -379,13 +452,44 @@ export function syncWatchedDimMode() {
 function onWatchedConfigChange(ev) {
   var key = ev && ev.detail && ev.detail.key;
   if (
-    key === "watchedVideosMode" ||
-    key === "enableHideWatchedVideos" ||
-    key === "hideWatchedVideosThreshold" ||
-    key === "hideWatchedVideosPages"
+    key !== "watchedVideosMode" &&
+    key !== "enableHideWatchedVideos" &&
+    key !== "hideWatchedVideosThreshold" &&
+    key !== "hideWatchedVideosPages" &&
+    key !== "performanceMode" &&
+    key !== "enablePerformanceMode"
   ) {
-    syncWatchedDimMode();
+    return;
   }
+
+  if (
+    !syncingWatchedConfig &&
+    typeof configWrite === "function" &&
+    (key === "watchedVideosMode" || key === "enableHideWatchedVideos")
+  ) {
+    syncingWatchedConfig = true;
+    try {
+      if (key === "watchedVideosMode") {
+        var mode = configRead("watchedVideosMode");
+        var expectedEnabled = mode === "dim" || mode === "hide";
+        if (configRead("enableHideWatchedVideos") !== expectedEnabled) {
+          configWrite("enableHideWatchedVideos", expectedEnabled);
+        }
+      } else if (key === "enableHideWatchedVideos") {
+        var enabled = !!configRead("enableHideWatchedVideos");
+        var currentMode = configRead("watchedVideosMode");
+        if (!enabled && currentMode !== "off") {
+          configWrite("watchedVideosMode", "off");
+        } else if (enabled && currentMode !== "dim" && currentMode !== "hide") {
+          configWrite("watchedVideosMode", "hide");
+        }
+      }
+    } finally {
+      syncingWatchedConfig = false;
+    }
+  }
+
+  syncWatchedDimMode();
 }
 
 function onHashChange() {
@@ -407,6 +511,7 @@ export function initWatchedVideosDimmer() {
 }
 
 export function destroyWatchedVideosDimmer() {
+  clearBodyReadyWait();
   if (dimmerListenersBound) {
     dimmerListenersBound = false;
     if (configChangeEmitter && typeof configChangeEmitter.removeEventListener === "function") {
@@ -423,6 +528,7 @@ export function destroyWatchedVideosDimmer() {
   }
   if (typeof document !== "undefined" && document.body) {
     document.body.classList.remove("axo-dim-watched");
+    document.body.classList.remove("axo-dim-watched-ultra");
   }
   dimmerActive = false;
 }

@@ -8,50 +8,50 @@ import { configRead, configChangeEmitter } from "../config.js";
 import { subscribeDom } from "../shared/domBus.js";
 import { getCurrentPlayer, getCurrentVideo, onWatchEnter, onWatchLeave } from "../shared/playerLifecycle.js";
 import { formatClock } from "../shared/clockFormat.js";
-import { hasOpenOverlayInDom } from "../shared/ytSelectors.js";
+import { hasOpenOverlayInDom, isPlayerControlsVisible, isElementClosingOrHidden } from "../shared/ytSelectors.js";
 import { setStyle, removeStyle } from "../shared/styleManager.js";
 
 import { subscribeRoute } from "../shared/eventBus.js";
 import { scheduleTimeout } from "../shared/scheduler.js";
-const CLOCK_ID = "axo-clock";
-const STYLE_ID = "axo-clock-style";
-const MEDIA_EVENTS = ["play", "playing", "pause", "ended", "emptied"];
-const POSITION_CLASS = {
+
+var CLOCK_ID = "axo-clock";
+var STYLE_ID = "axo-clock-style";
+var MEDIA_EVENTS = ["play", "playing", "pause", "ended", "emptied"];
+var POSITION_CLASS = {
   topLeft: "axo-clock-top-left",
   topRight: "axo-clock-top-right",
   bottomLeft: "axo-clock-bottom-left",
   bottomRight: "axo-clock-bottom-right",
 };
-const CSS = `
-#${CLOCK_ID} {
-  position: fixed;
-  z-index: 9000;
-  pointer-events: none;
-  padding: 3vh 3vw;
-  font-family: "YouTube Sans", Roboto, "Noto Sans", Arial, sans-serif;
-  font-size: 4vh;
-  line-height: 1;
-  font-variant-numeric: tabular-nums;
-  color: rgba(255, 255, 255, 0.92);
-  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.85);
-}
-#${CLOCK_ID}.axo-clock-top-left { top: 0; left: 0; }
-#${CLOCK_ID}.axo-clock-top-right { top: 0; right: 0; }
-#${CLOCK_ID}.axo-clock-bottom-left { bottom: 0; left: 0; }
-#${CLOCK_ID}.axo-clock-bottom-right { bottom: 0; right: 0; }
-`;
+var CSS =
+  "\n#" + CLOCK_ID + " {\n" +
+  "  position: fixed;\n" +
+  "  z-index: 9000;\n" +
+  "  pointer-events: none;\n" +
+  "  padding: 3vh 3vw;\n" +
+  '  font-family: "YouTube Sans", Roboto, "Noto Sans", Arial, sans-serif;\n' +
+  "  font-size: 4vh;\n" +
+  "  line-height: 1;\n" +
+  "  font-variant-numeric: tabular-nums;\n" +
+  "  color: rgba(255, 255, 255, 0.92);\n" +
+  "  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.85);\n" +
+  "}\n" +
+  "#" + CLOCK_ID + ".axo-clock-top-left { top: 0; left: 0; }\n" +
+  "#" + CLOCK_ID + ".axo-clock-top-right { top: 0; right: 0; }\n" +
+  "#" + CLOCK_ID + ".axo-clock-bottom-left { bottom: 0; left: 0; }\n" +
+  "#" + CLOCK_ID + ".axo-clock-bottom-right { bottom: 0; right: 0; }\n";
 
-let node = null;
-let timer = null;
-let startTimerId = null;
-let timerSeconds = false;
-let initialized = false;
-let clockRouteUnsubs = [];
-let clockFallbackHash = false;
-let overlayObserver = null;
+var node = null;
+var timer = null;
+var startTimerId = null;
+var timerSeconds = false;
+var initialized = false;
+var clockRouteUnsubs = [];
+var clockFallbackHash = false;
+var overlayObserver = null;
 
 function ensureStyle() {
-  setStyle(STYLE_ID, CSS);
+  setStyle(STYLE_ID, CSS, { preferNonceStyle: true });
 }
 
 function removeClockStyle() {
@@ -67,30 +67,77 @@ function onWatchRoute() {
 function isVideoPlaying() {
   if (!onWatchRoute()) return false;
   // The player's own video, not the first <video> in the page.
-  const player = getCurrentPlayer();
-  const video = (player && player.querySelector && player.querySelector("video")) || getCurrentVideo();
+  var player = getCurrentPlayer();
+  var video = (player && player.querySelector && player.querySelector("video")) || getCurrentVideo();
   return !!(video && !video.paused && !video.ended);
 }
 
 function isClockEnabled() {
-  const mode = configRead("clockMode");
+  var mode = configRead("clockMode");
   if (mode === "always" || mode === "notPlaying") return true;
   return false;
 }
 
-function isOverlayOrControlsVisible() {
+function isZeroRectElement(el) {
+  if (!el) return true;
+  if (typeof el.getBoundingClientRect === "function") {
+    try {
+      var rect = el.getBoundingClientRect();
+      if (rect && rect.width === 0 && rect.height === 0) return true;
+    } catch (e) {}
+  }
+  return false;
+}
+
+function isControlElementVisible(el) {
+  if (!el) return false;
+  if (el.style) {
+    if (el.style.display === "none" || el.style.visibility === "hidden" || el.style.opacity === "0") {
+      return false;
+    }
+  }
+  if (isZeroRectElement(el)) return false;
+  if (typeof isElementClosingOrHidden === "function") {
+    try {
+      if (isElementClosingOrHidden(el)) return false;
+    } catch (e) {}
+  }
+  if (typeof window !== "undefined" && window && typeof window.getComputedStyle === "function") {
+    try {
+      var st = window.getComputedStyle(el);
+      if (st && (st.display === "none" || st.visibility === "hidden" || st.opacity === "0")) {
+        return false;
+      }
+    } catch (e) {}
+  }
+  return true;
+}
+
+export function isOverlayOrControlsVisible() {
   if (typeof hasOpenOverlayInDom === "function") {
     try {
       if (hasOpenOverlayInDom(document)) return true;
     } catch (e) {}
   }
-  if (typeof document !== "undefined" && document && typeof document.querySelector === "function") {
+  if (typeof isPlayerControlsVisible === "function") {
     try {
-      const controls = document.querySelector(
-        ".ytLrWatchDefaultControlsVisible, ytlr-player-controls:not(.zylon-hidden):not([aria-hidden='true']), .html5-video-player:not(.ytp-autohide) .ytp-chrome-bottom",
-      );
-      if (controls && (!controls.style || (controls.style.display !== "none" && controls.style.visibility !== "hidden"))) {
-        return true;
+      if (isPlayerControlsVisible(document)) return true;
+    } catch (e) {}
+  }
+  if (typeof document !== "undefined" && document) {
+    var selector =
+      'ytlr-watch-default [idomkey="controls"]:not(.zylon-hidden):not([aria-hidden="true"]), ' +
+      'ytlr-player-actions-container[idomkey="transport-controls"]:not(.zylon-hidden):not([aria-hidden="true"]), ' +
+      ".html5-video-player:not(.ytp-autohide) .ytp-chrome-bottom";
+    try {
+      if (typeof document.querySelectorAll === "function") {
+        var matches = document.querySelectorAll(selector);
+        for (var i = 0; matches && i < matches.length; i++) {
+          if (isControlElementVisible(matches[i])) return true;
+        }
+      } else if (typeof document.querySelector === "function") {
+        var controls = document.querySelector(selector);
+        if (isControlElementVisible(controls)) return true;
       }
     } catch (e) {}
   }
@@ -99,8 +146,8 @@ function isOverlayOrControlsVisible() {
 
 function shouldShow() {
   if (!isClockEnabled()) return false;
-  const mode = configRead("clockMode");
-  const onlyWhenPaused = !!configRead("clockOnlyWhenPaused");
+  var mode = configRead("clockMode");
+  var onlyWhenPaused = !!configRead("clockOnlyWhenPaused");
   if (onlyWhenPaused) {
     if (!onWatchRoute()) return true;
     if (isOverlayOrControlsVisible()) return true;
@@ -152,7 +199,7 @@ function disconnectOverlayObserver() {
 }
 
 function syncOverlayObserver() {
-  const needObserver = initialized && isClockEnabled() && !!configRead("clockOnlyWhenPaused");
+  var needObserver = initialized && isClockEnabled() && !!configRead("clockOnlyWhenPaused");
   if (!needObserver) {
     disconnectOverlayObserver();
     return;
@@ -160,9 +207,12 @@ function syncOverlayObserver() {
   if (overlayObserver) return;
   if (typeof subscribeDom !== "function" || !document.body) return;
   try {
-    overlayObserver = subscribeDom(() => {
-      syncClock();
-    });
+    overlayObserver = subscribeDom(
+      function () {
+        syncClock();
+      },
+      { debounceMs: 120 }
+    );
   } catch (e) {
     overlayObserver = null;
   }
@@ -174,9 +224,9 @@ function render() {
     node.id = CLOCK_ID;
     document.body.appendChild(node);
   }
-  const positionClass = POSITION_CLASS[configRead("clockPosition")] || POSITION_CLASS.topRight;
+  var positionClass = POSITION_CLASS[configRead("clockPosition")] || POSITION_CLASS.topRight;
   if (node.className !== positionClass) node.className = positionClass;
-  const text = formatClock(
+  var text = formatClock(
     new Date(),
     configRead("clockFormat"),
     !!configRead("clockShowSeconds"),
@@ -192,7 +242,7 @@ export function syncClock() {
   }
   ensureStyle();
   render();
-  const seconds = !!configRead("clockShowSeconds");
+  var seconds = !!configRead("clockShowSeconds");
   if (timer !== null && timerSeconds !== seconds) stopTimer();
   if (timer === null) startTimer(seconds);
 }
@@ -202,7 +252,7 @@ function onHashChange() {
 }
 
 function onConfigChange(event) {
-  const key = event.detail && event.detail.key;
+  var key = event.detail && event.detail.key;
   if (
     key === "clockMode" ||
     key === "clockOnlyWhenPaused" ||
@@ -235,7 +285,7 @@ export function initClock() {
   initialized = true;
   // Playback state changes come as media events, which do not bubble, so listen
   // in the capture phase on the document.
-  MEDIA_EVENTS.forEach((type) => {
+  MEDIA_EVENTS.forEach(function (type) {
     document.addEventListener(type, syncClock, true);
   });
   // Leaving or entering the watch page changes the answer without a media event.
@@ -258,12 +308,12 @@ export function destroyClock() {
   }
   initialized = false;
   disconnectOverlayObserver();
-  MEDIA_EVENTS.forEach((type) => {
+  MEDIA_EVENTS.forEach(function (type) {
     if (typeof document.removeEventListener === "function") {
       document.removeEventListener(type, syncClock, true);
     }
   });
-  for (let i = 0; i < clockRouteUnsubs.length; i++) {
+  for (var i = 0; i < clockRouteUnsubs.length; i++) {
     try {
       clockRouteUnsubs[i]();
     } catch (e) {}
@@ -281,4 +331,3 @@ export function destroyClock() {
 }
 
 export const destroy = destroyClock;
-

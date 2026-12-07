@@ -4,6 +4,9 @@
 // observers, batched per animation frame and auto-disconnecting at 0 subs.
 // Strictly ES5 / Chromium 38-47 safe.
 
+import { invalidateOverlayCache, beginOverlayCacheFlush, endOverlayCacheFlush } from "./ytSelectors.js";
+import { getDomBusCoalesceMs } from "./performanceMode.js";
+
 var ROOT_CFG = {
   childList: true,
   subtree: true,
@@ -15,6 +18,27 @@ var elBuses = [];
 
 function getDoc(o) { return o != null ? o : typeof document !== "undefined" ? document : null; }
 function isHidden(d) { try { return !!(d && d.hidden === true); } catch (e) { return false; } }
+function isWatchLocation(d) {
+  try {
+    var loc =
+      (d && d.defaultView && d.defaultView.location) ||
+      (typeof location !== "undefined" ? location : null) ||
+      (typeof window !== "undefined" && window ? window.location : null);
+    var hash = loc && typeof loc.hash === "string" ? loc.hash : "";
+    return hash.indexOf("/watch") !== -1;
+  } catch (e) {
+    return false;
+  }
+}
+function readCoalesceMs() {
+  try {
+    if (typeof getDomBusCoalesceMs === "function") {
+      var ms = Number(getDomBusCoalesceMs());
+      if (isFinite(ms) && ms > 0) return ms;
+    }
+  } catch (e) {}
+  return 0;
+}
 function bodyCls(d) { try { return d && d.body && typeof d.body.className === "string" ? d.body.className : ""; } catch (e) { return ""; } }
 function rm(a, x) { var i = a.indexOf(x); if (i !== -1) a.splice(i, 1); }
 
@@ -59,8 +83,27 @@ function attachObs(b, target, cfg, doc, onFlush) {
       else b.pm = Array.prototype.slice.call(muts);
       if (b.fh !== null) return;
       var done = false;
-      var run = function () { done = true; b.fh = null; var batch = b.pm || []; b.pm = null; onFlush(batch); };
-      if (typeof requestAnimationFrame === "function" && !isHidden(doc)) b.fh = { r: 1, id: requestAnimationFrame(run) };
+      var run = function () {
+        done = true;
+        b.fh = null;
+        var batch = b.pm || [];
+        b.pm = null;
+        if (typeof beginOverlayCacheFlush === "function") {
+          try { beginOverlayCacheFlush(); } catch (e) {}
+        } else if (typeof invalidateOverlayCache === "function") {
+          try { invalidateOverlayCache(); } catch (e) {}
+        }
+        try {
+          onFlush(batch);
+        } finally {
+          if (typeof endOverlayCacheFlush === "function") {
+            try { endOverlayCacheFlush(); } catch (e) {}
+          }
+        }
+      };
+      var coalesceMs = !isWatchLocation(doc) ? readCoalesceMs() : 0;
+      if (coalesceMs > 0 && typeof setTimeout === "function") b.fh = { r: 0, id: setTimeout(run, coalesceMs) };
+      else if (typeof requestAnimationFrame === "function" && !isHidden(doc)) b.fh = { r: 1, id: requestAnimationFrame(run) };
       else if (typeof setTimeout === "function") b.fh = { r: 0, id: setTimeout(run, 16) };
       else run();
       if (done) b.fh = null;

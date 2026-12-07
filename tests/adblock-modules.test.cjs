@@ -183,24 +183,42 @@ test("telemetry rules: ad tracking on by default, view stats blocks qoe/atr only
   assert.equal(ctx.shouldBlockRequestUrl("https://x/pagead/x", { ads: false, viewStats: true }), false);
 });
 
-test("ad tracking and ad telemetry follow Block YouTube ads: off means nothing is blocked", () => {
-  // There is no separate TV setting for these any more. Turning the ad blocker off turns them off.
+test("ad tracking and ad telemetry are decoupled from enableAdBlock via blockPlayerAdTracking and blockAdTelemetry", () => {
   const make = () => ({ attestation: { a: 1 }, adBreakHeartbeatParams: "x", playerResponse: { videoDetails: {} } });
-  const { filters } = loadBundle({ ...BASE, enableAdBlock: false });
-  const r = make();
-  filters[0](r, JSON.stringify(r) + "adSlot");
-  assert.ok("attestation" in r, "player tracking kept while the ad blocker is off");
 
-  const calls = [];
-  function FakeXHR() {}
-  FakeXHR.prototype.open = function (method, url) {
-    calls.push(url);
+  // With enableAdBlock: false, default blockPlayerAdTracking (not false) still strips player tracking.
+  const { filters: filtersBlocked } = loadBundle({ ...BASE, enableAdBlock: false, blockPlayerAdTracking: true });
+  const rBlocked = make();
+  filtersBlocked[0](rBlocked, JSON.stringify(rBlocked) + "adSlot");
+  assert.ok(!("attestation" in rBlocked), "player tracking stripped when blockPlayerAdTracking is true even if enableAdBlock is false");
+
+  // Explicitly setting blockPlayerAdTracking: false preserves player tracking.
+  const { filters: filtersAllowed } = loadBundle({ ...BASE, enableAdBlock: false, blockPlayerAdTracking: false });
+  const rAllowed = make();
+  filtersAllowed[0](rAllowed, JSON.stringify(rAllowed) + "adSlot");
+  assert.ok("attestation" in rAllowed, "player tracking kept when blockPlayerAdTracking is false");
+
+  const callsBlocked = [];
+  function FakeXHR1() {}
+  FakeXHR1.prototype.open = function (method, url) {
+    callsBlocked.push(url);
   };
-  const win = { XMLHttpRequest: FakeXHR, fetch: () => Promise.resolve("ok") };
-  const { ctx } = loadBundle({ ...BASE, enableAdBlock: false });
-  ctx.installTelemetryHooks(win);
-  new win.XMLHttpRequest().open("POST", "https://x/pagead/y", true);
-  assert.deepEqual(calls, ["https://x/pagead/y"], "pagead passes while the ad blocker is off");
+  const win1 = { XMLHttpRequest: FakeXHR1, fetch: () => Promise.resolve("ok") };
+  const { ctx: ctx1 } = loadBundle({ ...BASE, enableAdBlock: false, blockAdTelemetry: true });
+  ctx1.installTelemetryHooks(win1);
+  new win1.XMLHttpRequest().open("POST", "https://x/pagead/y", true);
+  assert.deepEqual(callsBlocked, ["data:application/json,{}"], "pagead blocked when blockAdTelemetry is true even if enableAdBlock is false");
+
+  const callsAllowed = [];
+  function FakeXHR2() {}
+  FakeXHR2.prototype.open = function (method, url) {
+    callsAllowed.push(url);
+  };
+  const win2 = { XMLHttpRequest: FakeXHR2, fetch: () => Promise.resolve("ok") };
+  const { ctx: ctx2 } = loadBundle({ ...BASE, enableAdBlock: false, blockAdTelemetry: false });
+  ctx2.installTelemetryHooks(win2);
+  new win2.XMLHttpRequest().open("POST", "https://x/pagead/y", true);
+  assert.deepEqual(callsAllowed, ["https://x/pagead/y"], "pagead passes when blockAdTelemetry is false");
 });
 
 test("telemetry hooks: XHR rewritten to a blank JSON document, fetch and beacon blocked, others pass", () => {

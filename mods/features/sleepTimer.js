@@ -177,7 +177,7 @@ function mountSleepOverlay(deps) {
       if (!sleeping) return false;
       if (event && event.isTrusted === false) return false;
       dismissSleepOverlay();
-      return { handled: true };
+      return { handled: true, swallowKeyUp: true };
     },
   });
 }

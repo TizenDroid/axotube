@@ -116,7 +116,15 @@
       },
       "reload": "Reload App",
       "restartCast": "Restart Casting",
-      "tizenScreenWake": "Keep TV screen awake during playback"
+      "tizenScreenWake": "Keep TV screen awake during playback",
+      "performanceMode": {
+        "title": "Performance Mode",
+        "subtitle": "Off: defaults. Medium: strips telemetry, keeps visuals. Balanced: cuts animations and previews. Ultra: max speed.",
+        "off": "Off",
+        "medium": "Medium (Keep Visuals)",
+        "balanced": "Balanced (Old TVs)",
+        "ultra": "Ultra (Max Speed)"
+      }
     },
     "about": {
       "title": "About",

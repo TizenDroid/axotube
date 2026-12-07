@@ -43,7 +43,7 @@ test("watch-history endpoints (/api/stats/watchtime, /api/stats/playback, /ptrac
       }
     }
   }
-  assert.deepEqual(AD_TELEMETRY_PATHS, ["/pagead/", "/eligibility_check"]);
+  assert.deepEqual(AD_TELEMETRY_PATHS, ["/pagead/", "/eligibility_check", "/api/stats/ads"]);
   assert.deepEqual(VIEW_STATS_PATHS, ["/api/stats/qoe", "/api/stats/atr"]);
   assert.deepEqual(EVENT_LOG_PATHS, ["/youtubei/v1/log_event"]);
 });

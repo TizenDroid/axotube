@@ -1,14 +1,26 @@
-import { configRead } from "../config.js";
+import { configRead, configChangeEmitter } from "../config.js";
 import { setStyle, removeStyle } from "../shared/styleManager.js";
 
 import { subscribeRoute } from "../shared/eventBus.js";
 import { scheduleTimeout } from "../shared/scheduler.js";
-const THEME_STYLE_ID = "axotube-theme-style";
-const THEME_BLOCK_PREFIX = "/* ytaf-theme-start */";
-const THEME_BLOCK_SUFFIX = "/* ytaf-theme-end */";
-let css = "";
 
-const TEXT_THEMES = {
+var THEME_STYLE_ID = "axotube-theme-style";
+var THEME_BLOCK_PREFIX = "/* ytaf-theme-start */";
+var THEME_BLOCK_SUFFIX = "/* ytaf-theme-end */";
+var css = "";
+
+export var THEME_PRESET_COLORS = {
+  default: "#0f0f0f",
+  black: "#000000",
+  darkGray: "#1c1a1a",
+  charcoal: "#121212",
+  navy: "#0d1b2a",
+  darkRed: "#3b0505",
+  darkGreen: "#052e1b",
+  darkPurple: "#1a1025",
+};
+
+var TEXT_THEMES = {
   default: null,
   white: ["#ffffff", "#e0e0e0", "#c0c0c0"],
   gray: ["#d0d0d0", "#9a9a9a", "#7f7f7f"],
@@ -19,15 +31,89 @@ const TEXT_THEMES = {
   yellow: ["#fdd663", "#d9b34d", "#b5913c"],
 };
 
+var THEME_REACTIVE_KEYS = {
+  routeColor: true,
+  routeBackgroundUrl: true,
+  useCustomBackground: true,
+  themePreset: true,
+  textTheme: true,
+};
+
+var lastColorSource = null;
+var hasSeenThemeConfig = false;
+var lastSeenPreset = undefined;
+var lastSeenRouteColor = undefined;
+var lastAppliedCss = null;
+
 function safeColor(value) {
-  return /^#[0-9a-f]{6}$/i.test(String(value || "")) ? value : "#0f0f0f";
+  return /^#[0-9a-f]{6}$/i.test(String(value || "")) ? String(value) : "#0f0f0f";
+}
+
+function getPresetColor(preset) {
+  if (typeof preset !== "string") return null;
+  if (Object.prototype.hasOwnProperty.call(THEME_PRESET_COLORS, preset)) {
+    return THEME_PRESET_COLORS[preset];
+  }
+  return null;
+}
+
+export function resolveThemeRouteColor(routeColor, themePreset, colorSource) {
+  var presetColor = getPresetColor(themePreset);
+  var validRoute = /^#[0-9a-f]{6}$/i.test(String(routeColor || "")) ? String(routeColor) : null;
+  if (colorSource === "themePreset" && presetColor) {
+    return presetColor;
+  }
+  if (colorSource === "routeColor" && validRoute) {
+    return validRoute;
+  }
+  var hasExplicitRouteColor = validRoute && validRoute.toLowerCase() !== "#0f0f0f";
+  if (!hasExplicitRouteColor && presetColor) {
+    return presetColor;
+  }
+  return safeColor(routeColor);
+}
+
+function clampByte(n) {
+  if (n < 0) return 0;
+  if (n > 255) return 255;
+  return Math.round(n);
+}
+
+function toHexByte(n) {
+  var h = clampByte(n).toString(16);
+  return h.length < 2 ? "0" + h : h;
+}
+
+function liftHexColor(hex, delta) {
+  var clean = safeColor(hex);
+  var r = parseInt(clean.slice(1, 3), 16);
+  var g = parseInt(clean.slice(3, 5), 16);
+  var b = parseInt(clean.slice(5, 7), 16);
+  return "#" + toHexByte(r + delta) + toHexByte(g + delta) + toHexByte(b + delta);
+}
+
+export function computeThemeTokens(routeColor, textTheme) {
+  var bg = safeColor(routeColor);
+  var surface = liftHexColor(bg, 18);
+  var elevated = liftHexColor(bg, 30);
+  var palette = TEXT_THEMES[textTheme] || null;
+  var textPrimary = palette ? palette[0] : "#f1f1f1";
+  var textSecondary = palette ? palette[1] : "#aaaaaa";
+  return {
+    bg: bg,
+    surface: surface,
+    surfaceElevated: elevated,
+    scrim: "rgba(0, 0, 0, 0.55)",
+    textPrimary: textPrimary,
+    textSecondary: textSecondary,
+  };
 }
 
 function safeBackgroundUrl(value) {
-  const raw = String(value || "").trim();
+  var raw = String(value || "").trim();
   if (!raw) return "";
   try {
-    const parsed = new URL(raw);
+    var parsed = new URL(raw);
     if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return "";
     return raw
       .replace(/\\/g, "\\\\")
@@ -38,66 +124,138 @@ function safeBackgroundUrl(value) {
   }
 }
 
-function luminance(color) {
-  const m = /rgba?\(\s*(\d+),\s*(\d+),\s*(\d+)/.exec(color);
-  if (!m) return null;
-  const r = Number(m[1]);
-  const g = Number(m[2]);
-  const b = Number(m[3]);
-  return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
-}
-
-function elementSelector(el) {
-  const classes = String(el.className || "")
-    .split(/\s+/)
-    .filter((c) => c && /^[A-Za-z0-9_-]+$/.test(c));
-  if (!classes.length || !el.tagName) return "";
-  return el.tagName.toLowerCase() + classes.map((c) => "." + c).join("");
-}
-
 function textThemeCss(theme) {
-  const palette = TEXT_THEMES[theme];
-  const container = document.getElementById("container");
-  if (!palette || !container) return "";
-  const groups = [[], [], []];
-  const seen = {};
-  const els = container.querySelectorAll("*");
-  for (let i = 0; i < els.length; i++) {
-    const el = els[i];
-    if (!el || el.hidden || (el.style && el.style.display === "none")) continue;
-    const sel = elementSelector(el);
-    if (!sel || seen[sel]) continue;
-    const inlineColor = el.style && el.style.color ? el.style.color : "";
-    let lum = inlineColor ? luminance(inlineColor) : null;
-    if (lum === null && typeof getComputedStyle === "function") {
-      lum = luminance(getComputedStyle(el).color);
-    }
-    if (lum === null || lum < 0.3) continue;
-    seen[sel] = true;
-    const tier = lum > 0.8 ? 0 : lum > 0.55 ? 1 : 2;
-    groups[tier].push(sel);
-  }
-  let textCss = "";
-  for (let t = 0; t < 3; t++) {
-    if (groups[t].length)
-      textCss += groups[t].join(",\n") + " {\n    color: " + palette[t] + " !important;\n  }\n";
-  }
-  return textCss;
+  var palette = TEXT_THEMES[theme];
+  if (!palette) return "";
+  return (
+    "\n    #container,\n" +
+    "    yt-formatted-string,\n" +
+    "    ytlr-tile-metadata-renderer,\n" +
+    '    ytlr-tile-metadata-renderer [idomkey="title"],\n' +
+    "    ytlr-guide-entry-renderer,\n" +
+    "    ytlr-video-title-tray,\n" +
+    "    ytlr-watch-metadata,\n" +
+    "    ytlr-overlay-panel-header-renderer {\n" +
+    "        color: var(--axo-text-primary) !important;\n" +
+    "    }\n" +
+    "    ytlr-line,\n" +
+    "    ytlr-line-renderer,\n" +
+    "    ytlr-tile-metadata-renderer ytlr-line,\n" +
+    "    ytlr-tile-metadata-renderer ytlr-line-renderer,\n" +
+    '    ytlr-watch-metadata [idomkey="details-container"],\n' +
+    '    ytlr-overlay-panel-header-renderer [idomkey="subtitle"] {\n' +
+    "        color: var(--axo-text-secondary) !important;\n" +
+    "    }\n"
+  );
 }
 
 function updateStyle() {
   // The switch in the TV menu turns the custom background off without touching the URL.
-  const bgUrl = configRead("useCustomBackground") === false ? "" : safeBackgroundUrl(configRead("routeBackgroundUrl"));
+  var bgUrl =
+    configRead("useCustomBackground") === false
+      ? ""
+      : safeBackgroundUrl(configRead("routeBackgroundUrl"));
+  var curRouteColor = configRead("routeColor");
+  var curPreset = configRead("themePreset");
+
+  if (hasSeenThemeConfig) {
+    if (curRouteColor !== lastSeenRouteColor) {
+      lastColorSource = "routeColor";
+    } else if (curPreset !== lastSeenPreset) {
+      lastColorSource = "themePreset";
+    }
+  }
+  hasSeenThemeConfig = true;
+  lastSeenRouteColor = curRouteColor;
+  lastSeenPreset = curPreset;
+
+  var effectiveColor = resolveThemeRouteColor(curRouteColor, curPreset, lastColorSource);
+  var tokens = computeThemeTokens(effectiveColor, configRead("textTheme"));
+
+  var rootVars =
+    "\n    :root {\n" +
+    "        --axo-bg: " + tokens.bg + ";\n" +
+    "        --axo-surface: " + tokens.surface + ";\n" +
+    "        --axo-surface-elevated: " + tokens.surfaceElevated + ";\n" +
+    "        --axo-scrim: " + tokens.scrim + ";\n" +
+    "        --axo-text-primary: " + tokens.textPrimary + ";\n" +
+    "        --axo-text-secondary: " + tokens.textSecondary + ";\n" +
+    "    }\n";
+
   // A dark scrim sits between the background and the content, so text stays readable on top of it.
-  const bg = bgUrl
-    ? `\n        background-image: linear-gradient(rgba(0, 0, 0, 0.5), rgba(0, 0, 0, 0.5)), url("${bgUrl}") !important;\n        background-size: cover !important;\n        background-position: center !important;\n        background-repeat: no-repeat !important;`
-    : `\n        background-color: ${safeColor(configRead("routeColor"))} !important;`;
-  // The navigation bar takes the page color (pure black for the OLED preset), not YouTube's gray.
-  // The navigation bar is transparent in both cases: it shows the page behind it and does not
-  // paint a block over the content.
-  const navbar = `\n      ytlr-guide-response {\n          background-image: none !important;\n          background-color: transparent !important;\n      }\n      ytlr-guide-response > div {\n          background-image: none !important;\n          background-color: transparent !important;\n      }\n      ytlr-guide-response .zylon-ve {\n          background-image: none !important;\n          background-color: transparent !important;\n      }`;
-  const textTheme = textThemeCss(configRead("textTheme"));
-  css = `\n    #container {\n        ${bg}\n    }\n    ${navbar}\n    ${textTheme}\n`;
+  var containerBg = bgUrl
+    ? '\n        background-color: var(--axo-bg) !important;\n        background-image: linear-gradient(rgba(0, 0, 0, 0.5), rgba(0, 0, 0, 0.5)), url("' +
+      bgUrl +
+      '") !important;\n        background-size: cover !important;\n        background-position: center !important;\n        background-repeat: no-repeat !important;'
+    : "\n        background-color: " + tokens.bg + " !important;\n        background-image: none !important;";
+
+  var pageContainersBg = bgUrl
+    ? '\n        background-color: var(--axo-bg) !important;\n        background-image: linear-gradient(rgba(0, 0, 0, 0.5), rgba(0, 0, 0, 0.5)), url("' +
+      bgUrl +
+      '") !important;\n        background-size: cover !important;\n        background-position: center !important;\n        background-repeat: no-repeat !important;'
+    : "\n        background-color: var(--axo-bg) !important;\n        background-image: none !important;";
+
+  var pageContainers =
+    "\n    html,\n" +
+    "    body,\n" +
+    "    ytlr-app,\n" +
+    "    ytlr-surface-page,\n" +
+    "    ytlr-tv-browse-renderer,\n" +
+    "    ytlr-classic-search-page,\n" +
+    "    ytlr-welcome,\n" +
+    "    ytlr-welcome-immersive-value-prop {" +
+    pageContainersBg +
+    "\n    }\n";
+
+  var backdropOverrides =
+    "\n    ytlr-app-background-container,\n" +
+    "    ytlr-app-background-container::before,\n" +
+    "    ytlr-app-background-container::after {\n" +
+    "        background-color: transparent !important;\n" +
+    "        background-image: none !important;\n" +
+    "    }\n";
+
+  var surfaceContainers =
+    "\n    ytlr-animated-overlay,\n" +
+    "    ytlr-overlay-panel-renderer > div,\n" +
+    '    ytlr-overlay-panel-renderer [idomkey="overlay-content-container"],\n' +
+    "    yt-overlay-toast-renderer {\n" +
+    "        background-color: var(--axo-surface) !important;\n" +
+    "    }\n" +
+    "    ytlr-ghost-box {\n" +
+    "        background-color: var(--axo-surface-elevated) !important;\n" +
+    "    }\n";
+
+  var textTheme = textThemeCss(configRead("textTheme"));
+
+  // The navigation bar is transparent so it shows the page behind it without painting a block.
+  var navbar =
+    "\n      ytlr-guide-response {\n" +
+    "          background-image: none !important;\n" +
+    "          background-color: transparent !important;\n" +
+    "      }\n" +
+    "      ytlr-guide-response > div {\n" +
+    "          background-image: none !important;\n" +
+    "          background-color: transparent !important;\n" +
+    "      }\n" +
+    "      ytlr-guide-response .zylon-ve {\n" +
+    "          background-image: none !important;\n" +
+    "          background-color: transparent !important;\n" +
+    "      }\n";
+
+  css =
+    rootVars +
+    "\n    #container {" +
+    containerBg +
+    "\n    }\n" +
+    pageContainers +
+    backdropOverrides +
+    surfaceContainers +
+    textTheme +
+    navbar;
+
+  if (css === lastAppliedCss) return;
+  lastAppliedCss = css;
 
   setStyle(THEME_STYLE_ID, css, {
     preferNonceStyle: true,
@@ -106,10 +264,22 @@ function updateStyle() {
   });
 }
 
-let reapplyTimer = null;
-let initialTimer = null;
-let hashListener = null;
-let themeInitialized = false;
+var reapplyTimer = null;
+var initialTimer = null;
+var hashListener = null;
+var themeConfigListener = null;
+var themeInitialized = false;
+
+function onThemeConfigChange(e) {
+  var key = e && e.detail ? e.detail.key : null;
+  if (!key || !THEME_REACTIVE_KEYS[key]) return;
+  if (key === "themePreset") {
+    lastColorSource = "themePreset";
+  } else if (key === "routeColor") {
+    lastColorSource = "routeColor";
+  }
+  updateStyle();
+}
 
 export function initTheme() {
   if (themeInitialized) {
@@ -126,10 +296,24 @@ export function initTheme() {
     };
     hashListener = subscribeRoute(hashListener);
   }
+  if (
+    !themeConfigListener &&
+    typeof configChangeEmitter !== "undefined" &&
+    configChangeEmitter &&
+    typeof configChangeEmitter.addEventListener === "function"
+  ) {
+    themeConfigListener = onThemeConfigChange;
+    configChangeEmitter.addEventListener("configChange", themeConfigListener);
+  }
 }
 
 export function destroyTheme() {
   themeInitialized = false;
+  lastColorSource = null;
+  hasSeenThemeConfig = false;
+  lastSeenPreset = undefined;
+  lastSeenRouteColor = undefined;
+  lastAppliedCss = null;
   if (initialTimer) {
     if (typeof initialTimer === "function") initialTimer();
     initialTimer = null;
@@ -141,6 +325,15 @@ export function destroyTheme() {
   if (hashListener && typeof window !== "undefined" && window.removeEventListener) {
     if (typeof hashListener === "function") hashListener();
     hashListener = null;
+  }
+  if (
+    themeConfigListener &&
+    typeof configChangeEmitter !== "undefined" &&
+    configChangeEmitter &&
+    typeof configChangeEmitter.removeEventListener === "function"
+  ) {
+    configChangeEmitter.removeEventListener("configChange", themeConfigListener);
+    themeConfigListener = null;
   }
   removeStyle(THEME_STYLE_ID);
 }

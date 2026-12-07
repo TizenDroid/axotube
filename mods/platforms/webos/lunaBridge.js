@@ -260,6 +260,27 @@ function userExplicitlySetLowMemory(win) {
   return false;
 }
 
+function userExplicitlySetPerformanceMode(win) {
+  try {
+    if (!win || !win.localStorage) return false;
+    var rawV2 = win.localStorage.getItem
+      ? win.localStorage.getItem("axotube:config:v2")
+      : win.localStorage["axotube:config:v2"];
+    if (rawV2) {
+      var parsedV2 = JSON.parse(rawV2);
+      if (
+        parsedV2 &&
+        parsedV2.data &&
+        typeof parsedV2.data.performanceMode === "string" &&
+        parsedV2.data.performanceMode.length > 0
+      ) {
+        return true;
+      }
+    }
+  } catch (e) {}
+  return false;
+}
+
 function hasAutoTunedFlag(win) {
   try {
     if (!win || !win.localStorage) return false;
@@ -312,21 +333,40 @@ export function initWebOSLunaBridge(deps) {
     majorVersion: uaVersion,
     totalRamMb: null,
     autoTuned: false,
+    autoTunedPerformanceMode: null,
   };
+
+  var autoTunedThisSession = false;
 
   function maybeAutoTune() {
     if (!hardwareProfile) return;
     var isOldWebOS =
       typeof hardwareProfile.majorVersion === "number" && hardwareProfile.majorVersion <= 6;
+    var isWebOS3to5 =
+      typeof hardwareProfile.majorVersion === "number" &&
+      hardwareProfile.majorVersion >= 3 &&
+      hardwareProfile.majorVersion <= 5;
     var isLowRam =
       typeof hardwareProfile.totalRamMb === "number" && hardwareProfile.totalRamMb <= 1536;
+    var shouldBalancedPerf = isWebOS3to5 || isLowRam;
 
     if ((isOldWebOS || isLowRam) && !hasAutoTunedFlag(win)) {
       setAutoTunedFlag(win);
+      autoTunedThisSession = true;
       if (!userExplicitlySetLowMemory(win)) {
         writeCfg("enableLowMemoryMode", true);
         hardwareProfile.autoTuned = true;
       }
+    }
+    if (
+      shouldBalancedPerf &&
+      !hardwareProfile.autoTunedPerformanceMode &&
+      autoTunedThisSession &&
+      !userExplicitlySetPerformanceMode(win)
+    ) {
+      writeCfg("performanceMode", "balanced");
+      hardwareProfile.autoTuned = true;
+      hardwareProfile.autoTunedPerformanceMode = "balanced";
     }
     if (win) win.__AXOTUBE_HARDWARE_PROFILE__ = hardwareProfile;
   }

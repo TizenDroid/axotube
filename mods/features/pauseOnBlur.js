@@ -1,6 +1,6 @@
 // Out-of-focus pause with optional auto-resume on menu/panel close.
 // Pauses playback in two cases, both behind enablePauseOnBlur:
-//   1. The page goes to the background (for example the TV shows its own system UI).
+//   1. The page goes to the background or loses window focus (for example the TV shows its own system UI).
 //   2. A menu or panel opens over the video (settings dropdown, description,
 //      comments, and similar). The app can't really be left, so this is the
 //      case that matters most on the TV.
@@ -15,35 +15,36 @@ import {
   watchVideoId,
   PlayerController,
 } from "../shared/playerLifecycle.js";
-import { hasOpenOverlayInDom, isWatchPageActive } from "../shared/ytSelectors.js";
+import { hasOpenOverlayInDom, invalidateOverlayCache, isWatchPageActive } from "../shared/ytSelectors.js";
 import { isOverlayOpenCommand, isOverlayCloseCommand } from "./overlayState.js";
 import { isAudioModeActive } from "../chunks/audioModeLazy.js";
 import { registerKeyHandler, KEY_PRIORITIES } from "../shared/keyDispatcher.js";
 
 import { subscribeVisibility } from "../shared/eventBus.js";
 import { scheduleTimeout } from "../shared/scheduler.js";
-const RESUME_DELAY_MS = 120;
-const KEY_RESUME_DELAY_MS = 150;
+var RESUME_DELAY_MS = 120;
+var KEY_RESUME_DELAY_MS = 150;
 
-let pausedByAxoTube = false;
-let pausedVideoId = null;
-let resumeTimer = null;
-let overlayTransitionUntil = 0;
-let initialized = false;
-let onConfigChange = null;
-let onPlaying = null;
-let onVisibilityChange = null;
-let onKeyDown = null;
-let unregisterKeys = null;
-let controllerUnsubs = [];
+var pausedByAxoTube = false;
+var pausedVideoId = null;
+var resumeTimer = null;
+var overlayTransitionUntil = 0;
+var initialized = false;
+var onConfigChange = null;
+var onPlaying = null;
+var onVisibilityChange = null;
+var onWindowBlur = null;
+var onKeyDown = null;
+var unregisterKeys = null;
+var controllerUnsubs = [];
 
 function activeVideoId() {
   try {
-    const player = getCurrentPlayer();
+    var player = getCurrentPlayer();
     if (typeof getPlayerVideoId === "function") {
       return getPlayerVideoId(player) || null;
     }
-    const data = player && typeof player.getVideoData === "function" ? player.getVideoData() : null;
+    var data = player && typeof player.getVideoData === "function" ? player.getVideoData() : null;
     return data && data.video_id ? data.video_id : null;
   } catch (e) {
     return null;
@@ -51,22 +52,22 @@ function activeVideoId() {
 }
 
 function isVideoPaused() {
-  const player = getCurrentPlayer();
+  var player = getCurrentPlayer();
   if (player && typeof player.getPlayerState === "function") {
     try {
-      const state = player.getPlayerState();
+      var state = player.getPlayerState();
       if (state === 1) return false;
       if (state === 2 || state === 0 || state === 5) return true;
     } catch (e) {}
   }
-  const video = getCurrentVideo();
+  var video = getCurrentVideo();
   if (!video) return true;
   return !!(video.paused || video.ended);
 }
 
 function pausePlayback() {
   if (isVideoPaused()) return false;
-  const player = getCurrentPlayer();
+  var player = getCurrentPlayer();
   if (player && typeof player.pauseVideo === "function") {
     try {
       player.pauseVideo();
@@ -75,7 +76,7 @@ function pausePlayback() {
       // Fall through to the media element.
     }
   }
-  const video = getCurrentVideo();
+  var video = getCurrentVideo();
   if (video && !video.paused && typeof video.pause === "function") {
     video.pause();
     return true;
@@ -84,7 +85,7 @@ function pausePlayback() {
 }
 
 function resumePlayback() {
-  const player = getCurrentPlayer();
+  var player = getCurrentPlayer();
   if (player && typeof player.playVideo === "function") {
     try {
       player.playVideo();
@@ -93,10 +94,10 @@ function resumePlayback() {
       // Fall through to the media element.
     }
   }
-  const video = getCurrentVideo();
+  var video = getCurrentVideo();
   if (video && typeof video.play === "function") {
     try {
-      const p = video.play();
+      var p = video.play();
       if (p && typeof p.catch === "function") p.catch(function () {});
       return true;
     } catch (err) {}
@@ -113,8 +114,11 @@ function isWatchActive() {
 
 function isDomOverlayOpen() {
   if (typeof document === "undefined" || !document) return false;
+  if (typeof invalidateOverlayCache === "function") {
+    invalidateOverlayCache();
+  }
   if (typeof hasOpenOverlayInDom === "function") {
-    return hasOpenOverlayInDom(document);
+    return hasOpenOverlayInDom(document, typeof window !== "undefined" ? window : undefined);
   }
   return false;
 }
@@ -143,12 +147,30 @@ function markPausedByAxoTube() {
   return false;
 }
 
+function attachWindowBlurListener() {
+  if (onWindowBlur) return;
+  if (typeof window === "undefined" || !window || typeof window.addEventListener !== "function") return;
+  onWindowBlur = function () {
+    if (!configRead("enablePauseOnBlur")) return;
+    markPausedByAxoTube();
+  };
+  window.addEventListener("blur", onWindowBlur, false);
+}
+
+function detachWindowBlurListener() {
+  if (!onWindowBlur) return;
+  if (typeof window !== "undefined" && window && typeof window.removeEventListener === "function") {
+    window.removeEventListener("blur", onWindowBlur, false);
+  }
+  onWindowBlur = null;
+}
+
 function isOverlayTransitionActive() {
   return overlayTransitionUntil > 0 && Date.now() < overlayTransitionUntil;
 }
 
 export function markOverlayTransition(durationMs) {
-  const ms = typeof durationMs === "number" && durationMs > 0 ? durationMs : 300;
+  var ms = typeof durationMs === "number" && durationMs > 0 ? durationMs : 300;
   cancelResumeCheck();
   overlayTransitionUntil = Date.now() + ms;
 }
@@ -167,7 +189,7 @@ function scheduleAutoResume(delayMs) {
       return;
     }
     if (isDomOverlayOpen()) return;
-    const currentId = activeVideoId();
+    var currentId = activeVideoId();
     if (pausedVideoId && currentId && currentId !== pausedVideoId) {
       clearAutoPauseState();
       return;
@@ -217,11 +239,15 @@ export function initPauseOnBlur() {
     typeof configChangeEmitter.addEventListener === "function"
   ) {
     onConfigChange = function (event) {
-      const key = event && event.detail && event.detail.key;
-      if (
-        (key === "enableAutoResumeOnMenuClose" || key === "enablePauseOnBlur") &&
-        !configRead(key)
-      ) {
+      var key = event && event.detail && event.detail.key;
+      if (key === "enablePauseOnBlur") {
+        if (configRead("enablePauseOnBlur")) {
+          attachWindowBlurListener();
+        } else {
+          detachWindowBlurListener();
+          clearAutoPauseState();
+        }
+      } else if (key === "enableAutoResumeOnMenuClose" && !configRead(key)) {
         clearAutoPauseState();
       }
     };
@@ -236,7 +262,7 @@ export function initPauseOnBlur() {
     );
     controllerUnsubs.push(
       PlayerController.on("videoChange", function (evt) {
-        const videoId = evt && evt.videoId;
+        var videoId = evt && evt.videoId;
         if (pausedByAxoTube && (pausedVideoId ? videoId !== pausedVideoId : !!videoId)) {
           clearAutoPauseState();
         }
@@ -252,7 +278,7 @@ export function initPauseOnBlur() {
   } else {
     if (typeof document !== "undefined" && document && typeof document.addEventListener === "function") {
       onPlaying = function (evt) {
-        const target = evt && evt.target;
+        var target = evt && evt.target;
         if (target && String(target.tagName || "").toUpperCase() === "VIDEO") {
           clearAutoPauseState();
         }
@@ -260,7 +286,7 @@ export function initPauseOnBlur() {
       document.addEventListener("playing", onPlaying, true);
     }
     if (typeof watchVideoId === "function") {
-      const unsub = watchVideoId(function (videoId) {
+      var unsub = watchVideoId(function (videoId) {
         if (pausedByAxoTube && (pausedVideoId ? videoId !== pausedVideoId : !!videoId)) {
           clearAutoPauseState();
         }
@@ -269,21 +295,33 @@ export function initPauseOnBlur() {
     }
   }
 
-  if (typeof window !== "undefined" && window && typeof window.addEventListener === "function") {
-    onVisibilityChange = function (event) {
-      if (typeof document !== "undefined" && document && document.hidden) {
-        if (!configRead("enablePauseOnBlur")) return;
-        if (event && typeof event.stopImmediatePropagation === "function") {
-          event.stopImmediatePropagation();
-        }
-        markPausedByAxoTube();
-      } else if (pausedByAxoTube && configRead("enableAutoResumeOnMenuClose")) {
-        scheduleAutoResume(RESUME_DELAY_MS);
+  var visibilityHandler = function (event) {
+    if (typeof document !== "undefined" && document && document.hidden) {
+      if (!configRead("enablePauseOnBlur")) return;
+      if (event && typeof event.stopImmediatePropagation === "function") {
+        event.stopImmediatePropagation();
       }
-    };
-    onVisibilityChange = subscribeVisibility(onVisibilityChange, { target: window });
+      markPausedByAxoTube();
+    } else if (pausedByAxoTube && configRead("enableAutoResumeOnMenuClose")) {
+      scheduleAutoResume(RESUME_DELAY_MS);
+    }
+  };
 
-    const handlePauseOnBlurKeyDown = function (event) {
+  if (typeof subscribeVisibility === "function") {
+    var docTarget = typeof document !== "undefined" ? document : undefined;
+    onVisibilityChange = subscribeVisibility(visibilityHandler, {
+      target: docTarget,
+      document: docTarget,
+      capture: true,
+    });
+  }
+
+  if (configRead("enablePauseOnBlur")) {
+    attachWindowBlurListener();
+  }
+
+  if (typeof window !== "undefined" && window && typeof window.addEventListener === "function") {
+    var handlePauseOnBlurKeyDown = function (event) {
       if (typeof isAudioModeActive === "function" && isAudioModeActive()) return false;
       if (
         typeof document !== "undefined" &&
@@ -298,8 +336,8 @@ export function initPauseOnBlur() {
         clearAutoPauseState();
         return false;
       }
-      const code = event ? event.keyCode || event.which : 0;
-      const key = event && event.key;
+      var code = event ? event.keyCode || event.which : 0;
+      var key = event && event.key;
       if (
         code === 27 ||
         code === 8 ||
@@ -334,7 +372,8 @@ export function destroyPauseOnBlur() {
   initialized = false;
   overlayTransitionUntil = 0;
   clearAutoPauseState();
-  for (let i = 0; i < controllerUnsubs.length; i++) {
+  detachWindowBlurListener();
+  for (var i = 0; i < controllerUnsubs.length; i++) {
     try {
       controllerUnsubs[i]();
     } catch (e) {}
@@ -354,17 +393,18 @@ export function destroyPauseOnBlur() {
     } catch (e) {}
     unregisterKeys = null;
   }
-  if (typeof window !== "undefined" && window && typeof window.removeEventListener === "function") {
-    if (onVisibilityChange) {
-      if (typeof onVisibilityChange === "function") onVisibilityChange();
-      onVisibilityChange = null;
+  if (onVisibilityChange) {
+    if (typeof onVisibilityChange === "function") {
+      try {
+        onVisibilityChange();
+      } catch (e) {}
     }
-    if (onKeyDown) {
-      window.removeEventListener("keydown", onKeyDown, true);
-      onKeyDown = null;
-    }
+    onVisibilityChange = null;
+  }
+  if (onKeyDown && typeof window !== "undefined" && window && typeof window.removeEventListener === "function") {
+    window.removeEventListener("keydown", onKeyDown, true);
+    onKeyDown = null;
   }
 }
 
-export const destroy = destroyPauseOnBlur;
-
+export var destroy = destroyPauseOnBlur;

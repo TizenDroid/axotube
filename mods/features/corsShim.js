@@ -1,16 +1,17 @@
 // Runtime CORS shim for the local proxy.
 //
-// The proxy serves YouTube from http://localhost:<port>, so every fetch or XHR
-// to another origin is cross-origin, and gstatic.com and youtube.com do not
-// allow localhost. The proxy's text rewrite only catches literal strings in the
-// HTML and JS it serves. YouTube builds many URLs at runtime (for example
-// "https://www.gstatic.com/youtube/img/icons/..."), so those reach the network
-// directly and fail with a CORS error. This shim sends allowlisted requests
+// The proxy serves YouTube from http://localhost:<port> (or a custom proxy origin),
+// so every fetch or XHR to another origin is cross-origin, and gstatic.com and
+// youtube.com do not allow the proxy origin. The proxy's text rewrite only catches
+// literal strings in the HTML and JS it serves. YouTube builds many URLs at runtime
+// (for example "https://www.gstatic.com/youtube/img/icons/..."), so those reach the
+// network directly and fail with a CORS error. This shim sends allowlisted requests
 // through /cors-bypass/ on the same proxy, where the proxy adds the CORS headers.
 //
 // The host list must match EXACT_CORS_HOSTS in service/proxy.js. The tests check
 // that. http and https targets are rewritten (http is sent as https), and only when
-// the page is served from localhost or 127.0.0.1. Anything else is left alone.
+// the page is served from localhost, 127.0.0.1, or a marked non-YouTube proxy origin.
+// Anything else is left alone.
 
 var SHIM_HOSTS = {
   "www.gstatic.com": true,
@@ -26,12 +27,26 @@ var SHIM_HOSTS = {
 
 // Hosts whose requests carry the page's login cookies. The proxy gives them to these
 // hosts only (see COOKIE_CORS_HOSTS in service/proxy.js). The cookies are the proxy's own
-// localhost cookies, so the rebuilt request has to be same-origin to send them.
+// origin cookies, so the rebuilt request has to be same-origin to send them.
 var COOKIE_SHIM_HOSTS = {
   "www.youtube.com": true,
   "youtube.com": true,
   "s.youtube.com": true,
 };
+
+var cachedAnchorDoc = null;
+var cachedAnchorEl = null;
+
+function getUrlParserAnchor(win) {
+  var doc = win && win.document;
+  if (!doc || typeof doc.createElement !== "function") return null;
+  if (doc === cachedAnchorDoc && cachedAnchorEl) {
+    return cachedAnchorEl;
+  }
+  cachedAnchorDoc = doc;
+  cachedAnchorEl = doc.createElement("a");
+  return cachedAnchorEl;
+}
 
 function isCookieShimUrl(url) {
   var m = /^https?:\/\/([^\/?#:]+)/i.exec(String(url || ""));
@@ -43,6 +58,19 @@ function isShimHost(host) {
   var h = String(host || "").toLowerCase();
   if (SHIM_HOSTS[h]) return true;
   return h === "googlevideo.com" || h.slice(-16) === ".googlevideo.com";
+}
+
+function isYouTubeHost(hostname) {
+  var h = String(hostname || "").toLowerCase();
+  return h === "youtube.com" || h.slice(-12) === ".youtube.com";
+}
+
+function isProxyPage(win, loc) {
+  if (!loc || !loc.hostname) return false;
+  var host = String(loc.hostname).toLowerCase();
+  if (host === "localhost" || host === "127.0.0.1") return true;
+  if (isYouTubeHost(host)) return false;
+  return !!(win && (win.__axotubeProxyOrigin || win.__axotubeServiceUrl));
 }
 
 function withSameOriginCredentials(init) {
@@ -64,17 +92,25 @@ function withSameOriginCredentials(init) {
 
 // Returns the proxied URL for a request that needs it, or null to leave it as is.
 export function rewriteForProxy(win, raw) {
-  var loc = win.location;
-  if (!loc || (loc.hostname !== "localhost" && loc.hostname !== "127.0.0.1")) return null;
-  var a = win.document.createElement("a");
-  a.href = String(raw);
-  var abs = String(a.href || "");
+  var loc = win && win.location;
+  if (!isProxyPage(win, loc)) return null;
+  var rawStr = String(raw);
+  var abs;
+  if (/^https?:\/\//i.test(rawStr)) {
+    abs = rawStr;
+  } else {
+    var a = getUrlParserAnchor(win);
+    if (!a) return null;
+    a.href = rawStr;
+    abs = String(a.href || "");
+  }
   // http:// is upgraded here. Chrome does the same upgrade on its own (HSTS), so the
   // request would otherwise go straight to YouTube without the proxy.
   var m = /^https?:\/\/([^\/?#:]+)/i.exec(abs);
   if (!m || !isShimHost(m[1])) return null;
   if (/^http:\/\//i.test(abs)) abs = "https://" + abs.slice("http://".length).replace(/^([^\/?#]*?):80(?=[\/?#]|$)/, "$1");
-  return loc.origin + "/cors-bypass/" + abs;
+  var origin = loc.origin || (loc.protocol + "//" + loc.host);
+  return origin + "/cors-bypass/" + abs;
 }
 
 export function installCorsShim(win) {
@@ -115,7 +151,7 @@ export function installCorsShim(win) {
           if (!isRequest) {
             input = rewritten;
             // Chromium 47 fetch() defaults to credentials: "omit". Ensure proxied
-            // YouTube cookie-host requests carry the localhost session cookies.
+            // YouTube cookie-host requests carry the proxy session cookies.
             if (isCookieShimUrl(origUrl)) {
               init = withSameOriginCredentials(init);
             }

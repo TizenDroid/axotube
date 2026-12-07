@@ -7,6 +7,7 @@ import { setBootHeld } from "../shared/bootState.js";
 
 import { scheduleTimeout } from "../shared/scheduler.js";
 var WATCHDOG_STORAGE_KEY = "axotube:boot:watchdog";
+var CONFIG_STORAGE_KEY = "axotube:config:v2";
 var WATCHDOG_WINDOW_MS = 10000;
 var WATCHDOG_FAILURE_LIMIT = 3;
 var WATCHDOG_HEALTHY_MS = 10000;
@@ -302,7 +303,7 @@ export function showSafeModeBanner(options) {
     "display:flex;align-items:center;gap:14px;box-shadow:0 8px 24px rgba(0,0,0,0.65);";
 
   var label = document.createElement("span");
-  label.textContent = "AxoTube Safe Mode active — non-essential features are paused.";
+  label.textContent = "AxoTube Safe Mode active - non-essential features are paused.";
 
   var btn = document.createElement("button");
   btn.id = "axotube-exit-safe-mode-btn";
@@ -319,6 +320,26 @@ export function showSafeModeBanner(options) {
   banner.appendChild(btn);
   parent.appendChild(banner);
   return banner;
+}
+
+function readConfiguredBootColor() {
+  try {
+    var ls =
+      (typeof window !== "undefined" && window && window.localStorage) ||
+      (typeof localStorage !== "undefined" ? localStorage : null);
+    if (!ls || typeof ls.getItem !== "function") return "";
+    var raw = ls.getItem(CONFIG_STORAGE_KEY);
+    if (!raw) return "";
+    var parsed = JSON.parse(raw);
+    var values = parsed && typeof parsed.values === "object" && parsed.values ? parsed.values : parsed;
+    var color = values && typeof values.routeColor === "string" ? values.routeColor.trim() : "";
+    if (/^#[0-9a-f]{6}$/i.test(color) && color.toLowerCase() !== "#0f0f0f") {
+      return color;
+    }
+  } catch (e) {
+    /* ignore restricted or malformed storage */
+  }
+  return "";
 }
 
 function clearGrabTimers() {
@@ -412,7 +433,12 @@ function grab() {
 
   overlay = document.createElement("div");
   overlay.id = "ytaf-boot-overlay";
-  var bgColor = (inlineStyle && inlineStyle.backgroundColor) || (cs && cs.backgroundColor) || "rgb(40, 40, 40)";
+  var configuredBg = readConfiguredBootColor();
+  var bgColor =
+    configuredBg ||
+    (inlineStyle && inlineStyle.backgroundColor) ||
+    (cs && cs.backgroundColor) ||
+    "rgb(40, 40, 40)";
   var bgImage = (inlineStyle && inlineStyle.backgroundImage) || (cs && cs.backgroundImage) || "none";
   var bgPos = (inlineStyle && inlineStyle.backgroundPosition) || (cs && cs.backgroundPosition) || "center center";
   var bgRep = (inlineStyle && inlineStyle.backgroundRepeat) || (cs && cs.backgroundRepeat) || "no-repeat";

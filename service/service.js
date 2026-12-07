@@ -7,6 +7,7 @@ var httpRouter = require("./httpRouter.js");
 var fs = require("fs");
 var os = require("os");
 var crypto = require("crypto");
+var pkg = require("../package.json");
 
 var webConfigPage = require("./webConfigPage.js").webConfigPage;
 var launchSettings = require("./launchSettings.js");
@@ -16,6 +17,17 @@ var configRoutes = require("./routes/config.js");
 var diagnosticsRoutes = require("./routes/diagnostics.js");
 var previewRoutes = require("./routes/preview.js");
 var qrRoutes = require("./routes/qr.js");
+
+var SERVICE_VERSION = (function () {
+  if (typeof global.axotubeServiceVersion === "string" && global.axotubeServiceVersion) {
+    return global.axotubeServiceVersion;
+  }
+  if (pkg && typeof pkg.version === "string" && pkg.version) {
+    return pkg.version;
+  }
+  return "unknown";
+})();
+diagnostics.setServiceVersion(SERVICE_VERSION);
 
 var PORT = 8090;
 var MAX_DIAL_BODY_BYTES = 64 * 1024;

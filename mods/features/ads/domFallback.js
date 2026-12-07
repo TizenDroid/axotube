@@ -1,11 +1,11 @@
 /**
  * Lightweight cold-boot CSS + bounded DOM sweep for rare ytInitialData races
  * where a Sponsored first tile renders before response interception attaches.
- * Respects `enableAdBlock` and stays Chrome 38–47 safe (no :has(), no infinite timers,
+ * Respects `enableAdBlock` and stays Chrome 38-47 safe (no :has(), no infinite timers,
  * never detached requestAnimationFrame).
  */
 import { configRead, configChangeEmitter } from "../../config.js";
-import { subscribeDom } from "../../shared/domBus.js";
+import { subscribeDom, subscribeBodyClass } from "../../shared/domBus.js";
 import { setStyle, removeStyle } from "../../shared/styleManager.js";
 
 import { subscribeRoute } from "../../shared/eventBus.js";
@@ -36,6 +36,8 @@ const AD_BADGE_SELECTOR =
 const TILE_SELECTOR = "ytlr-tile-renderer";
 const PRODUCT_QR_OVERLAY_SELECTOR =
   "ytlr-watch-default ytlr-timely-action-renderer, " +
+  "yt-unified-overlay-stage ytlr-timely-action-renderer, " +
+  "ytlr-player-actions-container ytlr-timely-action-renderer, " +
   "ytlr-player-overlay ytlr-timely-action-renderer, " +
   "ytlr-timely-actions-overlay-renderer ytlr-timely-action-renderer, " +
   ".html5-video-player ytlr-timely-action-renderer";
@@ -47,10 +49,12 @@ const PROTECTED_OVERLAY_RE = /skip sponsor|skip intro|skip outro|skip segment|sk
 const COMMERCE_OVERLAY_TEXT_RE = /view products|featured products|tagged products|see products|shop products|shop now|shop this|buy now|scan qr|scan to shop|scan to buy|scan with|scan code|scan the qr|products in this video|visit advertiser/i;
 const MAX_TILES_PER_SWEEP = 200;
 const SWEEP_DELAYS_MS = [0, 500, 1500, 3000];
+const ADBLOCK_BODY_CLASS = "axo-adblock-enabled";
 
 let installed = false;
 let pendingTimers = [];
 let observer = null;
+let bodyClassObserver = null;
 let pendingNodes = [];
 let pendingFrame = null;
 
@@ -165,7 +169,12 @@ function inspectProductQrOverlay(el) {
 export function sweepAdTiles(docOverride) {
   const doc = getDoc(docOverride);
   if (!doc) return 0;
-  const tileScope = resolveAdScopeRoot(doc, ["ytlr-browse-page.zylon-focus", "ytlr-search-page.zylon-focus"]);
+  const tileScope = resolveAdScopeRoot(doc, [
+    "ytlr-surface-page.zylon-focus",
+    "ytlr-classic-search-page.zylon-focus",
+    "ytlr-browse-page.zylon-focus",
+    "ytlr-search-page.zylon-focus",
+  ]);
   if (!tileScope || typeof tileScope.querySelectorAll !== "function") return 0;
   const tiles = tileScope.querySelectorAll(TILE_SELECTOR);
   const limit = Math.min(tiles.length, MAX_TILES_PER_SWEEP);
@@ -174,7 +183,12 @@ export function sweepAdTiles(docOverride) {
     if (inspectTile(tiles[i])) hiddenCount++;
   }
   try {
-    const watchScope = resolveAdScopeRoot(doc, ["ytlr-watch-default", "ytlr-player-overlay", ".html5-video-player"]);
+    const watchScope = resolveAdScopeRoot(doc, [
+      "ytlr-watch-default",
+      "yt-unified-overlay-stage",
+      "ytlr-player-overlay",
+      ".html5-video-player",
+    ]);
     const overlays = watchScope && typeof watchScope.querySelectorAll === "function"
       ? watchScope.querySelectorAll(PRODUCT_QR_OVERLAY_SELECTOR)
       : [];
@@ -243,6 +257,31 @@ function stopDomSubscription() {
   pendingNodes = [];
 }
 
+function startBodyClassSubscription(docOverride) {
+  if (bodyClassObserver || typeof subscribeBodyClass !== "function") return;
+  const doc = getDoc(docOverride);
+  if (!doc) return;
+  bodyClassObserver = subscribeBodyClass(
+    function (nextClassName) {
+      if (!configRead("enableAdBlock")) return;
+      const clsStr = " " + String(nextClassName || "").replace(/\s+/g, " ") + " ";
+      if (clsStr.indexOf(" " + ADBLOCK_BODY_CLASS + " ") === -1) {
+        syncAdBlockBodyClass(true, doc);
+      }
+    },
+    { doc: doc },
+  );
+}
+
+function stopBodyClassSubscription() {
+  if (typeof bodyClassObserver === "function") {
+    try {
+      bodyClassObserver();
+    } catch (e) {}
+    bodyClassObserver = null;
+  }
+}
+
 function scheduleBoundedSweeps(docOverride) {
   clearTimers();
   for (let i = 0; i < SWEEP_DELAYS_MS.length; i++) {
@@ -263,13 +302,12 @@ function syncAdBlockBodyClass(enabled, docOverride) {
   const doc = getDoc(docOverride);
   const body = doc && doc.body;
   if (!body) return;
-  const cls = "axo-adblock-enabled";
   if (body.classList && typeof body.classList.add === "function") {
-    if (enabled) body.classList.add(cls);
-    else body.classList.remove(cls);
+    if (enabled) body.classList.add(ADBLOCK_BODY_CLASS);
+    else body.classList.remove(ADBLOCK_BODY_CLASS);
   } else if (typeof body.className === "string") {
-    const parts = body.className.split(/\s+/).filter(function (c) { return c && c !== cls; });
-    if (enabled) parts.push(cls);
+    const parts = body.className.split(/\s+/).filter(function (c) { return c && c !== ADBLOCK_BODY_CLASS; });
+    if (enabled) parts.push(ADBLOCK_BODY_CLASS);
     body.className = parts.join(" ");
   }
 }
@@ -279,10 +317,12 @@ export function syncDomAdFallback(docOverride) {
   syncAdBlockBodyClass(enabled, docOverride);
   ensureFallbackStyle(enabled, docOverride);
   if (enabled) {
+    startBodyClassSubscription(docOverride);
     scheduleBoundedSweeps(docOverride);
     startDomSubscription(docOverride);
   } else {
     clearTimers();
+    stopBodyClassSubscription();
     stopDomSubscription();
     unhideAdTiles(docOverride);
   }
@@ -303,7 +343,10 @@ export function installDomAdFallback() {
 
   if (typeof subscribeRoute === "function") {
     subscribeRoute(function () {
-      if (configRead("enableAdBlock")) scheduleBoundedSweeps();
+      if (configRead("enableAdBlock")) {
+        syncAdBlockBodyClass(true);
+        scheduleBoundedSweeps();
+      }
     });
   }
 

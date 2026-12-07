@@ -146,6 +146,8 @@ function runtimeBridgePlugin(chunkName) {
       'function rt(){return(typeof window!=="undefined"&&window.__AXOTUBE_RUNTIME__)||{};}',
       'export function registerKeyHandler(){var r=rt();return typeof r.registerKeyHandler==="function"?r.registerKeyHandler.apply(null,arguments):function(){};}',
       'export var KEY_PRIORITIES=(typeof window!=="undefined"&&window.__AXOTUBE_RUNTIME__&&window.__AXOTUBE_RUNTIME__.KEY_PRIORITIES)||{MODAL:10,AUDIO_MODE:20,OVERLAY_UI:30,RECOVERY:40,SHORTCUTS:50,PLAYER_WATCH:60};',
+      'export function consumeKeyUp(){var r=rt();return typeof r.consumeKeyUp==="function"?r.consumeKeyUp.apply(null,arguments):undefined;}',
+      'export function swallowNextKeyUp(){var r=rt();var fn=r.swallowNextKeyUp||r.consumeKeyUp;return typeof fn==="function"?fn.apply(null,arguments):undefined;}',
     ].join("\n"),
     "/mods/shared/ytSelectors.js": [
       'function rt(){return(typeof window!=="undefined"&&window.__AXOTUBE_RUNTIME__)||{};}',
@@ -158,6 +160,8 @@ function runtimeBridgePlugin(chunkName) {
       'export function queryOne(){var r=rt();var fn=r.queryOne||(r.ytSelectors&&r.ytSelectors.queryOne);return typeof fn==="function"?fn.apply(null,arguments):null;}',
       'export function queryAll(){var r=rt();var fn=r.queryAll||(r.ytSelectors&&r.ytSelectors.queryAll);return typeof fn==="function"?fn.apply(null,arguments):[];}',
       'export function getActiveScopeRoot(){var r=rt();var fn=r.getActiveScopeRoot||(r.ytSelectors&&r.ytSelectors.getActiveScopeRoot);return typeof fn==="function"?fn.apply(null,arguments):null;}',
+      'export function getFocusedLeaf(){var r=rt();var fn=r.getFocusedLeaf||(r.ytSelectors&&r.ytSelectors.getFocusedLeaf);return typeof fn==="function"?fn.apply(null,arguments):null;}',
+      'export function isPlayerControlsVisible(){var r=rt();var fn=r.isPlayerControlsVisible||(r.ytSelectors&&r.ytSelectors.isPlayerControlsVisible);return typeof fn==="function"?fn.apply(null,arguments):false;}',
     ].join("\n"),
     "/mods/platforms/index.js": [
       'function rt(){return(typeof window!=="undefined"&&window.__AXOTUBE_RUNTIME__)||{};}',

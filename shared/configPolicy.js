@@ -145,6 +145,13 @@ function migrateConfigData(raw) {
   ) {
     data.watchedVideosMode = "hide";
   }
+  // Migrate legacy enablePerformanceMode=true to performanceMode="balanced" when unset.
+  if (
+    source.enablePerformanceMode === true &&
+    !Object.prototype.hasOwnProperty.call(source, "performanceMode")
+  ) {
+    data.performanceMode = "balanced";
+  }
 
   return {
     version: CONFIG_SCHEMA_VERSION,

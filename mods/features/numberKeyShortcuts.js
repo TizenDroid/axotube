@@ -11,6 +11,7 @@ import {
   isWatchPageActive,
   hasOpenOverlayInDom,
   isTextInputActive,
+  isElementClosingOrHidden,
 } from "../shared/ytSelectors.js";
 import { getCurrentPlayer, getCurrentVideo } from "../shared/playerLifecycle.js";
 import { tryDispatchNativeCommand } from "../shared/nativeCommand.js";
@@ -21,6 +22,8 @@ import { createDepResolver } from "../shared/featureDeps.js";
 var initialized = false;
 var unregisterKeys = null;
 var boundDeps = null;
+
+var KEYBOARD_SELECTORS = ["ytlr-keyboard", "ytlr-search-text-box"];
 
 export function extractDigitFromEvent(event) {
   if (!event) return -1;
@@ -46,11 +49,29 @@ export function formatSeekTimestamp(seconds) {
   return mins + ":" + secStr;
 }
 
-function navigateBrowse(browseId, fallbackHash, deps) {
+function isOnScreenKeyboardOpen(doc, win) {
+  if (!doc || typeof doc.querySelector !== "function") return false;
+  for (var i = 0; i < KEYBOARD_SELECTORS.length; i++) {
+    try {
+      var el = doc.querySelector(KEYBOARD_SELECTORS[i]);
+      if (!el) continue;
+      if (typeof isElementClosingOrHidden === "function") {
+        if (!isElementClosingOrHidden(el, win)) return true;
+      } else {
+        if (el.hidden !== true && (!el.style || (el.style.display !== "none" && el.style.visibility !== "hidden"))) {
+          return true;
+        }
+      }
+    } catch (e) {}
+  }
+  return false;
+}
+
+function navigateCommand(command, fallbackHash, deps) {
   var dispatched = false;
   if (typeof deps.tryDispatchNativeCommand === "function") {
     try {
-      var res = deps.tryDispatchNativeCommand({ browseEndpoint: { browseId: browseId } });
+      var res = deps.tryDispatchNativeCommand(command);
       dispatched = !!(res && res.dispatched);
     } catch (e) {}
   }
@@ -59,6 +80,10 @@ function navigateBrowse(browseId, fallbackHash, deps) {
       deps.window.location.hash = fallbackHash;
     } catch (e) {}
   }
+}
+
+function navigateBrowse(browseId, fallbackHash, deps) {
+  navigateCommand({ browseEndpoint: { browseId: browseId } }, fallbackHash, deps);
 }
 
 function toggleSubtitlesOnPlayer(player, readCfg) {
@@ -169,16 +194,16 @@ function handleNavigationDigit(digit, deps) {
       deps.t("numberKeys.title", "Shortcut"),
       deps.t("numberKeys.home", "Home"),
     );
-    return { handled: true };
+    return { handled: true, swallowKeyUp: true };
   }
 
   if (digit === 2) {
-    navigateBrowse("FEsearch", "#/search", deps);
+    navigateCommand({ searchEndpoint: { query: "" } }, "#/search", deps);
     deps.showToast(
       deps.t("numberKeys.title", "Shortcut"),
       deps.t("numberKeys.search", "Search"),
     );
-    return { handled: true };
+    return { handled: true, swallowKeyUp: true };
   }
 
   if (digit === 3) {
@@ -190,7 +215,7 @@ function handleNavigationDigit(digit, deps) {
         deps.t("numberKeys.subtitles", "Subtitles"),
         deps.t("shortcuts.subtitlesUnavailable", "No subtitles available"),
       );
-      return { handled: true };
+      return { handled: true, swallowKeyUp: true };
     }
     deps.showToast(
       deps.t("numberKeys.subtitles", "Subtitles"),
@@ -199,7 +224,7 @@ function handleNavigationDigit(digit, deps) {
             (subResult.label ? " (" + subResult.label + ")" : "")
         : deps.t("shortcuts.subtitlesOff", "Subtitles off"),
     );
-    return { handled: true };
+    return { handled: true, swallowKeyUp: true };
   }
 
   if (digit === 4) {
@@ -212,7 +237,7 @@ function handleNavigationDigit(digit, deps) {
         deps.t("numberKeys.statsForNerds", "Stats for Nerds"),
       );
     }
-    return { handled: true };
+    return { handled: true, swallowKeyUp: true };
   }
 
   if (digit === 5) {
@@ -221,7 +246,7 @@ function handleNavigationDigit(digit, deps) {
       deps.t("numberKeys.title", "Shortcut"),
       deps.t("numberKeys.subscriptions", "Subscriptions"),
     );
-    return { handled: true };
+    return { handled: true, swallowKeyUp: true };
   }
 
   if (digit === 0) {
@@ -235,13 +260,13 @@ function handleNavigationDigit(digit, deps) {
         deps.t("numberKeys.title", "Shortcut"),
         deps.t("numberKeys.restarted", "Restarted (0:00)"),
       );
-      return { handled: true };
+      return { handled: true, swallowKeyUp: true };
     }
     if (deps.window && deps.window.location && typeof deps.window.location.reload === "function") {
       try {
         deps.window.location.reload();
       } catch (e) {}
-      return { handled: true };
+      return { handled: true, swallowKeyUp: true };
     }
     return false;
   }
@@ -267,13 +292,14 @@ function handleSeekPercentDigit(digit, deps) {
     deps.t("numberKeys.seekTitle", "Seek"),
     pct + "% (" + ts + ")",
   );
-  return { handled: true };
+  return { handled: true, swallowKeyUp: true };
 }
 
 export function handleNumberKeyEvent(event, depsOverride) {
   var deps = depsOverride ? resolveDeps(depsOverride) : boundDeps || resolveDeps();
   if (!event) return false;
   if (event.isTrusted === false) return false;
+  if (event.repeat === true) return false;
   if (event.ctrlKey || event.altKey || event.metaKey) return false;
 
   var mode = deps.configRead("numberKeyMode");
@@ -282,7 +308,10 @@ export function handleNumberKeyEvent(event, depsOverride) {
   if (typeof deps.isTextInputActive === "function" && deps.isTextInputActive(event, deps.document)) {
     return false;
   }
-  if (typeof deps.hasOpenOverlayInDom === "function" && deps.hasOpenOverlayInDom(deps.document)) {
+  if (typeof deps.hasOpenOverlayInDom === "function" && deps.hasOpenOverlayInDom(deps.document, deps.window)) {
+    return false;
+  }
+  if (isOnScreenKeyboardOpen(deps.document, deps.window)) {
     return false;
   }
 
@@ -308,6 +337,7 @@ export function initNumberKeyShortcuts(deps) {
     events: ["keydown"],
     allowInTextInput: false,
     allowUntrusted: false,
+    ignoreRepeat: true,
     window: d.window,
     document: d.document,
     handler: function (event) {

@@ -300,7 +300,7 @@ export function buildSettingsTree() {
   }].concat(_toConsumableArray(renderSection("account")), [resetSectionRow("account")]));
 
   // 8. TV & System
-  var speedMemorySub = sec("settings.submenus.speedMemory", "SPARK", picks(["enablePerformanceMode", "enableLowMemoryMode", "enableReducedMotion", "enableFixedUI", "prefetchContinuations", "stripTrackingParams", "blockViewStatsTelemetry", "blockEventLogging"]));
+  var speedMemorySub = sec("settings.submenus.speedMemory", "SPARK", picks(["performanceMode", "enablePerformanceMode", "enableLowMemoryMode", "enableReducedMotion", "enableFixedUI", "prefetchContinuations", "stripTrackingParams", "blockViewStatsTelemetry", "blockEventLogging"]));
   var updaterRow = pick("enableUpdater");
   var updatesSub = !caps.hasNativeUpdater ? null : submenu(t("settings.system.updates.title"), "SYSTEM_UPDATE", [{
     name: t("settings.system.updates.checkNow"),

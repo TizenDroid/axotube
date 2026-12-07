@@ -24,12 +24,13 @@ import {
 import { initUserAgentSpoofing } from "./features/userAgentSpoofing.js";
 import { initActivePlatform, getPlatformCapabilities } from "./platforms/index.js";
 import { initLowMemoryMode } from "./features/lowMemoryMode.js";
+import { initYoutubeTurbo, destroyYoutubeTurbo } from "./features/youtubeTurbo.js";
 import { initExperimentalResolution } from "./features/experimentalResolution.js";
 import { initCodecPreference } from "./features/codecPreference.js";
 
 // Core config & FeatureRegistry
 import { initConfig, configRead, configChangeEmitter } from "./config.js";
-import { initPerformanceMode } from "./shared/performanceMode.js";
+import { initPerformanceMode, shouldAllowFocusPrefetch, shouldAllowIdlePrewarm } from "./shared/performanceMode.js";
 import { registerFeature, bootFeatures } from "./core/featureRegistry.js";
 import { installRuntimeBridge } from "./core/runtimeBridge.js";
 import { scheduleIdlePrewarm } from "./core/chunkLoader.js";
@@ -113,6 +114,7 @@ registerFeature({
   },
 });
 registerFeature({ id: "lowMemoryMode", stage: "pre-boot", init: initLowMemoryMode });
+registerFeature({ id: "youtubeTurbo", stage: "pre-boot", init: function () { initYoutubeTurbo(); }, destroy: function () { destroyYoutubeTurbo(); } });
 registerFeature({
   id: "experimentalResolution",
   stage: "pre-boot",
@@ -143,8 +145,8 @@ registerFeature({ id: "continuationPrefetch", stage: "boot", init: initContinuat
 registerFeature({
   id: "focusPrefetch",
   stage: "boot",
-  enabledWhen: function (ctx) {
-    return !ctx.configRead("enablePerformanceMode");
+  enabledWhen: function () {
+    return shouldAllowFocusPrefetch();
   },
   init: initFocusPrefetch,
   destroy: destroyFocusPrefetch,
@@ -244,7 +246,19 @@ registerFeature({ id: "videoQueuing", stage: "player", init: initVideoQueuing })
 registerFeature({
   id: "autoFrameRate",
   stage: "player",
-  requiresCapability: "supportsFrameRateSwitch",
+  enabledWhen: function (ctx) {
+    if (ctx && ctx.capabilities && ctx.capabilities.supportsFrameRateSwitch) return true;
+    if (
+      typeof window !== "undefined" &&
+      window &&
+      window.h5vcc &&
+      window.h5vcc.tizentube &&
+      typeof window.h5vcc.tizentube.SetFrameRate === "function"
+    ) {
+      return true;
+    }
+    return false;
+  },
   init: initAutoFrameRate,
   destroy: destroyAutoFrameRate,
 });
@@ -362,7 +376,7 @@ bootFeatures({
 });
 
 scheduleBootHealthy();
-if (!safeModeActive) {
+if (!safeModeActive && shouldAllowIdlePrewarm()) {
   scheduleIdlePrewarm(["watch", "settings"], 6000);
 }
 

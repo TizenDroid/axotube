@@ -25,6 +25,8 @@ class PreferredQualityHandler {
   #hasAppliedQuality = false;
   // The video and range last sent to the player. A repeat would restart the stream.
   #appliedRange = null;
+  #unsubscribers = [];
+  #configListener = null;
 
   constructor() {
     // The route decides the cap. When it changes between browse and watch the quality is applied
@@ -39,20 +41,26 @@ class PreferredQualityHandler {
       this.#handleStateChange();
     };
     if (typeof onWatchEnter === "function" && typeof onWatchLeave === "function") {
-      onWatchEnter(onRouteTransition);
-      onWatchLeave(onRouteTransition);
+      this.#trackUnsub(onWatchEnter(onRouteTransition));
+      this.#trackUnsub(onWatchLeave(onRouteTransition));
     } else if (typeof subscribeRoute === "function") {
-      subscribeRoute(onRouteTransition);
+      this.#trackUnsub(subscribeRoute(onRouteTransition));
     }
     this.#setupConfigListener();
-    watchPlayer((player) => this.#attachPlayer(player));
+    this.#trackUnsub(watchPlayer((player) => this.#attachPlayer(player)));
     // A player node may be reused for another video without an onStateChange.
-    watchVideoId((id) => {
-      if (id === this.#lastVideoId) return;
-      this.#lastVideoId = id;
-      this.#resetApplyState();
-      this.#handleStateChange();
-    });
+    this.#trackUnsub(
+      watchVideoId((id) => {
+        if (id === this.#lastVideoId) return;
+        this.#lastVideoId = id;
+        this.#resetApplyState();
+        this.#handleStateChange();
+      }),
+    );
+  }
+
+  #trackUnsub(fn) {
+    if (typeof fn === "function") this.#unsubscribers.push(fn);
   }
 
   #clearApplyRetry() {
@@ -117,13 +125,16 @@ class PreferredQualityHandler {
   }
 
   #setupConfigListener() {
-    configChangeEmitter.addEventListener(EVENTS.CONFIG_CHANGE, (ev) => {
-      if (ev.detail?.key === CONFIG_KEYS.QUALITY) {
+    if (!configChangeEmitter || typeof configChangeEmitter.addEventListener !== "function") return;
+    this.#configListener = (ev) => {
+      const key = ev && ev.detail ? ev.detail.key : null;
+      if (key === CONFIG_KEYS.QUALITY || key === CONFIG_KEYS.PREVIEW_CAP) {
         this.#resetApplyState();
         this.#hasAppliedQuality = this.#applyQuality();
         if (!this.#hasAppliedQuality) this.#scheduleApplyRetry();
       }
-    });
+    };
+    configChangeEmitter.addEventListener(EVENTS.CONFIG_CHANGE, this.#configListener);
   }
 
   #scheduleApplyRetry() {
@@ -223,6 +234,35 @@ class PreferredQualityHandler {
       return null;
     }
   }
+
+  destroy() {
+    this.#clearApplyRetry();
+    if (this.#player) {
+      try {
+        this.#player.removeEventListener(EVENTS.YT_STATE_CHANGE, this.#handleStateChange);
+      } catch (e) {}
+      this.#player = null;
+    }
+    if (
+      this.#configListener &&
+      configChangeEmitter &&
+      typeof configChangeEmitter.removeEventListener === "function"
+    ) {
+      try {
+        configChangeEmitter.removeEventListener(EVENTS.CONFIG_CHANGE, this.#configListener);
+      } catch (e) {}
+      this.#configListener = null;
+    }
+    for (let i = 0; i < this.#unsubscribers.length; i++) {
+      try {
+        this.#unsubscribers[i]();
+      } catch (e) {}
+    }
+    this.#unsubscribers = [];
+    this.#lastVideoId = null;
+    this.#appliedRange = null;
+    this.#hasAppliedQuality = false;
+  }
 }
 
 let qualityHandlerInstance = null;
@@ -242,6 +282,11 @@ export function initPreferredVideoQuality() {
 }
 
 export function destroyPreferredVideoQuality() {
+  if (qualityHandlerInstance && typeof qualityHandlerInstance.destroy === "function") {
+    try {
+      qualityHandlerInstance.destroy();
+    } catch (e) {}
+  }
   qualityHandlerInstance = null;
   setPreferredVideoQualityHandler(null);
 }

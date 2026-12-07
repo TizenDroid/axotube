@@ -8,6 +8,7 @@ import {
   CLOCK_TICK_MS,
   HUD_POSITIONS,
   updateHudContent,
+  clearTimers,
   mountHud,
   unmountHud,
   getOverlayEl,
@@ -25,6 +26,7 @@ import {
   stopAudioModeEvent,
   resetAudioModePlatformState,
 } from "./audioMode/platform.js";
+import { registerKeyHandler, KEY_PRIORITIES } from "../shared/keyDispatcher.js";
 
 import { subscribeRoute } from "../shared/eventBus.js";
 export {
@@ -50,7 +52,6 @@ var configListener = null;
 var unsubVideoChange = null;
 var boundHashWindow = null;
 var hashChangeListener = null;
-var suppressWakeUntil = 0;
 
 function resolveDeps(deps) {
   return resolveAudioModeDeps(deps, activeDeps, initDeps);
@@ -236,9 +237,7 @@ export function exitAudioMode(deps) {
   var curOv = getOverlayEl();
   if (!active && !curOv) {
     clearTimers(deps);
-    if (hardwareScreenOffRequested) {
-      requestWebosHardwareScreenOn(resolveDeps(deps));
-    }
+    requestWebosHardwareScreenOn(resolveDeps(deps));
     return false;
   }
   var d = resolveDeps(deps);
@@ -301,6 +300,12 @@ export function initAudioMode(deps) {
         } else {
           unmountHud(activeDeps || d);
         }
+      } else if (detail.key === "audioModeDropVideoQuality" && active) {
+        if (detail.value) {
+          dropVideoQuality(activeDeps || d);
+        } else {
+          restoreVideoQuality(activeDeps || d);
+        }
       }
     };
     boundConfigEmitter.addEventListener("configChange", configListener);
@@ -324,7 +329,7 @@ export function destroyAudioMode() {
   pendingWakeCode = 0;
   if (active || getOverlayEl()) {
     exitAudioMode(teardownDeps);
-  } else if (hardwareScreenOffRequested) {
+  } else {
     requestWebosHardwareScreenOn(resolveDeps(teardownDeps));
   }
   clearTimers(teardownDeps);
@@ -348,14 +353,15 @@ export function destroyAudioMode() {
   boundConfigEmitter = null;
   configListener = null;
 
-  if (boundHashWindow && hashChangeListener && typeof boundHashWindow.removeEventListener === "function") {
+  if (typeof hashChangeListener === "function") {
     try {
-      if (typeof hashChangeListener === "function") hashChangeListener();
+      hashChangeListener();
     } catch (e) {}
   }
   boundHashWindow = null;
   hashChangeListener = null;
 
+  resetAudioModePlatformState();
   initDeps = null;
   initialized = false;
   return true;

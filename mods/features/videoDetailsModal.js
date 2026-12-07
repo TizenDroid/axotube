@@ -14,6 +14,8 @@ import {
 } from "../ui/ytUI.js";
 import { isTextInputActive } from "../shared/ytSelectors.js";
 import { registerKeyHandler, KEY_PRIORITIES } from "../shared/keyDispatcher.js";
+import { tryDispatchNativeCommand } from "../shared/nativeCommand.js";
+import { scheduleTimeout } from "../shared/scheduler.js";
 import { deArrowTitleFor, getDeArrowData, getOriginalTile } from "./deArrow.js";
 import {
   formatDislikeCount,
@@ -32,6 +34,8 @@ const BACK_KEY_CODES = [27, 8, 461, 10009];
 let activeModalSeq = 0;
 let isModalOpen = false;
 let detachDismissListeners = null;
+let pendingBackKeyCode = 0;
+let pendingBackCleanupTimer = null;
 
 function isBackKeyEvent(event) {
   if (!event) return false;
@@ -40,7 +44,18 @@ function isBackKeyEvent(event) {
   return k === "Escape" || k === "GoBack" || k === "XF86Back" || k === "BrowserBack";
 }
 
+function clearPendingBackTimer() {
+  if (typeof pendingBackCleanupTimer === "function") {
+    try {
+      pendingBackCleanupTimer();
+    } catch (e) {}
+  }
+  pendingBackCleanupTimer = null;
+}
+
 function clearDismissListeners() {
+  clearPendingBackTimer();
+  pendingBackKeyCode = 0;
   if (typeof detachDismissListeners === "function") {
     try {
       detachDismissListeners();
@@ -59,24 +74,65 @@ export function dismissVideoDetailsModal() {
   clearDismissListeners();
 }
 
-function attachDismissListeners(seq, winOverride) {
+function attachDismissListeners(seq, winOverride, dispatchFn) {
   clearDismissListeners();
   const win = winOverride !== undefined ? winOverride : typeof window !== "undefined" ? window : null;
   if (!win || typeof win.addEventListener !== "function") return;
   const doc = win.document || (typeof document !== "undefined" ? document : null);
-  const onKeyDown = function (event) {
-    if (!isModalOpen || seq !== activeModalSeq) {
-      clearDismissListeners();
+  const onKeyEvent = function (event) {
+    if (!event) return false;
+    if (event.type === "keyup") {
+      if (pendingBackKeyCode) {
+        const upCode = event.keyCode || event.which || 0;
+        if (upCode === pendingBackKeyCode || isBackKeyEvent(event)) {
+          if (typeof event.preventDefault === "function") event.preventDefault();
+          if (typeof event.stopImmediatePropagation === "function") event.stopImmediatePropagation();
+          if (typeof event.stopPropagation === "function") event.stopPropagation();
+          clearDismissListeners();
+          return { handled: true };
+        }
+      }
       return false;
     }
-    if (!event || event.isTrusted === false) return false;
+    if (!isModalOpen || seq !== activeModalSeq) {
+      if (!pendingBackKeyCode) clearDismissListeners();
+      return false;
+    }
+    if (event.isTrusted === false) return false;
     if (typeof isTextInputActive === "function" && isTextInputActive(event, doc)) return false;
     if (isBackKeyEvent(event)) {
-      if (typeof event.preventDefault === "function") event.preventDefault();
-      if (typeof event.stopImmediatePropagation === "function") event.stopImmediatePropagation();
-      if (typeof event.stopPropagation === "function") event.stopPropagation();
+      let dispatched = false;
+      try {
+        if (typeof dispatchFn === "function") {
+          dispatched = dispatchFn({ signalAction: { signal: "POPUP_BACK" } }) !== false;
+        } else if (typeof tryDispatchNativeCommand === "function") {
+          const res = tryDispatchNativeCommand({ signalAction: { signal: "POPUP_BACK" } });
+          dispatched = !!(res && res.dispatched);
+        }
+      } catch (e) {
+        dispatched = false;
+      }
+
+      if (dispatched) {
+        // Native overlay was dismissed via POPUP_BACK: swallow keydown and trailing keyup cleanly.
+        if (typeof event.preventDefault === "function") event.preventDefault();
+        if (typeof event.stopImmediatePropagation === "function") event.stopImmediatePropagation();
+        if (typeof event.stopPropagation === "function") event.stopPropagation();
+        activeModalSeq += 1;
+        isModalOpen = false;
+        pendingBackKeyCode = event.keyCode || event.which || 27;
+        clearPendingBackTimer();
+        if (typeof scheduleTimeout === "function") {
+          pendingBackCleanupTimer = scheduleTimeout(function () {
+            clearDismissListeners();
+          }, 500);
+        }
+        return { handled: true };
+      }
+
+      // No native resolver available: mark closed and let Back propagate to YouTube's overlay.
       dismissVideoDetailsModal();
-      return { handled: true };
+      return false;
     }
     return false;
   };
@@ -93,13 +149,14 @@ function attachDismissListeners(seq, winOverride) {
     unregisterKeys = registerKeyHandler({
       id: "videoDetailsModal",
       priority: KEY_PRIORITIES ? KEY_PRIORITIES.MODAL : 10,
-      events: ["keydown"],
+      events: ["keydown", "keyup"],
       window: win,
       document: doc,
-      handler: onKeyDown,
+      handler: onKeyEvent,
     });
   } else {
-    win.addEventListener("keydown", onKeyDown, true);
+    win.addEventListener("keydown", onKeyEvent, true);
+    win.addEventListener("keyup", onKeyEvent, true);
   }
   var unsubHash = typeof subscribeRoute === "function" ? subscribeRoute(onHashChange, { window: win }) : null;
 
@@ -110,10 +167,13 @@ function attachDismissListeners(seq, winOverride) {
       } catch (e) {}
       unregisterKeys = null;
     } else if (typeof win.removeEventListener === "function") {
-      win.removeEventListener("keydown", onKeyDown, true);
+      win.removeEventListener("keydown", onKeyEvent, true);
+      win.removeEventListener("keyup", onKeyEvent, true);
     }
-    if (typeof win.removeEventListener === "function") {
-      if (typeof unsubHash === "function") unsubHash();
+    if (typeof unsubHash === "function") {
+      try {
+        unsubHash();
+      } catch (e) {}
     }
   };
 }
@@ -127,7 +187,7 @@ function formatApprovalRatio(likes, dislikes) {
 }
 
 export function formatRydSummary(voteData, loading) {
-  if (loading) return t("videoDetails.ratingsLoading") || "Loading ratings…";
+  if (loading) return t("videoDetails.ratingsLoading") || "Loading ratings...";
   if (!voteData || typeof voteData.dislikes !== "number") {
     return t("videoDetails.ratingsUnavailable") || "Unavailable";
   }
@@ -144,7 +204,7 @@ export function formatRydSummary(voteData, loading) {
 }
 
 export function formatSponsorBlockSummary(segments, loading) {
-  if (loading) return t("videoDetails.sponsorBlockLoading") || "Loading segments…";
+  if (loading) return t("videoDetails.sponsorBlockLoading") || "Loading segments...";
   if (!Array.isArray(segments) || segments.length === 0) {
     return t("videoDetails.sponsorBlockNone") || "No segments reported";
   }
@@ -273,7 +333,7 @@ export function showVideoDetailsModal(details, deps) {
 
   const seq = ++activeModalSeq;
   isModalOpen = true;
-  attachDismissListeners(seq, d.window);
+  attachDismissListeners(seq, d.window, d.dispatchNativeCommand);
 
   const videoId = details.videoId;
   const cachedVote = getCachedRyd(videoId);

@@ -6,10 +6,11 @@
 // renders the segment bar and dislike count at 0ms latency.
 //
 // Fast scrolling cancels the pending dwell timer immediately, firing zero extra
-// network requests. Automatically pauses when `enablePerformanceMode` is on.
+// network requests. Automatically pauses when shouldAllowFocusPrefetch() is false
+// (balanced and ultra performance modes).
 import { configChangeEmitter } from "../config.js";
 import { subscribeDom } from "../shared/domBus.js";
-import { isPerformanceMode } from "../shared/performanceMode.js";
+import { isPerformanceMode, shouldAllowFocusPrefetch } from "../shared/performanceMode.js";
 import { extractVideoIdFromThumbnailUrl } from "../shared/hqThumbnails.js";
 import { prefetchSponsorBlock, prefetchReturnDislike } from "../chunks/watchLazy.js";
 
@@ -87,7 +88,21 @@ export function extractVideoIdFromTile(container) {
 export function createFocusPrefetcher(deps) {
   const d = deps || {};
   const doc = d.document || (typeof document !== "undefined" ? document : null);
-  const perfCheck = typeof d.isPerformanceMode === "function" ? d.isPerformanceMode : isPerformanceMode;
+  const isPrefetchBlocked = function () {
+    if (typeof d.shouldAllowFocusPrefetch === "function") {
+      return !d.shouldAllowFocusPrefetch();
+    }
+    if (typeof d.isPerformanceMode === "function") {
+      return !!d.isPerformanceMode();
+    }
+    if (typeof shouldAllowFocusPrefetch === "function") {
+      return !shouldAllowFocusPrefetch();
+    }
+    if (typeof isPerformanceMode === "function") {
+      return !!isPerformanceMode();
+    }
+    return false;
+  };
   const doSponsorBlock =
     typeof d.prefetchSponsorBlock === "function" ? d.prefetchSponsorBlock : prefetchSponsorBlock;
   const doReturnDislike =
@@ -134,14 +149,14 @@ export function createFocusPrefetcher(deps) {
 
   function scheduleForTarget(target) {
     cancelPending();
-    if (!active || perfCheck()) return;
+    if (!active || isPrefetchBlocked()) return;
     if (!target) return;
     pendingTarget = target;
     dwellTimer = scheduleTimeout(function () {
       dwellTimer = null;
       const el = pendingTarget;
       pendingTarget = null;
-      if (!active || perfCheck()) return;
+      if (!active || isPrefetchBlocked()) return;
       if (!isStillFocused(el)) return;
       const videoId = extractVideoIdFromTile(el);
       if (!videoId || videoId === lastPrefetchedId) return;
@@ -156,7 +171,7 @@ export function createFocusPrefetcher(deps) {
   }
 
   function onFocusIn(event) {
-    if (!active || perfCheck()) {
+    if (!active || isPrefetchBlocked()) {
       cancelPending();
       return;
     }
@@ -182,7 +197,7 @@ export function createFocusPrefetcher(deps) {
   }
 
   function processMutations(mutations) {
-    if (!active || perfCheck()) return;
+    if (!active || isPrefetchBlocked()) return;
     for (let i = 0; i < mutations.length; i++) {
       const m = mutations[i];
       if (m.type === "attributes" && m.attributeName === "class") {
@@ -195,7 +210,7 @@ export function createFocusPrefetcher(deps) {
   }
 
   function start() {
-    if (active || perfCheck() || !doc) return;
+    if (active || isPrefetchBlocked() || !doc) return;
     active = true;
     if (typeof doc.addEventListener === "function") {
       doc.addEventListener("focusin", onFocusIn, true);
@@ -225,11 +240,10 @@ export function createFocusPrefetcher(deps) {
       } catch (e) {}
       observer = null;
     }
-
   }
 
   function syncWithConfig() {
-    if (perfCheck()) stop();
+    if (isPrefetchBlocked()) stop();
     else start();
   }
 
@@ -258,7 +272,8 @@ export function initFocusPrefetch() {
   activePrefetcher = createFocusPrefetcher();
   if (configChangeEmitter && typeof configChangeEmitter.addEventListener === "function") {
     configChangeListener = function (event) {
-      if (event && event.detail && event.detail.key === "enablePerformanceMode") {
+      const key = event && event.detail && event.detail.key;
+      if (key === "enablePerformanceMode" || key === "performanceMode") {
         if (activePrefetcher) activePrefetcher.syncWithConfig();
       }
     };
@@ -288,4 +303,3 @@ export function destroyFocusPrefetch() {
 }
 
 export const destroy = destroyFocusPrefetch;
-

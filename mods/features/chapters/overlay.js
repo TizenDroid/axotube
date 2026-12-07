@@ -96,7 +96,6 @@ function showChapterPill(chapter, opts) {
     zIndex: "99990",
     display: "flex",
     alignItems: "center",
-    gap: "12px",
     padding: "10px 18px",
     borderRadius: "999px",
     border: "1px solid rgba(255, 255, 255, 0.22)",
@@ -112,7 +111,7 @@ function showChapterPill(chapter, opts) {
   var titleSpan = doc.createElement("span");
   titleSpan.className = "axo-chapter-pill-title";
   titleSpan.textContent = chapter.title + " (" + formatChapterTime(chapter.startTime) + ")";
-  applyStyles(titleSpan, { fontWeight: "700" });
+  applyStyles(titleSpan, { fontWeight: "700", marginRight: "12px" });
 
   var hintSpan = doc.createElement("span");
   hintSpan.className = "axo-chapter-pill-hint";
@@ -331,7 +330,6 @@ export function openChapterStrip(opts) {
   applyStyles(track, {
     display: "flex",
     flexDirection: "row",
-    gap: "16px",
     overflowX: "auto",
     paddingBottom: "6px",
   });
@@ -353,6 +351,7 @@ export function openChapterStrip(opts) {
         flexDirection: "column",
         textAlign: "left",
         padding: "10px",
+        marginRight: idx < chapters.length - 1 ? "16px" : "0",
         borderRadius: "12px",
         border: "2px solid " + (idx === stripFocusedIdx ? "#ffffff" : "rgba(255, 255, 255, 0.16)"),
         backgroundColor: idx === stripFocusedIdx ? "rgba(255, 255, 255, 0.16)" : "rgba(30, 30, 30, 0.92)",
@@ -434,6 +433,9 @@ export function openChapterStrip(opts) {
         stripFocusedIdx += 1;
         updateStripFocusVisuals(doc);
       }
+      return { handled: true };
+    }
+    if (code === 38 || code === 40 || key === "ArrowUp" || key === "ArrowDown") {
       return { handled: true };
     }
     if (code === 13 || key === "Enter") {

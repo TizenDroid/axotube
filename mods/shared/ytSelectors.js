@@ -1,20 +1,24 @@
-// Centralized YouTube TV (Leanback) DOM selector registry & health checker.
-// Single source of truth for player, overlay, progress bar, tile, and live-stream
-// selectors with ordered primary + fallback resolution.
-// Strictly ES5 / Chromium 38-47 safe (no const/let, no arrows, no NodeList.forEach,
-// no unguarded .closest()).
+// Centralized YouTube TV (Leanback) DOM selector registry & health checker (ES5-safe).
 
 import { setSelectorHealthState } from "../core/runtimeState.js";
 
 var OVERLAY_CLOSING_CLASS = "frHKed";
 
-var OVERLAY_PANELS = ["ytlr-engagement-panel-section-list-renderer"];
+var OVERLAY_PANELS = [
+  "yt-unified-overlay-stage ytlr-overlay-panel-renderer",
+  "ytlr-engagement-panel-section-list-renderer",
+];
 var OVERLAY_POPUPS = [
+  "yt-unified-overlay-stage ytlr-overlay-section-renderer",
+  "yt-unified-overlay-stage ytlr-animated-overlay",
+  "yt-unified-overlay-stage ytlr-dialog-layout-renderer",
+  "yt-unified-overlay-stage ytlr-dialog-renderer",
   "ytlr-popup-container ytlr-overlay-section-renderer",
   "ytlr-popup-container ytlr-overlay-panel-renderer",
   "ytlr-popup-container ytlr-dialog-renderer",
 ];
 var OVERLAY_MODALS = [
+  "ytlr-dialog-layout-renderer",
   "ytlr-modal-dialog-renderer",
   "ytlr-modal-overlay-renderer",
   "ytlr-dialog-renderer",
@@ -30,16 +34,33 @@ var YT_SELECTORS = {
   video: ["video", ".html5-video-player video", "ytlr-player video"],
   player: [".html5-video-player", "ytlr-player", "#ytlr-player__player-container-player"],
   playerContainer: ["ytlr-player-container", "#ytlr-player__player-container"],
-  watchPage: ["ytlr-watch-default", "ytlr-player-page", "ytlr-watch-metadata"],
+  watchPage: ["ytlr-watch-default", "ytlr-watch-page", "ytlr-player-page", "ytlr-watch-metadata"],
+  browsePage: ["ytlr-surface-page", "ytlr-tv-browse-renderer", "ytlr-browse-page"],
+  searchPage: ["ytlr-classic-search-page", "ytlr-search-page"],
   inlinePreview: ["ytlr-inline-preview-player", "#inline-preview-player"],
   progressBar: [
-    'ytlr-multi-markers-player-bar-renderer [idomkey="progress-bar"]',
     'ytlr-progress-bar [idomkey="slider"]',
     "ytlr-progress-bar",
+    'ytlr-multi-markers-player-bar-renderer [idomkey="progress-bar"]',
     "ytlr-multi-markers-player-bar-renderer",
     ".ytp-progress-bar",
   ],
+  playhead: ["ytlr-playhead", 'ytlr-progress-bar [idomkey="playhead"]'],
+  playerControls: [
+    'yt-focus-container[idomkey="controls"]',
+    'ytlr-player-actions-container[idomkey="transport-controls"]',
+    "ytlr-player-actions-container",
+    "ytlr-progress-bar",
+  ],
+  toast: [
+    "yt-overlay-toast-renderer",
+    "yt-toast-stage yt-overlay-toast-renderer",
+    "ytlr-toast",
+    "paper-toast",
+  ],
+  thumbnail: ["ytlr-thumbnail-details", "ytlr-tile-renderer ytlr-thumbnail-details"],
   overlayContainer: [
+    "yt-unified-overlay-stage",
     "ytlr-popup-container",
     "ytlr-overlay-layer",
     "ytlr-engagement-panel-section-list-renderer",
@@ -56,7 +77,6 @@ var YT_SELECTORS = {
     ".ytp-live-badge",
     "ytlr-live-badge",
     '[idomkey="live-badge"]',
-    ".ytLrLiveBadge",
     'ytlr-badge-renderer[aria-label="LIVE"]',
     'ytlr-badge-renderer[aria-label="Live"]',
   ],
@@ -85,15 +105,32 @@ function resolveRoot(root) {
   return typeof document !== "undefined" ? document : null;
 }
 
+function resolveWin(winOverride, doc) {
+  if (winOverride !== undefined) return winOverride;
+  if (doc && doc.defaultView) return doc.defaultView;
+  return typeof window !== "undefined" ? window : null;
+}
+
 function getActiveScopeRoot(doc, scopeType) {
   var d = resolveRoot(doc);
   if (!d) return null;
   if (typeof d.querySelector === "function") {
     var candidates;
     if (scopeType === "watch" || scopeType === "player") {
-      candidates = ["ytlr-watch-default", "ytlr-player-page", "ytlr-player-container", ".html5-video-player"];
+      candidates = [
+        "ytlr-watch-default",
+        "ytlr-watch-page",
+        "ytlr-player-page",
+        "ytlr-player-container",
+        ".html5-video-player",
+      ];
     } else if (scopeType === "browse") {
-      candidates = ["ytlr-browse-page.zylon-focus", "ytlr-search-page.zylon-focus"];
+      candidates = [
+        "ytlr-surface-page.zylon-focus",
+        "ytlr-classic-search-page.zylon-focus",
+        "ytlr-browse-page.zylon-focus",
+        "ytlr-search-page.zylon-focus",
+      ];
     } else {
       candidates = [];
     }
@@ -183,26 +220,67 @@ function queryAll(key, root) {
 function hasClass(el, className) {
   if (!el || !className) return false;
   if (el.classList && typeof el.classList.contains === "function") {
-    try {
-      if (el.classList.contains(className)) return true;
-    } catch (e) {}
+    try { if (el.classList.contains(className)) return true; } catch (e) {}
   }
-  if (typeof el.className === "string" && el.className) {
-    var parts = el.className.split(/\s+/);
-    for (var i = 0; i < parts.length; i++) {
-      if (parts[i] === className) return true;
-    }
+  return typeof el.className === "string" && (" " + el.className + " ").replace(/\s+/g, " ").indexOf(" " + className + " ") !== -1;
+}
+
+function hasZeroRect(el) {
+  if (!el) return true;
+  if (typeof el.getClientRects === "function" && typeof el.getBoundingClientRect === "function") {
+    try {
+      var rects = el.getClientRects();
+      if (!rects || !rects.length) return true;
+      for (var i = 0; i < rects.length; i++) {
+        var r = rects[i];
+        if (r && (typeof r.width !== "number" || typeof r.height !== "number" || (r.width > 0 && r.height > 0))) return false;
+      }
+      return true;
+    } catch (e) {}
   }
   return false;
 }
 
-function isSelfClosingOrHidden(el) {
+var OVERLAY_CACHE_TTL_MS = 80;
+var overlayCacheDoc = null;
+var overlayCacheValue = false;
+var overlayCacheTime = 0;
+var overlayCacheValid = false;
+var overlayCacheFlushDepth = 0;
+
+function getOverlayCacheNow() {
+  if (typeof performance !== "undefined" && performance && typeof performance.now === "function") {
+    return performance.now();
+  }
+  return Date.now ? Date.now() : new Date().getTime();
+}
+
+function invalidateOverlayCache() {
+  overlayCacheValid = false;
+  overlayCacheDoc = null;
+  overlayCacheTime = 0;
+}
+
+function beginOverlayCacheFlush() {
+  if (overlayCacheFlushDepth === 0) {
+    invalidateOverlayCache();
+  }
+  overlayCacheFlushDepth += 1;
+}
+
+function endOverlayCacheFlush() {
+  if (overlayCacheFlushDepth > 0) {
+    overlayCacheFlushDepth -= 1;
+  }
+}
+
+function isCheaplyClosingOrHidden(el) {
   if (!el) return true;
   if (el.hidden === true) return true;
-  if (hasClass(el, YT_SELECTORS.overlayClosingClass)) return true;
   if (el.style) {
     if (el.style.display === "none") return true;
     if (el.style.visibility === "hidden") return true;
+    if (el.style.opacity === "0") return true;
   }
   if (typeof el.getAttribute === "function") {
     try {
@@ -210,45 +288,118 @@ function isSelfClosingOrHidden(el) {
       if (el.getAttribute("hidden") !== null) return true;
     } catch (e) {}
   }
+  if (hasClass(el, "zylon-hidden")) return true;
+  if (hasClass(el, YT_SELECTORS.overlayClosingClass)) return true;
   return false;
 }
 
-function isElementClosingOrHidden(el) {
-  if (isSelfClosingOrHidden(el)) return true;
+function hasComputedHiddenStyle(el, win) {
+  if (!el || !win || typeof win.getComputedStyle !== "function") return false;
+  try {
+    var st = win.getComputedStyle(el);
+    if (st && (st.display === "none" || st.visibility === "hidden" || st.opacity === "0")) {
+      return true;
+    }
+  } catch (e) {}
+  return false;
+}
+
+function hasAncestorHidingHint(el) {
+  if (!el) return false;
+  if (el.style && (el.style.cssText || el.style.display || el.style.visibility || el.style.opacity)) {
+    return true;
+  }
+  var cls = typeof el.className === "string" ? el.className : "";
+  if (cls) {
+    var lower = cls.toLowerCase();
+    if (
+      lower.indexOf("hidden") !== -1 ||
+      lower.indexOf("hide") !== -1 ||
+      lower.indexOf("close") !== -1 ||
+      lower.indexOf("closing") !== -1 ||
+      lower.indexOf("collapsed") !== -1 ||
+      lower.indexOf("invisible") !== -1
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function isSelfClosingOrHidden(el, win) {
+  if (isCheaplyClosingOrHidden(el)) return true;
+  if (hasComputedHiddenStyle(el, win)) return true;
+  return false;
+}
+
+function isElementClosingOrHidden(el, win) {
+  if (isCheaplyClosingOrHidden(el)) return true;
+  var w = resolveWin(win, el && el.ownerDocument);
+  var innerList = YT_SELECTORS.overlayPanelInner;
+  var innerNodes = null;
   if (typeof el.querySelector === "function") {
-    var innerList = YT_SELECTORS.overlayPanelInner;
     for (var i = 0; i < innerList.length; i++) {
       try {
         var inner = el.querySelector(innerList[i]);
-        if (inner && isSelfClosingOrHidden(inner)) {
-          return true;
+        if (inner) {
+          if (isCheaplyClosingOrHidden(inner)) return true;
+          if (!innerNodes) innerNodes = [];
+          innerNodes.push(inner);
         }
       } catch (e) {}
     }
   }
   var parent = el.parentNode;
   var depth = 0;
-  while (parent && depth < 6) {
+  while (parent && depth < 4) {
     if (parent.nodeType && parent.nodeType !== 1) break;
-    if (isSelfClosingOrHidden(parent)) return true;
+    if (isCheaplyClosingOrHidden(parent)) return true;
+    if (hasAncestorHidingHint(parent) && hasComputedHiddenStyle(parent, w)) return true;
     parent = parent.parentNode;
     depth += 1;
   }
+  if (hasComputedHiddenStyle(el, w)) return true;
+  if (innerNodes) {
+    for (var j = 0; j < innerNodes.length; j++) {
+      if (hasComputedHiddenStyle(innerNodes[j], w)) return true;
+    }
+  }
+  if (hasZeroRect(el)) return true;
   return false;
 }
 
-function hasOpenOverlayInDom(doc) {
+function hasOpenOverlayInDom(doc, win, opts) {
   var container = resolveRoot(doc);
   if (!container) return false;
+  var bypassCache = !!(opts && opts.bypassCache);
+  var canUseCache =
+    !bypassCache &&
+    (overlayCacheFlushDepth > 0 ||
+      (typeof performance !== "undefined" && performance && typeof performance.now === "function"));
+  if (canUseCache && overlayCacheValid && overlayCacheDoc === container) {
+    var nowCached = getOverlayCacheNow();
+    if (nowCached - overlayCacheTime >= 0 && nowCached - overlayCacheTime < OVERLAY_CACHE_TTL_MS) {
+      return overlayCacheValue;
+    }
+  }
+  var w = resolveWin(win, container);
+  var result = false;
   try {
     var nodes = queryAll("overlayAll", container);
     for (var i = 0; i < nodes.length; i++) {
-      if (!isElementClosingOrHidden(nodes[i])) {
-        return true;
+      if (!isElementClosingOrHidden(nodes[i], w)) {
+        result = true;
+        break;
       }
     }
   } catch (e) {}
-  return false;
+  if (canUseCache) {
+    overlayCacheDoc = container;
+    overlayCacheValue = result;
+    overlayCacheTime = getOverlayCacheNow();
+    overlayCacheValid = true;
+  }
+  return result;
 }
 
 function isNodeHiddenInTree(win, doc, el) {
@@ -256,21 +407,65 @@ function isNodeHiddenInTree(win, doc, el) {
   var depth = 0;
   while (node && node !== doc && depth < 12) {
     if (node.nodeType && node.nodeType !== 1) break;
-    if (isSelfClosingOrHidden(node) || hasClass(node, "zylon-hidden")) return true;
-    if (win && typeof win.getComputedStyle === "function") {
-      try {
-        var st = win.getComputedStyle(node);
-        if (st && (st.display === "none" || st.visibility === "hidden")) return true;
-      } catch (e) {}
-    }
+    if (isSelfClosingOrHidden(node, win)) return true;
     node = node.parentNode;
     depth += 1;
   }
   return false;
 }
 
+function hasFocusChild(el, win, doc) {
+  if (!el || typeof el.querySelectorAll !== "function") return false;
+  try {
+    var d = el.querySelectorAll(".zylon-focus");
+    for (var i = 0; d && i < d.length; i++) {
+      if (d[i] && d[i] !== el && !isNodeHiddenInTree(win, doc, d[i])) return true;
+    }
+  } catch (e) {}
+  return false;
+}
+
+function getFocusedLeaf(doc, win) {
+  var d = resolveRoot(doc);
+  if (!d) return null;
+  var w = resolveWin(win, d);
+  var active = null;
+  try { active = d.activeElement || null; } catch (e) {}
+  if (active) {
+    var tag = String(active.tagName || "").toUpperCase();
+    if (tag && tag !== "BODY" && tag !== "HTML" && !isNodeHiddenInTree(w, d, active) && !hasFocusChild(active, w, d)) {
+      return active;
+    }
+  }
+  if (typeof d.querySelectorAll === "function") {
+    try {
+      var list = d.querySelectorAll(".zylon-focus"), best = null, bestD = -1;
+      for (var i = 0; list && i < list.length; i++) {
+        var el = list[i];
+        if (!el || isNodeHiddenInTree(w, d, el) || hasFocusChild(el, w, d)) continue;
+        var depth = 0, cur = el;
+        while (cur && cur.parentNode && depth < 64) { cur = cur.parentNode; depth += 1; }
+        if (depth >= bestD) { bestD = depth; best = el; }
+      }
+      if (best) return best;
+    } catch (e) {}
+  }
+  return active;
+}
+
+function isPlayerControlsVisible(doc, win) {
+  var d = resolveRoot(doc);
+  if (!d) return false;
+  var w = resolveWin(win, d), nodes = queryAll(["ytlr-progress-bar", "ytlr-player-actions-container"], d);
+  for (var i = 0; i < nodes.length; i++) {
+    if (nodes[i] && !isNodeHiddenInTree(w, d, nodes[i]) && !hasZeroRect(nodes[i])) return true;
+  }
+  return false;
+}
+
 function hasVisibleFocusedElement(win, doc, selector, tagFallback) {
   if (!doc) return false;
+  var requireFocusClass = typeof selector === "string" && selector.indexOf(".zylon-focus") !== -1;
   var scope = getActiveScopeRoot(doc, "container") || doc;
   var i;
   if (typeof scope.querySelectorAll === "function") {
@@ -278,7 +473,12 @@ function hasVisibleFocusedElement(win, doc, selector, tagFallback) {
       var focusedNodes = scope.querySelectorAll(selector);
       if (focusedNodes && focusedNodes.length) {
         for (i = 0; i < focusedNodes.length; i++) {
-          if (focusedNodes[i] && !isNodeHiddenInTree(win, doc, focusedNodes[i])) {
+          var node = focusedNodes[i];
+          if (
+            node &&
+            (!requireFocusClass || hasClass(node, "zylon-focus")) &&
+            !isNodeHiddenInTree(win, doc, node)
+          ) {
             return true;
           }
         }
@@ -288,7 +488,11 @@ function hasVisibleFocusedElement(win, doc, selector, tagFallback) {
   if (typeof doc.querySelector === "function") {
     try {
       var direct = doc.querySelector(selector);
-      if (direct && !isNodeHiddenInTree(win, doc, direct)) {
+      if (
+        direct &&
+        (!requireFocusClass || hasClass(direct, "zylon-focus")) &&
+        !isNodeHiddenInTree(win, doc, direct)
+      ) {
         return true;
       }
     } catch (e) {}
@@ -338,12 +542,7 @@ function hasActiveInlinePreview(win, doc) {
   return true;
 }
 
-// Canonical Real-TV watch-page detector (ES5 / Chromium 38-47 safe).
-// Returns true ONLY when:
-//   - location.hash matches /^#\/watch(?:[?&]|$)/i AND contains [?&]v=[^&]+
-//   - NOT on Shorts (ytlr-shorts-page.zylon-focus)
-//   - NOT on visible focused Browse/Search (ytlr-browse-page.zylon-focus / ytlr-search-page.zylon-focus)
-//   - NOT on an active Home/Browse inline preview (ytlr-inline-preview-player / #inline-preview-player)
+// Canonical Real-TV watch-page detector (ES5-safe).
 function isWatchPageActive(win, doc) {
   var w = win !== undefined ? win : typeof window !== "undefined" ? window : null;
   var d =
@@ -365,20 +564,17 @@ function isWatchPageActive(win, doc) {
     return false;
   }
   if (!d) return true;
-  if (hasVisibleFocusedElement(w, d, "ytlr-shorts-page.zylon-focus", "ytlr-shorts-page")) {
-    return false;
-  }
-  if (hasVisibleFocusedElement(w, d, "ytlr-browse-page.zylon-focus", "ytlr-browse-page")) {
-    return false;
-  }
-  if (hasVisibleFocusedElement(w, d, "ytlr-search-page.zylon-focus", "ytlr-search-page")) {
-    return false;
-  }
-  if (hasVisibleFocusedElement(w, d, "ytlr-inline-preview-player.zylon-focus", "ytlr-inline-preview-player")) {
-    return false;
-  }
-  if (hasVisibleFocusedElement(w, d, "#inline-preview-player.zylon-focus", "#inline-preview-player")) {
-    return false;
+  var nonWatch = [
+    "ytlr-shorts-page",
+    "ytlr-surface-page",
+    "ytlr-classic-search-page",
+    "ytlr-browse-page",
+    "ytlr-search-page",
+    "ytlr-inline-preview-player",
+    "#inline-preview-player",
+  ];
+  for (var i = 0; i < nonWatch.length; i++) {
+    if (hasVisibleFocusedElement(w, d, nonWatch[i] + ".zylon-focus", nonWatch[i])) return false;
   }
   if (hasActiveInlinePreview(w, d)) {
     return false;
@@ -478,6 +674,11 @@ export {
   queryAll,
   isElementClosingOrHidden,
   hasOpenOverlayInDom,
+  invalidateOverlayCache,
+  beginOverlayCacheFlush,
+  endOverlayCacheFlush,
+  getFocusedLeaf,
+  isPlayerControlsVisible,
   isWatchPageActive,
   isTextInputActive,
   isInlinePreviewVideo,

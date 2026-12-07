@@ -3,6 +3,8 @@
 // DOM title/tile restoration to focused sub-modules under mods/features/noTranslation/.
 // Strictly ES5 / Chromium 38-47 safe.
 import { configRead, configChangeEmitter } from "../config.js";
+import { subscribeDom } from "../shared/domBus.js";
+import { isUltraPerformance } from "../shared/performanceMode.js";
 import {
   PlayerController,
   getCurrentPlayer,
@@ -62,10 +64,16 @@ var unsubscribers = [];
 var configListener = null;
 var hashListener = null;
 var focusInListener = null;
+var keyUpListener = null;
+var zylonFocusUnsub = null;
 var focusDebounceTimer = null;
 var focusTitleSeq = 0;
 var retryTimers = [];
 var activeTitleSeq = 0;
+
+function isUltraMode() {
+  return typeof isUltraPerformance === "function" ? !!isUltraPerformance() : false;
+}
 
 function clearRetryTimers() {
   for (var i = 0; i < retryTimers.length; i++) {
@@ -78,6 +86,44 @@ function clearFocusDebounce() {
   if (focusDebounceTimer !== null) {
     if (typeof focusDebounceTimer === "function") focusDebounceTimer();
     focusDebounceTimer = null;
+  }
+}
+
+function disconnectZylonFocusObserver() {
+  if (typeof zylonFocusUnsub === "function") {
+    try {
+      zylonFocusUnsub();
+    } catch (e) {}
+    zylonFocusUnsub = null;
+  }
+}
+
+function syncZylonFocusObserver() {
+  var need = initialized && !!configRead("enableNoTranslationTitles") && !isUltraMode();
+  if (!need) {
+    disconnectZylonFocusObserver();
+    return;
+  }
+  if (zylonFocusUnsub || typeof subscribeDom !== "function") return;
+  try {
+    zylonFocusUnsub = subscribeDom(
+      function (mutations) {
+        if (!initialized || !configRead("enableNoTranslationTitles") || isUltraMode()) return;
+        if (!mutations || !mutations.length) return;
+        for (var i = 0; i < mutations.length; i++) {
+          var m = mutations[i];
+          if (!m || m.type !== "attributes" || m.attributeName !== "class") continue;
+          var el = m.target;
+          if (el && el.classList && el.classList.contains("zylon-focus")) {
+            scheduleHomeFocusCheck(el);
+            return;
+          }
+        }
+      },
+      { debounceMs: FOCUS_TITLE_DEBOUNCE_MS }
+    );
+  } catch (e) {
+    zylonFocusUnsub = null;
   }
 }
 
@@ -110,12 +156,13 @@ export function handleHomeFocusTile(target, opts) {
 function scheduleHomeFocusCheck(target) {
   clearFocusDebounce();
   if (!initialized || !configRead("enableNoTranslationTitles")) return;
+  if (isUltraMode()) return;
   var win = typeof window !== "undefined" ? window : null;
   var doc = typeof document !== "undefined" ? document : null;
   if (typeof isWatchPageActive === "function" && isWatchPageActive(win, doc)) return;
   focusDebounceTimer = scheduleTimeout(function () {
     focusDebounceTimer = null;
-    if (!initialized || !configRead("enableNoTranslationTitles")) return;
+    if (!initialized || !configRead("enableNoTranslationTitles") || isUltraMode()) return;
     handleHomeFocusTile(target);
   }, FOCUS_TITLE_DEBOUNCE_MS);
 }
@@ -203,7 +250,17 @@ export function initNoTranslation() {
       scheduleHomeFocusCheck(event && event.target ? event.target : null);
     };
     document.addEventListener("focusin", focusInListener, true);
+
+    keyUpListener = function (event) {
+      var code = event ? event.keyCode : 0;
+      if (code >= 37 && code <= 40) {
+        scheduleHomeFocusCheck(null);
+      }
+    };
+    document.addEventListener("keyup", keyUpListener, true);
   }
+
+  syncZylonFocusObserver();
 
   if (
     typeof configChangeEmitter !== "undefined" &&
@@ -215,11 +272,14 @@ export function initNoTranslation() {
       if (
         key === "enableNoTranslationAudio" ||
         key === "enableNoTranslationTitles" ||
-        key === "youtubeDataApiKey"
+        key === "youtubeDataApiKey" ||
+        key === "performanceMode" ||
+        key === "enablePerformanceMode"
       ) {
-        if (!configRead("enableNoTranslationTitles")) {
+        syncZylonFocusObserver();
+        if (!configRead("enableNoTranslationTitles") || isUltraMode()) {
           clearFocusDebounce();
-          restoreOriginalTitleInDom();
+          if (!configRead("enableNoTranslationTitles")) restoreOriginalTitleInDom();
         } else {
           scheduleHomeFocusCheck(null);
         }
@@ -240,6 +300,7 @@ export function destroyNoTranslation() {
   focusTitleSeq++;
   clearRetryTimers();
   clearFocusDebounce();
+  disconnectZylonFocusObserver();
 
   for (var i = 0; i < unsubscribers.length; i++) {
     try {
@@ -251,6 +312,11 @@ export function destroyNoTranslation() {
   if (focusInListener && typeof document !== "undefined" && document && typeof document.removeEventListener === "function") {
     document.removeEventListener("focusin", focusInListener, true);
     focusInListener = null;
+  }
+
+  if (keyUpListener && typeof document !== "undefined" && document && typeof document.removeEventListener === "function") {
+    document.removeEventListener("keyup", keyUpListener, true);
+    keyUpListener = null;
   }
 
   if (hashListener && typeof window !== "undefined" && typeof window.removeEventListener === "function") {

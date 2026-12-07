@@ -2,18 +2,7 @@ import { configRead } from "../config.js";
 import { setPipelineMetricsState } from "../core/runtimeState.js";
 import { scheduleTimeout } from "./scheduler.js";
 
-/**
- * Unified JSON.parse response pipeline + Iterative Single-Pass AST Visitor engine.
- *
- * - Provides walkJsonTree(root, visitors, meta) using an explicit stack
- *   (cycle/depth-guarded, zero recursion stack overflow risk).
- * - Supports registerResponseVisitor(...) and registerNodeVisitor(rendererTypes, fn, options)
- *   for single-pass JSON tree traversal with REMOVE_NODE pruning.
- * - Keeps registerResponseHook(fn, options) and installResponsePipeline(filters)
- *   backward-compatible for non-tree-walk transforms.
- * - Exposes visitor metrics via runtimeState (window.__AXOTUBE__.pipelineMetrics).
- * - ES5 / Chromium 38-47 safe.
- */
+// Unified JSON.parse response pipeline + iterative single-pass AST visitor (ES5-safe).
 var installedParse = null;
 // Matches "trackingParams" only; "clickTrackingParams" keeps its value.
 var TRACKING_PARAMS_RE = /"trackingParams":"[^"]*"/g;
@@ -64,6 +53,25 @@ function sortByPriority(list) {
   });
 }
 
+function mergeSortedVisitors(a, b) {
+  if (!a || !a.length) return b || [];
+  if (!b || !b.length) return a;
+  var out = a.slice();
+  for (var i = 0; i < b.length; i++) {
+    if (out.indexOf(b[i]) === -1) out.push(b[i]);
+  }
+  sortByPriority(out);
+  return out;
+}
+
+function mkArrFrame(node, key, parent, pObj, pArr, path, depth, entered) {
+  return { kind: 1, node: node, key: key, parent: parent, parentObjFrame: pObj, parentArrayFrame: pArr, idx: 0, path: path, depth: depth, entered: !!entered };
+}
+
+function mkObjFrame(node, key, parent, pObj, pArr, inArr, path, depth) {
+  return { kind: 0, node: node, key: key, parent: parent, parentArrayFrame: pArr, parentObjFrame: pObj, inArray: !!inArr, path: path, depth: depth, entered: false, keys: null, kIdx: 0, initialKeyCount: 0, deletedAny: false };
+}
+
 export function registerResponseHook(fn, options) {
   if (typeof fn !== "function") {
     throw new TypeError("registerResponseHook requires a function");
@@ -105,6 +113,7 @@ export function registerNodeVisitor(rendererTypes, fn, options) {
     priority: typeof opts.priority === "number" ? opts.priority : 0,
     name: opts.name || "",
     shouldRun: typeof opts.shouldRun === "function" ? opts.shouldRun : null,
+    needsPath: !!opts.needsPath,
     seq: ++visitorSeq,
     reportedError: false,
   };
@@ -126,19 +135,12 @@ export function registerResponseVisitor(rendererTypesOrFn, fnOrOpts, options) {
   return registerNodeVisitor(rendererTypesOrFn, fnOrOpts, options);
 }
 
-function hasRemainingOwnKeys(obj) {
+function isMetadataOnlyObject(obj) {
   for (var k in obj) {
-    if (Object.prototype.hasOwnProperty.call(obj, k)) return true;
+    if (!Object.prototype.hasOwnProperty.call(obj, k)) continue;
+    if (k !== "trackingParams" && k !== "clickTrackingParams") return false;
   }
-  return false;
-}
-
-function countOwnKeys(obj) {
-  var n = 0;
-  for (var k in obj) {
-    if (Object.prototype.hasOwnProperty.call(obj, k)) n++;
-  }
-  return n;
+  return true;
 }
 
 function inferEndpoint(root, meta) {
@@ -164,6 +166,7 @@ function normalizeVisitorList(visitors) {
         priority: 0,
         name: v.name || "",
         shouldRun: null,
+        needsPath: false,
         seq: i,
         reportedError: false,
       });
@@ -175,12 +178,14 @@ function normalizeVisitorList(visitors) {
         priority: typeof v.priority === "number" ? v.priority : 0,
         name: v.name || "",
         shouldRun: typeof v.shouldRun === "function" ? v.shouldRun : null,
+        needsPath: !!v.needsPath,
         seq: typeof v.seq === "number" ? v.seq : i,
         reportedError: !!v.reportedError,
         _orig: v,
       });
     }
   }
+  sortByPriority(out);
   return out;
 }
 
@@ -219,8 +224,10 @@ function runIterativeWalk(root, visitorList, meta) {
   var rawText = typeof m.text === "string" ? m.text : null;
 
   var byType = {};
+  var rootVisitors = [];
   var wildcardVisitors = [];
   var activeCount = 0;
+  var needsPath = !!m.needsPath;
 
   for (var v = 0; v < visitorList.length; v++) {
     var vis = visitorList[v];
@@ -234,6 +241,7 @@ function runIterativeWalk(root, visitorList, meta) {
       if (!allow) continue;
     }
     activeCount++;
+    if (vis.needsPath) needsPath = true;
     var hasWildcard = false;
     for (var t = 0; t < vis.types.length; t++) {
       if (vis.types[t] === "*") {
@@ -249,80 +257,42 @@ function runIterativeWalk(root, visitorList, meta) {
         var typeKey = vis.types[t2];
         if (seenTypes[typeKey]) continue;
         seenTypes[typeKey] = true;
-        if (!byType[typeKey]) byType[typeKey] = [];
-        byType[typeKey].push(vis);
+        if (typeKey === "$root") {
+          rootVisitors.push(vis);
+        } else {
+          if (!byType[typeKey]) byType[typeKey] = [];
+          byType[typeKey].push(vis);
+        }
       }
     }
   }
 
   if (activeCount === 0) return stats;
 
+  var hasWildcards = wildcardVisitors.length > 0;
+  var mergedRoot = hasWildcards ? mergeSortedVisitors(rootVisitors, wildcardVisitors) : rootVisitors;
+  var mergedByType = {};
+
   stats.ran = true;
   var startTime = nowMs();
   var nodesVisited = 0;
   var removedCount = 0;
-  // Track only active ancestors on the current traversal stack so true cycles
-  // are guarded while non-cyclic shared object references (DAGs) are visited.
-  var activeAncestorSet = typeof WeakSet === "function" ? new WeakSet() : null;
-  var activeAncestorList = activeAncestorSet ? null : [];
-  function isAncestor(obj) {
-    if (activeAncestorSet) return activeAncestorSet.has(obj);
-    for (var ai = activeAncestorList.length - 1; ai >= 0; ai--) {
-      if (activeAncestorList[ai] === obj) return true;
-    }
-    return false;
-  }
-  function enterAncestor(obj) {
-    if (activeAncestorSet) {
-      activeAncestorSet.add(obj);
-    } else {
-      activeAncestorList.push(obj);
-    }
-  }
-  function leaveAncestor(obj) {
-    if (activeAncestorSet) {
-      activeAncestorSet.delete(obj);
-    } else {
-      for (var ai = activeAncestorList.length - 1; ai >= 0; ai--) {
-        if (activeAncestorList[ai] === obj) {
-          activeAncestorList.splice(ai, 1);
-          break;
-        }
-      }
-    }
+  var ancSet = typeof WeakSet === "function" ? new WeakSet() : null;
+  var ancList = ancSet ? null : [];
+  function isAncestor(o) { return ancSet ? ancSet.has(o) : ancList.indexOf(o) !== -1; }
+  function enterAncestor(o) { if (ancSet) ancSet.add(o); else ancList.push(o); }
+  function leaveAncestor(o) {
+    if (ancSet) ancSet.delete(o);
+    else { var ai = ancList.lastIndexOf(o); if (ai !== -1) ancList.splice(ai, 1); }
   }
   var maxDepth = typeof m.maxDepth === "number" && m.maxDepth > 0 ? m.maxDepth : MAX_TRAVERSAL_DEPTH;
 
   var stack = [];
-  if (Array.isArray(root)) {
-    enterAncestor(root);
-    nodesVisited++;
-    stack.push({
-      kind: 1,
-      node: root,
-      idx: 0,
-      path: "",
-      depth: 0,
-      parentArrayFrame: null,
-    });
-  } else {
-    stack.push({
-      kind: 0,
-      node: root,
-      key: "",
-      parent: null,
-      parentArrayFrame: null,
-      parentObjFrame: null,
-      inArray: false,
-      path: "",
-      depth: 0,
-      entered: false,
-      keys: null,
-      kIdx: 0,
-      initialKeyCount: 0,
-      deletedAny: false,
-    });
-  }
+  stack.push(
+    Array.isArray(root)
+      ? mkArrFrame(root, "", null, null, null, "", 0, false)
+      : mkObjFrame(root, "", null, null, null, false, "", 0)
+  );
 
   while (stack.length > 0) {
     var frame = stack[stack.length - 1];
@@ -330,6 +300,59 @@ function runIterativeWalk(root, visitorList, meta) {
     if (frame.kind === 1) {
       // Array frame
       var arr = frame.node;
+      if (!frame.entered) {
+        frame.entered = true;
+        if (isAncestor(arr)) {
+          stack.pop();
+          if (
+            frame.parentArrayFrame &&
+            frame.parentArrayFrame.node[frame.parentArrayFrame.idx] === arr
+          ) {
+            frame.parentArrayFrame.idx++;
+          }
+          continue;
+        }
+        enterAncestor(arr);
+        nodesVisited++;
+
+        // Support typed visitors registered on array-valued properties (e.g. adPlacements, items)
+        if (typeof frame.key === "string" && byType[frame.key]) {
+          var arrCtx = {
+            key: frame.key,
+            parent: frame.parent,
+            path: needsPath ? frame.path : "",
+            endpoint: endpoint,
+            root: root,
+            text: rawText,
+          };
+          if (invokeVisitorList(byType[frame.key], arr, arrCtx) === REMOVE_NODE) {
+            stack.pop();
+            leaveAncestor(arr);
+            if (frame.parentObjFrame) {
+              if (Object.prototype.hasOwnProperty.call(frame.parentObjFrame.node, frame.key)) {
+                delete frame.parentObjFrame.node[frame.key];
+                frame.parentObjFrame.deletedAny = true;
+              }
+              removedCount++;
+            }
+            continue;
+          }
+          if (frame.parentObjFrame) {
+            if (!Object.prototype.hasOwnProperty.call(frame.parentObjFrame.node, frame.key)) {
+              frame.parentObjFrame.deletedAny = true;
+              stack.pop();
+              leaveAncestor(arr);
+              continue;
+            }
+            if (frame.parentObjFrame.node[frame.key] !== arr) {
+              stack.pop();
+              leaveAncestor(arr);
+              continue;
+            }
+          }
+        }
+      }
+
       if (frame.idx >= arr.length) {
         stack.pop();
         leaveAncestor(arr);
@@ -351,36 +374,12 @@ function runIterativeWalk(root, visitorList, meta) {
         frame.idx++;
         continue;
       }
-      var elemPath = frame.path + "[" + frame.idx + "]";
-      if (Array.isArray(elem)) {
-        enterAncestor(elem);
-        nodesVisited++;
-        stack.push({
-          kind: 1,
-          node: elem,
-          idx: 0,
-          path: elemPath,
-          depth: nextDepth,
-          parentArrayFrame: frame,
-        });
-      } else {
-        stack.push({
-          kind: 0,
-          node: elem,
-          key: frame.idx,
-          parent: arr,
-          parentArrayFrame: frame,
-          parentObjFrame: null,
-          inArray: true,
-          path: elemPath,
-          depth: nextDepth,
-          entered: false,
-          keys: null,
-          kIdx: 0,
-          initialKeyCount: 0,
-          deletedAny: false,
-        });
-      }
+      var elemPath = needsPath ? frame.path + "[" + frame.idx + "]" : "";
+      stack.push(
+        Array.isArray(elem)
+          ? mkArrFrame(elem, frame.idx, arr, null, frame, elemPath, nextDepth, false)
+          : mkObjFrame(elem, frame.idx, arr, null, frame, true, elemPath, nextDepth)
+      );
       continue;
     }
 
@@ -402,16 +401,34 @@ function runIterativeWalk(root, visitorList, meta) {
       enterAncestor(node);
       nodesVisited++;
 
-      if (wildcardVisitors.length) {
+      // Unified priority-ordered execution of typed, root, and wildcard visitors.
+      // Skips wildcard dispatch altogether when no active "*" visitors exist.
+      var matchingVisitors = null;
+      if (frame.parent === null) {
+        if (mergedRoot.length) matchingVisitors = mergedRoot;
+      } else if (typeof frame.key === "string" && byType[frame.key]) {
+        if (!hasWildcards) {
+          matchingVisitors = byType[frame.key];
+        } else {
+          if (!mergedByType[frame.key]) {
+            mergedByType[frame.key] = mergeSortedVisitors(byType[frame.key], wildcardVisitors);
+          }
+          matchingVisitors = mergedByType[frame.key];
+        }
+      } else if (hasWildcards) {
+        matchingVisitors = wildcardVisitors;
+      }
+
+      if (matchingVisitors && matchingVisitors.length) {
         var ctx = {
           key: frame.key,
           parent: frame.parent,
-          path: frame.path,
+          path: needsPath ? frame.path : "",
           endpoint: endpoint,
           root: root,
           text: rawText,
         };
-        if (invokeVisitorList(wildcardVisitors, node, ctx) === REMOVE_NODE) {
+        if (invokeVisitorList(matchingVisitors, node, ctx) === REMOVE_NODE) {
           stack.pop();
           leaveAncestor(node);
           if (frame.inArray && frame.parentArrayFrame) {
@@ -428,7 +445,7 @@ function runIterativeWalk(root, visitorList, meta) {
           }
           continue;
         }
-        // Handle in-place splice/replace/delete by wildcard visitor without skipping siblings
+        // Handle in-place splice/replace/delete by visitor without skipping siblings
         if (
           frame.inArray &&
           frame.parentArrayFrame &&
@@ -438,19 +455,37 @@ function runIterativeWalk(root, visitorList, meta) {
           leaveAncestor(node);
           continue;
         }
-        if (
-          frame.parentObjFrame &&
-          (!Object.prototype.hasOwnProperty.call(frame.parentObjFrame.node, frame.key) ||
-            frame.parentObjFrame.node[frame.key] !== node)
-        ) {
-          stack.pop();
-          leaveAncestor(node);
-          continue;
+        if (frame.parentObjFrame) {
+          if (!Object.prototype.hasOwnProperty.call(frame.parentObjFrame.node, frame.key)) {
+            frame.parentObjFrame.deletedAny = true;
+            stack.pop();
+            leaveAncestor(node);
+            continue;
+          }
+          if (frame.parentObjFrame.node[frame.key] !== node) {
+            var nextObj = frame.parentObjFrame.node[frame.key];
+            leaveAncestor(node);
+            if (nextObj && typeof nextObj === "object" && !isAncestor(nextObj)) {
+              if (Array.isArray(nextObj)) {
+                stack.pop();
+                enterAncestor(nextObj);
+                stack.push(mkArrFrame(nextObj, frame.key, frame.parent, frame.parentObjFrame, null, needsPath ? frame.path : "", frame.depth, true));
+                continue;
+              }
+              node = nextObj;
+              frame.node = nextObj;
+              enterAncestor(nextObj);
+            } else {
+              stack.pop();
+              continue;
+            }
+          }
         }
       }
 
-      frame.initialKeyCount = frame.inArray ? countOwnKeys(node) : 0;
-      frame.keys = Object.keys(node);
+      var nodeKeys = Object.keys(node);
+      frame.keys = nodeKeys;
+      frame.initialKeyCount = frame.inArray ? nodeKeys.length : 0;
       frame.kIdx = 0;
     }
 
@@ -461,66 +496,18 @@ function runIterativeWalk(root, visitorList, meta) {
       var child = node[prop];
       if (!child || typeof child !== "object") continue;
 
-      var childPath = frame.path ? frame.path + "." + prop : prop;
-
-      if (!Array.isArray(child) && byType[prop]) {
-        var childCtx = {
-          key: prop,
-          parent: node,
-          path: childPath,
-          endpoint: endpoint,
-          root: root,
-          text: rawText,
-        };
-        if (invokeVisitorList(byType[prop], child, childCtx) === REMOVE_NODE) {
-          delete node[prop];
-          frame.deletedAny = true;
-          removedCount++;
-          continue;
-        }
-        // Re-read property in case the visitor deleted or replaced node[prop] in place
-        if (!Object.prototype.hasOwnProperty.call(node, prop)) {
-          frame.deletedAny = true;
-          continue;
-        }
-        child = node[prop];
-        if (!child || typeof child !== "object") continue;
-      }
-
       var childDepth = frame.depth + 1;
       if (childDepth > maxDepth || isAncestor(child)) {
         continue;
       }
 
-      if (Array.isArray(child)) {
-        enterAncestor(child);
-        nodesVisited++;
-        stack.push({
-          kind: 1,
-          node: child,
-          idx: 0,
-          path: childPath,
-          depth: childDepth,
-          parentArrayFrame: null,
-        });
-      } else {
-        stack.push({
-          kind: 0,
-          node: child,
-          key: prop,
-          parent: node,
-          parentArrayFrame: null,
-          parentObjFrame: frame,
-          inArray: false,
-          path: childPath,
-          depth: childDepth,
-          entered: false,
-          keys: null,
-          kIdx: 0,
-          initialKeyCount: 0,
-          deletedAny: false,
-        });
-      }
+      var childPath = needsPath ? (frame.path ? frame.path + "." + prop : prop) : "";
+
+      stack.push(
+        Array.isArray(child)
+          ? mkArrFrame(child, prop, node, frame, null, childPath, childDepth, false)
+          : mkObjFrame(child, prop, node, frame, null, false, childPath, childDepth)
+      );
       pushedChild = true;
       break;
     }
@@ -530,17 +517,9 @@ function runIterativeWalk(root, visitorList, meta) {
     // Done with object frame
     stack.pop();
     leaveAncestor(node);
-    if (frame.inArray && frame.parentArrayFrame) {
-      // If this object was a single-key renderer wrapper inside an array (e.g. { tileRenderer: {...} })
-      // and its renderer was pruned, prune the empty wrapper from its parent array too
-      // (without double-counting removedCount).
-      if (frame.parentArrayFrame.node[frame.parentArrayFrame.idx] === node) {
-        if (frame.deletedAny && frame.initialKeyCount === 1 && !hasRemainingOwnKeys(node)) {
-          frame.parentArrayFrame.node.splice(frame.parentArrayFrame.idx, 1);
-        } else {
-          frame.parentArrayFrame.idx++;
-        }
-      }
+    if (frame.inArray && frame.parentArrayFrame && frame.parentArrayFrame.node[frame.parentArrayFrame.idx] === node) {
+      if (frame.deletedAny && isMetadataOnlyObject(node)) frame.parentArrayFrame.node.splice(frame.parentArrayFrame.idx, 1);
+      else frame.parentArrayFrame.idx++;
     }
   }
 
@@ -585,16 +564,9 @@ export function runSinglePassVisitors(root, meta) {
 }
 
 export function resetPipelineForTests() {
-  registeredHooks.length = 0;
-  registeredVisitors.length = 0;
-  visitorSeq = 0;
-  pipelineMetrics.passCount = 0;
-  pipelineMetrics.totalNodesVisited = 0;
-  pipelineMetrics.lastNodesVisited = 0;
-  pipelineMetrics.lastDurationMs = 0;
-  pipelineMetrics.totalDurationMs = 0;
-  pipelineMetrics.visitorCount = 0;
-  pipelineMetrics.removedCount = 0;
+  registeredHooks.length = registeredVisitors.length = visitorSeq = 0;
+  pipelineMetrics.passCount = pipelineMetrics.totalNodesVisited = pipelineMetrics.lastNodesVisited = 0;
+  pipelineMetrics.lastDurationMs = pipelineMetrics.totalDurationMs = pipelineMetrics.visitorCount = pipelineMetrics.removedCount = 0;
   syncGlobalMetrics();
 }
 
@@ -660,8 +632,9 @@ export function installResponsePipeline(filters) {
       }
     }
 
-    for (var h = 0; h < registeredHooks.length; h++) {
-      var hook = registeredHooks[h];
+    var hooksSnapshot = registeredHooks.slice();
+    for (var h = 0; h < hooksSnapshot.length; h++) {
+      var hook = hooksSnapshot[h];
       try {
         hook.fn(result, text);
       } catch (err) {

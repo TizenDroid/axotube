@@ -2,7 +2,18 @@ import { configChangeEmitter, configRead } from "../config.js";
 import { extractLaunchParams, hasLaunchTarget } from "../shared/webos.js";
 import { scheduleInterval, scheduleTimeout } from "../shared/scheduler.js";
 
+const RECURRING_ACTIONS_KEY = "yt.leanback.default::recurring_actions";
+const WHO_IS_WATCHING_KEYS = [
+  "startup-screen-account-selector-with-guest",
+  "whos_watching_fullscreen_zero_accounts",
+  "startup-screen-signed-out-welcome-back",
+];
+
 let interval = null;
+let recurringRetryTimer = null;
+let recurringRetryCount = 0;
+const RECURRING_RETRY_MAX = 2;
+const RECURRING_RETRY_MS = 2000;
 
 function clearPermanentInterval() {
   if (typeof interval === "function") {
@@ -13,45 +24,85 @@ function clearPermanentInterval() {
   }
 }
 
+function clearRecurringRetry() {
+  if (typeof recurringRetryTimer === "function") {
+    try {
+      recurringRetryTimer();
+    } catch (e) {}
+    recurringRetryTimer = null;
+  }
+}
+
 let configListener = null;
 let relaunchListener = null;
 let initialized = false;
 
-function disableWhosWatching(value) {
-  if (!value) clearPermanentInterval();
-
-  const raw = localStorage["yt.leanback.default::recurring_actions"];
-  if (!raw) return;
-  let LeanbackRecurringActions;
+function readRecurringActionsStore() {
+  if (typeof localStorage === "undefined" || !localStorage) return null;
+  const raw = localStorage[RECURRING_ACTIONS_KEY];
+  if (!raw) return null;
   try {
-    LeanbackRecurringActions = JSON.parse(raw);
-  } catch (e) {
-    return;
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed === "object") return parsed;
+  } catch (e) {}
+  return null;
+}
+
+function ensureRecurringActionsContainer(parsed) {
+  const root = parsed && typeof parsed === "object" ? parsed : {};
+  if (!root.data || typeof root.data !== "object") root.data = {};
+  if (!root.data.data || typeof root.data.data !== "object") root.data.data = {};
+  return root;
+}
+
+export function disableWhosWatching(value, isRetry) {
+  if (!value) clearPermanentInterval();
+  if (!isRetry) {
+    clearRecurringRetry();
+    recurringRetryCount = 0;
   }
 
-  const shouldPermanentlyEnable = configRead("permanentlyEnableWhoIsWatchingMenu");
-  const data = LeanbackRecurringActions.data && LeanbackRecurringActions.data.data;
-  if (!data) return;
-  const startupAccountSelector = data["startup-screen-account-selector-with-guest"];
-  const whosWatchingZeroAccounts = data.whos_watching_fullscreen_zero_accounts;
-  const signedOutWelcomeBack = data["startup-screen-signed-out-welcome-back"];
+  if (typeof localStorage === "undefined" || !localStorage) return;
 
-  function writeActions(timestamp) {
-    if (startupAccountSelector) startupAccountSelector.lastFired = timestamp;
-    if (whosWatchingZeroAccounts) whosWatchingZeroAccounts.lastFired = timestamp;
-    if (signedOutWelcomeBack) signedOutWelcomeBack.lastFired = timestamp;
-    localStorage["yt.leanback.default::recurring_actions"] =
-      JSON.stringify(LeanbackRecurringActions);
+  const existing = readRecurringActionsStore();
+  if (!existing && value) return;
+
+  const LeanbackRecurringActions = ensureRecurringActionsContainer(existing);
+  const shouldPermanentlyEnable = configRead("permanentlyEnableWhoIsWatchingMenu");
+  const data = LeanbackRecurringActions.data.data;
+
+  function writeActions(timestamp, createMissing) {
+    for (let i = 0; i < WHO_IS_WATCHING_KEYS.length; i++) {
+      const k = WHO_IS_WATCHING_KEYS[i];
+      if (!data[k] || typeof data[k] !== "object") {
+        if (!createMissing) continue;
+        data[k] = { timesFired: 1, dailiesBitSet: 0 };
+      }
+      data[k].lastFired = timestamp;
+    }
+    try {
+      localStorage[RECURRING_ACTIONS_KEY] = JSON.stringify(LeanbackRecurringActions);
+    } catch (e) {}
   }
 
   if (!value) {
     clearPermanentInterval();
     const future = new Date();
     future.setDate(future.getDate() + 7);
-    writeActions(future.getTime());
+    writeActions(future.getTime(), true);
+    if (recurringRetryCount < RECURRING_RETRY_MAX && typeof scheduleTimeout === "function") {
+      recurringRetryCount += 1;
+      recurringRetryTimer = scheduleTimeout(() => {
+        recurringRetryTimer = null;
+        if (!configRead("enableWhoIsWatchingMenu")) {
+          disableWhosWatching(false, true);
+        }
+      }, RECURRING_RETRY_MS);
+    }
     return;
   }
 
+  const startupAccountSelector = data["startup-screen-account-selector-with-guest"];
   const now = Date.now();
   const lastFired = startupAccountSelector && startupAccountSelector.lastFired;
   if (
@@ -68,23 +119,26 @@ function disableWhosWatching(value) {
     const setPermanentActions = () => {
       const stale = new Date();
       stale.setDate(stale.getDate() - 7);
-      writeActions(stale.getTime());
+      writeActions(stale.getTime(), false);
     };
     setPermanentActions();
     interval = typeof scheduleInterval === "function" ? scheduleInterval(60 * 1000, setPermanentActions) : null;
   } else {
-    writeActions(Date.now());
+    writeActions(Date.now(), false);
   }
 }
 
-// ── Auto-select active/first profile on cast / deep-link launch ──────────────
+// -- Auto-select active/first profile on cast / deep-link launch --
 
 const LAUNCH_PARAM_RE = /(?:^|[?&#])(?:v|list|pairingCode|launch)=[^&#]+/i;
 const ACCOUNT_SELECTOR_QUERY =
-  'ytlr-account-selector, .ytlr-account-selector, [class*="account-selector"]';
+  'ytlr-account-selector, .ytlr-account-selector, [class*="account-selector"], ' +
+  "ytlr-welcome, ytlr-welcome-immersive-value-prop";
 const PROFILE_TILE_QUERY =
   'ytlr-account-selector [role="button"], ytlr-account-selector ytlr-tile-renderer, ' +
-  '.ytlr-account-selector [role="button"], [class*="account-selector"] [role="button"]';
+  '.ytlr-account-selector [role="button"], [class*="account-selector"] [role="button"], ' +
+  'ytlr-welcome [role="button"], ytlr-welcome ytlr-tile-renderer, ' +
+  'ytlr-welcome-immersive-value-prop [role="button"]';
 
 export const AUTO_SELECT_MAX_ATTEMPTS = 8;
 export const AUTO_SELECT_RETRY_MS = 500;
@@ -275,6 +329,7 @@ export function initDisableWhosWatching() {
 export function destroyDisableWhosWatching() {
   initialized = false;
   clearPermanentInterval();
+  clearRecurringRetry();
   stopAutoSelect();
   if (configListener && configChangeEmitter && typeof configChangeEmitter.removeEventListener === "function") {
     configChangeEmitter.removeEventListener("configChange", configListener);

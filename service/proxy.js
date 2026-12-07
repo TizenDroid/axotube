@@ -7,12 +7,29 @@ var app = httpRouter();
 var PORT = 8081;
 var UPSTREAM_TIMEOUT_MS = 10000;
 var fetch = require("./httpClient.js");
+var http = require("http");
 var https = require("https");
-var upstreamAgent = new https.Agent({ keepAlive: true, keepAliveMsecs: 15000, maxSockets: 16 });
+var zlib = require("zlib");
 var URL = require("url");
 var path = require("path");
 var fs = require("fs");
 var os = require("os");
+
+var httpUtils = require("./shared/httpUtils.cjs");
+var toBuffer = httpUtils.toBuffer;
+
+var upstreamHttpsAgent = new https.Agent({
+  keepAlive: true,
+  keepAliveMsecs: 15000,
+  maxSockets: 24,
+  lookup: fetch.cachedDnsLookup
+});
+var upstreamHttpAgent = new http.Agent({
+  keepAlive: true,
+  keepAliveMsecs: 15000,
+  maxSockets: 24,
+  lookup: fetch.cachedDnsLookup
+});
 
 var bundleUpdates = require("./bundleUpdates.cjs");
 var diagnostics = require("./diagnostics.js");
@@ -22,6 +39,181 @@ var rewrite = require("./proxy/rewrite.js");
 var bundleServe = require("./proxy/bundleServe.js");
 var updateRoutes = require("./routes/updates.js");
 var diagnosticsRoutes = require("./routes/diagnostics.js");
+
+var GZIP_MIN_BYTES = 1024;
+var REWRITE_CACHE_MAX_ENTRIES = 24;
+var REWRITE_CACHE_MAX_BYTES = 12 * 1024 * 1024;
+
+var PASSTHROUGH_SKIP_HEADERS = {
+  "transfer-encoding": true,
+  "content-security-policy": true,
+  "alt-svc": true,
+  "access-control-allow-origin": true,
+  connection: true
+};
+
+var REWRITE_SKIP_HEADERS = {
+  "transfer-encoding": true,
+  "content-security-policy": true,
+  "alt-svc": true,
+  "access-control-allow-origin": true,
+  connection: true,
+  "content-encoding": true,
+  "content-length": true
+};
+
+function createRewriteCache(maxEntries, maxBytes) {
+  var entryLimit = typeof maxEntries === "number" && maxEntries > 0 ? maxEntries : REWRITE_CACHE_MAX_ENTRIES;
+  var byteLimit = typeof maxBytes === "number" && maxBytes > 0 ? maxBytes : REWRITE_CACHE_MAX_BYTES;
+  var map = {};
+  var order = [];
+  var totalBytes = 0;
+  var hits = 0;
+  var misses = 0;
+
+  function calcBytes(entry) {
+    if (!entry) return 0;
+    return (entry.raw ? entry.raw.length : 0) + (entry.gzip ? entry.gzip.length : 0);
+  }
+
+  function removeKey(key) {
+    if (!Object.prototype.hasOwnProperty.call(map, key)) return;
+    totalBytes -= map[key].bytes;
+    delete map[key];
+    var idx = order.indexOf(key);
+    if (idx !== -1) order.splice(idx, 1);
+  }
+
+  function touch(key) {
+    var idx = order.indexOf(key);
+    if (idx !== -1) order.splice(idx, 1);
+    order.push(key);
+  }
+
+  function get(key) {
+    if (Object.prototype.hasOwnProperty.call(map, key)) {
+      hits += 1;
+      touch(key);
+      return map[key];
+    }
+    misses += 1;
+    return null;
+  }
+
+  function set(key, entry) {
+    if (!key || !entry || !entry.raw) return false;
+    var size = calcBytes(entry);
+    if (size > byteLimit) return false;
+    if (Object.prototype.hasOwnProperty.call(map, key)) {
+      removeKey(key);
+    }
+    while (order.length >= entryLimit || (totalBytes + size > byteLimit && order.length > 0)) {
+      var oldest = order.shift();
+      if (oldest !== undefined && Object.prototype.hasOwnProperty.call(map, oldest)) {
+        totalBytes -= map[oldest].bytes;
+        delete map[oldest];
+      }
+    }
+    if (totalBytes + size > byteLimit) return false;
+    var stored = {
+      raw: entry.raw,
+      gzip: entry.gzip || null,
+      contentType: entry.contentType || "",
+      bytes: size
+    };
+    map[key] = stored;
+    order.push(key);
+    totalBytes += size;
+    return true;
+  }
+
+  function attachGzip(key, gzBuf) {
+    if (!gzBuf || !Object.prototype.hasOwnProperty.call(map, key)) return false;
+    var existing = map[key];
+    if (existing.gzip) return true;
+    var added = gzBuf.length;
+    if (existing.bytes + added > byteLimit) return false;
+    while (totalBytes + added > byteLimit && order.length > 1) {
+      var candidate = order[0];
+      if (candidate === key) break;
+      order.shift();
+      if (Object.prototype.hasOwnProperty.call(map, candidate)) {
+        totalBytes -= map[candidate].bytes;
+        delete map[candidate];
+      }
+    }
+    if (totalBytes + added > byteLimit) return false;
+    existing.gzip = gzBuf;
+    existing.bytes += added;
+    totalBytes += added;
+    return true;
+  }
+
+  function clear() {
+    map = {};
+    order = [];
+    totalBytes = 0;
+    hits = 0;
+    misses = 0;
+  }
+
+  function stats() {
+    return {
+      entries: order.length,
+      bytes: totalBytes,
+      hits: hits,
+      misses: misses,
+      maxEntries: entryLimit,
+      maxBytes: byteLimit
+    };
+  }
+
+  return {
+    get: get,
+    set: set,
+    attachGzip: attachGzip,
+    clear: clear,
+    stats: stats
+  };
+}
+
+var rewriteCache = createRewriteCache(REWRITE_CACHE_MAX_ENTRIES, REWRITE_CACHE_MAX_BYTES);
+
+function isCacheableStaticAsset(targetUrl, contentType, response) {
+  if (!response || response.status !== 200) return false;
+  var ct = String(contentType || "").toLowerCase();
+  if (ct.indexOf("javascript") === -1 && ct.indexOf("text/css") === -1) return false;
+  var urlStr = String(targetUrl || "");
+  if (urlStr.indexOf("/s/tv/") !== -1 || urlStr.indexOf("/s/player/") !== -1) return true;
+  var etag = response.headers.get("etag");
+  var lastMod = response.headers.get("last-modified");
+  if (etag || lastMod) return true;
+  var cc = String(response.headers.get("cache-control") || "").toLowerCase();
+  if (cc && cc.indexOf("no-store") === -1 && cc.indexOf("private") === -1) return true;
+  return false;
+}
+
+function appendVaryAcceptEncoding(res) {
+  var existing = res.getHeader ? res.getHeader("Vary") : null;
+  if (!existing) {
+    res.setHeader("Vary", "Accept-Encoding");
+    return;
+  }
+  var val = Array.isArray(existing) ? existing.join(", ") : String(existing);
+  if (val.toLowerCase().indexOf("accept-encoding") === -1) {
+    res.setHeader("Vary", val + ", Accept-Encoding");
+  }
+}
+
+function sendBufferResponse(res, buf, isGzipped) {
+  if (res.finished) return;
+  if (isGzipped) {
+    res.setHeader("Content-Encoding", "gzip");
+    appendVaryAcceptEncoding(res);
+  }
+  res.setHeader("Content-Length", buf.length);
+  res.end(buf);
+}
 
 var DATA_DIR = global.axotubeDataDir || __dirname;
 var SHIPPED_DIR = global.axotubeShippedDir || __dirname;
@@ -60,7 +252,8 @@ var bundleUpdater = bundleUpdates.createBundleUpdater({
   cacheDir: BUNDLE_CACHE_DIR,
   packageName: bundleUpdates.DEFAULT_PACKAGE,
   fetchText: function (url) {
-    return fetch(url, { timeout: 8000, agent: upstreamAgent }).then(function (res) {
+    var agent = String(url || "").indexOf("http://") === 0 ? upstreamHttpAgent : upstreamHttpsAgent;
+    return fetch(url, { timeout: 8000, agent: agent }).then(function (res) {
       if (!res.ok) throw new Error("HTTP " + res.status + " for " + url);
       return res.text();
     });
@@ -244,6 +437,17 @@ function checkWithRetry(attempt) {
   });
 }
 
+function hasLocalBundlesOnDisk() {
+  try {
+    var mainPath = bundleUpdater.filePath("userScript.js");
+    var earlyPath = bundleUpdater.filePath("early.js");
+    return !!(mainPath && fs.existsSync(mainPath) && earlyPath && fs.existsSync(earlyPath));
+  } catch (e) {
+    return false;
+  }
+}
+
+var localBundlesReady = hasLocalBundlesOnDisk();
 var firstBundleCheck = checkWithRetry(0);
 var firstBundleCheckDone = false;
 firstBundleCheck.then(function () { firstBundleCheckDone = true; });
@@ -255,12 +459,29 @@ if (bundleCheckTimer && typeof bundleCheckTimer.unref === "function") {
   bundleCheckTimer.unref();
 }
 
+// Never stall /tv cold boot on remote npm checks when local bundles are already on disk.
 app.use(function (req, res, next) {
-  if (firstBundleCheckDone || req.url.indexOf("/tv") !== 0 || req.url.indexOf("/tv_config") !== -1) {
+  if (
+    firstBundleCheckDone ||
+    localBundlesReady ||
+    req.url.indexOf("/tv") !== 0 ||
+    req.url.indexOf("/tv_config") !== -1
+  ) {
     return next();
   }
-  var cap = new Promise(function (resolve) { setTimeout(resolve, FIRST_CHECK_WAIT_MS); });
-  Promise.race([firstBundleCheck, cap]).then(function () { next(); });
+  if (hasLocalBundlesOnDisk()) {
+    localBundlesReady = true;
+    return next();
+  }
+  var capTimer = null;
+  var cap = new Promise(function (resolve) {
+    capTimer = setTimeout(resolve, FIRST_CHECK_WAIT_MS);
+    if (capTimer && typeof capTimer.unref === "function") capTimer.unref();
+  });
+  Promise.race([firstBundleCheck, cap]).then(function () {
+    if (capTimer !== null) clearTimeout(capTimer);
+    next();
+  });
 });
 
 var MAX_REQUEST_BODY_BYTES = 16 * 1024 * 1024;
@@ -339,7 +560,7 @@ app.all("*", function (req, res) {
     body: hasBody ? req.rawBody : undefined,
     redirect: "manual",
     timeout: UPSTREAM_TIMEOUT_MS,
-    agent: upstreamAgent,
+    agent: parsedTarget.protocol === "http:" ? upstreamHttpAgent : upstreamHttpsAgent,
     signal: upstreamAbort.signal,
     decompress: false
   };
@@ -356,23 +577,13 @@ app.all("*", function (req, res) {
       logSuspiciousMedia(req, targetUrl, response);
       var contentType = response.headers.get("content-type") || "";
       var needsRewrite = shouldRewriteResponse(contentType, response.status, req.method);
+      var skipHeaders = needsRewrite ? REWRITE_SKIP_HEADERS : PASSTHROUGH_SKIP_HEADERS;
 
       res.status(req.method === "OPTIONS" ? 200 : response.status);
       var rawHeaders = response.headers.raw();
       Object.keys(rawHeaders).forEach(function (key) {
         var lower = key.toLowerCase();
-        var skip = {
-          "transfer-encoding": true,
-          "content-security-policy": true,
-          "alt-svc": true,
-          "access-control-allow-origin": true,
-          connection: true
-        };
-        if (needsRewrite) {
-          skip["content-encoding"] = true;
-          skip["content-length"] = true;
-        }
-        if (skip[lower]) return;
+        if (skipHeaders[lower]) return;
         if (lower === "set-cookie") {
           if (isCorsBypass) return;
           var cookies = rawHeaders[key];
@@ -411,6 +622,42 @@ app.all("*", function (req, res) {
         return;
       }
 
+      var clientWantsGzip = bundleServe.acceptsGzip(req);
+      var canCacheAsset = req.method === "GET" && isCacheableStaticAsset(targetUrl, contentType, response);
+      var cacheKey = "";
+      if (canCacheAsset) {
+        var etag = response.headers.get("etag") || "";
+        var lastModified = response.headers.get("last-modified") || "";
+        cacheKey = targetUrl + "|" + (etag || lastModified || "");
+        var cached = rewriteCache.get(cacheKey);
+        if (cached) {
+          if (response.body) {
+            try {
+              if (typeof response.body.resume === "function") response.body.resume();
+              if (typeof response.body.destroy === "function") response.body.destroy();
+            } catch (e) {}
+          }
+          if (clientWantsGzip && cached.gzip) {
+            sendBufferResponse(res, cached.gzip, true);
+            return;
+          }
+          if (clientWantsGzip && cached.raw.length >= GZIP_MIN_BYTES) {
+            zlib.gzip(cached.raw, function (gzErr, gzBuf) {
+              if (clientAborted || res.finished) return;
+              if (gzErr) {
+                sendBufferResponse(res, cached.raw, false);
+                return;
+              }
+              rewriteCache.attachGzip(cacheKey, gzBuf);
+              sendBufferResponse(res, gzBuf, true);
+            });
+            return;
+          }
+          sendBufferResponse(res, cached.raw, false);
+          return;
+        }
+      }
+
       return readDecompressedText(response).then(function (text) {
         if (clientAborted || res.finished) return;
         if (!isCorsBypass && req.url.indexOf("/tv") === 0 && req.url.indexOf("/tv_config") === -1) {
@@ -421,8 +668,36 @@ app.all("*", function (req, res) {
             safeMode: isSafeModeRequested(req.url)
           });
         }
-        text = rewrite.rewriteTrustedText(text, PORT);
-        res.send(text);
+        text = rewrite.rewriteTrustedText(text, { port: PORT, contentType: contentType });
+        var rawBuf = toBuffer(text);
+
+        if (clientWantsGzip && rawBuf.length >= GZIP_MIN_BYTES) {
+          zlib.gzip(rawBuf, function (gzErr, gzBuf) {
+            if (clientAborted || res.finished) return;
+            if (gzErr) {
+              if (canCacheAsset) {
+                rewriteCache.set(cacheKey, { raw: rawBuf, gzip: null, contentType: contentType });
+              }
+              sendBufferResponse(res, rawBuf, false);
+              return;
+            }
+            if (canCacheAsset) {
+              rewriteCache.set(cacheKey, { raw: rawBuf, gzip: gzBuf, contentType: contentType });
+            }
+            sendBufferResponse(res, gzBuf, true);
+          });
+          return;
+        }
+
+        if (canCacheAsset) {
+          rewriteCache.set(cacheKey, { raw: rawBuf, gzip: null, contentType: contentType });
+          if (rawBuf.length >= GZIP_MIN_BYTES) {
+            zlib.gzip(rawBuf, function (bgErr, bgGz) {
+              if (!bgErr && bgGz) rewriteCache.attachGzip(cacheKey, bgGz);
+            });
+          }
+        }
+        sendBufferResponse(res, rawBuf, false);
       });
     })
     .catch(function (error) {
@@ -468,9 +743,14 @@ function stop(callback) {
     process.removeListener("SIGINT", onSignal);
     process.removeListener("exit", onExit);
   } catch (e) {}
-  if (upstreamAgent && typeof upstreamAgent.destroy === "function") {
+  if (upstreamHttpsAgent && typeof upstreamHttpsAgent.destroy === "function") {
     try {
-      upstreamAgent.destroy();
+      upstreamHttpsAgent.destroy();
+    } catch (e) {}
+  }
+  if (upstreamHttpAgent && typeof upstreamHttpAgent.destroy === "function") {
+    try {
+      upstreamHttpAgent.destroy();
     } catch (e) {}
   }
   if (server && typeof server.close === "function") {
@@ -504,6 +784,12 @@ module.exports = {
   stop: stop,
   close: stop,
   shouldRewriteResponse: shouldRewriteResponse,
+  createRewriteCache: createRewriteCache,
+  rewriteCache: rewriteCache,
+  isCacheableStaticAsset: isCacheableStaticAsset,
+  upstreamHttpsAgent: upstreamHttpsAgent,
+  upstreamHttpAgent: upstreamHttpAgent,
+  hasLocalBundlesOnDisk: hasLocalBundlesOnDisk,
   parseCorsTarget: authHeaders.parseCorsTarget,
   isAllowedCorsTarget: authHeaders.isAllowedCorsTarget,
   isPrivateHostname: authHeaders.isPrivateHostname,

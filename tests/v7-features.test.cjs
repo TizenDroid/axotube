@@ -331,7 +331,7 @@ test("SponsorBlock split: jumpToHighlight seeks to poi_highlight and shows toast
   assert.ok(env.toasts.some((t) => t.msg.includes("sponsorblock.toasts.jumpedToHighlight")));
 });
 
-test("SponsorBlock split: actionType 'full' records hasFullSponsor without mounting top-left badge overlay", async () => {
+test("SponsorBlock split: actionType 'full' records hasFullSponsor and mounts/unmounts #axo-sb-full-badge", async () => {
   const entries = [
     { UUID: "full-1", category: "sponsor", segment: [0, 0], actionType: "full", votes: 10, videoDuration: 600 },
   ];
@@ -339,12 +339,16 @@ test("SponsorBlock split: actionType 'full' records hasFullSponsor without mount
   await new Promise((r) => setImmediate(r));
 
   assert.equal(env.win.__AXOTUBE__.sponsorblock.hasFullSponsor, true);
-  assert.equal(env.doc.getElementById("axo-sb-full-badge"), null, "top-left full-sponsor badge must not be mounted");
+  assert.ok(env.doc.getElementById("axo-sb-full-badge"), "full-sponsor badge should be mounted when enabled by default");
+
+  env.setConfig("enableSponsorBlockFullBadge", false);
+  assert.equal(env.doc.getElementById("axo-sb-full-badge"), null, "disabling full badge should unmount it");
 
   env.setConfig("enableSponsorBlockFullBadge", true);
-  assert.equal(env.doc.getElementById("axo-sb-full-badge"), null);
+  assert.ok(env.doc.getElementById("axo-sb-full-badge"), "re-enabling full badge should mount it again");
+
   env.ctx.destroySponsorBlock();
-  assert.equal(env.doc.getElementById("axo-sb-full-badge"), null);
+  assert.equal(env.doc.getElementById("axo-sb-full-badge"), null, "destroySponsorBlock should unmount full badge");
 });
 
 test("SponsorBlock split: voteOnSegment persists 32-char hex userID and voteLastSkippedSegment sends vote", async () => {

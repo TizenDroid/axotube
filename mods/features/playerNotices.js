@@ -5,8 +5,10 @@ import { dropItemsWithKey } from "./ads/rules.js";
 export function applyPlayerNotices(r, flags) {
   if (r.paidContentOverlay && !flags.paidPromo) r.paidContentOverlay = null;
   if (r.endscreen && flags.hideEndScreens) r.endscreen = null;
-  if (r.messages && Array.isArray(r.messages) && !flags.youThere) {
-    r.messages = r.messages.filter((msg) => !(msg && msg.youThereRenderer));
+  if (r.messages && Array.isArray(r.messages) && flags.youThere) {
+    r.messages = r.messages.filter(function (msg) {
+      return !(msg && msg.youThereRenderer);
+    });
   }
 }
 

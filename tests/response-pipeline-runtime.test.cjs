@@ -22,7 +22,7 @@ function runtime(overrides = {}) {
       enableSigninReminder: false,
       enablePaidPromotionOverlay: false,
       enableHideEndScreenCards: true,
-      enableYouThereRenderer: false,
+      enableYouThereRenderer: true,
       videoPreferredCodec: "any",
       sponsorBlockManualSkips: [],
       enableSponsorBlockHighlight: false,
@@ -126,6 +126,10 @@ test("one global JSON.parse hook performs ordered ad and guide transforms", () =
   assert.equal(rt.timers[0].interval, 250, "late snapshots bound promptly during boot");
   assert.equal(rt.errors.length, 0);
   assert.equal(rt.listeners.length, 1, "guide reload listener still installed");
+
+  rt.settings.enableYouThereRenderer = false;
+  const keptYouThere = patched(rt.nativeStringify({ messages: [{ youThereRenderer: {} }, { good: 1 }] }));
+  assert.equal(keptYouThere.messages.length, 2, "enableYouThereRenderer: false preserves youThereRenderer");
 
   rt.settings.disabledSidebarContents = [];
   rt.settings.disableChannelsOnSidebar = false;

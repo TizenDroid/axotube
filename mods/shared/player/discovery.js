@@ -65,8 +65,8 @@ function getPlayerVideoId(player) {
   return match ? match[1] : null;
 }
 
-function getCurrentVideoId() {
-  var player = currentPlayer || getCurrentPlayer();
+function getCurrentVideoId(playerOverride) {
+  var player = playerOverride || getCurrentPlayer();
   return getPlayerVideoId(player);
 }
 

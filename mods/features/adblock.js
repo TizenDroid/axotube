@@ -1,5 +1,5 @@
 /**
- * adblock.js – response filter orchestrator.
+ * adblock.js - response filter orchestrator.
  *
  * This file only decides which feature runs on each response, in a fixed
  * order. The logic lives in the modules it imports:
@@ -80,8 +80,7 @@ function readFlags() {
     shorts: !!configRead("enableShorts"),
     sortSubscriptions: !!configRead("sortSubscriptionsByAlphabet"),
     preferredCodec: configRead("videoPreferredCodec"),
-    // Player ad tracking follows the ad blocker: it is not a separate setting in the TV menu.
-    blockPlayerTracking: !!configRead("enableAdBlock") && configRead("blockPlayerAdTracking") !== false,
+    blockPlayerTracking: configRead("blockPlayerAdTracking") !== false,
     removeLiveVideos: !!configRead("removeLiveVideos"),
     removeTopLiveGames: !!configRead("removeTopLiveGames"),
     removeMostRelevant: !!configRead("removeMostRelevant"),
@@ -236,98 +235,144 @@ export function initAdblock() {
   if (typeof initDeArrow === "function") initDeArrow();
   if (typeof initHqThumbnails === "function") initHqThumbnails();
   if (typeof initCustomGuideAction === "function") initCustomGuideAction();
-if (typeof registerNodeVisitor === "function") {
-  registerNodeVisitor(
-    ["adSlotRenderer", "tvMastheadRenderer", "tileRenderer", "shelfRenderer"],
-    function adblockNodeVisitor(node, ctx) {
-      if (!configRead("enableAdBlock")) return;
-      const key = ctx && ctx.key;
-      if (key === "adSlotRenderer" || key === "tvMastheadRenderer") {
-        bump(key === "tvMastheadRenderer" ? "bannerRemoved" : "itemRemoved");
-        return REMOVE_NODE;
-      }
-      if (key === "tileRenderer") {
-        if (isAdItem({ tileRenderer: node })) {
-          bump("itemRemoved");
+  if (typeof registerNodeVisitor === "function") {
+    registerNodeVisitor(
+      ["adSlotRenderer", "tvMastheadRenderer", "tileRenderer", "shelfRenderer"],
+      function adblockNodeVisitor(node, ctx) {
+        if (!configRead("enableAdBlock")) return;
+        const key = ctx && ctx.key;
+        if (key === "adSlotRenderer" || key === "tvMastheadRenderer") {
+          bump(key === "tvMastheadRenderer" ? "bannerRemoved" : "itemRemoved");
           return REMOVE_NODE;
         }
-      } else if (key === "shelfRenderer") {
-        if (isAdShelf({ shelfRenderer: node }) || isBannerShelf({ shelfRenderer: node })) {
-          bump("shelfRemoved");
-          return REMOVE_NODE;
+        if (key === "tileRenderer") {
+          if (isAdItem({ tileRenderer: node })) {
+            bump("itemRemoved");
+            return REMOVE_NODE;
+          }
+        } else if (key === "shelfRenderer") {
+          if (isAdShelf({ shelfRenderer: node }) || isBannerShelf({ shelfRenderer: node })) {
+            bump("shelfRemoved");
+            return REMOVE_NODE;
+          }
         }
-      }
-    },
-    {
-      name: "adblock",
-      priority: 10,
-      shouldRun: function (_root, meta) {
-        if (!configRead("enableAdBlock")) return false;
-        if (meta && typeof meta.text === "string") return textMayHaveAds(meta.text);
-        return true;
       },
-    },
-  );
+      {
+        name: "adblock",
+        priority: 10,
+        shouldRun: function (_root, meta) {
+          if (!configRead("enableAdBlock")) return false;
+          if (meta && typeof meta.text === "string") return textMayHaveAds(meta.text);
+          return true;
+        },
+      },
+    );
 
-  // Single-pass AST visitor for Super Thanks, "View products" / QR affiliate timelyActions,
-  // shopping/QR overlays, "Ask" AI button, and AI-disclosed video pruning (priority 12).
-  let commerceHideSuperThanks = false;
-  let commerceHideShopping = false;
-  let commerceHideAskAi = true;
-  let commerceHideAiDisclosed = false;
-  registerNodeVisitor(
-    SHOPPING_RENDERER_KEYS.concat(["tileRenderer", "videoRenderer", "gridVideoRenderer", "compactVideoRenderer", "*"]),
-    function commerceClutterNodeVisitor(node, ctx) {
-      const key = ctx && ctx.key;
-      if (commerceHideShopping && key && SHOPPING_RENDERER_KEY_SET[key]) {
-        return REMOVE_NODE;
-      }
-      if (commerceHideShopping) {
-        if (Object.prototype.hasOwnProperty.call(node, "featuredProducts")) delete node.featuredProducts;
-        if (Object.prototype.hasOwnProperty.call(node, "productsOverlay")) delete node.productsOverlay;
-        if (Object.prototype.hasOwnProperty.call(node, "shoppingOverlay")) delete node.shoppingOverlay;
-        if (Object.prototype.hasOwnProperty.call(node, "featuredProductsOverlay")) delete node.featuredProductsOverlay;
-        if (Object.prototype.hasOwnProperty.call(node, "productList")) delete node.productList;
-        if (Object.prototype.hasOwnProperty.call(node, "productShelf")) delete node.productShelf;
-      }
-      if (
-        commerceHideAiDisclosed &&
-        (key === "tileRenderer" || key === "videoRenderer" || key === "gridVideoRenderer" || key === "compactVideoRenderer") &&
-        isAiDisclosedVideo(node)
-      ) {
-        return REMOVE_NODE;
-      }
-      if (ctx && Array.isArray(ctx.parent)) {
+    // Single-pass AST visitor for Super Thanks, "View products" / QR affiliate timelyActions,
+    // shopping/QR overlays, "Ask" AI button, and AI-disclosed video pruning (priority 12).
+    let commerceHideSuperThanks = false;
+    let commerceHideShopping = false;
+    let commerceHideAskAi = true;
+    let commerceHideAiDisclosed = false;
+    registerNodeVisitor(
+      SHOPPING_RENDERER_KEYS.concat(["tileRenderer", "videoRenderer", "gridVideoRenderer", "compactVideoRenderer", "*"]),
+      function commerceClutterNodeVisitor(node, ctx) {
+        if (!commerceHideSuperThanks && !commerceHideShopping && !commerceHideAskAi && !commerceHideAiDisclosed) {
+          return;
+        }
+        const key = ctx && ctx.key;
+        if (commerceHideShopping && key && SHOPPING_RENDERER_KEY_SET[key]) {
+          return REMOVE_NODE;
+        }
+        if (commerceHideShopping) {
+          if (node.featuredProducts !== undefined && Object.prototype.hasOwnProperty.call(node, "featuredProducts")) delete node.featuredProducts;
+          if (node.productsOverlay !== undefined && Object.prototype.hasOwnProperty.call(node, "productsOverlay")) delete node.productsOverlay;
+          if (node.shoppingOverlay !== undefined && Object.prototype.hasOwnProperty.call(node, "shoppingOverlay")) delete node.shoppingOverlay;
+          if (node.featuredProductsOverlay !== undefined && Object.prototype.hasOwnProperty.call(node, "featuredProductsOverlay")) delete node.featuredProductsOverlay;
+          if (node.productList !== undefined && Object.prototype.hasOwnProperty.call(node, "productList")) delete node.productList;
+          if (node.productShelf !== undefined && Object.prototype.hasOwnProperty.call(node, "productShelf")) delete node.productShelf;
+        }
         if (
-          (commerceHideSuperThanks && isSuperThanksItem(node)) ||
-          (commerceHideShopping && isShoppingItem(node)) ||
-          (commerceHideAskAi && isAskAiItem(node)) ||
-          (commerceHideAiDisclosed && isAiDisclosedVideo(node))
+          commerceHideAiDisclosed &&
+          (key === "tileRenderer" || key === "videoRenderer" || key === "gridVideoRenderer" || key === "compactVideoRenderer") &&
+          isAiDisclosedVideo(node)
         ) {
           return REMOVE_NODE;
         }
-      }
-    },
-    {
-      name: "commerceClutter",
-      priority: 12,
-      shouldRun: function (_root, meta) {
-        const adBlock = !!configRead("enableAdBlock");
-        const hideSuperThanks = !configRead("enableSuperThanksButton");
-        const hideShopping = adBlock || hideSuperThanks;
-        const hideAskAi = configRead("hideAskAiButton") !== false;
-        const hideAiDisclosed = !!configRead("hideAiDisclosedVideos");
-        commerceHideSuperThanks = hideSuperThanks;
-        commerceHideShopping = hideShopping;
-        commerceHideAskAi = hideAskAi;
-        commerceHideAiDisclosed = hideAiDisclosed;
-        if (!hideSuperThanks && !hideShopping && !hideAskAi && !hideAiDisclosed) return false;
-        if (meta && typeof meta.text === "string") return textMayHaveCommerceClutter(meta.text);
-        return true;
+        if (ctx && Array.isArray(ctx.parent)) {
+          // Cheap key-presence guard so leaf array elements (thumbnails, text runs, tracking params)
+          // skip all 4 commerce/AI predicate calls.
+          const hasButtonKey =
+            node.type !== undefined ||
+            node.button !== undefined ||
+            node.buttonRenderer !== undefined ||
+            node.toggleButtonRenderer !== undefined ||
+            node.compactLinkRenderer !== undefined;
+          if (commerceHideSuperThanks && hasButtonKey && isSuperThanksItem(node)) {
+            return REMOVE_NODE;
+          }
+          if (commerceHideShopping) {
+            if (
+              hasButtonKey ||
+              node.timelyActionRenderer !== undefined ||
+              node.engagementPanelSectionListRenderer !== undefined ||
+              node.cardRenderer !== undefined
+            ) {
+              if (isShoppingItem(node)) return REMOVE_NODE;
+            } else if (node.url === undefined && node.text === undefined && node.key === undefined) {
+              for (const sk in node) {
+                if (SHOPPING_RENDERER_KEY_SET[sk]) return REMOVE_NODE;
+              }
+            }
+          }
+          if (
+            commerceHideAskAi &&
+            (hasButtonKey || node.chipCloudChipRenderer !== undefined || node.buttonViewModel !== undefined) &&
+            isAskAiItem(node)
+          ) {
+            return REMOVE_NODE;
+          }
+          if (
+            commerceHideAiDisclosed &&
+            (node.tileRenderer !== undefined ||
+              node.videoRenderer !== undefined ||
+              node.gridVideoRenderer !== undefined ||
+              node.compactVideoRenderer !== undefined ||
+              node.hasAlteredContent !== undefined ||
+              node.syntheticMedia !== undefined ||
+              node.alteredContentDisclosure !== undefined ||
+              node.disclosure !== undefined ||
+              node.badges !== undefined ||
+              node.metadataBadges !== undefined ||
+              node.ownerBadges !== undefined ||
+              node.microformat !== undefined ||
+              node.metadata !== undefined) &&
+            isAiDisclosedVideo(node)
+          ) {
+            return REMOVE_NODE;
+          }
+        }
       },
-    },
-  );
-}
+      {
+        name: "commerceClutter",
+        priority: 12,
+        shouldRun: function (_root, meta) {
+          const adBlock = !!configRead("enableAdBlock");
+          const hideSuperThanks = !configRead("enableSuperThanksButton");
+          const hideShopping = adBlock || hideSuperThanks;
+          const hideAskAi = configRead("hideAskAiButton") !== false;
+          const hideAiDisclosed = !!configRead("hideAiDisclosedVideos");
+          commerceHideSuperThanks = hideSuperThanks;
+          commerceHideShopping = hideShopping;
+          commerceHideAskAi = hideAskAi;
+          commerceHideAiDisclosed = hideAiDisclosed;
+          if (!hideSuperThanks && !hideShopping && !hideAskAi && !hideAiDisclosed) return false;
+          if (meta && typeof meta.text === "string") return textMayHaveCommerceClutter(meta.text);
+          return true;
+        },
+      },
+    );
+  }
 
   installTelemetryHooks(typeof window !== "undefined" ? window : null);
   installResponsePipeline([filterYoutubeResponse, filterGuideItems]);

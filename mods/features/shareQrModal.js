@@ -1,9 +1,9 @@
 import { getServiceUrl } from "../core/runtimeState.js";
 // Share Video via Clean QR Code Modal (Zero si= / pp= Tracking)
 // Generates https://youtu.be/<videoId> with zero tracking parameters, displays a
-// scannable QR code via local service GET /api/qr (with automatic pure-ES5
-// qrcode-npm data-URI fallback + crisp URL display if local service is unreachable),
-// and dismisses cleanly via Back/Escape/OK at KEY_PRIORITIES.MODAL (10).
+// scannable QR code via pure-ES5 qrcode-npm data-URI (with optional local service
+// GET /api/qr support), traps D-pad focus while open, and dismisses cleanly via
+// Back/Escape/OK at KEY_PRIORITIES.MODAL (10) while swallowing trailing keyup.
 // ES5 / Chromium 38-47 safe.
 import { t } from "../translations/t.js";
 import { generateQRCode } from "../ui/qrCode.js";
@@ -11,15 +11,19 @@ import { showToast } from "../ui/ytUI.js";
 import { registerKeyHandler, KEY_PRIORITIES } from "../shared/keyDispatcher.js";
 import { getCurrentPlayer, getPlayerVideoId } from "../shared/playerLifecycle.js";
 import { isTextInputActive } from "../shared/ytSelectors.js";
+import { scheduleTimeout } from "../shared/scheduler.js";
 
 import { subscribeRoute } from "../shared/eventBus.js";
 export var SHARE_QR_MODAL_ID = "axotube-share-qr-modal";
 var VIDEO_ID_RE = /^[A-Za-z0-9_-]{11}$/;
-var SERVICE_QR_BASE = "http://127.0.0.1:8090/api/qr?url=";
+var DEFAULT_SERVICE_URL = "http://127.0.0.1:8090";
 var DISMISS_KEY_CODES = [27, 8, 13, 461, 10009];
+var TRAPPED_NAV_KEY_CODES = [37, 38, 39, 40, 32, 9];
 
 var isModalOpen = false;
 var detachListeners = null;
+var pendingDismissCode = 0;
+var pendingDismissTimer = null;
 
 export function buildCleanShareUrl(videoId) {
   if (typeof videoId !== "string") return null;
@@ -28,9 +32,17 @@ export function buildCleanShareUrl(videoId) {
   return "https://youtu.be/" + trimmed;
 }
 
-export function buildServiceQrEndpoint(cleanUrl) {
+export function buildServiceQrEndpoint(cleanUrl, winOverride) {
   if (typeof cleanUrl !== "string" || !cleanUrl) return "";
-  return SERVICE_QR_BASE + encodeURIComponent(cleanUrl);
+  var base = "";
+  try {
+    var resolved = typeof getServiceUrl === "function" ? getServiceUrl(winOverride) : "";
+    if (typeof resolved === "string" && resolved) {
+      base = resolved.replace(/\/+$/, "");
+    }
+  } catch (e) {}
+  if (!base) base = DEFAULT_SERVICE_URL;
+  return base + "/api/qr?url=" + encodeURIComponent(cleanUrl);
 }
 
 function isDismissKeyEvent(event) {
@@ -45,6 +57,28 @@ function isDismissKeyEvent(event) {
     k === "BrowserBack" ||
     k === "Backspace"
   );
+}
+
+function isTrappedNavKeyEvent(event) {
+  if (!event) return false;
+  if (TRAPPED_NAV_KEY_CODES.indexOf(event.keyCode) !== -1) return true;
+  var k = event.key;
+  return (
+    k === "ArrowUp" ||
+    k === "ArrowDown" ||
+    k === "ArrowLeft" ||
+    k === "ArrowRight" ||
+    k === " " ||
+    k === "Spacebar" ||
+    k === "Tab"
+  );
+}
+
+function stopEvent(event) {
+  if (!event) return;
+  if (typeof event.preventDefault === "function") event.preventDefault();
+  if (typeof event.stopImmediatePropagation === "function") event.stopImmediatePropagation();
+  if (typeof event.stopPropagation === "function") event.stopPropagation();
 }
 
 function resolveActiveVideoInfo(videoIdOrOpts, winOverride) {
@@ -86,12 +120,33 @@ function resolveActiveVideoInfo(videoIdOrOpts, winOverride) {
   return { videoId: videoId, title: title };
 }
 
+function clearPendingDismissTimer() {
+  if (typeof pendingDismissTimer === "function") {
+    try {
+      pendingDismissTimer();
+    } catch (e) {}
+  }
+  pendingDismissTimer = null;
+}
+
 function clearModalListeners() {
+  clearPendingDismissTimer();
+  pendingDismissCode = 0;
   if (typeof detachListeners === "function") {
     try {
       detachListeners();
     } catch (e) {}
     detachListeners = null;
+  }
+}
+
+function removeModalElement(docOverride) {
+  var doc = docOverride !== undefined ? docOverride : typeof document !== "undefined" ? document : null;
+  if (doc && typeof doc.getElementById === "function") {
+    var el = doc.getElementById(SHARE_QR_MODAL_ID);
+    if (el && el.parentNode && typeof el.parentNode.removeChild === "function") {
+      el.parentNode.removeChild(el);
+    }
   }
 }
 
@@ -102,13 +157,7 @@ export function isShareQrModalOpen() {
 export function dismissShareQrModal(docOverride) {
   isModalOpen = false;
   clearModalListeners();
-  var doc = docOverride !== undefined ? docOverride : typeof document !== "undefined" ? document : null;
-  if (doc && typeof doc.getElementById === "function") {
-    var el = doc.getElementById(SHARE_QR_MODAL_ID);
-    if (el && el.parentNode && typeof el.parentNode.removeChild === "function") {
-      el.parentNode.removeChild(el);
-    }
-  }
+  removeModalElement(docOverride);
 }
 
 function attachModalListeners(winOverride, docOverride) {
@@ -124,18 +173,44 @@ function attachModalListeners(winOverride, docOverride) {
           : null;
   if (!win || typeof win.addEventListener !== "function") return;
 
-  var onKeyDown = function (event) {
-    if (!isModalOpen) {
-      clearModalListeners();
+  var onKeyEvent = function (event) {
+    if (!event) return false;
+    if (event.type === "keyup") {
+      if (pendingDismissCode) {
+        var upCode = event.keyCode || event.which || 0;
+        if (upCode === pendingDismissCode || isDismissKeyEvent(event)) {
+          stopEvent(event);
+          clearModalListeners();
+          return { handled: true };
+        }
+      }
+      if (isModalOpen && isTrappedNavKeyEvent(event)) {
+        stopEvent(event);
+        return { handled: true };
+      }
       return false;
     }
-    if (!event || event.isTrusted === false) return false;
+    if (!isModalOpen) {
+      if (!pendingDismissCode) clearModalListeners();
+      return false;
+    }
+    if (event.isTrusted === false) return false;
     if (typeof isTextInputActive === "function" && isTextInputActive(event, doc)) return false;
     if (isDismissKeyEvent(event)) {
-      if (typeof event.preventDefault === "function") event.preventDefault();
-      if (typeof event.stopImmediatePropagation === "function") event.stopImmediatePropagation();
-      if (typeof event.stopPropagation === "function") event.stopPropagation();
-      dismissShareQrModal(doc);
+      stopEvent(event);
+      isModalOpen = false;
+      removeModalElement(doc);
+      pendingDismissCode = event.keyCode || event.which || 27;
+      clearPendingDismissTimer();
+      if (typeof scheduleTimeout === "function") {
+        pendingDismissTimer = scheduleTimeout(function () {
+          clearModalListeners();
+        }, 500);
+      }
+      return { handled: true };
+    }
+    if (isTrappedNavKeyEvent(event)) {
+      stopEvent(event);
       return { handled: true };
     }
     return false;
@@ -150,13 +225,14 @@ function attachModalListeners(winOverride, docOverride) {
     unregisterKeys = registerKeyHandler({
       id: "shareQrModal",
       priority: KEY_PRIORITIES ? KEY_PRIORITIES.MODAL : 10,
-      events: ["keydown"],
+      events: ["keydown", "keyup"],
       window: win,
       document: doc,
-      handler: onKeyDown,
+      handler: onKeyEvent,
     });
   } else {
-    win.addEventListener("keydown", onKeyDown, true);
+    win.addEventListener("keydown", onKeyEvent, true);
+    win.addEventListener("keyup", onKeyEvent, true);
   }
   var unsubHash = typeof subscribeRoute === "function" ? subscribeRoute(onHashChange, { window: win }) : null;
 
@@ -167,10 +243,13 @@ function attachModalListeners(winOverride, docOverride) {
       } catch (e) {}
       unregisterKeys = null;
     } else if (typeof win.removeEventListener === "function") {
-      win.removeEventListener("keydown", onKeyDown, true);
+      win.removeEventListener("keydown", onKeyEvent, true);
+      win.removeEventListener("keyup", onKeyEvent, true);
     }
-    if (typeof win.removeEventListener === "function") {
-      if (typeof unsubHash === "function") unsubHash();
+    if (typeof unsubHash === "function") {
+      try {
+        unsubHash();
+      } catch (e) {}
     }
   };
 }
@@ -286,10 +365,14 @@ export function openShareQrModal(videoIdOrOpts, opts) {
     fallbackDataUrl = null;
   }
 
+  // Prefer the already-computed synchronous pure-JS QR data URI to avoid
+  // unnecessary ERR_CONNECTION_REFUSED errors when port 8090 is unreachable.
+  // Only hit the local service endpoint if explicitly requested or if pure-JS QR failed.
   var useLocalService =
     options.useLocalService !== undefined
       ? !!options.useLocalService
-      : !!(
+      : !fallbackDataUrl &&
+        !!(
           win &&
           (typeof getServiceUrl(win) === "string" ||
             typeof win.tizen !== "undefined" ||
@@ -307,7 +390,7 @@ export function openShareQrModal(videoIdOrOpts, opts) {
   });
 
   if (useLocalService) {
-    img.src = buildServiceQrEndpoint(cleanUrl);
+    img.src = buildServiceQrEndpoint(cleanUrl, win);
     img.onerror = function () {
       img.onerror = null;
       if (fallbackDataUrl) {

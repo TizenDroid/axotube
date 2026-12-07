@@ -27,10 +27,145 @@ import { restartCastReceiver } from "./features/castDiscovery.js";
 import modernUI, { handleSettingsAction } from "./chunks/settingsLazy.js";
 import { writeClientSetting } from "./shared/clientSettings.js";
 import { speedSettings, applySpeedToPlayer, isSpeedControlAllowed } from "./ui/speedUI.js";
+import { isPlayerBarPatched } from "./ui/customUI.js";
 import { showToast, buttonItem } from "./ui/ytUI.js";
 import checkForUpdates, { applyUpdate } from "./features/updater.js";
 import { dispatchNativeCommand, registerNativeResolverPatcher } from "./shared/nativeCommand.js";
 import { reportNonFatal } from "./shared/diagTelemetry.js";
+
+const DEARROW_PREVIEW_ID = "axo-dearrow-thumb-preview";
+const DEARROW_PREVIEW_AUTO_DISMISS_MS = 6000;
+let deArrowPreviewTimer = null;
+let deArrowPreviewKeyHandler = null;
+
+export function dismissDeArrowThumbnailPreview() {
+  if (deArrowPreviewTimer !== null) {
+    clearTimeout(deArrowPreviewTimer);
+    deArrowPreviewTimer = null;
+  }
+  if (
+    deArrowPreviewKeyHandler &&
+    typeof window !== "undefined" &&
+    typeof window.removeEventListener === "function"
+  ) {
+    try {
+      window.removeEventListener("keydown", deArrowPreviewKeyHandler, true);
+    } catch (e) {}
+    deArrowPreviewKeyHandler = null;
+  }
+  if (typeof document !== "undefined" && document && typeof document.getElementById === "function") {
+    var existing = document.getElementById(DEARROW_PREVIEW_ID);
+    if (existing && existing.parentNode && typeof existing.parentNode.removeChild === "function") {
+      try {
+        existing.parentNode.removeChild(existing);
+      } catch (e) {}
+    }
+  }
+}
+
+export function showDeArrowThumbnailPreview(thumbUrl, caption) {
+  if (!thumbUrl || typeof thumbUrl !== "string") return false;
+  if (typeof document === "undefined" || !document || typeof document.createElement !== "function") {
+    return false;
+  }
+  dismissDeArrowThumbnailPreview();
+
+  var overlay = document.createElement("div");
+  overlay.id = DEARROW_PREVIEW_ID;
+  if (overlay.style) {
+    overlay.style.position = "fixed";
+    overlay.style.top = "0";
+    overlay.style.left = "0";
+    overlay.style.width = "100%";
+    overlay.style.height = "100%";
+    overlay.style.zIndex = "2147483646";
+    overlay.style.backgroundColor = "rgba(0, 0, 0, 0.85)";
+    overlay.style.display = "flex";
+    overlay.style.flexDirection = "column";
+    overlay.style.alignItems = "center";
+    overlay.style.justifyContent = "center";
+    overlay.style.pointerEvents = "auto";
+  }
+
+  var img = document.createElement("img");
+  img.src = thumbUrl;
+  img.alt = caption || "Thumbnail Preview";
+  if (img.style) {
+    img.style.maxWidth = "80%";
+    img.style.maxHeight = "75%";
+    img.style.borderRadius = "12px";
+    img.style.boxShadow = "0 12px 40px rgba(0, 0, 0, 0.7)";
+    img.style.objectFit = "contain";
+  }
+  if (typeof overlay.appendChild === "function") {
+    overlay.appendChild(img);
+  }
+
+  var hint = document.createElement("div");
+  hint.textContent = caption ? caption + " (Press Back to close)" : "Press Back to close";
+  if (hint.style) {
+    hint.style.marginTop = "16px";
+    hint.style.color = "#e5e5e5";
+    hint.style.fontSize = "22px";
+    hint.style.fontFamily = "sans-serif";
+  }
+  if (typeof overlay.appendChild === "function") {
+    overlay.appendChild(hint);
+  }
+
+  if (typeof overlay.addEventListener === "function") {
+    overlay.addEventListener("click", dismissDeArrowThumbnailPreview);
+  }
+
+  var host = document.body || document.documentElement;
+  if (!host || typeof host.appendChild !== "function") return false;
+  host.appendChild(overlay);
+
+  if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+    deArrowPreviewKeyHandler = function (evt) {
+      if (!evt) return;
+      var code = evt.keyCode || evt.which || 0;
+      if (code === 27 || code === 8 || code === 461 || code === 10009 || code === 13) {
+        if (typeof evt.preventDefault === "function") evt.preventDefault();
+        if (typeof evt.stopImmediatePropagation === "function") evt.stopImmediatePropagation();
+        if (typeof evt.stopPropagation === "function") evt.stopPropagation();
+        dismissDeArrowThumbnailPreview();
+      }
+    };
+    window.addEventListener("keydown", deArrowPreviewKeyHandler, true);
+  }
+
+  deArrowPreviewTimer = setTimeout(function () {
+    deArrowPreviewTimer = null;
+    dismissDeArrowThumbnailPreview();
+  }, DEARROW_PREVIEW_AUTO_DISMISS_MS);
+
+  return true;
+}
+
+function getThreeDotActionId(item) {
+  if (!item || typeof item !== "object") return null;
+  if (typeof item.__axoThreeDotId === "string" && item.__axoThreeDotId) {
+    return item.__axoThreeDotId;
+  }
+  var renderer = item.compactLinkRenderer || item.tileButtonRenderer;
+  if (!renderer || typeof renderer !== "object") return null;
+  var ep = renderer.serviceEndpoint || renderer.navigationEndpoint || renderer.onSelectCommand;
+  if (!ep || typeof ep !== "object") return null;
+  if (ep.customAction && typeof ep.customAction.action === "string") {
+    return ep.customAction.action;
+  }
+  var cmds = ep.commandExecutorCommand && ep.commandExecutorCommand.commands;
+  if (Array.isArray(cmds)) {
+    for (var i = 0; i < cmds.length; i++) {
+      var c = cmds[i];
+      if (c && c.customAction && typeof c.customAction.action === "string") {
+        return c.customAction.action;
+      }
+    }
+  }
+  return null;
+}
 
 export default function resolveCommand(cmd, _) {
   return dispatchNativeCommand(cmd, _);
@@ -72,6 +207,7 @@ function patchNativeResolverInstance(instance) {
       dismissVideoDetailsModal();
       dismissShareQrModal();
       closeChapterStrip();
+      dismissDeArrowThumbnailPreview();
     }
 
     if (cmd.setClientSettingEndpoint) {
@@ -177,7 +313,10 @@ function patchNativeResolverInstance(instance) {
           return btn;
         };
 
-        const playerBarEnabled = configRead("enablePatchingVideoPlayer") !== false;
+        const playerBarEnabled =
+          configRead("enablePatchingVideoPlayer") !== false &&
+          typeof isPlayerBarPatched === "function" &&
+          isPlayerBarPatched();
         const speedOnBar = playerBarEnabled && configRead("enableSpeedControlsButton") !== false;
         const mpOnBar = playerBarEnabled && configRead("enableMPButton") !== false && !configRead("enableSwapMPWithPIP");
         const pipOnBar = playerBarEnabled && configRead("enableMPButton") !== false && !!configRead("enableSwapMPWithPIP");
@@ -209,6 +348,16 @@ function patchNativeResolverInstance(instance) {
 
         let insertIdx = Math.min(2, items.length);
         const pushThreeDotItem = (item) => {
+          const actionId = getThreeDotActionId(item);
+          if (actionId) {
+            item.__axoThreeDotId = actionId;
+            for (let idx = 0; idx < items.length; idx++) {
+              if (getThreeDotActionId(items[idx]) === actionId) {
+                items[idx] = item;
+                return;
+              }
+            }
+          }
           items.splice(Math.min(insertIdx, items.length), 0, item);
           insertIdx += 1;
         };
@@ -325,6 +474,7 @@ function patchNativeResolverInstance(instance) {
           dismissVideoDetailsModal();
           dismissShareQrModal();
           closeChapterStrip();
+          dismissDeArrowThumbnailPreview();
         }
         if (command.customAction) {
           customAction(command.customAction.action, command.customAction.parameters);
@@ -519,5 +669,21 @@ function customAction(action, parameters) {
     case "AXO_PREV_CHAPTER":
       jumpPrevChapter();
       break;
+    case "AXO_DEARROW_PEEK_TITLE": {
+      var peekTitle = parameters && typeof parameters.title === "string" ? parameters.title : "";
+      if (peekTitle) {
+        showToast(t("app.name"), peekTitle);
+      }
+      break;
+    }
+    case "AXO_DEARROW_PEEK_THUMBNAIL": {
+      var peekThumbs = parameters && Array.isArray(parameters.thumbnails) ? parameters.thumbnails : null;
+      var thumbUrl = peekThumbs && peekThumbs[0] && peekThumbs[0].url ? peekThumbs[0].url : "";
+      var thumbTitle = parameters && typeof parameters.title === "string" ? parameters.title : "";
+      if (thumbUrl) {
+        showDeArrowThumbnailPreview(thumbUrl, thumbTitle);
+      }
+      break;
+    }
   }
 }

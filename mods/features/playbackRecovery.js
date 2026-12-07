@@ -2,7 +2,7 @@
 // The blue key reloads the watch page with a start time, so playback resumes where
 // it stopped. Also runs a lightweight Auto-Unstall Watchdog while playing on the
 // watch page (8s soft seek nudge, 15s reload-at-timestamp with 60s anti-loop guard).
-import { configRead } from "../config.js";
+import { configRead, configChangeEmitter } from "../config.js";
 import { t } from "../translations/t.js";
 import { showToast } from "../ui/ytUI.js";
 import { PlayerController, onWatchEnter, onWatchLeave } from "../shared/playerLifecycle.js";
@@ -33,6 +33,7 @@ var unsubWatchLeave = null;
 var fallbackHashAttached = false;
 var unregisterKeys = null;
 var fallbackKeyAttached = false;
+var configListener = null;
 
 // Auto-Unstall Watchdog state
 var unstallTimer = null;
@@ -404,6 +405,23 @@ export function initPlaybackRecovery() {
     window.addEventListener("keydown", onKeyDownEvent, true);
     fallbackKeyAttached = true;
   }
+  if (
+    !configListener &&
+    typeof configChangeEmitter !== "undefined" &&
+    configChangeEmitter &&
+    typeof configChangeEmitter.addEventListener === "function"
+  ) {
+    configListener = function (event) {
+      if (!event || !event.detail || event.detail.key !== "enableAutoUnstall") return;
+      if (destroyed) return;
+      if (isAutoUnstallEnabled()) {
+        if (isWatchActive()) startUnstallPoll();
+      } else {
+        stopUnstallPoll();
+      }
+    };
+    configChangeEmitter.addEventListener("configChange", configListener);
+  }
   start();
 }
 
@@ -446,6 +464,17 @@ export function destroyPlaybackRecovery() {
     try { unsubWatchLeave(); } catch (e) {}
     unsubWatchLeave = null;
   }
+  if (
+    configListener &&
+    typeof configChangeEmitter !== "undefined" &&
+    configChangeEmitter &&
+    typeof configChangeEmitter.removeEventListener === "function"
+  ) {
+    try {
+      configChangeEmitter.removeEventListener("configChange", configListener);
+    } catch (e) {}
+    configListener = null;
+  }
   if (typeof window !== "undefined" && window && typeof window.removeEventListener === "function") {
     if (fallbackHashAttached) {
       if (typeof fallbackHashAttached === "function") fallbackHashAttached();
@@ -462,4 +491,3 @@ export function destroyPlaybackRecovery() {
 }
 
 export var destroy = destroyPlaybackRecovery;
-

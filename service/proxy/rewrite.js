@@ -1,102 +1,208 @@
 "use strict";
 
-function rewriteTrustedText(text, port) {
-  var targetPort = port || 8081;
-  var proxyPrefix = "http://localhost:" + targetPort + "/cors-bypass/";
+function extractHostname(origin) {
+  var match = /^https?:\/\/([^\/?#:]+)/i.exec(String(origin || ""));
+  return match ? match[1] : "";
+}
 
-  text = text.replace(/https:\/\/([a-zA-Z0-9-.]+)\.googlevideo\.com/g, proxyPrefix + "https://$1.googlevideo.com");
-  text = text.replace(
-    /https:\\\/\\\/([a-zA-Z0-9-.]+)\.googlevideo\.com/g,
-    "http:\\/\\/localhost:" + targetPort + "\\/cors-bypass\\/https:\\/\\/$1.googlevideo.com"
+function hasRewritableToken(text) {
+  return (
+    text.indexOf("youtube.com") !== -1 ||
+    text.indexOf("youtu.be") !== -1 ||
+    text.indexOf("ytimg.com") !== -1 ||
+    text.indexOf("googlevideo.com") !== -1 ||
+    text.indexOf("gstatic.com") !== -1 ||
+    text.indexOf("ggpht.com") !== -1 ||
+    text.indexOf("clients1.google.com") !== -1 ||
+    text.indexOf("jnn-pa.googleapis.com") !== -1 ||
+    text.indexOf("yt3.googleusercontent.com") !== -1 ||
+    text.indexOf("location.href") !== -1 ||
+    text.indexOf("location.toString") !== -1 ||
+    text.indexOf("euri:") !== -1 ||
+    text.indexOf("this.scheme") !== -1
   );
-  text = text.replace(/"\/\/([a-zA-Z0-9-.]+)\.googlevideo\.com/g, '"' + proxyPrefix + "https://$1.googlevideo.com");
+}
 
-  text = text.replace(/https:\/\/www\.gstatic\.com/g, proxyPrefix + "https://www.gstatic.com");
-  text = text.replace(/http:\/\/www\.gstatic\.com/g, proxyPrefix + "https://www.gstatic.com");
-  text = text.replace(/"\/\/www\.gstatic\.com/g, '"' + proxyPrefix + "https://www.gstatic.com");
-  text = text.replace(/\(\/\/www\.gstatic\.com/g, "(" + proxyPrefix + "https://www.gstatic.com");
+function rewriteTrustedText(text, portOrOpts, contentTypeArg) {
+  if (!text || typeof text !== "string") return text;
+  if (!hasRewritableToken(text)) return text;
 
-  // TV lounge pairing calls www.youtube.com/api/lounge from the page origin
-  // (localhost), which YouTube does not allow. Route those through cors-bypass.
-  text = text.replace(/(^|[^\/.:A-Za-z0-9])(?:https?:)?\/\/www\.youtube\.com\/api\/lounge/g, function (match, before) {
-    return before + proxyPrefix + "https://www.youtube.com/api/lounge";
-  });
+  var isObj = portOrOpts && typeof portOrOpts === "object";
+  var isContentTypeSecond = typeof portOrOpts === "string";
+  var contentType = "";
+  if (typeof contentTypeArg === "string") {
+    contentType = contentTypeArg;
+  } else if (isContentTypeSecond) {
+    contentType = portOrOpts;
+  } else if (isObj && typeof portOrOpts.contentType === "string") {
+    contentType = portOrOpts.contentType;
+  }
 
-  text = text.replace(/https:\/\/yt3\.ggpht\.com/g, proxyPrefix + "https://yt3.ggpht.com");
-  text = text.replace(/https:\/\/clients1\.google\.com/g, proxyPrefix + "https://clients1.google.com");
-  text = text.replace(/http:\/\/clients1\.google\.com/g, proxyPrefix + "https://clients1.google.com");
-  text = text.replace(/"\/\/clients1\.google\.com/g, '"' + proxyPrefix + "https://clients1.google.com");
+  var targetPort =
+    (isObj ? portOrOpts.port : (typeof portOrOpts === "number" ? portOrOpts : 8081)) || 8081;
+  var origin =
+    isObj && typeof portOrOpts.origin === "string" && portOrOpts.origin
+      ? portOrOpts.origin.replace(/\/+$/, "")
+      : "http://localhost:" + targetPort;
+  var isHttps =
+    isObj && typeof portOrOpts.isHttps === "boolean"
+      ? portOrOpts.isHttps
+      : /^https:\/\//i.test(origin);
 
-  text = text.replace(
-    'Set(["www.youtube.com","accounts.google.com"]);',
-    'Set(["www.youtube.com", "accounts.google.com", "localhost"]);'
-  );
-  text = text.replace(
-    /:document\.location\.toString\(\)/g,
-    ':document.location.toString().replace("http://localhost:' + targetPort + '", "https://www.youtube.com")'
-  );
-  // Only rewrite a value that cannot span an argument list: no commas, parens or
-  // braces, or a plain name() call.
-  text = text.replace(
-    /euri:(?:[^,(){}]+|[\w$.]+\(\)),/g,
-    'euri:document.location.toString().replace("http://localhost:' + targetPort + '", "https://www.youtube.com"),'
-  );
+  var ct = String(contentType || "").toLowerCase();
+  var isJson = ct.indexOf("application/json") !== -1 || ct.indexOf("+json") !== -1;
+  var isCss = ct.indexOf("text/css") !== -1;
+  var runJsRules = !isJson && !isCss;
+  var runNonCssApiRules = !isCss;
+
+  var proxyPrefix = origin + "/cors-bypass/";
+  var escapedOrigin = origin.replace(/\//g, "\\/");
+  var escapedProxyPrefix = escapedOrigin + "\\/cors-bypass\\/";
+  var originHost = extractHostname(origin);
+
+  if (text.indexOf("googlevideo.com") !== -1) {
+    text = text.replace(/https:\/\/([a-zA-Z0-9-.]+)\.googlevideo\.com/g, proxyPrefix + "https://$1.googlevideo.com");
+    if (runNonCssApiRules) {
+      text = text.replace(
+        /https:\\\/\\\/([a-zA-Z0-9-.]+)\.googlevideo\.com/g,
+        escapedProxyPrefix + "https:\\/\\/$1.googlevideo.com"
+      );
+      text = text.replace(/"\/\/([a-zA-Z0-9-.]+)\.googlevideo\.com/g, '"' + proxyPrefix + "https://$1.googlevideo.com");
+    }
+  }
+
+  if (text.indexOf("gstatic.com") !== -1) {
+    text = text.replace(/https:\/\/www\.gstatic\.com/g, proxyPrefix + "https://www.gstatic.com");
+    text = text.replace(/http:\/\/www\.gstatic\.com/g, proxyPrefix + "https://www.gstatic.com");
+    text = text.replace(/"\/\/www\.gstatic\.com/g, '"' + proxyPrefix + "https://www.gstatic.com");
+    text = text.replace(/\(\/\/www\.gstatic\.com/g, "(" + proxyPrefix + "https://www.gstatic.com");
+  }
+
+  if (runNonCssApiRules && text.indexOf("youtube.com") !== -1) {
+    // TV lounge pairing calls www.youtube.com/api/lounge from the page origin
+    // (localhost or proxy origin), which YouTube does not allow. Route those through cors-bypass.
+    if (text.indexOf("api/lounge") !== -1) {
+      text = text.replace(/(^|[^\/.:A-Za-z0-9])(?:https?:)?\/\/www\.youtube\.com\/api\/lounge/g, function (match, before) {
+        return before + proxyPrefix + "https://www.youtube.com/api/lounge";
+      });
+    }
+  }
+
+  if (text.indexOf("yt3.ggpht.com") !== -1) {
+    text = text.replace(/https:\/\/yt3\.ggpht\.com/g, proxyPrefix + "https://yt3.ggpht.com");
+  }
+
+  if (runNonCssApiRules && text.indexOf("clients1.google.com") !== -1) {
+    text = text.replace(/https:\/\/clients1\.google\.com/g, proxyPrefix + "https://clients1.google.com");
+    text = text.replace(/http:\/\/clients1\.google\.com/g, proxyPrefix + "https://clients1.google.com");
+    text = text.replace(/"\/\/clients1\.google\.com/g, '"' + proxyPrefix + "https://clients1.google.com");
+  }
+
+  if (runJsRules) {
+    if (text.indexOf('Set(["www.youtube.com","accounts.google.com"]);') !== -1) {
+      var extraHosts = '"localhost"';
+      if (originHost && originHost !== "localhost") {
+        extraHosts += ', "' + originHost.replace(/"/g, "") + '"';
+      }
+      text = text.replace(
+        'Set(["www.youtube.com","accounts.google.com"]);',
+        'Set(["www.youtube.com", "accounts.google.com", ' + extraHosts + "]);"
+      );
+    }
+    if (text.indexOf("location.toString") !== -1) {
+      text = text.replace(
+        /:document\.location\.toString\(\)/g,
+        ':document.location.toString().replace("' + origin + '", "https://www.youtube.com")'
+      );
+    }
+    // Only rewrite a value that cannot span an argument list: no commas, parens or
+    // braces, or a plain name() call.
+    if (text.indexOf("euri:") !== -1) {
+      text = text.replace(
+        /euri:(?:[^,(){}]+|[\w$.]+\(\)),/g,
+        'euri:document.location.toString().replace("' + origin + '", "https://www.youtube.com"),'
+      );
+    }
+  }
 
   // Watch-history & playback stats endpoints on s.youtube.com (plain, escaped \/, and protocol-relative).
-  text = text.replace(/https:\/\/s\.youtube\.com/g, proxyPrefix + "https://s.youtube.com");
-  text = text.replace(
-    /https:\\\/\\\/s\.youtube\.com/g,
-    "http:\\/\\/localhost:" + targetPort + "\\/cors-bypass\\/https:\\/\\/s.youtube.com"
-  );
-  text = text.replace(/"\/\/s\.youtube\.com/g, '"' + proxyPrefix + "https://s.youtube.com");
+  if (runNonCssApiRules && text.indexOf("s.youtube.com") !== -1) {
+    text = text.replace(/https:\/\/s\.youtube\.com/g, proxyPrefix + "https://s.youtube.com");
+    text = text.replace(
+      /https:\\\/\\\/s\.youtube\.com/g,
+      escapedProxyPrefix + "https:\\/\\/s.youtube.com"
+    );
+    text = text.replace(/"\/\/s\.youtube\.com/g, '"' + proxyPrefix + "https://s.youtube.com");
+  }
 
   // Bare hostname only: skip one already preceded by a URL character (no lookbehind for Node 4).
-  text = text.replace(/(^|[^\/.A-Za-z0-9])redirector\.googlevideo\.com/g, function (match, before) {
-    return before + proxyPrefix + "https://redirector.googlevideo.com";
-  });
+  if (runNonCssApiRules && text.indexOf("redirector.googlevideo.com") !== -1) {
+    text = text.replace(/(^|[^\/.A-Za-z0-9])redirector\.googlevideo\.com/g, function (match, before) {
+      return before + proxyPrefix + "https://redirector.googlevideo.com";
+    });
+  }
 
-  text = text.replace(/this\.scheme="https"/, 'this.scheme="http"');
-  text = text.replace(/https\:\/\/jnn-pa\.googleapis\.com/g, proxyPrefix + "https://jnn-pa.googleapis.com");
-  text = text.replace(/https:\/\/yt3\.googleusercontent\.com/g, proxyPrefix + "https://yt3.googleusercontent.com");
-  text = text.replace(/"\/\/yt3\.googleusercontent\.com/g, '"' + proxyPrefix + "https://yt3.googleusercontent.com");
-  text = text.replace(
-    /=window\.location\.href;/,
-    '=window.location.href.replace("http://localhost:' + targetPort + '", "https://www.youtube.com");'
-  );
-  text = text.replace(
-    /=document\.location\.href/,
-    '=document.location.href.replace("http://localhost:' + targetPort + '", "https://www.youtube.com")'
-  );
+  if (runJsRules && !isHttps && text.indexOf("this.scheme") !== -1) {
+    text = text.replace(
+      /this\.scheme="https"/,
+      'this.scheme=(typeof location!=="undefined"&&location.protocol==="https:"?"https":"http")'
+    );
+  }
+
+  if (runNonCssApiRules && text.indexOf("jnn-pa.googleapis.com") !== -1) {
+    text = text.replace(/https\:\/\/jnn-pa\.googleapis\.com/g, proxyPrefix + "https://jnn-pa.googleapis.com");
+  }
+
+  if (text.indexOf("yt3.googleusercontent.com") !== -1) {
+    text = text.replace(/https:\/\/yt3\.googleusercontent\.com/g, proxyPrefix + "https://yt3.googleusercontent.com");
+    text = text.replace(/"\/\/yt3\.googleusercontent\.com/g, '"' + proxyPrefix + "https://yt3.googleusercontent.com");
+  }
+
+  if (runJsRules && text.indexOf("location.href") !== -1) {
+    text = text.replace(
+      /=window\.location\.href;/,
+      '=window.location.href.replace("' + origin + '", "https://www.youtube.com");'
+    );
+    text = text.replace(
+      /=document\.location\.href/,
+      '=document.location.href.replace("' + origin + '", "https://www.youtube.com")'
+    );
+  }
 
   // Collapse any stacked cors-bypass prefixes so rewriting is idempotent.
-  var doubled = "http://localhost:" + targetPort + "/cors-bypass/http://localhost:" + targetPort + "/cors-bypass/";
-  var single = "http://localhost:" + targetPort + "/cors-bypass/";
-  while (text.indexOf(doubled) !== -1) text = text.split(doubled).join(single);
+  var doubled = proxyPrefix + proxyPrefix;
+  while (text.indexOf(doubled) !== -1) text = text.split(doubled).join(proxyPrefix);
 
-  var escapedDoubled =
-    "http:\\/\\/localhost:" + targetPort + "\\/cors-bypass\\/http:\\/\\/localhost:" + targetPort + "\\/cors-bypass\\/";
-  var escapedSingle = "http:\\/\\/localhost:" + targetPort + "\\/cors-bypass\\/";
-  while (text.indexOf(escapedDoubled) !== -1) text = text.split(escapedDoubled).join(escapedSingle);
+  var escapedDoubled = escapedProxyPrefix + escapedProxyPrefix;
+  while (text.indexOf(escapedDoubled) !== -1) text = text.split(escapedDoubled).join(escapedProxyPrefix);
 
   return text;
 }
 
 function injectPageBundles(text, options) {
   var opts = options || {};
-  var port = opts.port || 8081;
   var selectedBundle = opts.selectedBundle || "userScript.js";
   var safeModeFlag = opts.safeMode ? "window.__AXOTUBE_SAFE_MODE__=true;" : "";
+  var serviceUrlSnippet =
+    typeof opts.serviceUrl === "string" && opts.serviceUrl
+      ? 'window.__axotubeServiceUrl=' + JSON.stringify(opts.serviceUrl) + ";"
+      : 'if(typeof location!=="undefined"&&(location.hostname==="localhost"||location.hostname==="127.0.0.1")){window.__axotubeServiceUrl="http://127.0.0.1:8090";}';
+  var proxyOriginSnippet =
+    'if(typeof location!=="undefined"&&location.origin){window.__axotubeProxyOrigin=location.origin;}';
+
   var earlyTag =
-    '<script>window.__axotubeServiceUrl="http://127.0.0.1:8090";' +
+    "<script>" +
+    proxyOriginSnippet +
+    serviceUrlSnippet +
     safeModeFlag +
     "</script>" +
-    '<script src="http://localhost:' + port + '/axotube/early.js"></script>';
+    '<script src="/axotube/early.js"></script>';
 
   var out = /<head(\s[^>]*)?>/i.test(text)
     ? text.replace(/<head(\s[^>]*)?>/i, function (m) { return m + earlyTag; })
     : earlyTag + text;
 
-  out += '<script src="http://localhost:' + port + "/axotube/" + selectedBundle + '"></script>';
+  out += '<script src="/axotube/' + selectedBundle + '"></script>';
   return out;
 }
 

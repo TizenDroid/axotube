@@ -2,17 +2,175 @@
 
 // Zero-dependency strict-ES5 HTTP/HTTPS fetch client for Node 4.4.3+.
 // Supports redirects, timeouts, AbortSignal, streaming, gzip/deflate decompression,
-// and .text() / .json() / .buffer() helpers.
+// keep-alive connection pooling, bounded TTL DNS caching, and .text() / .json() / .buffer() helpers.
 
+var dns = require("dns");
 var http = require("http");
 var https = require("https");
+var net = require("net");
 var URL = require("url");
 var zlib = require("zlib");
 
 var MAX_REDIRECTS = 10;
 var MAX_HEADER_SIZE = 5 * 1024 * 1024;
+var DEFAULT_DNS_TTL_MS = 5 * 60 * 1000;
+var DEFAULT_DNS_MAX_ENTRIES = 64;
 
 var toBuffer = require("./shared/httpUtils.cjs").toBuffer;
+
+function createDnsLookupCache(options) {
+  var opts = options || {};
+  var ttlMs = typeof opts.ttlMs === "number" && opts.ttlMs > 0 ? opts.ttlMs : DEFAULT_DNS_TTL_MS;
+  var maxEntries = typeof opts.maxEntries === "number" && opts.maxEntries > 0 ? opts.maxEntries : DEFAULT_DNS_MAX_ENTRIES;
+  var lookupFn = typeof opts.lookup === "function" ? opts.lookup : dns.lookup;
+  var nowFn = typeof opts.now === "function" ? opts.now : Date.now;
+
+  var cache = {};
+  var order = [];
+  var hits = 0;
+  var misses = 0;
+
+  function touchOrder(key) {
+    var idx = order.indexOf(key);
+    if (idx !== -1) order.splice(idx, 1);
+    order.push(key);
+  }
+
+  function evictIfNeeded() {
+    while (order.length >= maxEntries) {
+      var oldest = order.shift();
+      if (oldest !== undefined) delete cache[oldest];
+    }
+  }
+
+  function lookup(hostname, lookupOpts, callback) {
+    var cb = callback;
+    var resolvedOpts = lookupOpts;
+    var hasOpts = typeof lookupOpts !== "function";
+    if (!hasOpts) {
+      cb = lookupOpts;
+      resolvedOpts = {};
+    }
+
+    var host = String(hostname || "").toLowerCase();
+    if (!host || net.isIP(host)) {
+      if (hasOpts) {
+        lookupFn(hostname, lookupOpts, cb);
+      } else {
+        lookupFn(hostname, cb);
+      }
+      return;
+    }
+
+    var family = 0;
+    var all = false;
+    if (typeof resolvedOpts === "number") {
+      family = resolvedOpts;
+    } else if (resolvedOpts && typeof resolvedOpts === "object") {
+      family = resolvedOpts.family || 0;
+      all = !!resolvedOpts.all;
+    }
+
+    var key = host + "|" + family + "|" + (all ? "1" : "0");
+    var now = nowFn();
+
+    if (Object.prototype.hasOwnProperty.call(cache, key)) {
+      var entry = cache[key];
+      if (now - entry.ts < ttlMs) {
+        hits += 1;
+        touchOrder(key);
+        if (all) {
+          var cloned = [];
+          for (var i = 0; i < entry.addresses.length; i++) {
+            cloned.push({
+              address: entry.addresses[i].address,
+              family: entry.addresses[i].family
+            });
+          }
+          process.nextTick(function () { cb(null, cloned); });
+        } else {
+          process.nextTick(function () { cb(null, entry.address, entry.family); });
+        }
+        return;
+      }
+      delete cache[key];
+      var expiredIdx = order.indexOf(key);
+      if (expiredIdx !== -1) order.splice(expiredIdx, 1);
+    }
+
+    misses += 1;
+    function onResult(err, addressOrList, resolvedFamily) {
+      if (err) {
+        cb(err);
+        return;
+      }
+      if (!Object.prototype.hasOwnProperty.call(cache, key)) {
+        evictIfNeeded();
+      }
+      if (all) {
+        var list = Array.isArray(addressOrList) ? addressOrList : [];
+        var stored = [];
+        for (var j = 0; j < list.length; j++) {
+          stored.push({
+            address: list[j].address,
+            family: list[j].family
+          });
+        }
+        cache[key] = { ts: nowFn(), all: true, addresses: stored };
+        touchOrder(key);
+        cb(null, addressOrList);
+      } else {
+        cache[key] = { ts: nowFn(), all: false, address: addressOrList, family: resolvedFamily };
+        touchOrder(key);
+        cb(null, addressOrList, resolvedFamily);
+      }
+    }
+
+    if (hasOpts) {
+      lookupFn(hostname, lookupOpts, onResult);
+    } else {
+      lookupFn(hostname, onResult);
+    }
+  }
+
+  lookup.clear = function () {
+    cache = {};
+    order = [];
+    hits = 0;
+    misses = 0;
+  };
+
+  lookup.stats = function () {
+    return {
+      entries: order.length,
+      hits: hits,
+      misses: misses,
+      maxEntries: maxEntries,
+      ttlMs: ttlMs
+    };
+  };
+
+  return lookup;
+}
+
+var cachedDnsLookup = createDnsLookupCache({
+  ttlMs: DEFAULT_DNS_TTL_MS,
+  maxEntries: DEFAULT_DNS_MAX_ENTRIES
+});
+
+var defaultHttpAgent = new http.Agent({
+  keepAlive: true,
+  keepAliveMsecs: 15000,
+  maxSockets: 24,
+  lookup: cachedDnsLookup
+});
+
+var defaultHttpsAgent = new https.Agent({
+  keepAlive: true,
+  keepAliveMsecs: 15000,
+  maxSockets: 24,
+  lookup: cachedDnsLookup
+});
 
 function createAbortError() {
   var err = new Error("The operation was aborted.");
@@ -165,11 +323,19 @@ function httpFetch(targetUrl, options) {
         maxHeaderSize: MAX_HEADER_SIZE
       };
 
-      if (opts.agent) {
-        var agentProto = opts.agent.protocol;
-        if (!agentProto || agentProto === parsed.protocol) {
+      if (opts.agent !== undefined) {
+        if (opts.agent) {
+          var agentProto = opts.agent.protocol;
+          if (!agentProto || agentProto === parsed.protocol) {
+            reqOpts.agent = opts.agent;
+          } else {
+            reqOpts.agent = isHttps ? defaultHttpsAgent : defaultHttpAgent;
+          }
+        } else {
           reqOpts.agent = opts.agent;
         }
+      } else {
+        reqOpts.agent = isHttps ? defaultHttpsAgent : defaultHttpAgent;
       }
 
       var settled = false;
@@ -307,5 +473,9 @@ function httpFetch(targetUrl, options) {
 httpFetch.fetch = httpFetch;
 httpFetch.createAbortController = createAbortController;
 httpFetch.decompressStream = decompressStream;
+httpFetch.createDnsLookupCache = createDnsLookupCache;
+httpFetch.cachedDnsLookup = cachedDnsLookup;
+httpFetch.httpAgent = defaultHttpAgent;
+httpFetch.httpsAgent = defaultHttpsAgent;
 
 module.exports = httpFetch;

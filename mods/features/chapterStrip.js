@@ -1,7 +1,7 @@
 // Instant Chapter Jump, +/- 5s Chapter Pill, and Visual Chapter Strip coordinator.
 // Delegates parsing/cache to ./chapters/parser.js and DOM/modal overlay to ./chapters/overlay.js.
 // Strictly ES5 / Chromium 38-47 safe.
-import { configChangeEmitter } from "../config.js";
+import { configRead, configChangeEmitter } from "../config.js";
 import { registerResponseHook } from "../shared/responsePipeline.js";
 import {
   getCurrentPlayer,
@@ -171,7 +171,6 @@ function ensureResponseHook() {
   }
 }
 
-
 export function initChapterStrip() {
   ensureResponseHook();
   if (initialized) {
@@ -181,7 +180,7 @@ export function initChapterStrip() {
   initialized = true;
 
   var onRouteChange = function () {
-    lastPillChapterIdx = -1;
+    resetChapterPillState();
     hideChapterPill();
     closeChapterStrip();
     if (isOnWatch()) {
@@ -203,8 +202,7 @@ export function initChapterStrip() {
     unsubscribers.push(onWatchEnter(onRouteChange));
     unsubscribers.push(
       onWatchLeave(function () {
-        lastPillChapterIdx = -1;
-        lastPillVideoId = "";
+        resetChapterPillState();
         hideChapterPill();
         closeChapterStrip();
         detachVideoListener();
@@ -238,8 +236,7 @@ export function initChapterStrip() {
 
 export function destroyChapterStrip() {
   initialized = false;
-  lastPillChapterIdx = -1;
-  lastPillVideoId = "";
+  resetChapterPillState();
   detachVideoListener();
   hideChapterPill();
   closeChapterStrip();
@@ -251,8 +248,10 @@ export function destroyChapterStrip() {
   }
   unsubscribers = [];
 
-  if (hashListener && typeof window !== "undefined" && typeof window.removeEventListener === "function") {
-    if (typeof hashListener === "function") hashListener();
+  if (typeof hashListener === "function") {
+    try {
+      hashListener();
+    } catch (e) {}
     hashListener = null;
   }
 
@@ -268,4 +267,3 @@ export function destroyChapterStrip() {
 }
 
 export var destroy = destroyChapterStrip;
-

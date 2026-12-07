@@ -371,6 +371,7 @@ var SETTING_ICON = {
   enableAutoSelectProfileOnLaunch: "CAST_ICON",
   enableSigninReminder: "NOTIFICATIONS",
   // TV & System
+  performanceMode: "SPARK",
   enablePerformanceMode: "SPARK",
   enableLowMemoryMode: "CLEAR_COOKIES",
   enableReducedMotion: "SLOW_MOTION_VIDEO",

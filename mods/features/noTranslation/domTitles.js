@@ -6,17 +6,17 @@ import { deArrowTitleFor, getDeArrowData } from "../deArrow.js";
 export var TILE_ORIG_TITLE_ATTR = "data-axo-orig-title";
 
 var TITLE_SELECTORS = [
+  'ytlr-video-title-tray [idomkey="title"]',
+  "ytlr-video-title-tray yt-formatted-string",
+  "ytlr-watch-metadata ytlr-video-title-tray",
   'ytlr-video-metadata-renderer [idomkey="title"]',
   'ytlr-watch-metadata [idomkey="title"]',
-  ".ytLrVideoMetadataRendererTitle",
-  ".ytLrWatchMetadataTitle",
   "ytlr-video-title-renderer",
 ];
 var TILE_TITLE_SELECTORS = [
   'ytlr-tile-metadata-renderer [idomkey="title"]',
   '[idomkey="title"]',
-  ".ytLrTileMetadataRendererTitle",
-  ".ytLrTileHeaderRendererTitle",
+  "ytlr-tile-metadata-renderer yt-formatted-string",
   "yt-formatted-string.title",
   ".title",
   "h3",
@@ -64,7 +64,8 @@ function findWatchTitleElement(docOverride) {
   var scope = resolveScopedRoot(doc, ["ytlr-watch-default", "ytlr-player-page"]);
   for (var i = 0; i < TITLE_SELECTORS.length; i++) {
     try {
-      var el = (scope && typeof scope.querySelector === "function" ? scope.querySelector(TITLE_SELECTORS[i]) : null) ||
+      var el =
+        (scope && typeof scope.querySelector === "function" ? scope.querySelector(TITLE_SELECTORS[i]) : null) ||
         doc.querySelector(TITLE_SELECTORS[i]);
       if (el) return el;
     } catch (e) {}
@@ -160,7 +161,7 @@ export function extractTileVideoId(tile) {
     if (selfBg) return selfBg[1];
   }
   if (typeof root.querySelectorAll === "function") {
-    var bgNodes = root.querySelectorAll('[style*="background-image"]');
+    var bgNodes = root.querySelectorAll('ytlr-thumbnail-details, [style*="background-image"]');
     for (var i = 0; i < bgNodes.length; i++) {
       var st = bgNodes[i] && bgNodes[i].style;
       if (st && st.backgroundImage) {
@@ -228,7 +229,12 @@ export function findFocusedTile(target, doc) {
       }
     }
   }
-  var scope = resolveScopedRoot(doc, ["ytlr-browse-page.zylon-focus", "ytlr-search-page.zylon-focus"]);
+  var scope = resolveScopedRoot(doc, [
+    "ytlr-surface-page.zylon-focus",
+    "ytlr-classic-search-page.zylon-focus",
+    "ytlr-browse-page.zylon-focus",
+    "ytlr-search-page.zylon-focus",
+  ]);
   if (scope && typeof scope.querySelector === "function") {
     var zylon = scope.querySelector("ytlr-tile-renderer.zylon-focus") || scope.querySelector(".zylon-focus");
     if (zylon) {

@@ -4,7 +4,7 @@
 // Compatible with Node 4.4.3+ (no const/let, arrows, template literals, or async/await).
 
 var http = require("http");
-var URL = require("url");
+var querystring = require("querystring");
 
 var MIME_TYPES = {
   html: "text/html; charset=utf-8",
@@ -80,10 +80,38 @@ function matchPrefix(prefix, pathname) {
 }
 
 function augmentRequest(req) {
-  var parsed = URL.parse(req.url || "/", true);
-  req.path = parsed.pathname || "/";
-  req.query = parsed.query || {};
+  var rawUrl = req.url || "/";
+  var qIdx = rawUrl.indexOf("?");
+  var pathname = qIdx === -1 ? rawUrl : rawUrl.slice(0, qIdx);
+  var hashInPath = pathname.indexOf("#");
+  if (hashInPath !== -1) pathname = pathname.slice(0, hashInPath);
+  if (!pathname) pathname = "/";
+
+  var rawQuery = qIdx === -1 ? "" : rawUrl.slice(qIdx + 1);
+  if (rawQuery) {
+    var hashInQuery = rawQuery.indexOf("#");
+    if (hashInQuery !== -1) rawQuery = rawQuery.slice(0, hashInQuery);
+  }
+
+  req.pathname = pathname;
+  req.path = pathname;
   req.params = {};
+
+  var parsedQuery = null;
+  Object.defineProperty(req, "query", {
+    configurable: true,
+    enumerable: true,
+    get: function () {
+      if (parsedQuery === null) {
+        parsedQuery = rawQuery ? querystring.parse(rawQuery) : {};
+      }
+      return parsedQuery;
+    },
+    set: function (val) {
+      parsedQuery = val;
+    }
+  });
+
   var sock = req.socket || req.connection;
   req.ip = (sock && sock.remoteAddress) || "";
   req.get = function (name) {

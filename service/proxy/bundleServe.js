@@ -15,12 +15,49 @@ var CHUNK_NAMES = [
   "no-translation.js"
 ];
 var MAX_GZIP_CACHE_ENTRIES = 32;
+var EXISTS_CACHE_TTL_MS = 5000;
+var MAX_EXISTS_CACHE_ENTRIES = 64;
 
 // Bounded in-memory gzip cache keyed by filepath, validated by (mtimeMs, size).
 var gzipCache = {};
 var gzipCacheOrder = [];
 var gzipCacheHits = 0;
 var gzipCacheMisses = 0;
+
+// Short-TTL file existence cache to avoid synchronous fs.existsSync on every request.
+var existsCache = {};
+var existsCacheOrder = [];
+
+function fileExistsCached(filePath) {
+  if (!filePath) return false;
+  var now = Date.now();
+  if (Object.prototype.hasOwnProperty.call(existsCache, filePath)) {
+    var entry = existsCache[filePath];
+    if (now - entry.ts < EXISTS_CACHE_TTL_MS) {
+      return entry.exists;
+    }
+  }
+  var exists = false;
+  try {
+    exists = fs.existsSync(filePath);
+  } catch (e) {
+    exists = false;
+  }
+  if (!Object.prototype.hasOwnProperty.call(existsCache, filePath)) {
+    if (existsCacheOrder.length >= MAX_EXISTS_CACHE_ENTRIES) {
+      var oldest = existsCacheOrder.shift();
+      if (oldest) delete existsCache[oldest];
+    }
+    existsCacheOrder.push(filePath);
+  }
+  existsCache[filePath] = { exists: exists, ts: now };
+  return exists;
+}
+
+function clearExistsCache() {
+  existsCache = {};
+  existsCacheOrder = [];
+}
 
 function acceptsGzip(req) {
   var ae = req && req.headers && req.headers["accept-encoding"];
@@ -38,26 +75,23 @@ function getCachedGzip(file, mtimeMs, size, callback) {
   }
   fs.readFile(file, function (readErr, raw) {
     if (readErr) return callback(readErr);
-    var gz;
-    try {
-      gz = zlib.gzipSync(raw);
-    } catch (gzErr) {
-      return callback(gzErr);
-    }
-    gzipCacheMisses += 1;
-    if (!Object.prototype.hasOwnProperty.call(gzipCache, file)) {
-      if (gzipCacheOrder.length >= MAX_GZIP_CACHE_ENTRIES) {
-        var oldest = gzipCacheOrder.shift();
-        if (oldest) delete gzipCache[oldest];
+    zlib.gzip(raw, function (gzErr, gz) {
+      if (gzErr) return callback(gzErr);
+      gzipCacheMisses += 1;
+      if (!Object.prototype.hasOwnProperty.call(gzipCache, file)) {
+        if (gzipCacheOrder.length >= MAX_GZIP_CACHE_ENTRIES) {
+          var oldest = gzipCacheOrder.shift();
+          if (oldest) delete gzipCache[oldest];
+        }
+        gzipCacheOrder.push(file);
       }
-      gzipCacheOrder.push(file);
-    }
-    gzipCache[file] = {
-      mtimeMs: mtimeMs,
-      size: size,
-      gzip: gz
-    };
-    return callback(null, gz);
+      gzipCache[file] = {
+        mtimeMs: mtimeMs,
+        size: size,
+        gzip: gz
+      };
+      return callback(null, gz);
+    });
   });
 }
 
@@ -66,6 +100,7 @@ function clearGzipCache() {
   gzipCacheOrder = [];
   gzipCacheHits = 0;
   gzipCacheMisses = 0;
+  clearExistsCache();
 }
 
 function getGzipCacheStats() {
@@ -123,7 +158,7 @@ function selectUserScriptBundle(userAgent, bundleUpdater) {
   var preferred = major >= MODERN_CHROMIUM_MIN ? "userScript.modern.js" : "userScript.legacy.js";
   if (bundleUpdater && typeof bundleUpdater.filePath === "function") {
     var preferredPath = bundleUpdater.filePath(preferred);
-    if (preferredPath && fs.existsSync(preferredPath)) return preferred;
+    if (preferredPath && fileExistsCached(preferredPath)) return preferred;
     return "userScript.js";
   }
   return preferred;
@@ -131,7 +166,7 @@ function selectUserScriptBundle(userAgent, bundleUpdater) {
 
 function serveScriptWithFallback(bundleUpdater, primaryName, fallbackName, req, res) {
   var primary = bundleUpdater.filePath(primaryName);
-  if (primary && fs.existsSync(primary)) {
+  if (primary && fileExistsCached(primary)) {
     return serveScript(primary, req, res);
   }
   return serveScript(bundleUpdater.filePath(fallbackName), req, res);
@@ -164,7 +199,7 @@ function resolveChunkFile(bundleUpdater, chunkName, extraDirs) {
     }
   }
   for (var j = 0; j < candidates.length; j++) {
-    if (fs.existsSync(candidates[j])) return candidates[j];
+    if (fileExistsCached(candidates[j])) return candidates[j];
   }
   return null;
 }
@@ -215,6 +250,9 @@ module.exports = {
   MODERN_CHROMIUM_MIN: MODERN_CHROMIUM_MIN,
   CHUNK_NAME_RE: CHUNK_NAME_RE,
   CHUNK_NAMES: CHUNK_NAMES,
+  EXISTS_CACHE_TTL_MS: EXISTS_CACHE_TTL_MS,
+  fileExistsCached: fileExistsCached,
+  clearExistsCache: clearExistsCache,
   acceptsGzip: acceptsGzip,
   clearGzipCache: clearGzipCache,
   getGzipCacheStats: getGzipCacheStats,

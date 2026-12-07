@@ -2,24 +2,75 @@
 // TV on the local network: when the app comes back to the front, and from the
 // "Restart cast receiver" settings button. The service rate-limits restarts and
 // also watches for standby on its own, so the app only needs to ask.
+import { getServiceUrl } from "../core/runtimeState.js";
+import { nativeHost } from "../shared/nativeHost.js";
+import { isWebOS } from "../shared/webos.js";
 import { fetchWithTimeout } from "../shared/fetch.js";
 import { t } from "../translations/t.js";
 import { showToast } from "../ui/ytUI.js";
 
 import { subscribeVisibility } from "../shared/eventBus.js";
 const SERVICE_URL = "http://127.0.0.1:8090";
+const MAX_FOCUS_FAILURES = 3;
+const FOCUS_BACKOFF_BASE_MS = 15000;
+const FOCUS_BACKOFF_MAX_MS = 300000;
+
+let focusFailures = 0;
+let nextFocusAllowedAt = 0;
+
+function serviceHost() {
+  if (typeof window === "undefined") return false;
+  return (
+    typeof getServiceUrl() === "string" ||
+    !!nativeHost() ||
+    typeof window.tizen !== "undefined" ||
+    isWebOS()
+  );
+}
+
+function serviceBaseUrl() {
+  const url = getServiceUrl();
+  if (typeof url === "string" && url.trim()) {
+    return url.trim().replace(/\/+$/, "");
+  }
+  return SERVICE_URL;
+}
+
+export function resetCastDiscoveryBackoff() {
+  focusFailures = 0;
+  nextFocusAllowedAt = 0;
+}
+
+export function getCastDiscoveryState() {
+  return {
+    focusFailures,
+    circuitOpen: focusFailures >= MAX_FOCUS_FAILURES,
+    nextFocusAllowedAt,
+    baseUrl: serviceBaseUrl(),
+  };
+}
 
 export function requestCastRestart(reason, onDone) {
-  fetchWithTimeout(`${SERVICE_URL}/api/cast/restart`, {
+  fetchWithTimeout(`${serviceBaseUrl()}/api/cast/restart`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ reason }),
   })
     .then((res) => (res.ok ? res.json() : Promise.reject(new Error(`HTTP ${res.status}`))))
     .then((body) => {
+      focusFailures = 0;
+      nextFocusAllowedAt = 0;
       if (onDone) onDone(null, body);
     })
     .catch((err) => {
+      if (reason === "focus") {
+        focusFailures += 1;
+        const backoff = Math.min(
+          FOCUS_BACKOFF_BASE_MS * Math.pow(2, focusFailures - 1),
+          FOCUS_BACKOFF_MAX_MS,
+        );
+        nextFocusAllowedAt = Date.now() + backoff;
+      }
       if (onDone) onDone(err, null);
     });
 }
@@ -47,8 +98,12 @@ let visibilityListener = null;
 
 export function initCastDiscovery() {
   if (visibilityListener || typeof document === "undefined" || typeof document.addEventListener !== "function") return;
+  resetCastDiscoveryBackoff();
   visibilityListener = function () {
     if (document.hidden) return;
+    if (!serviceHost()) return;
+    if (focusFailures >= MAX_FOCUS_FAILURES) return;
+    if (Date.now() < nextFocusAllowedAt) return;
     requestCastRestart("focus");
   };
   visibilityListener = subscribeVisibility(visibilityListener);
@@ -59,4 +114,5 @@ export function destroyCastDiscovery() {
     visibilityListener();
   }
   visibilityListener = null;
+  resetCastDiscoveryBackoff();
 }

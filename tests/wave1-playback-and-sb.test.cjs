@@ -216,7 +216,7 @@ test("Feature 2: SponsorBlock overlay preserves native chapter nodes and enforce
   const uiCss = read("mods/ui/ui.css");
   assert.match(uiCss, /#axotube-sponsorblock-bar-overlay[\s\S]*pointer-events:\s*none\s*!important/);
   assert.match(uiCss, /\[idomkey\^="chapter-"\][\s\S]*z-index:\s*3\s*!important/);
-  assert.match(uiCss, /\.ytLrProgressBarPlayhead\s*\{[\s\S]*z-index:\s*4\s*!important/);
+  assert.match(uiCss, /ytlr-playhead[\s\S]*z-index:\s*4\s*!important/);
 });
 
 // ── Feature 3: Cinema Zoom (Ultrawide Crop Mode) ─────────────────────────────

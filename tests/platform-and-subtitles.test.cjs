@@ -125,6 +125,7 @@ function loadPauseOnBlur(initialConfig) {
     "watchVideoId",
     "isOverlayOpenCommand",
     "isOverlayCloseCommand",
+    "subscribeVisibility",
     "document",
     "window",
     "setTimeout",
@@ -139,6 +140,11 @@ function loadPauseOnBlur(initialConfig) {
     (fn) => videoIdWatchers.push(fn),
     overlayMod.isOverlayOpenCommand,
     overlayMod.isOverlayCloseCommand,
+    (fn, opts) => {
+      const target = (opts && opts.target) || fakeDoc;
+      target.addEventListener("visibilitychange", fn, !!(opts && opts.capture));
+      return () => {};
+    },
     fakeDoc,
     fakeWin,
     (fn, ms) => {
@@ -166,7 +172,7 @@ function loadPauseOnBlur(initialConfig) {
     },
     emitVisibility: (hidden) => {
       state.hidden = hidden;
-      (winListeners.visibilitychange || []).forEach((fn) =>
+      (docListeners.visibilitychange || []).forEach((fn) =>
         fn({ stopImmediatePropagation() {} }),
       );
     },

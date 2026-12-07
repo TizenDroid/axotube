@@ -20,6 +20,17 @@ function isHidden() {
   try { return typeof document !== "undefined" && !!document && document.hidden === true; } catch (e) { return false; }
 }
 
+function advanceClockToNow() {
+  if (hbId !== null && lastWall > 0) {
+    var now = nowMs();
+    var elapsed = now - lastWall;
+    if (elapsed > 0) {
+      clockMs += elapsed;
+    }
+    lastWall = now;
+  }
+}
+
 function stopHb() {
   if (hbId !== null) {
     try { clearInterval(hbId); } catch (e) {}
@@ -48,11 +59,16 @@ function tick() {
 }
 
 function syncHb() {
-  if (!tasks.length) { stopHb(); return; }
+  if (!tasks.length) {
+    advanceClockToNow();
+    stopHb();
+    return;
+  }
   var min = 0;
   for (var i = 0; i < tasks.length; i++) if (!min || tasks[i].ms < min) min = tasks[i].ms;
   var want = min < MIN_MS ? MIN_MS : min;
   if (hbId !== null && hbMs === want) return;
+  advanceClockToNow();
   stopHb();
   if (typeof setInterval !== "function") return;
   hbMs = want;
@@ -65,6 +81,7 @@ export function scheduleInterval(intervalMs, cb, opts) {
   if (typeof cb !== "function") return function () {};
   var ms = Number(intervalMs);
   if (!isFinite(ms) || ms <= 0) ms = MIN_MS;
+  advanceClockToNow();
   var t = { ms: ms, cb: cb, bg: !!(opts && opts.runWhenHidden === true), next: clockMs + ms, off: false };
   tasks.push(t);
   syncHb();

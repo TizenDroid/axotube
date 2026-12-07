@@ -1,11 +1,9 @@
 // High-Quality Thumbnails for Focused Items
-// Fixes issue where focused thumbnails revert to default quality
+// Fixes issue where focused thumbnails revert to default quality.
 //
 // Two things keep this cheap and calm:
-//  - It watches class and image-source changes only. Inline style changes are most of what
-//    leanback's focus animations produce, and watching them made the observer run every frame
-//    while the user moved through a row. A focused tile's background image is still checked
-//    when that tile gets focus.
+//  - It watches class, image-source, and focused thumbnail background-image changes.
+//    Unfocused inline style animations are ignored immediately.
 //  - A better image is loaded first, and only then shown in place of the old one, so a tile
 //    does not flash to a blank or to the small image while the sharp one arrives.
 
@@ -13,27 +11,58 @@ import { configChangeEmitter, configRead } from "../config.js";
 import { subscribeDom } from "../shared/domBus.js";
 import { hqThumbnailMode } from "../shared/performanceMode.js";
 import {
-  extractVideoIdFromThumbnailUrl,
   resolveThumbnailFile,
   resolveThumbnailQuality,
 } from "../shared/hqThumbnails.js";
 
 import { scheduleTimeout } from "../shared/scheduler.js";
+
+var YTIMG_VIDEO_ID_RE = /(?:^|\/\/)[^/]*ytimg\.com\/vi(?:_webp)?\/([a-zA-Z0-9_-]+)\//i;
+var YTIMG_FILE_RE = /\/(maxresdefault|sddefault|hqdefault|mqdefault|default)\.(?:jpg|webp)(?:[?#]|$)/i;
+var BG_URL_RE = /url\(['"]?([^'")]+)['"]?\)/i;
+
+function getHqMode() {
+  if (typeof hqThumbnailMode === "function") {
+    return hqThumbnailMode();
+  }
+  return configRead("enableHqThumbnails") ? "eager" : "off";
+}
+
+function isYtimgThumbnailUrl(url) {
+  return typeof url === "string" && YTIMG_VIDEO_ID_RE.test(url);
+}
+
+function extractVideoIdFromUrl(url) {
+  if (!url || typeof url !== "string") return null;
+  var m = YTIMG_VIDEO_ID_RE.exec(url);
+  return m ? m[1] : null;
+}
+
+function extractFileFromUrl(url) {
+  if (!url || typeof url !== "string") return "default.jpg";
+  var m = YTIMG_FILE_RE.exec(url);
+  return m ? m[1].toLowerCase() + ".jpg" : "default.jpg";
+}
+
 // Marks a tile as handled for one preference and one video.
 function lockFor(preferred, videoId) {
   return preferred + ":" + videoId;
 }
 
 function currentPreference() {
-  return resolveThumbnailQuality(configRead("hqThumbnailQuality"));
+  var preferred = resolveThumbnailQuality(configRead("hqThumbnailQuality"));
+  if (getHqMode() === "hover" && preferred === "max") {
+    return "sd";
+  }
+  return preferred;
 }
 
 // A tile is upgraded only once focus has rested on it this long. Tiles passed on the way are
 // never upgraded: a new image decoded and painted in the middle of a move is the stutter.
 const FOCUS_SETTLE_MS = 150;
 
-function upgradeThumbnailQuality(element) {
-  if (hqThumbnailMode() === "off") return;
+export function upgradeThumbnailQuality(element) {
+  if (getHqMode() === "off") return;
   if (!element || element.isConnected === false) return;
 
   let currentUrl = "";
@@ -42,16 +71,16 @@ function upgradeThumbnailQuality(element) {
   if (element.tagName === "IMG" && element.src) {
     currentUrl = element.src;
   } else if (element.style && element.style.backgroundImage) {
-    let bgMatch = element.style.backgroundImage.match(/url\(['"]?(.*?)['"]?\)/);
+    let bgMatch = BG_URL_RE.exec(element.style.backgroundImage);
     if (bgMatch && bgMatch[1]) {
       currentUrl = bgMatch[1];
       isBackgroundImage = true;
     }
   }
 
-  if (!currentUrl || currentUrl.indexOf("i.ytimg.com/vi/") === -1) return;
+  if (!isYtimgThumbnailUrl(currentUrl)) return;
 
-  let videoId = extractVideoIdFromThumbnailUrl(currentUrl);
+  let videoId = extractVideoIdFromUrl(currentUrl);
   if (!videoId) return;
 
   const preferred = currentPreference();
@@ -59,12 +88,11 @@ function upgradeThumbnailQuality(element) {
   if (element.getAttribute("data-hq-upgraded") === lock) return;
   element.setAttribute("data-hq-upgraded", lock);
 
-  let qualityMatch = currentUrl.match(/\/(maxresdefault|sddefault|hqdefault|mqdefault|default)\.jpg/);
-  const currentFile = qualityMatch ? qualityMatch[1] + ".jpg" : "default.jpg";
+  const currentFile = extractFileFromUrl(currentUrl);
 
   const applyFile = function (file) {
     if (!element || element.isConnected === false) return;
-    if (file === currentFile) return;
+    if (file === currentFile && currentUrl.indexOf("/vi_webp/") === -1) return;
     const finalUrl = "https://i.ytimg.com/vi/" + videoId + "/" + file;
     // resolveThumbnailFile has already loaded this image, so the swap is not seen.
     if (isBackgroundImage) {
@@ -78,10 +106,13 @@ function upgradeThumbnailQuality(element) {
   resolveThumbnailFile(videoId, preferred, applyFile, Image);
 }
 
+let activeStopObserver = null;
+let activeClearSettle = null;
+let focusConfigListener = null;
+
 function initFocusObserver() {
-
-
   let findTargetsAndUpgrade = function (container) {
+    if (getHqMode() === "off") return;
     if (!container) return;
     let root = container.shadowRoot || container;
 
@@ -93,9 +124,9 @@ function initFocusObserver() {
 
     let bgElements = [];
     if (root.querySelectorAll) {
-      bgElements = root.querySelectorAll('[style*="background-image"]');
+      bgElements = root.querySelectorAll('ytlr-thumbnail-details, [style*="background-image"]');
     } else if (container.querySelectorAll) {
-      bgElements = container.querySelectorAll('[style*="background-image"]');
+      bgElements = container.querySelectorAll('ytlr-thumbnail-details, [style*="background-image"]');
     }
     for (let b = 0; b < bgElements.length; b++) {
       upgradeThumbnailQuality(bgElements[b]);
@@ -112,13 +143,20 @@ function initFocusObserver() {
 
   let settleTimer = null;
   let settleTarget = null;
+  activeClearSettle = function () {
+    if (typeof settleTimer === "function") settleTimer();
+    settleTimer = null;
+    settleTarget = null;
+  };
   let scheduleUpgrade = function (container) {
+    if (getHqMode() === "off") return;
     settleTarget = container;
     if (typeof settleTimer === "function") settleTimer();
     settleTimer = scheduleTimeout(function () {
       settleTimer = null;
       const target = settleTarget;
       settleTarget = null;
+      if (getHqMode() === "off") return;
       if (!target || target.isConnected === false) return;
       const scopeRoot = getScopeRoot();
       const focused = (scopeRoot && scopeRoot.querySelector ? scopeRoot.querySelector(".zylon-focus") : null) || document.querySelector(".zylon-focus");
@@ -150,6 +188,7 @@ function initFocusObserver() {
   };
 
   let processMutations = function (mutations) {
+    if (getHqMode() === "off") return;
     try {
       let focusedEl = null;
       const preferred = currentPreference();
@@ -164,6 +203,23 @@ function initFocusObserver() {
           continue;
         }
 
+        if (mutation.type === "attributes" && mutation.attributeName === "style") {
+          let tag = element && element.tagName ? String(element.tagName).toLowerCase() : "";
+          let bgStyle = element && element.style ? element.style.backgroundImage : "";
+          if (!bgStyle || !isYtimgThumbnailUrl(bgStyle)) continue;
+          if (tag !== "ytlr-thumbnail-details" && bgStyle.indexOf("ytimg.com") === -1) continue;
+          let focusedBgParent = closestFocused(element);
+          if (focusedBgParent) {
+            let bgMatch = BG_URL_RE.exec(bgStyle);
+            let liveBgId = extractVideoIdFromUrl(bgMatch ? bgMatch[1] : "");
+            let lockedBg = element.getAttribute ? element.getAttribute("data-hq-upgraded") : null;
+            if (lockedBg && liveBgId && lockedBg === lockFor(preferred, liveBgId)) continue;
+            if (element.removeAttribute) element.removeAttribute("data-hq-upgraded");
+            upgradeThumbnailQuality(element);
+          }
+          continue;
+        }
+
         if (mutation.type === "attributes") {
           if (mutation.attributeName !== "src" && mutation.attributeName !== "srcset") continue;
           if (element.tagName !== "IMG") continue;
@@ -171,14 +227,14 @@ function initFocusObserver() {
             mutation.attributeName === "src"
               ? element.getAttribute("src")
               : element.getAttribute("srcset");
-          if (!attr || attr.indexOf("i.ytimg.com/vi/") === -1) continue;
+          if (!isYtimgThumbnailUrl(attr)) continue;
 
           let focusedParent = closestFocused(element);
           if (focusedParent) {
             // Our own swap changes src too; a tile already upgraded for this preference and
             // video is left alone, so a swap does not start another round.
             let lockedValue = element.getAttribute("data-hq-upgraded");
-            let liveVideoId = extractVideoIdFromThumbnailUrl(element.src || "");
+            let liveVideoId = extractVideoIdFromUrl(element.src || "");
             if (lockedValue && lockedValue === lockFor(preferred, liveVideoId)) continue;
             element.removeAttribute("data-hq-upgraded");
             upgradeThumbnailQuality(element);
@@ -219,15 +275,19 @@ function initFocusObserver() {
   };
 
   let observer = null;
-  let pendingMutations = null;
 
   let startObserver = function () {
+    if (getHqMode() === "off") return;
     if (observer || typeof subscribeDom !== "function") return;
     let container = document.getElementById("container") || document.body;
     if (!container) return;
-    observer = subscribeDom(function (mutations) {
-      processMutations(mutations || []);
-    });
+    observer = subscribeDom(
+      function (mutations) {
+        if (getHqMode() === "off") return;
+        processMutations(mutations || []);
+      },
+      { debounceMs: 100 },
+    );
   };
 
   let stopObserver = function () {
@@ -237,11 +297,11 @@ function initFocusObserver() {
       } catch (e) {}
       observer = null;
     }
-    pendingMutations = null;
   };
+  activeStopObserver = stopObserver;
 
   let syncWithConfig = function () {
-    if (hqThumbnailMode() !== "off") startObserver();
+    if (getHqMode() !== "off") startObserver();
     else stopObserver();
   };
 
@@ -249,13 +309,17 @@ function initFocusObserver() {
   let syncKeys = [
     "enableHqThumbnails",
     "hqThumbnailQuality",
+    "performanceMode",
     "enablePerformanceMode",
     "enableReducedMotion",
     "enableLowMemoryMode",
   ];
-  configChangeEmitter.addEventListener("configChange", function (event) {
+  focusConfigListener = function (event) {
     if (event.detail && syncKeys.indexOf(event.detail.key) !== -1) syncWithConfig();
-  });
+  };
+  if (configChangeEmitter && typeof configChangeEmitter.addEventListener === "function") {
+    configChangeEmitter.addEventListener("configChange", focusConfigListener);
+  }
 
   syncWithConfig();
 }
@@ -282,6 +346,18 @@ export function destroyHqThumbnailsFocusObserver() {
   if (focusBootTimer) {
     if (typeof focusBootTimer === "function") focusBootTimer();
     focusBootTimer = null;
+  }
+  if (typeof activeClearSettle === "function") {
+    activeClearSettle();
+    activeClearSettle = null;
+  }
+  if (typeof activeStopObserver === "function") {
+    activeStopObserver();
+    activeStopObserver = null;
+  }
+  if (focusConfigListener && configChangeEmitter && typeof configChangeEmitter.removeEventListener === "function") {
+    configChangeEmitter.removeEventListener("configChange", focusConfigListener);
+    focusConfigListener = null;
   }
   if (focusDomListener && typeof document !== "undefined" && typeof document.removeEventListener === "function") {
     document.removeEventListener("DOMContentLoaded", focusDomListener);

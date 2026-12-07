@@ -1,7 +1,7 @@
 // Shared Listener Event Bus for AxoTube.
 // Consolidates window "hashchange", document/window "visibilitychange",
 // and global "keydown" (via keyDispatcher) onto single shared listeners
-// per target, auto-detaching when 0 subscribers remain.
+// per (target, useCapture) pair, auto-detaching when 0 subscribers remain.
 // Strictly ES5 / Chromium 38-47 safe.
 
 import { registerKeyHandler, KEY_PRIORITIES } from "./keyDispatcher.js";
@@ -25,9 +25,10 @@ function removeFromArray(arr, item) {
   if (idx !== -1) arr.splice(idx, 1);
 }
 
-function findBus(list, target) {
+function findBus(list, target, useCapture) {
+  var cap = !!useCapture;
   for (var i = 0; i < list.length; i++) {
-    if (list[i].target === target) return list[i];
+    if (list[i].target === target && list[i].useCapture === cap) return list[i];
   }
   return null;
 }
@@ -36,12 +37,13 @@ function subscribeTargetEvent(list, target, eventName, useCapture, fn) {
   if (typeof fn !== "function") return function () {};
   if (!target || typeof target.addEventListener !== "function") return function () {};
 
-  var bus = findBus(list, target);
+  var cap = !!useCapture;
+  var bus = findBus(list, target, cap);
   if (!bus) {
     bus = {
       target: target,
       eventName: eventName,
-      useCapture: !!useCapture,
+      useCapture: cap,
       subs: [],
       listener: null,
     };
@@ -86,7 +88,7 @@ function subscribeTargetEvent(list, target, eventName, useCapture, fn) {
 export function subscribeRoute(fn, opts) {
   var o = opts || {};
   var win = resolveWindow(o.window);
-  return subscribeTargetEvent(routeBuses, win, "hashchange", false, fn);
+  return subscribeTargetEvent(routeBuses, win, "hashchange", !!o.capture, fn);
 }
 
 export function subscribeVisibility(fn, opts) {
@@ -94,7 +96,7 @@ export function subscribeVisibility(fn, opts) {
   var win = resolveWindow(o.window);
   var doc = resolveDocument(o.document, win);
   var target = o.target !== undefined ? o.target : doc || win;
-  return subscribeTargetEvent(visibilityBuses, target, "visibilitychange", false, fn);
+  return subscribeTargetEvent(visibilityBuses, target, "visibilitychange", !!o.capture, fn);
 }
 
 export function subscribeKey(optsOrFn, opts) {

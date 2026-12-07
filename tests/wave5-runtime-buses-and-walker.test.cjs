@@ -306,6 +306,7 @@ test("walkJsonTree: visits shared non-cyclic references (DAGs) while guarding tr
   ctx.walkJsonTree(dag, [
     {
       types: ["leaf"],
+      needsPath: true,
       fn: function (_node, c) {
         visitedPaths.push(c.path);
       },

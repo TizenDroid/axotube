@@ -546,6 +546,8 @@ test("Scenarios 2-7: Full Samsung Tizen 4 N5470 user session (Home preview -> Se
   assert.equal(watchVideo.playbackRate, 2);
   for (const fn of (win.__bubble.blur || []).slice()) fn();
   assert.equal(watchVideo.playbackRate, 1, "blur cleanly restores 1x speed");
+  assert.equal(watchVideo.paused, true, "pauseOnBlur pauses playback on window blur");
+  watchVideo.paused = false;
 
   // Hold-OK then hashchange cleanly restores 1x (never stuck in 2x!)
   timers.advance(500);
@@ -572,7 +574,7 @@ test("Scenarios 2-7: Full Samsung Tizen 4 N5470 user session (Home preview -> Se
     nativeCommands.some((c) => c && c.signalAction && c.signalAction.signal === "POPUP_BACK"),
     "Three-Dots -> Speed Panel dispatches POPUP_BACK",
   );
-  // Advance past 60ms modal open delay and 200ms resume check — pauseOnBlur must NOT prematurely auto-resume
+  // Advance past 60ms modal open delay and 200ms resume check - pauseOnBlur must NOT prematurely auto-resume
   timers.advance(250);
   assert.ok(actions.includes("modal:axo-speed"), "Speed Panel opens after 60ms transition delay");
   assert.equal(watchVideo.paused, true, "pauseOnBlur must NOT prematurely auto-resume during Three-Dots -> Speed transition");
@@ -611,7 +613,7 @@ test("Scenarios 2-7: Full Samsung Tizen 4 N5470 user session (Home preview -> Se
     document: doc,
     handler: () => { pauseBlurSawBack = true; },
   });
-  ctx.showVideoDetailsModal({ videoId: "dQw4w9WgXcQ", title: "Demo Track" }, { window: win });
+  ctx.showVideoDetailsModal({ videoId: "dQw4w9WgXcQ", title: "Demo Track" }, { window: win, dispatchNativeCommand: () => true });
   const modalBack = dispatchChain([win, doc], { type: "keydown", keyCode: 27 });
   assert.equal(modalBack.defaultPrevented, true);
   assert.equal(modalBack.immediatePropagationStopped, true);
@@ -837,7 +839,7 @@ test("Scenario 8: Full Teardown & Zero-Leak Re-Init clears all listeners and int
       if (id === "crypto") return require("node:crypto");
       if (id === "./webConfigPage.js") return { webConfigPage: "<html></html>" };
       if (id === "./launchSettings.js") return { read: () => ({ debugger: false }), setDebugger: () => true };
-      if (id === "./diagnostics.js") return { record() {} };
+      if (id === "./diagnostics.js") return { record() {}, setServiceVersion() {} };
       if (id === "./routes/auth.js") {
         return {
           newToken: () => "tok",
@@ -856,6 +858,7 @@ test("Scenario 8: Full Teardown & Zero-Leak Re-Init clears all listeners and int
       }
       if (id === "./routes/diagnostics.js") return { mountControlDiagnosticsRoutes() {} };
       if (id === "./routes/qr.js") return { mountQrRoutes() {} };
+      if (id === "../package.json") return require(path.join(ROOT, "package.json"));
       if (id === "./shared/httpUtils.cjs") return require(path.join(ROOT, "service", "shared", "httpUtils.cjs"));
       if (id === "./routes/preview.js") {
         return {

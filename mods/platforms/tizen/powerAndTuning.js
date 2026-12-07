@@ -32,6 +32,49 @@ var videoReleaseListener = null;
 var playerStateListener = null;
 var hardwareProfile = null;
 
+var TIZEN_TILE_ATTRS = {
+  "class": true,
+  "style": true,
+  "tabindex": true,
+  "aria-label": true,
+  "data-hq-upgraded": true,
+};
+
+var TIZEN_TILE_TAGS = {
+  "ytlr-tile-renderer": true,
+  "ytlr-thumbnail-details": true,
+  "ytlr-tile-header-renderer": true,
+  "ytlr-tile-metadata-renderer": true,
+  "ytlr-shelf-renderer": true,
+  "yt-virtual-list": true,
+  "ytlr-avatar-lockup": true,
+};
+
+function tizenHasTargetClass(el, cls) {
+  if (!el || !cls) return false;
+  if (el.classList && typeof el.classList.contains === "function") {
+    try { if (el.classList.contains(cls)) return true; } catch (e) {}
+  }
+  return typeof el.className === "string" && (" " + el.className + " ").replace(/\s+/g, " ").indexOf(" " + cls + " ") !== -1;
+}
+
+function isPureTizenTileFocusBatch(records) {
+  if (!records || !records.length) return false;
+  for (var i = 0; i < records.length; i++) {
+    var rec = records[i];
+    if (!rec || rec.type !== "attributes") return false;
+    var attr = rec.attributeName;
+    if (!attr || !TIZEN_TILE_ATTRS[attr]) return false;
+    var target = rec.target;
+    if (!target) return false;
+    var tag = target.tagName ? String(target.tagName).toLowerCase() : "";
+    if (!TIZEN_TILE_TAGS[tag] && !(tag === "div" && tizenHasTargetClass(target, "NUDen"))) {
+      return false;
+    }
+  }
+  return true;
+}
+
 export function parseTizenMajorVersion(versionStr, ua) {
   if (typeof versionStr === "string" && versionStr) {
     var m = /(\d+)/.exec(versionStr);
@@ -42,6 +85,52 @@ export function parseTizenMajorVersion(versionStr, ua) {
     if (u && u[1]) return parseInt(u[1], 10);
   }
   return null;
+}
+
+export function parseChromiumMajorVersion(ua) {
+  if (typeof ua !== "string" || !ua) return null;
+  var m = /(?:Chrome|Chromium)\/(\d+)/i.exec(ua);
+  if (m && m[1]) return parseInt(m[1], 10);
+  return null;
+}
+
+function detectTizenRamMb(nav, win) {
+  try {
+    if (nav && typeof nav.deviceMemory === "number" && isFinite(nav.deviceMemory) && nav.deviceMemory > 0) {
+      return Math.round(nav.deviceMemory * 1024);
+    }
+  } catch (e) {}
+  try {
+    var sysinfo = win && win.tizen && win.tizen.systeminfo;
+    if (sysinfo && typeof sysinfo.getTotalMemory === "function") {
+      var bytes = Number(sysinfo.getTotalMemory());
+      if (isFinite(bytes) && bytes > 0) {
+        return Math.round(bytes / (1024 * 1024));
+      }
+    }
+  } catch (e) {}
+  return null;
+}
+
+function userExplicitlySetPerformanceMode(win) {
+  try {
+    if (!win || !win.localStorage) return false;
+    var rawV2 = win.localStorage.getItem
+      ? win.localStorage.getItem("axotube:config:v2")
+      : win.localStorage["axotube:config:v2"];
+    if (rawV2) {
+      var parsedV2 = JSON.parse(rawV2);
+      if (
+        parsedV2 &&
+        parsedV2.data &&
+        typeof parsedV2.data.performanceMode === "string" &&
+        parsedV2.data.performanceMode.length > 0
+      ) {
+        return true;
+      }
+    }
+  } catch (e) {}
+  return false;
 }
 
 function userExplicitlySetLowMemory(win) {
@@ -273,14 +362,15 @@ export function initTizenPowerAndTuning(deps) {
     if (doc && doc.body && typeof subscribeDom === "function") {
       try {
         overlayObserver = subscribeDom(
-          function () {
+          function (records) {
+            if (isPureTizenTileFocusBatch(records)) return;
             if (isOverlayVisible(doc)) {
               releaseScreenWake();
             } else if (boundVideo && !boundVideo.paused && !boundVideo.ended) {
               requestScreenWake();
             }
           },
-          { doc: doc },
+          { doc: doc, debounceMs: 120 }
         );
       } catch (e) {
         overlayObserver = null;
@@ -328,15 +418,20 @@ export function initTizenPowerAndTuning(deps) {
   }
   var ua = nav && typeof nav.userAgent === "string" ? nav.userAgent : "";
   var majorVersion = parseTizenMajorVersion(platformVersion, ua);
+  var chromiumMajor = parseChromiumMajorVersion(ua);
+  var totalRamMb = detectTizenRamMb(nav, win);
 
   hardwareProfile = {
     platform: "tizen",
     platformVersion: platformVersion || (majorVersion !== null ? String(majorVersion) : null),
     majorVersion: majorVersion,
+    chromiumMajor: chromiumMajor,
+    totalRamMb: totalRamMb,
     model: null,
     manufacturer: null,
     buildVersion: null,
     autoTuned: false,
+    autoTunedPerformanceMode: null,
   };
 
   if (sysinfo && typeof sysinfo.getPropertyValue === "function") {
@@ -355,15 +450,29 @@ export function initTizenPowerAndTuning(deps) {
     } catch (e) {}
   }
 
-  if (majorVersion !== null && majorVersion <= 5 && !hasAutoTunedFlag(win)) {
+  var isLegacyUltra =
+    (chromiumMajor !== null && chromiumMajor <= 47) ||
+    (majorVersion !== null && majorVersion <= 3) ||
+    (totalRamMb !== null && totalRamMb <= 1024);
+  var isMidLowBalanced =
+    !isLegacyUltra &&
+    (majorVersion === 4 || (majorVersion !== null && majorVersion <= 5 && totalRamMb !== null && totalRamMb <= 1536));
+  var autoPerfMode = isLegacyUltra ? "ultra" : isMidLowBalanced ? "balanced" : null;
+
+  if (((majorVersion !== null && majorVersion <= 5) || autoPerfMode !== null) && !hasAutoTunedFlag(win)) {
     setAutoTunedFlag(win);
-    if (!userExplicitlySetLowMemory(win)) {
+    if (majorVersion !== null && majorVersion <= 5 && !userExplicitlySetLowMemory(win)) {
       writeCfg("enableLowMemoryMode", true);
       var currentCodec = readCfg("videoPreferredCodec");
       if (!currentCodec || currentCodec === "any" || currentCodec === "av01") {
         writeCfg("videoPreferredCodec", "avc1");
       }
       hardwareProfile.autoTuned = true;
+    }
+    if (autoPerfMode && !userExplicitlySetPerformanceMode(win)) {
+      writeCfg("performanceMode", autoPerfMode);
+      hardwareProfile.autoTuned = true;
+      hardwareProfile.autoTunedPerformanceMode = autoPerfMode;
     }
   }
 

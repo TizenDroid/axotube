@@ -5,10 +5,11 @@
 import { configRead, configChangeEmitter } from "../config.js";
 import { getCurrentPlayer, PlayerController } from "../shared/playerLifecycle.js";
 import { isWatchPageActive } from "../shared/ytSelectors.js";
-import { subscribeElement } from "../shared/domBus.js";
+import { subscribeDom, subscribeElement } from "../shared/domBus.js";
 
 let label = null;
 let labelObserver = null;
+let domObserver = null;
 let showing = false;
 let initialized = false;
 let unsubscribers = [];
@@ -34,15 +35,113 @@ function isWatchPage() {
   return /#\/watch/.test((win && win.location && win.location.hash) || "");
 }
 
-function findLabel() {
-  const elapsed = document.querySelector('[idomkey="time-label"] > [idomkey="elapsedTime"]');
-  return elapsed ? elapsed.parentElement : null;
+function isTextNode(node) {
+  if (!node) return false;
+  if (typeof Node !== "undefined" && typeof Node.TEXT_NODE === "number") {
+    return node.nodeType === Node.TEXT_NODE;
+  }
+  return node.nodeType === 3;
+}
+
+function hasVisibleText(el) {
+  if (!el) return false;
+  if (typeof el.textContent === "string" && el.textContent.trim().length > 0) return true;
+  return !!findFirstTextNode(el);
+}
+
+export function findLabel(docOverride) {
+  const doc = docOverride || (typeof document !== "undefined" ? document : null);
+  if (!doc || typeof doc.querySelector !== "function") return null;
+  const counter =
+    doc.querySelector('ytlr-time-counter[idomkey="time-counter"]') ||
+    doc.querySelector("ytlr-time-counter");
+  if (counter && hasVisibleText(counter)) return counter;
+  const elapsed =
+    doc.querySelector('[idomkey="time-label"] > [idomkey="elapsedTime"]') ||
+    doc.querySelector('[idomkey="time-label"] [idomkey="elapsedTime"]') ||
+    doc.querySelector('[idomkey="elapsedTime"]');
+  if (elapsed) return elapsed.parentElement || elapsed;
+  return null;
+}
+
+function findFirstTextNode(el) {
+  if (!el) return null;
+  if (isTextNode(el)) return el;
+  const children = el.childNodes;
+  if (children && children.length) {
+    for (let i = 0; i < children.length; i++) {
+      const child = children[i];
+      if (isTextNode(child) && String(child.data || "").trim()) {
+        return child;
+      }
+    }
+    for (let j = 0; j < children.length; j++) {
+      const found = findFirstTextNode(children[j]);
+      if (found) return found;
+    }
+  }
+  if (el.firstChild && isTextNode(el.firstChild)) return el.firstChild;
+  return null;
 }
 
 function getElapsedTextNode() {
-  const node = label ? label.querySelector('[idomkey="elapsedTime"]') : null;
-  const text = node ? node.firstChild : null;
-  return text && text.nodeType === Node.TEXT_NODE ? text : null;
+  if (!label) return null;
+  if (typeof label.querySelector === "function") {
+    const legacy =
+      label.querySelector('[idomkey="elapsedTime"]') ||
+      label.querySelector('[idomkey="current-time"]');
+    if (legacy) {
+      const legacyText = findFirstTextNode(legacy);
+      if (legacyText) return legacyText;
+    }
+  }
+  return findFirstTextNode(label);
+}
+
+function writeTimeText(node, valueText) {
+  const current = typeof node.data === "string" ? node.data : "";
+  const slashIdx = current.indexOf(" / ");
+  const next = slashIdx !== -1 ? valueText + current.slice(slashIdx) : valueText;
+  if (node.data !== next) node.data = next;
+}
+
+function disconnectDomObserver() {
+  if (typeof domObserver === "function") {
+    try {
+      domObserver();
+    } catch (e) {}
+    domObserver = null;
+  }
+}
+
+function syncDomObserver() {
+  const needWatch =
+    initialized &&
+    !!configRead("enableRemainingTime") &&
+    isWatchPage() &&
+    (!label || !label.parentNode || !hasVisibleText(label));
+
+  if (!needWatch) {
+    disconnectDomObserver();
+    return;
+  }
+
+  if (!domObserver && typeof subscribeDom === "function") {
+    domObserver = subscribeDom(function () {
+      if (!initialized || !configRead("enableRemainingTime")) {
+        disconnectDomObserver();
+        return;
+      }
+      if (!label || !label.parentNode || !hasVisibleText(label)) {
+        const next = findLabel();
+        if (next) {
+          render();
+        }
+      } else {
+        disconnectDomObserver();
+      }
+    });
+  }
 }
 
 // Youtube re-renders the time label when the controls appear, so it is
@@ -84,9 +183,13 @@ function isLive(player) {
 
 function render() {
   const enabled = !!configRead("enableRemainingTime");
-  if (!enabled && !showing) return;
+  if (!enabled && !showing) {
+    disconnectDomObserver();
+    return;
+  }
 
-  if (!label || !label.parentNode) setLabel(findLabel());
+  if (!label || !label.parentNode || !hasVisibleText(label)) setLabel(findLabel());
+  syncDomObserver();
   const node = getElapsedTextNode();
   if (!node) return;
 
@@ -97,7 +200,7 @@ function render() {
     if (showing) {
       // Put the elapsed time back; YouTube does not render it while controls are hidden.
       const elapsed = Math.floor(readPlayer(player, "getCurrentTime", 0));
-      node.data = secondsToTime(elapsed);
+      writeTimeText(node, secondsToTime(elapsed));
     }
     showing = false;
     return;
@@ -110,7 +213,7 @@ function render() {
   const text = "-" + secondsToTime(remaining);
 
   showing = true;
-  if (node.data !== text) node.data = text;
+  writeTimeText(node, text);
 }
 
 export function initRemainingTime() {
@@ -149,6 +252,7 @@ export function destroyRemainingTime() {
     } catch (e) {}
   }
   unsubscribers = [];
+  disconnectDomObserver();
   if (typeof labelObserver === "function") {
     try {
       labelObserver();
@@ -169,4 +273,3 @@ export function destroyRemainingTime() {
 }
 
 export const destroy = destroyRemainingTime;
-

@@ -7,6 +7,8 @@ import { getHostBridge } from "../../shared/nativeHost.js";
 import { dispatchNativeCommand } from "../../shared/nativeCommand.js";
 import { createDepResolver } from "../../shared/featureDeps.js";
 import {
+  VIDEO_ID_RE,
+  PLAYLIST_ID_RE,
   collectContinueWatching,
   buildSmartHubPreviewPayload,
   parseActionData,

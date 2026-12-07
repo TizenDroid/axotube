@@ -1,35 +1,102 @@
-// DeArrow – community-approved video titles & thumbnails.
+// DeArrow - community-approved video titles & thumbnails.
 //
-// This module also keeps each video's original title and thumbnail, and the
-// DeArrow data, even when both DeArrow settings are off. The long-press peek
-// (deArrowPeek.js) needs both versions to show the one that is not on screen.
 // Registered on the single-pass responsePipeline visitor for tileRenderer nodes.
-import { configRead } from "../config.js";
+// Browse fetches only run when titles or thumbnails are enabled and shouldAllowDeArrow()
+// allows them (disabled in ultra performance mode). Peek fetches on-demand when invoked.
+// When sponsor.ajay.app resolves asynchronously after JSON.parse has returned,
+// live rendered tile DOM nodes are retroactively patched via patchLiveDomForVideo
+// and domBus (no raw MutationObserver).
+import { configRead, configChangeEmitter } from "../config.js";
 import { fetchWithTimeout } from "../shared/fetch.js";
 import { requestJsonWithRetry } from "../shared/apiClient.js";
 import { createBoundedCache } from "../shared/boundedCache.js";
 import { registerNodeVisitor } from "../shared/responsePipeline.js";
+import { subscribeDom } from "../shared/domBus.js";
+import { shouldAllowDeArrow } from "../shared/performanceMode.js";
 
-export const MAX_DEARROW_CACHE_ENTRIES = 256;
-const deArrowCache = createBoundedCache(MAX_DEARROW_CACHE_ENTRIES);
-const originalByVideoId = createBoundedCache(MAX_DEARROW_CACHE_ENTRIES);
+export var MAX_DEARROW_CACHE_ENTRIES = 256;
+var deArrowCache = createBoundedCache(MAX_DEARROW_CACHE_ENTRIES);
+var originalByVideoId = createBoundedCache(MAX_DEARROW_CACHE_ENTRIES);
+
+var TILE_TITLE_SELECTORS = [
+  'ytlr-tile-metadata-renderer [idomkey="title"]',
+  '[idomkey="title"]',
+  ".ytLrTileMetadataRendererTitle",
+  ".ytLrTileHeaderRendererTitle",
+  "yt-formatted-string.title",
+  ".title",
+  "h3",
+  '[role="heading"]',
+];
+var THUMB_ID_RE = /\/vi(?:_webp)?\/([a-zA-Z0-9_-]{11})\//;
+var DEARROW_VID_RE = /[?&]videoID=([a-zA-Z0-9_-]{11})(?:&|$)/;
+var PENDING_DOM_TTL_MS = 5000;
+
+var pendingDomPatches = {};
+var domBusUnsub = null;
+var configListenerBound = false;
+
+function canRunDeArrow() {
+  if (typeof shouldAllowDeArrow === "function") {
+    return !!shouldAllowDeArrow();
+  }
+  return true;
+}
+
+function setNodeData(el, datasetKey, attrName, value) {
+  if (!el) return;
+  if (el.dataset) {
+    el.dataset[datasetKey] = value;
+  }
+  if (typeof el.setAttribute === "function") {
+    el.setAttribute(attrName, value);
+  }
+}
+
+function getNodeData(el, datasetKey, attrName) {
+  if (!el) return null;
+  if (el.dataset && typeof el.dataset[datasetKey] === "string") {
+    return el.dataset[datasetKey];
+  }
+  if (typeof el.getAttribute === "function") {
+    return el.getAttribute(attrName);
+  }
+  return null;
+}
+
+function removeNodeData(el, datasetKey, attrName) {
+  if (!el) return;
+  if (el.dataset && Object.prototype.hasOwnProperty.call(el.dataset, datasetKey)) {
+    delete el.dataset[datasetKey];
+  }
+  if (typeof el.removeAttribute === "function") {
+    el.removeAttribute(attrName);
+  } else if (typeof el.setAttribute === "function") {
+    el.setAttribute(attrName, "");
+  }
+}
 
 export function deArrowTitleFor(data) {
   if (!data || !data.titles || data.titles.length === 0) return null;
-  return data.titles.reduce((max, title) => (max.votes > title.votes ? max : title)).title;
+  var best = data.titles[0];
+  for (var i = 1; i < data.titles.length; i++) {
+    if (data.titles[i].votes > best.votes) best = data.titles[i];
+  }
+  return best ? best.title : null;
 }
 
 // Returns the thumbnail array DeArrow would show, or null.
 export function deArrowThumbnailsFor(videoId, data) {
   if (!data || !data.thumbnails || data.thumbnails.length === 0) return null;
-  const best = data.thumbnails.reduce((max, thumbnail) =>
-    max.votes > thumbnail.votes ? max : thumbnail,
-  );
-  if (best.timestamp === undefined || best.timestamp === null) return null;
-  if (!Number.isFinite(Number(best.timestamp))) return null;
+  var best = data.thumbnails[0];
+  for (var i = 1; i < data.thumbnails.length; i++) {
+    if (data.thumbnails[i].votes > best.votes) best = data.thumbnails[i];
+  }
+  if (!best || best.timestamp === undefined || best.timestamp === null) return null;
+  if (!isFinite(Number(best.timestamp))) return null;
   return [
     {
-      url: `https://dearrow-thumb.ajay.app/api/v1/getThumbnail?videoID=${videoId}&time=${best.timestamp}`,
+      url: "https://dearrow-thumb.ajay.app/api/v1/getThumbnail?videoID=" + encodeURIComponent(videoId) + "&time=" + best.timestamp,
       width: 1280,
       height: 640,
     },
@@ -38,7 +105,7 @@ export function deArrowThumbnailsFor(videoId, data) {
 
 // The DeArrow data for a video, once it has been fetched. Null before that.
 export function getDeArrowData(videoId) {
-  const entry = deArrowCache.get(videoId);
+  var entry = deArrowCache.get(videoId);
   return entry && entry.data ? entry.data : null;
 }
 
@@ -47,8 +114,401 @@ export function getOriginalTile(videoId) {
   return originalByVideoId.get(videoId) || null;
 }
 
+function extractVideoIdFromUrl(str) {
+  if (typeof str !== "string" || !str) return null;
+  var m = THUMB_ID_RE.exec(str);
+  if (m && m[1]) return m[1];
+  var dm = DEARROW_VID_RE.exec(str);
+  if (dm && dm[1]) return dm[1];
+  return null;
+}
+
+function extractVideoIdFromTileElement(tile) {
+  if (!tile) return null;
+  if (typeof tile.getAttribute === "function") {
+    var attrKeys = ["content-id", "data-content-id", "video-id", "data-video-id"];
+    for (var i = 0; i < attrKeys.length; i++) {
+      var val = tile.getAttribute(attrKeys[i]);
+      if (val && typeof val === "string") return val;
+    }
+  }
+  if (typeof tile.querySelector === "function") {
+    try {
+      var thumbDetails = tile.querySelector("ytlr-thumbnail-details");
+      if (thumbDetails) {
+        if (thumbDetails.style && thumbDetails.style.backgroundImage) {
+          var bgId = extractVideoIdFromUrl(thumbDetails.style.backgroundImage);
+          if (bgId) return bgId;
+        }
+        if (typeof thumbDetails.getAttribute === "function") {
+          var styleAttr = thumbDetails.getAttribute("style");
+          var attrId = extractVideoIdFromUrl(styleAttr);
+          if (attrId) return attrId;
+        }
+        var thumbImg = typeof thumbDetails.querySelector === "function" ? thumbDetails.querySelector("img") : null;
+        if (thumbImg) {
+          var tSrc = thumbImg.src || (typeof thumbImg.getAttribute === "function" ? thumbImg.getAttribute("src") : "");
+          var tId = extractVideoIdFromUrl(tSrc);
+          if (tId) return tId;
+        }
+      }
+      var img = tile.querySelector("img");
+      if (img) {
+        var src = img.src || (typeof img.getAttribute === "function" ? img.getAttribute("src") : "");
+        var imgId = extractVideoIdFromUrl(src);
+        if (imgId) return imgId;
+      }
+    } catch (e) {}
+  }
+  return null;
+}
+
+function findTileTitleElement(tile) {
+  if (!tile || typeof tile.querySelector !== "function") return null;
+  for (var i = 0; i < TILE_TITLE_SELECTORS.length; i++) {
+    try {
+      var el = tile.querySelector(TILE_TITLE_SELECTORS[i]);
+      if (el) return el;
+    } catch (e) {}
+  }
+  return null;
+}
+
+function patchSingleTileElement(tile, newTitle, newThumbUrl) {
+  var touched = false;
+  if (newTitle) {
+    var titleEl = findTileTitleElement(tile);
+    if (titleEl && titleEl.textContent !== newTitle) {
+      if (getNodeData(titleEl, "axoOrigTitle", "data-axo-orig-title") === null) {
+        var origTitleText = typeof titleEl.textContent === "string" ? titleEl.textContent : "";
+        setNodeData(titleEl, "axoOrigTitle", "data-axo-orig-title", origTitleText);
+      }
+      titleEl.textContent = newTitle;
+      touched = true;
+    }
+    if (titleEl && typeof titleEl.setAttribute === "function") {
+      titleEl.setAttribute("data-axo-dearrow-title", "1");
+    }
+  }
+
+  if (newThumbUrl && typeof tile.querySelector === "function") {
+    var thumbDetails = null;
+    try {
+      thumbDetails = tile.querySelector("ytlr-thumbnail-details");
+    } catch (e) {}
+    var img = null;
+    try {
+      img = (thumbDetails && typeof thumbDetails.querySelector === "function" ? thumbDetails.querySelector("img") : null) ||
+        tile.querySelector("img");
+    } catch (e) {}
+    if (img) {
+      if (img.src !== newThumbUrl) {
+        if (getNodeData(img, "axoOrigThumbSrc", "data-axo-orig-thumb-src") === null) {
+          var origSrc = img.src || (typeof img.getAttribute === "function" ? img.getAttribute("src") : "") || "";
+          setNodeData(img, "axoOrigThumbSrc", "data-axo-orig-thumb-src", origSrc);
+        }
+        img.src = newThumbUrl;
+        touched = true;
+      }
+      if (typeof img.setAttribute === "function") {
+        img.setAttribute("src", newThumbUrl);
+      }
+    }
+    if (thumbDetails && thumbDetails.style) {
+      var nextBg = 'url("' + newThumbUrl + '")';
+      if (!img || thumbDetails.style.backgroundImage) {
+        if (thumbDetails.style.backgroundImage !== nextBg) {
+          if (getNodeData(thumbDetails, "axoOrigThumbBg", "data-axo-orig-thumb-bg") === null) {
+            var origBg = typeof thumbDetails.style.backgroundImage === "string" ? thumbDetails.style.backgroundImage : "";
+            setNodeData(thumbDetails, "axoOrigThumbBg", "data-axo-orig-thumb-bg", origBg);
+          }
+          thumbDetails.style.backgroundImage = nextBg;
+          touched = true;
+        }
+      }
+    }
+    if (thumbDetails && typeof thumbDetails.setAttribute === "function") {
+      thumbDetails.setAttribute("data-axo-dearrow-thumb", "1");
+    }
+  }
+
+  return touched;
+}
+
+export function patchLiveDomForVideo(videoId, data, titlesEnabled, thumbnailsEnabled, docOverride) {
+  if (!videoId || !data) return 0;
+  if (!titlesEnabled && !thumbnailsEnabled) return 0;
+  var doc = docOverride !== undefined ? docOverride : typeof document !== "undefined" ? document : null;
+  if (!doc || typeof doc.querySelectorAll !== "function") return 0;
+
+  var newTitle = titlesEnabled ? deArrowTitleFor(data) : null;
+  var newThumbs = thumbnailsEnabled ? deArrowThumbnailsFor(videoId, data) : null;
+  var newThumbUrl = newThumbs && newThumbs[0] ? newThumbs[0].url : null;
+  if (!newTitle && !newThumbUrl) return 0;
+
+  var tiles = [];
+  try {
+    tiles = doc.querySelectorAll("ytlr-tile-renderer") || [];
+  } catch (e) {
+    return 0;
+  }
+
+  var patchedCount = 0;
+  for (var i = 0; i < tiles.length; i++) {
+    var tile = tiles[i];
+    if (!tile) continue;
+    var tileVid = extractVideoIdFromTileElement(tile);
+    if (tileVid !== videoId) continue;
+
+    if (patchSingleTileElement(tile, newTitle, newThumbUrl)) {
+      patchedCount += 1;
+    }
+  }
+
+  return patchedCount;
+}
+
+export function restoreLiveDomDeArrow(restoreTitles, restoreThumbnails, docOverride) {
+  if (!restoreTitles && !restoreThumbnails) return 0;
+  var doc = docOverride !== undefined ? docOverride : typeof document !== "undefined" ? document : null;
+  if (!doc || typeof doc.querySelectorAll !== "function") return 0;
+
+  var tiles = [];
+  try {
+    tiles = doc.querySelectorAll("ytlr-tile-renderer") || [];
+  } catch (e) {
+    return 0;
+  }
+
+  var restoredCount = 0;
+  for (var i = 0; i < tiles.length; i++) {
+    var tile = tiles[i];
+    if (!tile) continue;
+    var tileVid = extractVideoIdFromTileElement(tile);
+    var origRecord = tileVid ? originalByVideoId.get(tileVid) : null;
+    var touched = false;
+
+    if (restoreTitles) {
+      var titleEl = findTileTitleElement(tile);
+      if (titleEl) {
+        var savedTitle = getNodeData(titleEl, "axoOrigTitle", "data-axo-orig-title");
+        if (savedTitle !== null && savedTitle !== "") {
+          if (titleEl.textContent !== savedTitle) {
+            titleEl.textContent = savedTitle;
+            touched = true;
+          }
+          removeNodeData(titleEl, "axoOrigTitle", "data-axo-orig-title");
+          removeNodeData(titleEl, "axoDearrowTitle", "data-axo-dearrow-title");
+        } else if (origRecord && typeof origRecord.title === "string" && origRecord.title) {
+          if (titleEl.textContent !== origRecord.title) {
+            titleEl.textContent = origRecord.title;
+            touched = true;
+          }
+          removeNodeData(titleEl, "axoDearrowTitle", "data-axo-dearrow-title");
+        }
+      }
+    }
+
+    if (restoreThumbnails && typeof tile.querySelector === "function") {
+      var thumbDetails = null;
+      try {
+        thumbDetails = tile.querySelector("ytlr-thumbnail-details");
+      } catch (e) {}
+      var img = null;
+      try {
+        img = (thumbDetails && typeof thumbDetails.querySelector === "function" ? thumbDetails.querySelector("img") : null) ||
+          tile.querySelector("img");
+      } catch (e) {}
+
+      var fallbackThumbUrl = null;
+      if (origRecord && Array.isArray(origRecord.thumbnails) && origRecord.thumbnails.length > 0) {
+        var lastThumb = origRecord.thumbnails[origRecord.thumbnails.length - 1];
+        fallbackThumbUrl = (lastThumb && lastThumb.url) || (origRecord.thumbnails[0] && origRecord.thumbnails[0].url) || null;
+      }
+
+      if (img) {
+        var savedSrc = getNodeData(img, "axoOrigThumbSrc", "data-axo-orig-thumb-src");
+        if (savedSrc !== null && savedSrc !== "") {
+          if (img.src !== savedSrc) {
+            img.src = savedSrc;
+            touched = true;
+          }
+          if (typeof img.setAttribute === "function") {
+            img.setAttribute("src", savedSrc);
+          }
+          removeNodeData(img, "axoOrigThumbSrc", "data-axo-orig-thumb-src");
+        } else if (
+          fallbackThumbUrl &&
+          typeof img.src === "string" &&
+          img.src.indexOf("dearrow-thumb.ajay.app") !== -1
+        ) {
+          img.src = fallbackThumbUrl;
+          if (typeof img.setAttribute === "function") {
+            img.setAttribute("src", fallbackThumbUrl);
+          }
+          touched = true;
+        }
+      }
+
+      if (thumbDetails && thumbDetails.style) {
+        var savedBg = getNodeData(thumbDetails, "axoOrigThumbBg", "data-axo-orig-thumb-bg");
+        if (savedBg !== null) {
+          if (thumbDetails.style.backgroundImage !== savedBg) {
+            thumbDetails.style.backgroundImage = savedBg;
+            touched = true;
+          }
+          removeNodeData(thumbDetails, "axoOrigThumbBg", "data-axo-orig-thumb-bg");
+          removeNodeData(thumbDetails, "axoDearrowThumb", "data-axo-dearrow-thumb");
+        } else if (
+          fallbackThumbUrl &&
+          typeof thumbDetails.style.backgroundImage === "string" &&
+          thumbDetails.style.backgroundImage.indexOf("dearrow-thumb.ajay.app") !== -1
+        ) {
+          thumbDetails.style.backgroundImage = 'url("' + fallbackThumbUrl + '")';
+          removeNodeData(thumbDetails, "axoDearrowThumb", "data-axo-dearrow-thumb");
+          touched = true;
+        }
+      }
+    }
+
+    if (touched) restoredCount += 1;
+  }
+
+  return restoredCount;
+}
+
+function prunePendingDomPatches(disableTitles, disableThumbnails) {
+  var keys = Object.keys(pendingDomPatches);
+  var remaining = 0;
+  for (var i = 0; i < keys.length; i++) {
+    var vid = keys[i];
+    var rec = pendingDomPatches[vid];
+    if (!rec) {
+      delete pendingDomPatches[vid];
+      continue;
+    }
+    if (disableTitles) rec.titlesEnabled = false;
+    if (disableThumbnails) rec.thumbnailsEnabled = false;
+    if (!rec.titlesEnabled && !rec.thumbnailsEnabled) {
+      delete pendingDomPatches[vid];
+    } else {
+      remaining += 1;
+    }
+  }
+  if (remaining === 0) {
+    detachPendingDomObserver();
+  }
+}
+
+function onDeArrowConfigChange(ev) {
+  var key = ev && ev.detail && ev.detail.key;
+  if (key === "enableDeArrowTitles" && !configRead("enableDeArrowTitles")) {
+    prunePendingDomPatches(true, false);
+    restoreLiveDomDeArrow(true, false);
+  } else if (key === "enableDeArrowThumbnails" && !configRead("enableDeArrowThumbnails")) {
+    prunePendingDomPatches(false, true);
+    restoreLiveDomDeArrow(false, true);
+  }
+}
+
+function detachPendingDomObserver() {
+  if (typeof domBusUnsub === "function") {
+    try {
+      domBusUnsub();
+    } catch (e) {}
+    domBusUnsub = null;
+  }
+}
+
+export function flushPendingDomPatches(docOverride) {
+  var now = Date.now ? Date.now() : new Date().getTime();
+  var keys = Object.keys(pendingDomPatches);
+  var activeMap = {};
+  var activeCount = 0;
+
+  for (var i = 0; i < keys.length; i++) {
+    var vid = keys[i];
+    var rec = pendingDomPatches[vid];
+    if (!rec || rec.expiresAt <= now || (!rec.titlesEnabled && !rec.thumbnailsEnabled)) {
+      delete pendingDomPatches[vid];
+      continue;
+    }
+    var newTitle = rec.titlesEnabled ? deArrowTitleFor(rec.data) : null;
+    var newThumbs = rec.thumbnailsEnabled ? deArrowThumbnailsFor(vid, rec.data) : null;
+    var newThumbUrl = newThumbs && newThumbs[0] ? newThumbs[0].url : null;
+    if (!newTitle && !newThumbUrl) {
+      delete pendingDomPatches[vid];
+      continue;
+    }
+    activeMap[vid] = { newTitle: newTitle, newThumbUrl: newThumbUrl };
+    activeCount += 1;
+  }
+
+  if (activeCount === 0) {
+    detachPendingDomObserver();
+    return 0;
+  }
+
+  var doc =
+    docOverride && typeof docOverride.querySelectorAll === "function"
+      ? docOverride
+      : typeof document !== "undefined"
+        ? document
+        : null;
+  if (!doc || typeof doc.querySelectorAll !== "function") return 0;
+
+  var tiles = [];
+  try {
+    tiles = doc.querySelectorAll("ytlr-tile-renderer") || [];
+  } catch (e) {
+    return 0;
+  }
+
+  var patchedByVid = {};
+  var totalPatched = 0;
+  for (var t = 0; t < tiles.length; t++) {
+    var tile = tiles[t];
+    if (!tile) continue;
+    var tileVid = extractVideoIdFromTileElement(tile);
+    if (!tileVid || !activeMap[tileVid]) continue;
+    var entry = activeMap[tileVid];
+    if (patchSingleTileElement(tile, entry.newTitle, entry.newThumbUrl)) {
+      patchedByVid[tileVid] = true;
+      totalPatched += 1;
+    }
+  }
+
+  var patchedKeys = Object.keys(patchedByVid);
+  for (var p = 0; p < patchedKeys.length; p++) {
+    delete pendingDomPatches[patchedKeys[p]];
+  }
+
+  if (Object.keys(pendingDomPatches).length === 0) {
+    detachPendingDomObserver();
+  }
+  return totalPatched;
+}
+
+function scheduleLiveDomPatch(videoId, data, titlesEnabled, thumbnailsEnabled) {
+  if (!titlesEnabled && !thumbnailsEnabled) return;
+  if (typeof document === "undefined" || !document) return;
+  var patched = patchLiveDomForVideo(videoId, data, titlesEnabled, thumbnailsEnabled, document);
+  if (patched > 0) return;
+
+  var now = Date.now ? Date.now() : new Date().getTime();
+  pendingDomPatches[videoId] = {
+    data: data,
+    titlesEnabled: titlesEnabled,
+    thumbnailsEnabled: thumbnailsEnabled,
+    expiresAt: now + PENDING_DOM_TTL_MS,
+  };
+  if (!domBusUnsub && typeof subscribeDom === "function") {
+    domBusUnsub = subscribeDom(flushPendingDomPatches, { debounceMs: 80 });
+  }
+}
+
 function fetchDeArrowJson(videoId) {
-  const url = `https://sponsor.ajay.app/api/branding?videoID=${encodeURIComponent(videoId)}`;
+  var url = "https://sponsor.ajay.app/api/branding?videoID=" + encodeURIComponent(videoId);
   if (typeof requestJsonWithRetry === "function") {
     return requestJsonWithRetry(url, {
       service: "dearrow",
@@ -58,8 +518,8 @@ function fetchDeArrowJson(videoId) {
       requestKey: url,
     }).promise;
   }
-  return fetchWithTimeout(url).then((res) => {
-    if (!res.ok) throw new Error(`DeArrow HTTP ${res.status}`);
+  return fetchWithTimeout(url).then(function (res) {
+    if (!res.ok) throw new Error("DeArrow HTTP " + res.status);
     return res.json();
   });
 }
@@ -67,15 +527,31 @@ function fetchDeArrowJson(videoId) {
 function applyDeArrow(item, videoId, data, titlesEnabled, thumbnailsEnabled) {
   try {
     if (titlesEnabled && data.titles && data.titles.length > 0) {
-      const title = deArrowTitleFor(data);
-      if (item.tileRenderer?.metadata?.tileMetadataRenderer?.title) {
-        item.tileRenderer.metadata.tileMetadataRenderer.title.simpleText = title;
+      var title = deArrowTitleFor(data);
+      if (
+        title &&
+        item.tileRenderer &&
+        item.tileRenderer.metadata &&
+        item.tileRenderer.metadata.tileMetadataRenderer &&
+        item.tileRenderer.metadata.tileMetadataRenderer.title
+      ) {
+        var titleObj = item.tileRenderer.metadata.tileMetadataRenderer.title;
+        titleObj.simpleText = title;
+        if (Array.isArray(titleObj.runs)) {
+          titleObj.runs = [{ text: title }];
+        }
       }
     }
 
     if (thumbnailsEnabled) {
-      const thumbnails = deArrowThumbnailsFor(videoId, data);
-      if (thumbnails && item.tileRenderer?.header?.tileHeaderRenderer?.thumbnail) {
+      var thumbnails = deArrowThumbnailsFor(videoId, data);
+      if (
+        thumbnails &&
+        item.tileRenderer &&
+        item.tileRenderer.header &&
+        item.tileRenderer.header.tileHeaderRenderer &&
+        item.tileRenderer.header.tileHeaderRenderer.thumbnail
+      ) {
         item.tileRenderer.header.tileHeaderRenderer.thumbnail.thumbnails = thumbnails;
       }
     }
@@ -84,69 +560,121 @@ function applyDeArrow(item, videoId, data, titlesEnabled, thumbnailsEnabled) {
   }
 }
 
+function extractVideoIdFromItem(item) {
+  if (!item || !item.tileRenderer) return null;
+  var tile = item.tileRenderer;
+  if (tile.contentId) return tile.contentId;
+  if (tile.onSelectCommand && tile.onSelectCommand.watchEndpoint && tile.onSelectCommand.watchEndpoint.videoId) {
+    return tile.onSelectCommand.watchEndpoint.videoId;
+  }
+  return null;
+}
+
 function recordOriginal(item, videoId) {
   if (originalByVideoId.get(videoId)) return;
-  const tile = item.tileRenderer;
+  var tile = item.tileRenderer;
+  var titleObj = tile && tile.metadata && tile.metadata.tileMetadataRenderer && tile.metadata.tileMetadataRenderer.title;
+  var origTitle = null;
+  if (titleObj) {
+    if (typeof titleObj.simpleText === "string") {
+      origTitle = titleObj.simpleText;
+    } else if (Array.isArray(titleObj.runs)) {
+      var joined = "";
+      for (var i = 0; i < titleObj.runs.length; i++) {
+        if (titleObj.runs[i] && typeof titleObj.runs[i].text === "string") joined += titleObj.runs[i].text;
+      }
+      if (joined) origTitle = joined;
+    }
+  }
+  var origThumbs =
+    tile &&
+    tile.header &&
+    tile.header.tileHeaderRenderer &&
+    tile.header.tileHeaderRenderer.thumbnail &&
+    tile.header.tileHeaderRenderer.thumbnail.thumbnails
+      ? tile.header.tileHeaderRenderer.thumbnail.thumbnails
+      : null;
+
   originalByVideoId.set(videoId, {
-    title: tile?.metadata?.tileMetadataRenderer?.title?.simpleText ?? null,
-    thumbnails: tile?.header?.tileHeaderRenderer?.thumbnail?.thumbnails ?? null,
+    title: origTitle,
+    thumbnails: origThumbs,
   });
 }
 
 function processDeArrowItem(item, titlesEnabled, thumbnailsEnabled) {
   if (!item || !item.tileRenderer) return;
-  const videoId = item.tileRenderer.contentId;
+  var videoId = extractVideoIdFromItem(item);
   if (!videoId) return;
 
   recordOriginal(item, videoId);
 
-  const waiter = { item, titlesEnabled, thumbnailsEnabled };
-  const cached = deArrowCache.get(videoId);
+  var waiter = { item: item, titlesEnabled: titlesEnabled, thumbnailsEnabled: thumbnailsEnabled };
+  var cached = deArrowCache.get(videoId);
   if (cached) {
     if (cached.data) {
       applyDeArrow(item, videoId, cached.data, titlesEnabled, thumbnailsEnabled);
     } else if (Array.isArray(cached.waiters)) {
-      cached.waiters.push(waiter);
+      var alreadyQueued = false;
+      for (var w = 0; w < cached.waiters.length; w++) {
+        if (cached.waiters[w].item === item) {
+          alreadyQueued = true;
+          break;
+        }
+      }
+      if (!alreadyQueued) cached.waiters.push(waiter);
     }
     return;
   }
 
-  const entry = { data: null, waiters: [waiter] };
+  var entry = { data: null, waiters: [waiter] };
   deArrowCache.set(videoId, entry);
 
   fetchDeArrowJson(videoId)
-    .then((data) => {
+    .then(function (data) {
       if (!data) {
         if (deArrowCache.get(videoId) === entry) deArrowCache.delete(videoId);
         return;
       }
       entry.data = data;
-      const waiters = entry.waiters.slice();
+      var waiters = entry.waiters.slice();
       entry.waiters.length = 0;
-      for (const pending of waiters) {
+      var liveTitlesOn = !!configRead("enableDeArrowTitles");
+      var liveThumbsOn = !!configRead("enableDeArrowThumbnails");
+      var anyTitles = false;
+      var anyThumbs = false;
+      for (var i = 0; i < waiters.length; i++) {
+        var pending = waiters[i];
+        var applyTitle = !!(pending.titlesEnabled && liveTitlesOn);
+        var applyThumb = !!(pending.thumbnailsEnabled && liveThumbsOn);
+        if (applyTitle) anyTitles = true;
+        if (applyThumb) anyThumbs = true;
         applyDeArrow(
           pending.item,
           videoId,
           data,
-          pending.titlesEnabled,
-          pending.thumbnailsEnabled,
+          applyTitle,
+          applyThumb,
         );
       }
+      if (anyTitles || anyThumbs) {
+        scheduleLiveDomPatch(videoId, data, anyTitles, anyThumbs);
+      }
     })
-    .catch(() => {
+    .catch(function () {
       if (deArrowCache.get(videoId) === entry) deArrowCache.delete(videoId);
     });
 }
 
 export function deArrowify(items) {
-  const titlesEnabled = configRead("enableDeArrowTitles");
-  const thumbnailsEnabled = configRead("enableDeArrowThumbnails");
-  // The fetch also runs when DeArrow is off, so the peek has data to show.
-  const peekEnabled = configRead("enableDeArrowPeek");
-  if (!titlesEnabled && !thumbnailsEnabled && !peekEnabled) return;
+  if (!canRunDeArrow()) return;
+  var titlesEnabled = !!configRead("enableDeArrowTitles");
+  var thumbnailsEnabled = !!configRead("enableDeArrowThumbnails");
+  if (!titlesEnabled && !thumbnailsEnabled) return;
+  if (!Array.isArray(items)) return;
 
-  for (let i = items.length - 1; i >= 0; i--) {
-    const item = items[i];
+  for (var i = items.length - 1; i >= 0; i--) {
+    var item = items[i];
+    if (!item) continue;
     if (item.adSlotRenderer) {
       items.splice(i, 1);
       continue;
@@ -155,31 +683,52 @@ export function deArrowify(items) {
   }
 }
 
-let deArrowVisitorRegistered = false;
+var deArrowVisitorRegistered = false;
 
 export function initDeArrow() {
+  if (
+    !configListenerBound &&
+    typeof configChangeEmitter !== "undefined" &&
+    configChangeEmitter &&
+    typeof configChangeEmitter.addEventListener === "function"
+  ) {
+    configListenerBound = true;
+    configChangeEmitter.addEventListener("configChange", onDeArrowConfigChange);
+  }
   if (deArrowVisitorRegistered || typeof registerNodeVisitor !== "function") return;
   deArrowVisitorRegistered = true;
   registerNodeVisitor(
     "tileRenderer",
     function deArrowVisitor(tileRenderer, ctx) {
-      const titlesEnabled = configRead("enableDeArrowTitles");
-      const thumbnailsEnabled = configRead("enableDeArrowThumbnails");
-      const peekEnabled = configRead("enableDeArrowPeek");
-      if (!titlesEnabled && !thumbnailsEnabled && !peekEnabled) return;
-      const item = ctx && ctx.parent && ctx.parent.tileRenderer === tileRenderer
-        ? ctx.parent
-        : { tileRenderer: tileRenderer };
+      if (!canRunDeArrow()) return;
+      var titlesEnabled = !!configRead("enableDeArrowTitles");
+      var thumbnailsEnabled = !!configRead("enableDeArrowThumbnails");
+      if (!titlesEnabled && !thumbnailsEnabled) return;
+      var item =
+        ctx && ctx.parent && ctx.parent.tileRenderer === tileRenderer
+          ? ctx.parent
+          : { tileRenderer: tileRenderer };
       processDeArrowItem(item, titlesEnabled, thumbnailsEnabled);
     },
-    { name: "deArrow", priority: 30 },
+    {
+      name: "deArrow",
+      priority: 30,
+      shouldRun: function () {
+        if (!canRunDeArrow()) return false;
+        return !!(configRead("enableDeArrowTitles") || configRead("enableDeArrowThumbnails"));
+      },
+    },
   );
 }
 
 export function resetDeArrowCache(videoID) {
   if (videoID) {
     deArrowCache.delete(videoID);
+    delete pendingDomPatches[videoID];
+    if (Object.keys(pendingDomPatches).length === 0) detachPendingDomObserver();
     return;
   }
   deArrowCache.clear();
+  pendingDomPatches = {};
+  detachPendingDomObserver();
 }

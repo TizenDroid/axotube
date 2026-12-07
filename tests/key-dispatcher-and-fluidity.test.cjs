@@ -528,7 +528,7 @@ test("videoDetailsModal Back dismissal stops propagation & webos/magicRemote ski
       handler: () => { pauseBlurCalls += 1; },
     });
 
-    ctx.showVideoDetailsModal({ videoId: "v123", title: "Test" }, { window: win });
+    ctx.showVideoDetailsModal({ videoId: "v123", title: "Test" }, { window: win, dispatchNativeCommand: () => true });
 
     // Untrusted Back is ignored
     const untrusted = dispatchChain([win, doc], { type: "keydown", keyCode: 27, isTrusted: false });

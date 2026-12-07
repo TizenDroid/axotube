@@ -26,7 +26,7 @@ import {
   createLastSkippedRecord,
   isWithinUndoWallWindow,
 } from "./skipper.js";
-import { showSkipToast, showUndoToast, unmountFullSponsorBadge } from "./hud.js";
+import { showSkipToast, showUndoToast, syncFullSponsorBadge, unmountFullSponsorBadge } from "./hud.js";
 
 // While playing, the bar is checked from timeupdate at most this often (no timers).
 var BAR_REFRESH_MS = 1000;
@@ -240,6 +240,7 @@ export class SponsorBlockHandler {
       })
       .join(",");
     this.redrawBar();
+    syncFullSponsorBadge(this.hasFullSponsor);
   }
 
   attach(video) {
@@ -261,6 +262,7 @@ export class SponsorBlockHandler {
       video.addEventListener(this.listeners[i][0], this.listeners[i][1]);
     }
     this.redrawBar();
+    syncFullSponsorBadge(this.hasFullSponsor);
     this.tick();
   }
 
@@ -288,7 +290,7 @@ export class SponsorBlockHandler {
     this.refreshBar();
     if (video.paused) return;
     if (video.seeking && Date.now() - this.seekIssuedAt < SEEK_STUCK_MS) return;
-    const time = video.currentTime;
+    var time = video.currentTime;
     if (!(time >= 0)) return;
     if (
       this.videoDuration > 0 &&

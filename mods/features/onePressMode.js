@@ -2,10 +2,20 @@ import { getSponsorBlock } from "../core/runtimeState.js";
 import { configRead } from "../config.js";
 import { getCurrentPlayer, getCurrentVideo, onWatchLeave, onVideoChange } from "../shared/playerLifecycle.js";
 import { showToast } from "../ui/ytUI.js";
-import { hasOpenOverlayInDom, isWatchPageActive, isTextInputActive } from "../shared/ytSelectors.js";
+import {
+  getFocusedLeaf,
+  isPlayerControlsVisible,
+  hasOpenOverlayInDom,
+  isWatchPageActive,
+  isTextInputActive,
+} from "../shared/ytSelectors.js";
 import { isSponsorBlockUndoActive as isSponsorBlockUndoActiveLazy } from "../chunks/watchLazy.js";
 import { isAudioModeActive } from "../chunks/audioModeLazy.js";
-import { registerKeyHandler, KEY_PRIORITIES } from "../shared/keyDispatcher.js";
+import {
+  registerKeyHandler,
+  KEY_PRIORITIES,
+  swallowNextKeyUp,
+} from "../shared/keyDispatcher.js";
 import { reportNonFatal } from "../shared/diagTelemetry.js";
 import { isSpeedControlAllowed } from "../ui/speedUI.js";
 import { scheduleInterval, scheduleTimeout } from "../shared/scheduler.js";
@@ -30,40 +40,65 @@ import { subscribeRoute, subscribeVisibility } from "../shared/eventBus.js";
 // Shorts / Home inline previews are showing. When the press is ours, its keydown
 // and keyup are both stopped in the capture phase, so leanback never sees half a press.
 
-const KEY_OK = 13;
-const KEY_LEFT = 37;
-const KEY_RIGHT = 39;
-const CONTROL_SELECTORS = ["ytlr-player-page", "ytlr-player-actions-container", "ytlr-progress-bar"];
+var KEY_OK = 13;
+var KEY_LEFT = 37;
+var KEY_RIGHT = 39;
+var CONTROL_SELECTORS = ["ytlr-player-actions-container", "ytlr-progress-bar"];
 
-const TAP_STEPS_S = [10, 30, 60];
-const PROGRESSIVE_SEEK_STEPS_S = [5, 15, 30, 60];
-const STREAK_WINDOW_MS = 1000;
-const MIN_PRESS_MS = 100;
-const HOLD_MS = 1000;
-const OK_HOLD_MS = 650;
-const HOLD_RATE = 2;
-const REWIND_TICK_MS = 300;
-const SPEED_BADGE_ID = "axotube-hold-2x-indicator";
+var OUTSIDE_PLAYER_TAGS = {
+  "YT-UNIFIED-OVERLAY-STAGE": true,
+  "YTLR-GUIDE-RESPONSE": true,
+  "YTLR-ENGAGEMENT-PANEL-SECTION-LIST-RENDERER": true,
+  "YTLR-CLASSIC-SEARCH-PAGE": true,
+  "YTLR-SEARCH-PAGE": true,
+  "YTLR-BROWSE-PAGE": true,
+  "YTLR-PIVOT": true,
+  "YTLR-TILE-RENDERER": true,
+  "YTLR-POPUP-CONTAINER": true,
+  "YTLR-DIALOG-RENDERER": true,
+  "YTLR-OVERLAY-PANEL-RENDERER": true,
+  "YTLR-OVERLAY-SECTION-RENDERER": true,
+};
+
+var INSIDE_PLAYER_TAGS = {
+  "YTLR-WATCH-DEFAULT": true,
+  "YTLR-WATCH-PAGE": true,
+  "YTLR-PLAYER-ACTIONS-CONTAINER": true,
+  "YTLR-PROGRESS-BAR": true,
+  "YTLR-PLAYER": true,
+  "YTLR-SQUEEZEBACK": true,
+  "VIDEO": true,
+};
+
+var TAP_STEPS_S = [10, 30, 60];
+var PROGRESSIVE_SEEK_STEPS_S = [5, 15, 30, 60];
+var STREAK_WINDOW_MS = 1000;
+var MIN_PRESS_MS = 100;
+var HOLD_MS = 1000;
+var OK_HOLD_MS = 650;
+var HOLD_RATE = 2;
+var REWIND_TICK_MS = 300;
+var SPEED_BADGE_ID = "axotube-hold-2x-indicator";
 
 // Keys we handled on keydown: their keyup is swallowed too.
-const handledKeys = {};
+var handledKeys = {};
 // Presses in progress, keyed by key code.
-const held = {};
-const lastDownAt = {};
+var held = {};
+var lastDownAt = {};
 // Streak state for tap stacking.
-let streakDir = 0;
-let streakCount = 0;
-let streakEndedAt = -Infinity;
-let pendingTarget = null;
+var streakDir = 0;
+var streakCount = 0;
+var streakEndedAt = -Infinity;
+var pendingTarget = null;
 // Progressive seek acceleration state (5 -> 15 -> 30 -> 60s).
-let accelDir = 0;
-let accelIndex = 0;
+var accelDir = 0;
+var accelIndex = 0;
 
-let initialized = false;
-let unregisterKeys = null;
-let fallbackListenersAttached = false;
-let routeUnsubs = [];
-let fallbackHashAttached = false;
+var initialized = false;
+var unregisterKeys = null;
+var fallbackListenersAttached = false;
+var routeUnsubs = [];
+var fallbackHashAttached = false;
 
 function resetProgressiveSeek() {
   accelDir = 0;
@@ -75,29 +110,32 @@ function nextProgressiveSeekStep(dir) {
     accelDir = dir;
     accelIndex = 0;
   }
-  const step = PROGRESSIVE_SEEK_STEPS_S[Math.min(accelIndex, PROGRESSIVE_SEEK_STEPS_S.length - 1)];
+  var step = PROGRESSIVE_SEEK_STEPS_S[Math.min(accelIndex, PROGRESSIVE_SEEK_STEPS_S.length - 1)];
   if (accelIndex < PROGRESSIVE_SEEK_STEPS_S.length - 1) accelIndex += 1;
   return step;
+}
+
+function showActionToast(title, subtitle) {
+  if (typeof showToast !== "function") return;
+  try {
+    showToast(title, subtitle || "");
+  } catch (e) {
+    if (typeof reportNonFatal === "function") reportNonFatal("onePressMode:showToast", e);
+  }
 }
 
 function showHoldSpeedIndicator(visible) {
   if (typeof document === "undefined") return;
   if (!visible) {
     if (typeof document.getElementById === "function") {
-      const existing = document.getElementById(SPEED_BADGE_ID);
+      var existing = document.getElementById(SPEED_BADGE_ID);
       if (existing && existing.parentNode) existing.parentNode.removeChild(existing);
     }
     return;
   }
-  if (typeof showToast === "function") {
-    try {
-      showToast("2x", "");
-    } catch (e) {
-      if (typeof reportNonFatal === "function") reportNonFatal("onePressMode:showToast", e);
-    }
-  }
+  showActionToast("2x", "");
   if (typeof document.createElement !== "function" || !document.body) return;
-  let badge = typeof document.getElementById === "function" ? document.getElementById(SPEED_BADGE_ID) : null;
+  var badge = typeof document.getElementById === "function" ? document.getElementById(SPEED_BADGE_ID) : null;
   if (!badge) {
     badge = document.createElement("div");
     badge.id = SPEED_BADGE_ID;
@@ -122,11 +160,11 @@ function showHoldSpeedIndicator(visible) {
 }
 
 function isInsideInlinePreview(el) {
-  let node = el;
-  let depth = 0;
-  const doc = typeof document !== "undefined" ? document : null;
+  var node = el;
+  var depth = 0;
+  var doc = typeof document !== "undefined" ? document : null;
   while (node && node !== doc && depth < 12) {
-    const tag = node.tagName ? String(node.tagName).toUpperCase() : "";
+    var tag = node.tagName ? String(node.tagName).toUpperCase() : "";
     if (tag === "YTLR-INLINE-PREVIEW-PLAYER" || node.id === "inline-preview-player") {
       return true;
     }
@@ -145,23 +183,23 @@ function isWatching() {
     if (String(hash).indexOf("#/watch") !== 0 || !/[?&]v=[^&]+/.test(hash)) return false;
     var shorts = document.querySelector("ytlr-shorts-page");
     if (shorts && shorts.classList && shorts.classList.contains("zylon-focus")) return false;
-    var browse = document.querySelector("ytlr-browse-page, ytlr-search-page");
+    var browse = document.querySelector("ytlr-browse-page, ytlr-search-page, ytlr-classic-search-page");
     if (browse && browse.classList && browse.classList.contains("zylon-focus") && !isHiddenByAncestor(browse)) {
       return false;
     }
   }
-  if (typeof hasOpenOverlayInDom === "function" && hasOpenOverlayInDom(document)) return false;
+  if (typeof hasOpenOverlayInDom === "function" && hasOpenOverlayInDom(document, window)) return false;
   return true;
 }
 
 function isHiddenByAncestor(el) {
-  for (let node = el; node && node !== document && node !== document.documentElement; node = node.parentNode) {
+  for (var node = el; node && node !== document && node !== document.documentElement; node = node.parentNode) {
     if (node.hidden === true) return true;
     if (node.getAttribute && (node.getAttribute("aria-hidden") === "true" || node.getAttribute("hidden") !== null)) return true;
     if (node.classList && node.classList.contains("zylon-hidden")) return true;
     if (node.style && (node.style.display === "none" || node.style.visibility === "hidden")) return true;
     if (typeof window.getComputedStyle === "function") {
-      const style = window.getComputedStyle(node);
+      var style = window.getComputedStyle(node);
       if (style && (style.display === "none" || style.visibility === "hidden")) return true;
     }
   }
@@ -169,8 +207,15 @@ function isHiddenByAncestor(el) {
 }
 
 function controlsVisible() {
-  for (let i = 0; i < CONTROL_SELECTORS.length; i++) {
-    let el = null;
+  if (typeof isPlayerControlsVisible === "function") {
+    try {
+      return isPlayerControlsVisible(document, window);
+    } catch (e) {
+      if (typeof reportNonFatal === "function") reportNonFatal("onePressMode:controlsVisible", e);
+    }
+  }
+  for (var i = 0; i < CONTROL_SELECTORS.length; i++) {
+    var el = null;
     try {
       el = document.querySelector(CONTROL_SELECTORS[i]);
     } catch (e) {
@@ -178,7 +223,7 @@ function controlsVisible() {
     }
     if (!el || isHiddenByAncestor(el)) continue;
     if (el.style && (el.style.visibility === "hidden" || el.style.display === "none" || el.style.opacity === "0")) continue;
-    const style = typeof window.getComputedStyle === "function" ? window.getComputedStyle(el) : null;
+    var style = typeof window.getComputedStyle === "function" ? window.getComputedStyle(el) : null;
     if (
       (!style || (style.visibility !== "hidden" && parseFloat(style.opacity) > 0)) &&
       el.getClientRects().length > 0
@@ -190,37 +235,124 @@ function controlsVisible() {
 }
 
 function focusIsOnTile(target) {
-  const tile = target && target.closest ? target.closest("ytlr-tile-renderer") : null;
-  return !!tile && !isHiddenByAncestor(tile);
-}
-
-// Leanback marks the focused element with zylon-focus. If that focus is anywhere
-// outside the player (a settings item, a sidebar tile, a suggestion), the press
-// belongs to that element and must not seek or pause this video. This is what
-// keeps arrows working in menus and OK from pausing while you browse.
-function focusIsOutsidePlayer() {
-  let focused = [];
-  try {
-    focused = document.querySelectorAll(".zylon-focus");
-  } catch (e) {
-    if (typeof reportNonFatal === "function") reportNonFatal("onePressMode:focusSelector", e);
-    return false;
+  if (!target) return false;
+  if (typeof target.closest === "function") {
+    try {
+      var tile = target.closest("ytlr-tile-renderer");
+      return !!tile && !isHiddenByAncestor(tile);
+    } catch (e) {}
   }
-  for (let i = 0; i < focused.length; i++) {
-    const el = focused[i];
-    if (isHiddenByAncestor(el)) continue;
-    const inPlayer = el.closest && el.closest("ytlr-player-page, ytlr-player-actions-container, ytlr-progress-bar");
-    if (!inPlayer) return true;
+  var node = target;
+  var depth = 0;
+  var doc = typeof document !== "undefined" ? document : null;
+  while (node && node !== doc && depth < 16) {
+    var tag = node.tagName ? String(node.tagName).toUpperCase() : "";
+    if (tag === "YTLR-TILE-RENDERER") {
+      return !isHiddenByAncestor(node);
+    }
+    node = node.parentNode;
+    depth += 1;
   }
   return false;
+}
+
+function resolveLeafFocus() {
+  if (typeof getFocusedLeaf === "function") {
+    try {
+      return getFocusedLeaf(document, window);
+    } catch (e) {
+      if (typeof reportNonFatal === "function") reportNonFatal("onePressMode:getFocusedLeaf", e);
+    }
+  }
+  if (typeof document === "undefined" || !document) return null;
+  var active = null;
+  try {
+    active = document.activeElement || null;
+  } catch (e) {}
+  if (active) {
+    var tag = active.tagName ? String(active.tagName).toUpperCase() : "";
+    if (tag && tag !== "BODY" && tag !== "HTML" && !isHiddenByAncestor(active)) {
+      return active;
+    }
+  }
+  if (typeof document.querySelectorAll === "function") {
+    try {
+      var list = document.querySelectorAll(".zylon-focus");
+      var best = null;
+      var bestDepth = -1;
+      for (var i = 0; list && i < list.length; i++) {
+        var el = list[i];
+        if (!el || isHiddenByAncestor(el)) continue;
+        var hasChildFocus = false;
+        if (typeof el.querySelector === "function") {
+          try {
+            hasChildFocus = !!el.querySelector(".zylon-focus");
+          } catch (e) {}
+        }
+        if (hasChildFocus) continue;
+        var depth = 0;
+        var cur = el;
+        while (cur && cur.parentNode && depth < 64) {
+          cur = cur.parentNode;
+          depth += 1;
+        }
+        if (depth >= bestDepth) {
+          bestDepth = depth;
+          best = el;
+        }
+      }
+      if (best) return best;
+    } catch (e) {
+      if (typeof reportNonFatal === "function") reportNonFatal("onePressMode:focusSelector", e);
+    }
+  }
+  return active;
+}
+
+// Inspect only the leaf focused element (via getFocusedLeaf) so ancestor chains
+// carrying .zylon-focus (YTLR-APP -> YTLR-WATCH-PAGE -> YTLR-WATCH-DEFAULT) do
+// not falsely report outside-player focus on 2026 Leanback.
+function focusIsOutsidePlayer() {
+  var leaf = resolveLeafFocus();
+  if (!leaf) return false;
+
+  var leafTag = leaf.tagName ? String(leaf.tagName).toUpperCase() : "";
+  if (leafTag === "BODY" || leafTag === "HTML") return false;
+
+  var inWatchOrPlayer = false;
+  var inSurfacePage = false;
+  var doc = typeof document !== "undefined" ? document : null;
+  var node = leaf;
+  var depth = 0;
+
+  while (node && node !== doc && depth < 24) {
+    var tag = node.tagName ? String(node.tagName).toUpperCase() : "";
+    if (tag) {
+      if (OUTSIDE_PLAYER_TAGS[tag]) {
+        return true;
+      }
+      if (tag === "YTLR-SURFACE-PAGE") {
+        inSurfacePage = true;
+      }
+      if (INSIDE_PLAYER_TAGS[tag]) {
+        inWatchOrPlayer = true;
+      }
+    }
+    node = node.parentNode;
+    depth += 1;
+  }
+
+  if (inSurfacePage && !inWatchOrPlayer) return true;
+  if (inWatchOrPlayer) return false;
+  return true;
 }
 
 function canExecutePlayerAction(target) {
   if (!isWatching()) return false;
   if (isInsideInlinePreview(target)) return false;
-  const activeEl = typeof document !== "undefined" ? document.activeElement : null;
+  var activeEl = typeof document !== "undefined" ? document.activeElement : null;
   if (isInsideInlinePreview(activeEl)) return false;
-  const video = getCurrentVideo();
+  var video = getCurrentVideo();
   if (video && isInsideInlinePreview(video)) return false;
   if (focusIsOnTile(target) || focusIsOutsidePlayer() || controlsVisible()) return false;
   return true;
@@ -232,7 +364,7 @@ function isSponsorBlockUndoActive() {
   if (typeof isSponsorBlockUndoActiveLazy === "function") {
     return isSponsorBlockUndoActiveLazy();
   }
-  const sb = typeof getSponsorBlock === "function" ? getSponsorBlock() : null;
+  var sb = typeof getSponsorBlock === "function" ? getSponsorBlock() : null;
   if (!sb || !sb.lastSkippedSegment) return false;
   if (typeof isWithinUndoWallWindow === "function") {
     return isWithinUndoWallWindow(sb.lastSkippedSegment, Date.now());
@@ -241,10 +373,10 @@ function isSponsorBlockUndoActive() {
 }
 
 function togglePlayback(video) {
-  const player = getCurrentPlayer();
-  let playing = !video.paused;
+  var player = getCurrentPlayer();
+  var playing = !video.paused;
   try {
-    const state = player && player.getPlayerStateObject && player.getPlayerStateObject();
+    var state = player && player.getPlayerStateObject && player.getPlayerStateObject();
     if (state && typeof state.isPlaying === "boolean") playing = state.isPlaying;
   } catch (e) {
     if (typeof reportNonFatal === "function") reportNonFatal("onePressMode:getPlayerState", e);
@@ -254,6 +386,7 @@ function togglePlayback(video) {
     if (player && typeof (playing ? player.pauseVideo : player.playVideo) === "function") {
       if (playing) player.pauseVideo();
       else player.playVideo();
+      showActionToast(playing ? "Paused" : "Playing", "");
       return;
     }
   } catch (e) {
@@ -262,10 +395,11 @@ function togglePlayback(video) {
 
   if (playing) video.pause();
   else video.play();
+  showActionToast(playing ? "Paused" : "Playing", "");
 }
 
 function setRate(video, rate) {
-  const player = getCurrentPlayer();
+  var player = getCurrentPlayer();
   try {
     if (player && typeof player.setPlaybackRate === "function") {
       player.setPlaybackRate(rate);
@@ -278,13 +412,13 @@ function setRate(video, rate) {
 }
 
 function clampTarget(video, t) {
-  const duration = video.duration;
+  var duration = video.duration;
   if (!(duration > 0)) return null;
   return Math.max(0, Math.min(duration, t));
 }
 
 function seekTo(video, t) {
-  const target = clampTarget(video, t);
+  var target = clampTarget(video, t);
   if (target === null) return;
   video.currentTime = target;
 }
@@ -296,7 +430,7 @@ function stopPress(event) {
 }
 
 function tapStep(dir, now) {
-  const continuing = dir === streakDir && now - streakEndedAt <= STREAK_WINDOW_MS;
+  var continuing = dir === streakDir && now - streakEndedAt <= STREAK_WINDOW_MS;
   streakCount = continuing ? streakCount + 1 : 0;
   streakDir = dir;
   if (!continuing) pendingTarget = null;
@@ -306,21 +440,21 @@ function tapStep(dir, now) {
 function startProgressiveSeekTicker(entry, dir) {
   resetProgressiveSeek();
   if (typeof scheduleInterval !== "function") return;
-  entry.ticker = scheduleInterval(REWIND_TICK_MS, () => {
+  entry.ticker = scheduleInterval(REWIND_TICK_MS, function () {
     if (!canExecutePlayerAction(typeof document !== "undefined" ? document.activeElement : null)) {
       onBlur();
       return;
     }
-    const v = getCurrentVideo();
+    var v = getCurrentVideo();
     if (!v) return;
     pendingTarget = null;
-    const step = nextProgressiveSeekStep(dir);
+    var step = nextProgressiveSeekStep(dir);
     seekTo(v, v.currentTime + dir * step);
   });
 }
 
 function onOkHoldStart(video) {
-  const entry = held[KEY_OK];
+  var entry = held[KEY_OK];
   if (!entry) return;
   entry.timer = null;
   if (
@@ -339,7 +473,7 @@ function onOkHoldStart(video) {
 }
 
 function onHoldStart(code, video) {
-  const entry = held[code];
+  var entry = held[code];
   if (!entry) return;
   entry.timer = null;
   if (!canExecutePlayerAction(typeof document !== "undefined" ? document.activeElement : null)) {
@@ -354,6 +488,7 @@ function onHoldStart(code, video) {
     }
     entry.rateBefore = video.playbackRate || 1;
     setRate(video, HOLD_RATE);
+    showHoldSpeedIndicator(true);
   } else if (code === KEY_LEFT) {
     startProgressiveSeekTicker(entry, -1);
   }
@@ -362,20 +497,24 @@ function onHoldStart(code, video) {
 function releaseEntry(code, entry, triggerShortOk) {
   if (!entry) return;
   if (typeof entry.timer === "function") entry.timer();
-  if (typeof entry.ticker === "function") { try { entry.ticker(); } catch (e) {} }
+  if (typeof entry.ticker === "function") {
+    try {
+      entry.ticker();
+    } catch (e) {}
+  }
   if (entry.rateBefore !== undefined) {
-    const v = getCurrentVideo();
+    var v = getCurrentVideo();
     if (v) setRate(v, entry.rateBefore);
   }
-  if (entry.okHoldActive) {
+  if (entry.okHoldActive || (code === KEY_RIGHT && entry.rateBefore !== undefined)) {
     showHoldSpeedIndicator(false);
   } else if (
     code === KEY_OK &&
     triggerShortOk &&
     canExecutePlayerAction(typeof document !== "undefined" ? document.activeElement : null)
   ) {
-    const v = getCurrentVideo();
-    if (v) togglePlayback(v);
+    var vid = getCurrentVideo();
+    if (vid) togglePlayback(vid);
   }
   if (code !== KEY_OK) {
     resetProgressiveSeek();
@@ -385,7 +524,7 @@ function releaseEntry(code, entry, triggerShortOk) {
 
 function onKeyDown(event) {
   if (!event || event.isTrusted === false) return false;
-  const code = event.keyCode;
+  var code = event.keyCode;
   if (code !== KEY_OK && code !== KEY_LEFT && code !== KEY_RIGHT) return false;
   if (typeof isTextInputActive === "function" && isTextInputActive(event, document)) return false;
   if (!configRead("enableOnePressMode")) return false;
@@ -394,7 +533,7 @@ function onKeyDown(event) {
   // Yield Left key to SponsorBlock during its 5s Undo Skip window so we don't seek -10s on top of Undo.
   if (code === KEY_LEFT && isSponsorBlockUndoActive()) return false;
 
-  const video = getCurrentVideo();
+  var video = getCurrentVideo();
   if (!video) return false;
 
   // Auto-repeat while the key is already down: the hold is running, nothing new.
@@ -403,30 +542,37 @@ function onKeyDown(event) {
     return { handled: true };
   }
 
-  const now = Date.now();
+  var now = Date.now();
   // Contact bounce right after a press is not a new press.
   if (lastDownAt[code] !== undefined && now - lastDownAt[code] < MIN_PRESS_MS) {
     stopPress(event);
-    return { handled: true };
+    return { handled: true, swallowKeyUp: true };
   }
   lastDownAt[code] = now;
 
   if (code === KEY_OK) {
     held[code] = {
       okHoldActive: false,
-      timer: scheduleTimeout(() => onOkHoldStart(getCurrentVideo()), OK_HOLD_MS),
+      timer: scheduleTimeout(function () {
+        onOkHoldStart(getCurrentVideo());
+      }, OK_HOLD_MS),
     };
   } else {
-    const dir = code === KEY_LEFT ? -1 : 1;
+    var dir = code === KEY_LEFT ? -1 : 1;
     if (accelDir !== 0 && accelDir !== dir) resetProgressiveSeek();
-    const step = tapStep(dir, now) * dir;
-    const base = streakCount > 0 && pendingTarget !== null ? pendingTarget : video.currentTime;
-    const target = clampTarget(video, base + step);
+    var step = tapStep(dir, now) * dir;
+    var base = streakCount > 0 && pendingTarget !== null ? pendingTarget : video.currentTime;
+    var target = clampTarget(video, base + step);
     if (target !== null) {
       pendingTarget = target;
       video.currentTime = target;
+      showActionToast((step > 0 ? "+" : "") + step + "s", "");
     }
-    held[code] = { timer: scheduleTimeout(() => onHoldStart(code, getCurrentVideo()), HOLD_MS) };
+    held[code] = {
+      timer: scheduleTimeout(function () {
+        onHoldStart(code, getCurrentVideo());
+      }, HOLD_MS),
+    };
   }
 
   handledKeys[code] = true;
@@ -436,12 +582,12 @@ function onKeyDown(event) {
 
 function onKeyUp(event) {
   if (!event) return false;
-  const code = event.keyCode;
+  var code = event.keyCode;
   if (!handledKeys[code]) return false;
   delete handledKeys[code];
   stopPress(event);
 
-  const entry = held[code];
+  var entry = held[code];
   delete held[code];
   releaseEntry(code, entry, true);
   if (code === KEY_OK) showHoldSpeedIndicator(false);
@@ -456,13 +602,18 @@ function onKeyEvent(event) {
 }
 
 function onBlur() {
-  const codes = Object.keys(held);
-  for (let i = 0; i < codes.length; i++) {
-    const code = Number(codes[i]);
-    const entry = held[code];
+  var codes = Object.keys(held);
+  for (var i = 0; i < codes.length; i++) {
+    var code = Number(codes[i]);
+    var entry = held[code];
     delete held[code];
     delete handledKeys[code];
     releaseEntry(code, entry, false);
+    if (typeof swallowNextKeyUp === "function" && code > 0) {
+      try {
+        swallowNextKeyUp(code, 1000);
+      } catch (e) {}
+    }
   }
   showHoldSpeedIndicator(false);
   resetProgressiveSeek();
@@ -526,7 +677,7 @@ export function destroyOnePressMode() {
     window.removeEventListener("keyup", onKeyUp, true);
     fallbackListenersAttached = false;
   }
-  for (let i = 0; i < routeUnsubs.length; i++) {
+  for (var i = 0; i < routeUnsubs.length; i++) {
     try {
       routeUnsubs[i]();
     } catch (e) {}
@@ -535,14 +686,9 @@ export function destroyOnePressMode() {
   if (typeof window !== "undefined" && typeof window.removeEventListener === "function") {
     window.removeEventListener("blur", onBlur, false);
     if (fallbackHashAttached) {
-      // fallback route listener unsubscribed via routeUnsubs
       fallbackHashAttached = false;
     }
   }
-  if (typeof document !== "undefined" && typeof document.removeEventListener === "function") {
-    // visibility listener unsubscribed via routeUnsubs
-  }
 }
 
-export const destroy = destroyOnePressMode;
-
+export var destroy = destroyOnePressMode;

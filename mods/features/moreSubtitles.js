@@ -3,10 +3,27 @@
 
 import { configRead } from "../config.js";
 import { getLanguageNames } from "../translations/language-names.js";
-
+import { onWatchEnter } from "../shared/playerLifecycle.js";
 import { scheduleTimeout } from "../shared/scheduler.js";
+
 let _cachedLanguageCodes = null;
 let _cachedComprehensiveList = null;
+
+// Static ES5 country-to-primary-language map for Chromium 38-47 (Tizen 4) where Intl.Locale is absent.
+const COUNTRY_LANGUAGE_MAP = {
+  AF: "fa", AL: "sq", DZ: "ar", AR: "es", AM: "hy", AU: "en", AT: "de", AZ: "az",
+  BD: "bn", BY: "be", BE: "nl", BA: "bs", BR: "pt", BG: "bg", KH: "km", CA: "en",
+  CL: "es", CN: "zh-CN", CO: "es", HR: "hr", CZ: "cs", DK: "da", EG: "ar", EE: "et",
+  ET: "am", FI: "fi", FR: "fr", GE: "ka", DE: "de", GR: "el", HK: "zh-HK", HU: "hu",
+  IS: "is", IN: "hi", ID: "id", IR: "fa", IQ: "ar", IE: "en", IL: "he", IT: "it",
+  JP: "ja", JO: "ar", KZ: "kk", KE: "sw", KR: "ko", KW: "ar", KG: "ky", LA: "lo",
+  LV: "lv", LB: "ar", LT: "lt", MK: "mk", MY: "ms", MT: "mt", MX: "es", MN: "mn",
+  MA: "ar", MM: "my", NP: "ne", NL: "nl", NZ: "en", NG: "en", NO: "no", PK: "ur",
+  PE: "es", PH: "fil", PL: "pl", PT: "pt", QA: "ar", RO: "ro", RU: "ru", SA: "ar",
+  RS: "sr", SG: "zh-CN", SK: "sk", SI: "sl", ZA: "en", ES: "es", LK: "si", SE: "sv",
+  CH: "de", TW: "zh-TW", TH: "th", TR: "tr", UA: "uk", AE: "ar", GB: "en", US: "en",
+  UZ: "uz", VE: "es", VN: "vi",
+};
 
 function getLanguageCodes() {
   if (_cachedLanguageCodes) return _cachedLanguageCodes;
@@ -29,8 +46,10 @@ export function getComprehensiveLanguageList() {
     const languages = getLanguageNames();
     const map = {};
     codes.forEach((code) => {
-      if (code.includes("-")) {
-        const [lang, region] = code.split("-");
+      if (code.indexOf("-") !== -1) {
+        const parts = code.split("-");
+        const lang = parts[0];
+        const region = parts[1];
         const languageName = languages.language.standard.long[lang] || code;
         const regionName = languages.region.long[region] || region;
         map[code] = `${languageName} (${regionName})`;
@@ -52,16 +71,18 @@ export function getCountryLanguage(countryCode) {
   try {
     const languages = getLanguageNames();
     const region = String(countryCode).toUpperCase();
-    const zhRegionMap = { CN: "zh-CN", TW: "zh-TW", HK: "zh-HK", SG: "zh-CN" };
-    if (zhRegionMap[region]) {
-      const code = zhRegionMap[region];
-      const name = languages.language.standard.long[code] || code;
-      return { code, name };
+    const mapped = COUNTRY_LANGUAGE_MAP[region];
+    if (mapped) {
+      const name = languages.language.standard.long[mapped] || mapped;
+      return { code: mapped, name: name };
     }
-    const base = new Intl.Locale("und", { region });
-    const maximized = base.maximize ? base.maximize() : base;
-    const lang = maximized.language || "en";
-    return { code: lang, name: languages.language.standard.long[lang] || lang };
+    if (typeof Intl !== "undefined" && typeof Intl.Locale === "function") {
+      const base = new Intl.Locale("und", { region: region });
+      const maximized = base.maximize ? base.maximize() : base;
+      const lang = maximized.language || "en";
+      return { code: lang, name: languages.language.standard.long[lang] || lang };
+    }
+    return { code: "en", name: languages.language.standard.long.en || "English" };
   } catch (e) {
     console.warn("[AxoTube:moreSubtitles] Could not infer language for country", countryCode, e);
     return null;
@@ -141,9 +162,9 @@ function createSectionTitle(title) {
   };
 }
 
-function patchSubtitleMenu() {
+export function patchSubtitleMenu() {
   if (isPatched) return true;
-  if (!document.querySelector(".html5-video-player") || !window._yttv) return false;
+  if (typeof window === "undefined" || !window._yttv) return false;
 
   let yttvInstance = null;
   try {
@@ -203,12 +224,14 @@ function patchSubtitleMenu() {
       }
 
       if (showOtherLanguages) {
-        const missingLanguages = Object.entries(getComprehensiveLanguageList())
-          .filter(([code, name]) => !existingLanguages.has(code) && !existingLanguages.has(name))
-          .sort(([, a], [, b]) => a.localeCompare(b));
+        const allLangs = getComprehensiveLanguageList();
+        const missingLanguages = Object.keys(allLangs)
+          .map((code) => [code, allLangs[code]])
+          .filter((pair) => !existingLanguages.has(pair[0]) && !existingLanguages.has(pair[1]))
+          .sort((a, b) => a[1].localeCompare(b[1]));
         if (missingLanguages.length > 0) {
           items.push(createSectionTitle("Other Languages"));
-          missingLanguages.forEach(([code, name]) => items.push(createLanguageOption(code, name)));
+          missingLanguages.forEach((pair) => items.push(createLanguageOption(pair[0], pair[1])));
         }
       }
     }
@@ -224,6 +247,7 @@ let subtitlePollCount = 0;
 const SUBTITLE_POLL_LIMIT = 30;
 const SUBTITLE_POLL_DELAY_MS = 500;
 let subtitlePollCancel = null;
+let unsubWatchEnter = null;
 
 function attemptSubtitlePatch() {
   subtitlePollCancel = null;
@@ -241,8 +265,23 @@ let subtitleDomListener = null;
 let subtitleBooted = false;
 
 export function initMoreSubtitles() {
-  if (subtitleBooted) return;
+  if (subtitleBooted) {
+    if (!isPatched) {
+      subtitlePollCount = 0;
+      attemptSubtitlePatch();
+    }
+    return;
+  }
   subtitleBooted = true;
+  subtitlePollCount = 0;
+  if (!unsubWatchEnter && typeof onWatchEnter === "function") {
+    unsubWatchEnter = onWatchEnter(() => {
+      if (!isPatched && subtitleBooted) {
+        subtitlePollCount = 0;
+        attemptSubtitlePatch();
+      }
+    });
+  }
   if (typeof document !== "undefined" && document.readyState === "loading") {
     subtitleDomListener = attemptSubtitlePatch;
     document.addEventListener("DOMContentLoaded", subtitleDomListener);
@@ -253,9 +292,16 @@ export function initMoreSubtitles() {
 
 export function destroyMoreSubtitles() {
   subtitleBooted = false;
+  subtitlePollCount = 0;
   if (typeof subtitlePollCancel === "function") {
     subtitlePollCancel();
     subtitlePollCancel = null;
+  }
+  if (typeof unsubWatchEnter === "function") {
+    try {
+      unsubWatchEnter();
+    } catch (e) {}
+    unsubWatchEnter = null;
   }
   if (subtitleDomListener && typeof document !== "undefined" && typeof document.removeEventListener === "function") {
     document.removeEventListener("DOMContentLoaded", subtitleDomListener);

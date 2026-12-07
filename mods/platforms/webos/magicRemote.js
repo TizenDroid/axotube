@@ -2,7 +2,7 @@
 // middle-click Video Details, and LG color keys (403-406).
 // Subscribes to PlayerController for overlay & playback state transitions.
 // ES5 / Chromium 38 safe.
-import { configRead } from "../../config.js";
+import { configRead, configChangeEmitter } from "../../config.js";
 import { showToast } from "../../ui/ytUI.js";
 import { getCurrentVideo, PlayerController } from "../../shared/playerLifecycle.js";
 import { hasOpenOverlayInDom, isWatchPageActive, isTextInputActive } from "../../shared/ytSelectors.js";
@@ -34,6 +34,8 @@ var auxClickListener = null;
 var mouseDownListener = null;
 var keydownListener = null;
 var unregisterKeys = null;
+var boundConfigEmitter = null;
+var configListener = null;
 var controllerUnsubs = [];
 var controllerOverlayOpen = false;
 
@@ -64,6 +66,12 @@ export function initWebOSMagicRemote(deps) {
   var win = d.window !== undefined ? d.window : typeof window !== "undefined" ? window : null;
   var doc = d.document !== undefined ? d.document : typeof document !== "undefined" ? document : null;
   var readCfg = typeof d.configRead === "function" ? d.configRead : configRead;
+  var cfgEmitter =
+    d.configChangeEmitter !== undefined
+      ? d.configChangeEmitter
+      : typeof configChangeEmitter !== "undefined"
+        ? configChangeEmitter
+        : null;
   var toast = typeof d.showToast === "function" ? d.showToast : showToast;
   var getVideo = typeof d.getCurrentVideo === "function" ? d.getCurrentVideo : getCurrentVideo;
   var dispatch = typeof d.dispatchShortcutAction === "function" ? d.dispatchShortcutAction : dispatchShortcutAction;
@@ -140,6 +148,20 @@ export function initWebOSMagicRemote(deps) {
         setCursorHidden(doc, false);
       }),
     );
+  }
+
+  if (cfgEmitter && typeof cfgEmitter.addEventListener === "function") {
+    boundConfigEmitter = cfgEmitter;
+    configListener = function (event) {
+      if (!event || !event.detail || event.detail.key !== "enableWebosPointerAutoHide") return;
+      if (!readCfg("enableWebosPointerAutoHide")) {
+        clearHideTimer();
+        setCursorHidden(doc, false);
+      } else {
+        scheduleCursorHide();
+      }
+    };
+    boundConfigEmitter.addEventListener("configChange", configListener);
   }
 
   cursorStateListener = function (event) {
@@ -260,6 +282,17 @@ export function destroyWebOSMagicRemote() {
   }
   controllerUnsubs = [];
   controllerOverlayOpen = false;
+  if (
+    boundConfigEmitter &&
+    configListener &&
+    typeof boundConfigEmitter.removeEventListener === "function"
+  ) {
+    try {
+      boundConfigEmitter.removeEventListener("configChange", configListener);
+    } catch (e) {}
+  }
+  boundConfigEmitter = null;
+  configListener = null;
   if (cursorHideTimer !== null) {
     var ct = typeof boundClearTimer === "function" ? boundClearTimer : clearTimeout;
     ct(cursorHideTimer);

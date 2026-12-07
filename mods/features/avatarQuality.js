@@ -1,23 +1,68 @@
-// Channel and profile avatars. YouTube names the size in the URL (for example =s88 or =s48),
-// and the TV draws them small. This asks for the 176px file instead. Only URLs and declared
-// sizes in the response change, and an avatar is never made smaller.
+// Channel and profile avatars. YouTube names the size in the URL (for example =s88, =s48,
+// =w88-h88, or -s68-), and the TV draws them small. This asks for the 176px file instead
+// (or 88px in balanced performance mode; skipped completely in ultra mode).
+// Only URLs and declared sizes in the response change, and an avatar is never made smaller.
 // Registered as a single-pass AST visitor on responsePipeline.js.
 import { registerResponseVisitor, walkJsonTree } from "../shared/responsePipeline.js";
+import { getPerformanceMode, shouldAllowAvatarUpgrade } from "../shared/performanceMode.js";
 
 export var AVATAR_TARGET_PX = 176;
+export var AVATAR_BALANCED_TARGET_PX = 88;
 
 var AVATAR_HOST = /(ggpht\.com|googleusercontent\.com)\//;
 var SIZE_PARAM = /=s(\d+)/;
+var WH_PARAM = /=w(\d+)-h(\d+)/;
+var DASH_SIZE_PARAM = /-s(\d+)-/;
 
-export function upgradeAvatarEntry(entry) {
+function avatarUpgradeAllowed() {
+  if (typeof shouldAllowAvatarUpgrade === "function") {
+    return !!shouldAllowAvatarUpgrade();
+  }
+  return true;
+}
+
+function resolveAvatarTargetPx() {
+  if (typeof getPerformanceMode === "function") {
+    var mode = getPerformanceMode();
+    if (mode === "balanced") return AVATAR_BALANCED_TARGET_PX;
+  }
+  return AVATAR_TARGET_PX;
+}
+
+export function upgradeAvatarEntry(entry, targetPxOverride) {
   if (!entry || typeof entry.url !== "string") return;
   if (!AVATAR_HOST.test(entry.url)) return;
+  var targetPx =
+    typeof targetPxOverride === "number" && targetPxOverride > 0
+      ? targetPxOverride
+      : resolveAvatarTargetPx();
+  var upgraded = false;
   var match = SIZE_PARAM.exec(entry.url);
-  if (!match) return;
-  if (!(parseInt(match[1], 10) < AVATAR_TARGET_PX)) return;
-  entry.url = entry.url.replace(SIZE_PARAM, "=s" + AVATAR_TARGET_PX);
-  if (typeof entry.width === "number" && entry.width < AVATAR_TARGET_PX) entry.width = AVATAR_TARGET_PX;
-  if (typeof entry.height === "number" && entry.height < AVATAR_TARGET_PX) entry.height = AVATAR_TARGET_PX;
+  if (match) {
+    if (parseInt(match[1], 10) < targetPx) {
+      entry.url = entry.url.replace(SIZE_PARAM, "=s" + targetPx);
+      upgraded = true;
+    }
+  } else {
+    var whMatch = WH_PARAM.exec(entry.url);
+    if (whMatch) {
+      var w = parseInt(whMatch[1], 10);
+      var h = parseInt(whMatch[2], 10);
+      if (w < targetPx && h < targetPx) {
+        entry.url = entry.url.replace(WH_PARAM, "=w" + targetPx + "-h" + targetPx);
+        upgraded = true;
+      }
+    } else {
+      var dashMatch = DASH_SIZE_PARAM.exec(entry.url);
+      if (dashMatch && parseInt(dashMatch[1], 10) < targetPx) {
+        entry.url = entry.url.replace(DASH_SIZE_PARAM, "-s" + targetPx + "-");
+        upgraded = true;
+      }
+    }
+  }
+  if (!upgraded) return;
+  if (typeof entry.width === "number" && entry.width < targetPx) entry.width = targetPx;
+  if (typeof entry.height === "number" && entry.height < targetPx) entry.height = targetPx;
 }
 
 function textHasAvatarHost(text) {
@@ -66,6 +111,7 @@ function walkForAvatarsIterative(root) {
 // Standalone response filter kept for backward compatibility and direct unit tests.
 // The text check skips the walk for responses with no avatar hosts at all.
 export function filterAvatarQuality(result, text) {
+  if (!avatarUpgradeAllowed()) return;
   if (typeof text !== "string") return;
   if (!textHasAvatarHost(text)) return;
   if (typeof walkJsonTree === "function") {
@@ -89,6 +135,7 @@ export function initAvatarQuality() {
       name: "avatarQuality",
       priority: 50,
       shouldRun: function (_root, meta) {
+        if (!avatarUpgradeAllowed()) return false;
         return !meta || textHasAvatarHost(meta.text);
       },
     }
