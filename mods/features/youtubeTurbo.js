@@ -12,8 +12,6 @@ var STATE_KEY = "__axoYoutubeTurboState";
 export var TURBO_TIER_A_FLAGS = {
   enable_high_performance_list: true,
   enable_code_yellow_memory_fixes: true,
-  web_component_pruning: true,
-  cow_optimize_idom_compat: true,
   web_attention_logging_enabled: false,
   web_attention_logging_export_to_gel: false,
   enable_attention_logging_measure_on_shown: false,

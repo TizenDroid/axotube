@@ -78,7 +78,6 @@ var HOLD_MS = 1000;
 var OK_HOLD_MS = 650;
 var HOLD_RATE = 2;
 var REWIND_TICK_MS = 300;
-var SPEED_BADGE_ID = "axotube-hold-2x-indicator";
 
 // Keys we handled on keydown: their keyup is swallowed too.
 var handledKeys = {};
@@ -125,38 +124,8 @@ function showActionToast(title, subtitle) {
 }
 
 function showHoldSpeedIndicator(visible) {
-  if (typeof document === "undefined") return;
-  if (!visible) {
-    if (typeof document.getElementById === "function") {
-      var existing = document.getElementById(SPEED_BADGE_ID);
-      if (existing && existing.parentNode) existing.parentNode.removeChild(existing);
-    }
-    return;
-  }
+  if (!visible) return;
   showActionToast("2x", "");
-  if (typeof document.createElement !== "function" || !document.body) return;
-  var badge = typeof document.getElementById === "function" ? document.getElementById(SPEED_BADGE_ID) : null;
-  if (!badge) {
-    badge = document.createElement("div");
-    badge.id = SPEED_BADGE_ID;
-    badge.textContent = "2x";
-    if (badge.style) {
-      badge.style.position = "fixed";
-      badge.style.top = "36px";
-      badge.style.right = "48px";
-      badge.style.padding = "6px 14px";
-      badge.style.borderRadius = "6px";
-      badge.style.backgroundColor = "rgba(0, 0, 0, 0.78)";
-      badge.style.color = "#ffffff";
-      badge.style.fontSize = "22px";
-      badge.style.fontWeight = "600";
-      badge.style.zIndex = "999999";
-      badge.style.pointerEvents = "none";
-    }
-    if (typeof document.body.appendChild === "function") {
-      document.body.appendChild(badge);
-    }
-  }
 }
 
 function isInsideInlinePreview(el) {

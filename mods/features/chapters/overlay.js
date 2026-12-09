@@ -74,71 +74,8 @@ export function hideChapterPill(docOverride) {
   }
 }
 
-function showChapterPill(chapter, opts) {
-  var o = opts || {};
-  var doc = o.document !== undefined ? o.document : typeof document !== "undefined" ? document : null;
-  if (!doc || typeof doc.createElement !== "function") return false;
-  var host = doc.body || doc.documentElement;
-  if (!host || typeof host.appendChild !== "function") return false;
-
-  hideChapterPill(doc);
-
-  var pill = doc.createElement("button");
-  pill.id = CHAPTER_PILL_ID;
-  pill.type = "button";
-  if (typeof pill.setAttribute === "function") {
-    pill.setAttribute("data-chapter-time", String(chapter.startTime));
-  }
-  applyStyles(pill, {
-    position: "fixed",
-    left: "48px",
-    bottom: "120px",
-    zIndex: "99990",
-    display: "flex",
-    alignItems: "center",
-    padding: "10px 18px",
-    borderRadius: "999px",
-    border: "1px solid rgba(255, 255, 255, 0.22)",
-    backgroundColor: "rgba(18, 18, 18, 0.88)",
-    color: "#ffffff",
-    fontFamily: '"YouTube Sans", Roboto, Arial, sans-serif',
-    fontSize: "16px",
-    cursor: "pointer",
-    boxShadow: "0 8px 24px rgba(0, 0, 0, 0.55)",
-    pointerEvents: "auto",
-  });
-
-  var titleSpan = doc.createElement("span");
-  titleSpan.className = "axo-chapter-pill-title";
-  titleSpan.textContent = chapter.title + " (" + formatChapterTime(chapter.startTime) + ")";
-  applyStyles(titleSpan, { fontWeight: "700", marginRight: "12px" });
-
-  var hintSpan = doc.createElement("span");
-  hintSpan.className = "axo-chapter-pill-hint";
-  hintSpan.textContent = t("chapters.pressOk", "Press OK for Chapters");
-  applyStyles(hintSpan, {
-    fontSize: "14px",
-    color: "rgba(255, 255, 255, 0.72)",
-    paddingLeft: "8px",
-    borderLeft: "1px solid rgba(255, 255, 255, 0.2)",
-  });
-
-  pill.appendChild(titleSpan);
-  pill.appendChild(hintSpan);
-
-  if (typeof pill.addEventListener === "function") {
-    pill.addEventListener("click", function () {
-      hideChapterPill(doc);
-      openChapterStrip(o);
-    });
-  }
-
-  host.appendChild(pill);
-  var durationMs = typeof o.pillDurationMs === "number" ? o.pillDurationMs : CHAPTER_PILL_DURATION_MS;
-  pillHideTimer = scheduleTimeout(function () {
-    hideChapterPill(doc);
-  }, durationMs);
-  return true;
+function showChapterPill() {
+  return false;
 }
 
 export function evaluateChapterPill(video, opts) {

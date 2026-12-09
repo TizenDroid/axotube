@@ -247,31 +247,24 @@ test("enableSponsorBlockFullBadge mounts on full-sponsor watch video and unmount
   const env = loadSponsorBlockEnv({ entries });
   await new Promise((r) => setImmediate(r));
 
-  const badge = env.doc.getElementById("axo-sb-full-badge");
-  assert.ok(badge, "#axo-sb-full-badge must mount when hasFullSponsor is true and setting is ON");
-  assert.equal(badge.textContent, "Sponsored Video");
-  assert.equal(badge.style.position, "fixed");
-  assert.equal(badge.style.pointerEvents, "none");
+  // v1.64.0: floating #axo-sb-full-badge DOM element is removed completely
+  assert.equal(env.doc.getElementById("axo-sb-full-badge"), null, "#axo-sb-full-badge must never mount");
 
-  // Toggle enableSponsorBlockFullBadge OFF dynamically
   env.setConfig("enableSponsorBlockFullBadge", false);
-  assert.equal(env.doc.getElementById("axo-sb-full-badge"), null, "badge unmounts when toggled OFF");
+  assert.equal(env.doc.getElementById("axo-sb-full-badge"), null);
 
-  // Toggle enableSponsorBlockFullBadge back ON dynamically
   env.setConfig("enableSponsorBlockFullBadge", true);
-  assert.ok(env.doc.getElementById("axo-sb-full-badge"), "badge remounts when toggled back ON");
+  assert.equal(env.doc.getElementById("axo-sb-full-badge"), null);
 
-  // Toggle enableSponsorBlock OFF dynamically
   env.setConfig("enableSponsorBlock", false);
-  assert.equal(env.doc.getElementById("axo-sb-full-badge"), null, "badge unmounts when SponsorBlock toggled OFF");
+  assert.equal(env.doc.getElementById("axo-sb-full-badge"), null);
 
-  // Re-enable SponsorBlock, then navigate away from watch page
   env.setConfig("enableSponsorBlock", true);
   await new Promise((r) => setImmediate(r));
-  assert.ok(env.doc.getElementById("axo-sb-full-badge"), "badge mounts again when SponsorBlock re-enabled");
+  assert.equal(env.doc.getElementById("axo-sb-full-badge"), null);
 
   env.navigate("#/browse");
-  assert.equal(env.doc.getElementById("axo-sb-full-badge"), null, "badge unmounts on video leave");
+  assert.equal(env.doc.getElementById("axo-sb-full-badge"), null);
 });
 
 test("syncFullSponsorBadge never mounts on Home page or when hasFullSponsor is false", () => {

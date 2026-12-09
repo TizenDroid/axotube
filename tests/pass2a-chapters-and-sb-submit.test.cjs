@@ -385,16 +385,9 @@ test("chapterStrip shows +/- 5s chapter pill on boundary and respects overlays a
   assert.equal(h.api.evaluateChapterPill(h.video, { pillDurationMs: 40 }), false);
   assert.equal(h.doc.getElementById("axo-chapter-pill"), null);
 
-  // When overlay closes, pill appears within +/- 5s
+  // v1.64.0: floating #axo-chapter-pill is permanently removed (safe no-op returning false)
   h.setOverlayOpen(false);
-  assert.equal(h.api.evaluateChapterPill(h.video, { pillDurationMs: 40 }), true);
-  const pill = h.doc.getElementById("axo-chapter-pill");
-  assert.ok(pill, "chapter pill mounted");
-  assert.ok(pill.children[0].textContent.includes("Deep Dive"));
-  assert.ok(pill.children[1].textContent.includes("Press OK for Chapters"));
-
-  // Auto-hides cleanly after duration
-  await new Promise((r) => setTimeout(r, 70));
+  assert.equal(h.api.evaluateChapterPill(h.video, { pillDurationMs: 40 }), false);
   assert.equal(h.doc.getElementById("axo-chapter-pill"), null);
   h.api.destroyChapterStrip();
 });

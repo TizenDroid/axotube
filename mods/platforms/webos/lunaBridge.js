@@ -342,13 +342,8 @@ export function initWebOSLunaBridge(deps) {
     if (!hardwareProfile) return;
     var isOldWebOS =
       typeof hardwareProfile.majorVersion === "number" && hardwareProfile.majorVersion <= 6;
-    var isWebOS3to5 =
-      typeof hardwareProfile.majorVersion === "number" &&
-      hardwareProfile.majorVersion >= 3 &&
-      hardwareProfile.majorVersion <= 5;
     var isLowRam =
       typeof hardwareProfile.totalRamMb === "number" && hardwareProfile.totalRamMb <= 1536;
-    var shouldBalancedPerf = isWebOS3to5 || isLowRam;
 
     if ((isOldWebOS || isLowRam) && !hasAutoTunedFlag(win)) {
       setAutoTunedFlag(win);
@@ -357,16 +352,6 @@ export function initWebOSLunaBridge(deps) {
         writeCfg("enableLowMemoryMode", true);
         hardwareProfile.autoTuned = true;
       }
-    }
-    if (
-      shouldBalancedPerf &&
-      !hardwareProfile.autoTunedPerformanceMode &&
-      autoTunedThisSession &&
-      !userExplicitlySetPerformanceMode(win)
-    ) {
-      writeCfg("performanceMode", "balanced");
-      hardwareProfile.autoTuned = true;
-      hardwareProfile.autoTunedPerformanceMode = "balanced";
     }
     if (win) win.__AXOTUBE_HARDWARE_PROFILE__ = hardwareProfile;
   }

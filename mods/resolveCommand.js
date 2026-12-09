@@ -320,12 +320,12 @@ function patchNativeResolverInstance(instance) {
         const speedOnBar = playerBarEnabled && configRead("enableSpeedControlsButton") !== false;
         const mpOnBar = playerBarEnabled && configRead("enableMPButton") !== false && !configRead("enableSwapMPWithPIP");
         const pipOnBar = playerBarEnabled && configRead("enableMPButton") !== false && !!configRead("enableSwapMPWithPIP");
-        const loopOnBar = playerBarEnabled && configRead("enableLoopButton") !== false;
+        const loopOnBar = playerBarEnabled && configRead("enableLoopButton") === true;
         const chaptersOnBar =
           playerBarEnabled &&
-          configRead("enableChaptersButton") !== false &&
+          configRead("enableChaptersButton") === true &&
           configRead("enableChapterStrip") !== false;
-        const cinemaZoomOnBar = playerBarEnabled && configRead("enableCinemaZoomButton") !== false;
+        const cinemaZoomOnBar = playerBarEnabled && configRead("enableCinemaZoomButton") === true;
 
         if (typeof isSpeedControlAllowed !== "function" || isSpeedControlAllowed()) {
           if (speedOnBar) {

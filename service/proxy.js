@@ -518,7 +518,16 @@ function isSafeModeRequested(reqUrl) {
   return /[?&]axotube_safe_mode=(?:1|true)(?:&|$)/i.test(String(reqUrl || ""));
 }
 
+function resolveRequestOrigin(req) {
+  var host = req && req.headers && typeof req.headers.host === "string" ? req.headers.host.trim() : "";
+  if (host && /^[a-zA-Z0-9.\-:\[\]]+$/.test(host)) {
+    return "http://" + host;
+  }
+  return "http://localhost:" + PORT;
+}
+
 app.all("*", function (req, res) {
+  var reqOrigin = resolveRequestOrigin(req);
   var isCorsBypass = req.path.indexOf("/cors-bypass/") === 0;
   var parsedTarget;
 
@@ -599,7 +608,7 @@ app.all("*", function (req, res) {
               key,
               isCorsBypass
                 ? authHeaders.rewriteCorsRedirect(location, targetUrl, PORT)
-                : location.replace("https://www.youtube.com/", "http://localhost:" + PORT + "/")
+                : location.replace("https://www.youtube.com/", reqOrigin + "/")
             );
           }
           return;
@@ -628,7 +637,7 @@ app.all("*", function (req, res) {
       if (canCacheAsset) {
         var etag = response.headers.get("etag") || "";
         var lastModified = response.headers.get("last-modified") || "";
-        cacheKey = targetUrl + "|" + (etag || lastModified || "");
+        cacheKey = reqOrigin + "|" + targetUrl + "|" + (etag || lastModified || "");
         var cached = rewriteCache.get(cacheKey);
         if (cached) {
           if (response.body) {
@@ -668,7 +677,7 @@ app.all("*", function (req, res) {
             safeMode: isSafeModeRequested(req.url)
           });
         }
-        text = rewrite.rewriteTrustedText(text, { port: PORT, contentType: contentType });
+        text = rewrite.rewriteTrustedText(text, { port: PORT, origin: reqOrigin, contentType: contentType });
         var rawBuf = toBuffer(text);
 
         if (clientWantsGzip && rawBuf.length >= GZIP_MIN_BYTES) {
@@ -799,5 +808,6 @@ module.exports = {
   selectUserScriptBundle: function (ua) {
     return bundleServe.selectUserScriptBundle(ua, bundleUpdater);
   },
-  isSafeModeRequested: isSafeModeRequested
+  isSafeModeRequested: isSafeModeRequested,
+  resolveRequestOrigin: resolveRequestOrigin
 };

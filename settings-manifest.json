@@ -968,7 +968,7 @@
     },
     "showWelcomeToast": {
       "type": "boolean",
-      "default": true,
+      "default": false,
       "section": "system",
       "group": "General",
       "order": 1,
@@ -2793,7 +2793,7 @@
     },
     "enableSponsorBlockFullBadge": {
       "type": "boolean",
-      "default": true,
+      "default": false,
       "section": "ads",
       "group": "SponsorBlock",
       "order": 14,
@@ -3322,7 +3322,7 @@
     },
     "enableLoopButton": {
       "type": "boolean",
-      "default": true,
+      "default": false,
       "section": "playback",
       "group": "Player Buttons",
       "order": 22,
@@ -3343,7 +3343,7 @@
     },
     "enableChaptersButton": {
       "type": "boolean",
-      "default": true,
+      "default": false,
       "section": "playback",
       "group": "Player Buttons",
       "order": 23,
@@ -3364,7 +3364,7 @@
     },
     "enableCinemaZoomButton": {
       "type": "boolean",
-      "default": true,
+      "default": false,
       "section": "playback",
       "group": "Player Buttons",
       "order": 24,

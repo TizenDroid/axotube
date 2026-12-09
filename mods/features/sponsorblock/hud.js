@@ -27,14 +27,6 @@ function isOnWatchPage(winOverride, docOverride) {
   return !!(win && win.location && String(win.location.hash || "").indexOf("#/watch") === 0);
 }
 
-function applyBadgeStyles(el, styles) {
-  if (!el || !el.style) return;
-  var keys = Object.keys(styles);
-  for (var i = 0; i < keys.length; i++) {
-    el.style[keys[i]] = styles[keys[i]];
-  }
-}
-
 export function isOverlayOpen(docOverride) {
   var doc = getDoc(docOverride);
   if (!doc) return false;
@@ -75,52 +67,8 @@ export function showUndoToast(names, deps) {
   return true;
 }
 
-export function mountFullSponsorBadge(docOverride, deps) {
-  var d = deps || {};
-  var doc = getDoc(docOverride !== undefined ? docOverride : d.document);
-  if (!doc || typeof doc.createElement !== "function") return null;
-  if (typeof doc.getElementById === "function") {
-    var existing = doc.getElementById(FULL_BADGE_ID);
-    if (existing) return existing;
-  }
-  var host = doc.body || doc.documentElement;
-  if (!host || typeof host.appendChild !== "function") return null;
-
-  var translate = typeof d.t === "function" ? d.t : t;
-  var label = typeof translate === "function" ? translate("sponsorblock.fullSponsorBadge") : "";
-  if (!label || label === "sponsorblock.fullSponsorBadge") {
-    label = "Sponsored Video";
-  }
-
-  var badge = doc.createElement("div");
-  badge.id = FULL_BADGE_ID;
-  if (typeof badge.setAttribute === "function") {
-    badge.setAttribute("role", "status");
-    badge.setAttribute("aria-label", label);
-    badge.setAttribute("data-axotube-sb-badge", "full");
-  }
-  badge.textContent = label;
-  applyBadgeStyles(badge, {
-    position: "fixed",
-    top: "36px",
-    left: "48px",
-    zIndex: "99990",
-    padding: "8px 16px",
-    borderRadius: "8px",
-    backgroundColor: "rgba(18, 18, 18, 0.86)",
-    border: "1px solid rgba(0, 212, 0, 0.75)",
-    borderLeft: "4px solid #00d400",
-    color: "#ffffff",
-    fontFamily: '"YouTube Sans", Roboto, Arial, sans-serif',
-    fontSize: "18px",
-    fontWeight: "600",
-    letterSpacing: "0.02em",
-    lineHeight: "1.2",
-    boxShadow: "0 4px 16px rgba(0, 0, 0, 0.5)",
-    pointerEvents: "none",
-  });
-  host.appendChild(badge);
-  return badge;
+export function mountFullSponsorBadge() {
+  return null;
 }
 
 export function unmountFullSponsorBadge(docOverride) {
@@ -138,16 +86,27 @@ export function syncFullSponsorBadge(hasFullSponsor, docOverride, deps) {
   var d = deps || {};
   var doc = getDoc(docOverride !== undefined ? docOverride : d.document);
   var readCfg = typeof d.configRead === "function" ? d.configRead : configRead;
+  unmountFullSponsorBadge(doc);
   if (
     !hasFullSponsor ||
     !readCfg("enableSponsorBlock") ||
-    readCfg("enableSponsorBlockFullBadge") === false ||
+    readCfg("enableSponsorBlockFullBadge") !== true ||
     !isOnWatchPage(d.window, doc)
   ) {
-    unmountFullSponsorBadge(doc);
     return null;
   }
-  return mountFullSponsorBadge(doc, d);
+  var toast = typeof d.showToast === "function" ? d.showToast : showToast;
+  var translate = typeof d.t === "function" ? d.t : t;
+  var label = typeof translate === "function" ? translate("sponsorblock.fullSponsorBadge") : "";
+  if (!label || label === "sponsorblock.fullSponsorBadge") {
+    label = "Sponsored Video";
+  }
+  if (typeof toast === "function") {
+    try {
+      toast(translate("app.name") || "axotube", label);
+    } catch (e) {}
+  }
+  return null;
 }
 
 // Handles Back (10009) or Left (37, within 5s window when no overlay is open) to undo a skip.

@@ -339,16 +339,16 @@ test("SponsorBlock split: actionType 'full' records hasFullSponsor and mounts/un
   await new Promise((r) => setImmediate(r));
 
   assert.equal(env.win.__AXOTUBE__.sponsorblock.hasFullSponsor, true);
-  assert.ok(env.doc.getElementById("axo-sb-full-badge"), "full-sponsor badge should be mounted when enabled by default");
+  assert.equal(env.doc.getElementById("axo-sb-full-badge"), null, "floating #axo-sb-full-badge must never mount");
 
   env.setConfig("enableSponsorBlockFullBadge", false);
-  assert.equal(env.doc.getElementById("axo-sb-full-badge"), null, "disabling full badge should unmount it");
+  assert.equal(env.doc.getElementById("axo-sb-full-badge"), null);
 
   env.setConfig("enableSponsorBlockFullBadge", true);
-  assert.ok(env.doc.getElementById("axo-sb-full-badge"), "re-enabling full badge should mount it again");
+  assert.equal(env.doc.getElementById("axo-sb-full-badge"), null);
 
   env.ctx.destroySponsorBlock();
-  assert.equal(env.doc.getElementById("axo-sb-full-badge"), null, "destroySponsorBlock should unmount full badge");
+  assert.equal(env.doc.getElementById("axo-sb-full-badge"), null);
 });
 
 test("SponsorBlock split: voteOnSegment persists 32-char hex userID and voteLastSkippedSegment sends vote", async () => {

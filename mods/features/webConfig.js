@@ -105,7 +105,6 @@ let pairingCodeTimer = null;
 function showServiceToast() {
   if (serviceToastShown || !serviceHost() || !hasResolver()) return;
   try {
-    showToast(t("app.name"), t("toasts.serviceConnected"));
     serviceToastShown = true;
     if (typeof pairingCodeTimer === "function") pairingCodeTimer();
     pairingCodeTimer = scheduleTimeout(() => {

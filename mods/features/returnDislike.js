@@ -22,7 +22,6 @@ export const RYD_CACHE_TTL_MS = 5 * 60 * 1000;
 
 const ORIG_LABEL_ATTR = "data-axotube-ryd-orig";
 const APPLIED_VIDEO_ATTR = "data-axotube-ryd-vid";
-const RYD_BADGE_CLASS = "axo-ryd-count";
 
 const DISLIKE_BUTTON_SELECTORS = [
   'ytlr-player-actions-container[idomkey="transport-controls"] yt-button-container[idomkey="dislike-button"]',
@@ -262,56 +261,22 @@ function findDislikeButton(doc) {
   return null;
 }
 
-function isInjectedBadge(el) {
-  if (!el) return false;
-  if (el.classList && typeof el.classList.contains === "function") {
-    if (el.classList.contains(RYD_BADGE_CLASS)) return true;
-  }
-  if (typeof el.className === "string" && el.className.indexOf(RYD_BADGE_CLASS) !== -1) {
-    return true;
-  }
-  return false;
-}
-
 function findLabelTarget(button) {
   if (!button) return null;
   if (typeof button.querySelector === "function") {
     for (let i = 0; i < LABEL_CHILD_SELECTORS.length; i++) {
       const child = button.querySelector(LABEL_CHILD_SELECTORS[i]);
-      if (child && !isInjectedBadge(child)) return child;
+      if (child) return child;
     }
   }
   return null;
 }
 
-function ensureInjectedBadge(button, doc) {
-  if (!button) return null;
-  if (typeof button.querySelector === "function") {
-    const existing = button.querySelector("." + RYD_BADGE_CLASS);
-    if (existing) return existing;
-  }
-  if (!doc || typeof doc.createElement !== "function" || typeof button.appendChild !== "function") {
-    return null;
-  }
-  const span = doc.createElement("span");
-  span.className = RYD_BADGE_CLASS;
-  if (span.style) {
-    span.style.marginLeft = "6px";
-    span.style.fontSize = "0.9em";
-    span.style.lineHeight = "1";
-    span.style.verticalAlign = "middle";
-    span.style.whiteSpace = "nowrap";
-    span.style.pointerEvents = "none";
-  }
-  button.appendChild(span);
-  return span;
-}
-
 /**
- * Updates the watch-screen Dislike button label in place without replacing the
- * button element or changing focus/tabindex. For icon-only 2026 Leanback
- * buttons, appends a clean <span class="axo-ryd-count"> without clobbering
- * the icon SVG. Returns true if updated.
+ * Updates an existing native Dislike button text leaf in place without
+ * replacing the button element, mutating its child list, or disrupting
+ * Incremental DOM focus/navigation. Returns true if updated, false if no
+ * native text leaf exists.
  */
 export function applyDislikeCountToDom(count, videoId, docOverride) {
   const doc = docOverride || (typeof document !== "undefined" ? document : null);
@@ -322,52 +287,32 @@ export function applyDislikeCountToDom(count, videoId, docOverride) {
   if (!button) return false;
 
   const nativeLabel = findLabelTarget(button);
-  if (nativeLabel) {
-    if (
-      typeof nativeLabel.getAttribute === "function" &&
-      nativeLabel.getAttribute(ORIG_LABEL_ATTR) === null
-    ) {
-      const orig = typeof nativeLabel.textContent === "string" ? nativeLabel.textContent : "";
-      if (typeof nativeLabel.setAttribute === "function") {
-        nativeLabel.setAttribute(ORIG_LABEL_ATTR, orig);
-      }
-    }
-    if (nativeLabel.textContent !== formatted) {
-      nativeLabel.textContent = formatted;
-    }
-    if (typeof nativeLabel.setAttribute === "function" && videoId) {
-      nativeLabel.setAttribute(APPLIED_VIDEO_ATTR, videoId);
-    }
-    return true;
-  }
+  if (!nativeLabel) return false;
 
-  // Icon-only 2026 Leanback dislike-button: inject/update a sibling span inside button.
-  const badge = ensureInjectedBadge(button, doc);
-  if (!badge) return false;
-  if (badge.textContent !== formatted) {
-    badge.textContent = formatted;
+  if (
+    typeof nativeLabel.getAttribute === "function" &&
+    nativeLabel.getAttribute(ORIG_LABEL_ATTR) === null
+  ) {
+    const orig = typeof nativeLabel.textContent === "string" ? nativeLabel.textContent : "";
+    if (typeof nativeLabel.setAttribute === "function") {
+      nativeLabel.setAttribute(ORIG_LABEL_ATTR, orig);
+    }
   }
-  if (typeof badge.setAttribute === "function" && videoId) {
-    badge.setAttribute(APPLIED_VIDEO_ATTR, videoId);
+  if (nativeLabel.textContent !== formatted) {
+    nativeLabel.textContent = formatted;
+  }
+  if (typeof nativeLabel.setAttribute === "function" && videoId) {
+    nativeLabel.setAttribute(APPLIED_VIDEO_ATTR, videoId);
   }
   return true;
 }
 
 /**
- * Restores any Dislike button label modified by RYD and removes injected badges.
+ * Restores any Dislike button label modified by RYD.
  */
 export function clearDislikeDisplay(docOverride) {
   const doc = docOverride || (typeof document !== "undefined" ? document : null);
   if (!doc || typeof doc.querySelectorAll !== "function") return;
-  const injected = doc.querySelectorAll("." + RYD_BADGE_CLASS);
-  for (let b = 0; b < injected.length; b++) {
-    const badge = injected[b];
-    if (badge && badge.parentNode && typeof badge.parentNode.removeChild === "function") {
-      try {
-        badge.parentNode.removeChild(badge);
-      } catch (e) {}
-    }
-  }
   const modified = doc.querySelectorAll("[" + ORIG_LABEL_ATTR + "]");
   for (let i = 0; i < modified.length; i++) {
     const el = modified[i];

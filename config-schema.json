@@ -50,7 +50,7 @@
     "enableWhosWatchingMenuOnAppExit": false,
     "enableShowUserLanguage": true,
     "enableShowOtherLanguages": false,
-    "showWelcomeToast": true,
+    "showWelcomeToast": false,
     "enablePreviousNextButtons": true,
     "enableSuperThanksButton": false,
     "enableSpeedControlsButton": true,
@@ -121,7 +121,7 @@
     "audioModeDropVideoQuality": true,
     "enableTizenSmartHubPreview": true,
     "enableSponsorBlockUndoSkip": true,
-    "enableSponsorBlockFullBadge": true,
+    "enableSponsorBlockFullBadge": false,
     "enableCompactLiveChat": false,
     "hideLiveSuperChats": false,
     "hideLivePolls": false,
@@ -147,9 +147,9 @@
     "enableSponsorBlockSubmit": false,
     "enableWebosHardwareScreenOff": true,
     "enableAndroidBackgroundAudio": false,
-    "enableLoopButton": true,
-    "enableChaptersButton": true,
-    "enableCinemaZoomButton": true
+    "enableLoopButton": false,
+    "enableChaptersButton": false,
+    "enableCinemaZoomButton": false
   },
   "ranges": {
     "videoSpeed": [

@@ -521,7 +521,7 @@ test("service/proxy.js LRU caches rewritten static JS/CSS (raw + gzip), gzips >=
     assert.match(String(js1.headers["vary"]), /Accept-Encoding/i);
     assert.equal(Number(js1.headers["content-length"]), js1.raw.length);
     const js1Text = zlib.gunzipSync(js1.raw).toString("utf8");
-    assert.ok(js1Text.includes("http://localhost:8081/cors-bypass/https://rr2.googlevideo.com/videoplayback"));
+    assert.ok(js1Text.includes("http://127.0.0.1:" + port + "/cors-bypass/https://rr2.googlevideo.com/videoplayback"));
     assert.equal(rewriteCalls, callsBeforeJs + 1);
 
     // 3. Second GET /s/tv/app.js with same ETag -> LRU cache HIT, zero rewriteTrustedText calls!
@@ -544,7 +544,7 @@ test("service/proxy.js LRU caches rewritten static JS/CSS (raw + gzip), gzips >=
     const tiny = await httpRequest(port, "/s/tv/tiny.js", { "Accept-Encoding": "gzip" });
     assert.equal(tiny.status, 200);
     assert.equal(tiny.headers["content-encoding"], undefined, "responses < 1024 bytes must not be gzipped");
-    assert.ok(tiny.raw.toString("utf8").includes("http://localhost:8081/cors-bypass/https://www.gstatic.com/a.js"));
+    assert.ok(tiny.raw.toString("utf8").includes("http://127.0.0.1:" + port + "/cors-bypass/https://www.gstatic.com/a.js"));
 
     // 6. JSON response >= 1024 bytes is gzipped and skips JS-only regexes
     const jsonRes = await httpRequest(port, "/youtubei/v1/browse", { "Accept-Encoding": "gzip" });
@@ -553,7 +553,7 @@ test("service/proxy.js LRU caches rewritten static JS/CSS (raw + gzip), gzips >=
     assert.match(String(jsonRes.headers["vary"]), /Accept-Encoding/i);
     assert.equal(Number(jsonRes.headers["content-length"]), jsonRes.raw.length);
     const parsedJson = JSON.parse(zlib.gunzipSync(jsonRes.raw).toString("utf8"));
-    assert.equal(parsedJson.url, "http://localhost:8081/cors-bypass/https://s.youtube.com/api/stats/watchtime");
+    assert.equal(parsedJson.url, "http://127.0.0.1:" + port + "/cors-bypass/https://s.youtube.com/api/stats/watchtime");
     assert.equal(parsedJson.jsLookalike, 'this.scheme="https";var f=window.location.href;');
   } finally {
     if (testServer) await new Promise((resolve) => testServer.close(resolve));

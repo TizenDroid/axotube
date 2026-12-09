@@ -642,7 +642,7 @@ test("Player bar buttons (Chapters, Cinema Zoom, Loop) auto-hide from Three-Dots
 
   assert.ok(cuiSrc.includes("TRANSPORT_CONTROLS_BUTTON_TYPE_CHAPTERS"), "Chapters button wired in customUI");
   assert.ok(cuiSrc.includes("TRANSPORT_CONTROLS_BUTTON_TYPE_CINEMA_ZOOM"), "Cinema Zoom button wired in customUI");
-  assert.ok(cuiSrc.includes('configRead("enableLoopButton") !== false'), "Loop button gated by enableLoopButton");
+  assert.ok(cuiSrc.includes('configRead("enableLoopButton") === true'), "Loop button opt-in gated by enableLoopButton");
   assert.ok(rcSrc.includes("if (!loopOnBar)"), "Loop hidden from Three-Dots when on player bar");
   assert.ok(rcSrc.includes("if (!cinemaZoomOnBar)"), "Cinema Zoom hidden from Three-Dots when on player bar");
   assert.ok(rcSrc.includes("!chaptersOnBar"), "Chapters hidden from Three-Dots when on player bar");

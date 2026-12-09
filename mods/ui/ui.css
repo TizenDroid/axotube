@@ -372,11 +372,21 @@ body.axotube-perf-balanced ytlr-playback-preview {
   display: none !important;
 }
 
-/* Performance Mode: Ultra (Max Speed) */
-body.axotube-perf-ultra,
-body.axotube-perf-ultra *,
-body.axotube-perf-ultra *::before,
-body.axotube-perf-ultra *::after {
+/* Performance Mode: Ultra (Max Speed) - scoped to browse/list surfaces, never player controls */
+body.axotube-perf-ultra div.NUDen,
+body.axotube-perf-ultra ytlr-tv-browse-renderer,
+body.axotube-perf-ultra ytlr-tv-browse-renderer *,
+body.axotube-perf-ultra ytlr-section-list-renderer,
+body.axotube-perf-ultra ytlr-section-list-renderer *,
+body.axotube-perf-ultra ytlr-shelf-renderer,
+body.axotube-perf-ultra ytlr-shelf-renderer *,
+body.axotube-perf-ultra ytlr-tile-renderer,
+body.axotube-perf-ultra ytlr-tile-renderer *,
+body.axotube-perf-ultra ytlr-horizontal-list-renderer,
+body.axotube-perf-ultra ytlr-horizontal-list-renderer *,
+body.axotube-perf-ultra yt-virtual-list,
+body.axotube-perf-ultra yt-virtual-list *,
+body.axotube-perf-ultra yt-toast-stage {
   transition: none !important;
   transition-duration: 0s !important;
   animation: none !important;

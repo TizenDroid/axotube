@@ -460,15 +460,29 @@ test("returnDislike.js skips like-dislike-container, appends .axo-ryd-count on i
   const mod = sandbox.module.exports;
 
   controlsMounted = true;
-  assert.equal(mod.applyDislikeCountToDom(522600, "dQw4w9WgXcQ", doc), true);
-  assert.equal(dislikeBtn.children.length, 2, "icon preserved and badge appended");
+  // v1.64.0: icon-only idom buttons are NEVER mutated with appendChild
+  assert.equal(mod.applyDislikeCountToDom(522600, "dQw4w9WgXcQ", doc), false);
+  assert.equal(dislikeBtn.children.length, 1, "icon-only button child list untouched");
   assert.equal(dislikeBtn.children[0], iconEl, "icon SVG not clobbered");
-  assert.equal(dislikeBtn.children[1].className, "axo-ryd-count");
-  assert.equal(dislikeBtn.children[1].textContent, "522.6K");
+
+  // When a native text leaf exists, it updates in place and restores cleanly on OFF
+  const nativeLabel = {
+    tagName: "YT-FORMATTED-STRING",
+    textContent: "Dislike",
+    attributes: {},
+    getAttribute(k) { return Object.prototype.hasOwnProperty.call(this.attributes, k) ? this.attributes[k] : null; },
+    setAttribute(k, v) { this.attributes[k] = v; },
+    removeAttribute(k) { delete this.attributes[k]; },
+  };
+  dislikeBtn.querySelector = (sel) => (sel === "yt-formatted-string" ? nativeLabel : null);
+  doc.querySelectorAll = (sel) => (sel === "[data-axotube-ryd-orig]" && "data-axotube-ryd-orig" in nativeLabel.attributes ? [nativeLabel] : []);
+
+  assert.equal(mod.applyDislikeCountToDom(522600, "dQw4w9WgXcQ", doc), true);
+  assert.equal(nativeLabel.textContent, "522.6K");
+  assert.equal(dislikeBtn.children.length, 1, "still no injected child nodes");
 
   mod.clearDislikeDisplay(doc);
-  assert.equal(dislikeBtn.children.length, 1, "badge cleanly removed on OFF");
-  assert.equal(dislikeBtn.children[0], iconEl);
+  assert.equal(nativeLabel.textContent, "Dislike", "native label restored cleanly on OFF");
 });
 
 // 4. remainingTime.js: skips empty ytlr-time-counter shell

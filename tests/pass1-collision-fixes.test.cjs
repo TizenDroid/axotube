@@ -176,8 +176,8 @@ test("Bug 2: onePressMode OK_HOLD_MS is 650ms, hashchange clears 2x boost & badg
   const video = { currentTime: 100, duration: 500, paused: false, playbackRate: 1 };
   video.pause = () => { video.paused = true; };
   video.play = () => { video.paused = false; };
-  let badgeRemoved = false;
   let badgeEl = null;
+  const toasts = [];
   let audioActive = false;
   let sbUndoActive = false;
 
@@ -217,7 +217,7 @@ test("Bug 2: onePressMode OK_HOLD_MS is 650ms, hashchange clears 2x boost & badg
     configRead: (k) => k === "enableOnePressMode" || k === "enableSponsorBlock" || k === "enableSponsorBlockUndoSkip",
     getCurrentVideo: () => video,
     getCurrentPlayer: () => player,
-    showToast: () => {},
+    showToast: (title, sub) => { toasts.push({ title, sub }); },
     isWatchPageActive: () => true,
     hasOpenOverlayInDom: () => false,
     isTextInputActive: () => false,
@@ -270,16 +270,16 @@ test("Bug 2: onePressMode OK_HOLD_MS is 650ms, hashchange clears 2x boost & badg
   fire("keyup", 13);
   assert.equal(video.paused, true, "400ms tap toggles pause");
 
-  // Resume and hold 700ms -> 2x active, then hashchange clears rate & badge
+  // Resume and hold 700ms -> 2x active via native toast (no custom floating DOM badge), hashchange restores rate
   video.paused = false;
   advance(200);
   fire("keydown", 13);
   advance(700);
   assert.equal(video.playbackRate, 2);
-  assert.ok(badgeEl !== null, "2x badge mounted");
+  assert.equal(badgeEl, null, "custom floating 2x DOM badge must not be created");
+  assert.ok(toasts.some((t) => t.title === "2x"), "native 2x toast must be shown");
   for (const l of winListeners.hashchange || []) l.fn();
   assert.equal(video.playbackRate, 1, "hashchange must immediately restore playbackRate");
-  assert.equal(badgeRemoved, true, "hashchange must remove 2x badge");
 
   // Bug 4: Left key yields when SponsorBlock undo window is active
   advance(200);

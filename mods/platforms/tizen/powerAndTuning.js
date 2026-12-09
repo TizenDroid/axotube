@@ -454,10 +454,7 @@ export function initTizenPowerAndTuning(deps) {
     (chromiumMajor !== null && chromiumMajor <= 47) ||
     (majorVersion !== null && majorVersion <= 3) ||
     (totalRamMb !== null && totalRamMb <= 1024);
-  var isMidLowBalanced =
-    !isLegacyUltra &&
-    (majorVersion === 4 || (majorVersion !== null && majorVersion <= 5 && totalRamMb !== null && totalRamMb <= 1536));
-  var autoPerfMode = isLegacyUltra ? "ultra" : isMidLowBalanced ? "balanced" : null;
+  var autoPerfMode = isLegacyUltra ? "ultra" : null;
 
   if (((majorVersion !== null && majorVersion <= 5) || autoPerfMode !== null) && !hasAutoTunedFlag(win)) {
     setAutoTunedFlag(win);

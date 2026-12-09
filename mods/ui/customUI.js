@@ -15,6 +15,9 @@ const CONTAINER_MARKER = "YtlrPlayerActionsContainer";
 const DYNAMIC_BAR_CONFIG_KEYS = [
   "enablePatchingVideoPlayer",
   "enableSpeedControlsButton",
+  "enableLoopButton",
+  "enableChaptersButton",
+  "enableCinemaZoomButton",
   "enablePreviousNextButtons",
   "enableMPButton",
   "enableSwapMPWithPIP",
@@ -35,7 +38,35 @@ export function isPlayerBarPatched() {
   return !!(customUIInitialized && configRead("enablePatchingVideoPlayer"));
 }
 
+function findPropertyDescriptor(node, key) {
+  var cur = node;
+  var depth = 0;
+  while (cur && depth < 16) {
+    var desc = null;
+    try {
+      desc = Object.getOwnPropertyDescriptor(cur, key);
+    } catch (e) {
+      return null;
+    }
+    if (desc) return desc;
+    try {
+      cur = Object.getPrototypeOf(cur);
+    } catch (e2) {
+      return null;
+    }
+    depth += 1;
+  }
+  return null;
+}
+
 function safeRead(node, key) {
+  if (!node || (typeof node !== "object" && typeof node !== "function")) {
+    return { ok: false, value: undefined };
+  }
+  var desc = findPropertyDescriptor(node, key);
+  if (desc && (typeof desc.get === "function" || typeof desc.set === "function")) {
+    return { ok: false, value: undefined };
+  }
   try {
     return { ok: true, value: node[key] };
   } catch (e) {
@@ -135,7 +166,8 @@ function deepFindContainer(maxNodes) {
           if (!fallbackRef) fallbackRef = ref;
         }
       }
-      var proto = node.prototype;
+      var protoRead = safeRead(node, "prototype");
+      var proto = protoRead.ok ? protoRead.value : null;
       if (proto && typeof proto === "object") {
         queue.push({ node: proto, depth: depth + 1, owner: null, ownerKey: undefined, ownerIsMap: false });
       }
@@ -294,7 +326,7 @@ function applyPatches() {
                 if (settingsIdx !== -1) res.splice(settingsIdx, 0, buildPipOrMpCommand());
               }
               if (
-                configRead("enableLoopButton") !== false &&
+                configRead("enableLoopButton") === true &&
                 !res.find((item) => item.type === "TRANSPORT_CONTROLS_BUTTON_TYPE_LOOP")
               ) {
                 const settingsIdx = res.findIndex(
@@ -317,7 +349,7 @@ function applyPatches() {
                 }
               }
               if (
-                configRead("enableChaptersButton") !== false &&
+                configRead("enableChaptersButton") === true &&
                 configRead("enableChapterStrip") !== false &&
                 !res.find((item) => item.type === "TRANSPORT_CONTROLS_BUTTON_TYPE_CHAPTERS")
               ) {
@@ -341,7 +373,7 @@ function applyPatches() {
                 }
               }
               if (
-                configRead("enableCinemaZoomButton") !== false &&
+                configRead("enableCinemaZoomButton") === true &&
                 !res.find((item) => item.type === "TRANSPORT_CONTROLS_BUTTON_TYPE_CINEMA_ZOOM")
               ) {
                 const settingsIdx = res.findIndex(

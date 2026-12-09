@@ -547,7 +547,7 @@ test("powerAndTuning auto-selects ultra on legacy low-RAM Tizen, balanced on Tiz
     watchVideo: () => () => {},
     watchPlayer: () => () => {},
   });
-  assert.equal(cfgB.performanceMode, "balanced", "Tizen 4.0 low-RAM auto-selects balanced");
+  assert.equal(cfgB.performanceMode, undefined, "Tizen 4.0 must NOT auto-force balanced performanceMode");
   modB.destroyTizenPowerAndTuning();
 
   // Case C: Explicit user-saved performanceMode is respected
@@ -631,8 +631,8 @@ test("lunaBridge auto-selects balanced performanceMode on webOS 3-5 low-RAM devi
   }
 
   const resLowRam = runWebOSCase("4.5.0", 1024, null);
-  assert.equal(resLowRam.cfg.performanceMode, "balanced", "webOS 4 low-RAM auto-selects balanced");
-  assert.equal(resLowRam.profile.autoTunedPerformanceMode, "balanced");
+  assert.equal(resLowRam.cfg.performanceMode, undefined, "webOS 4 must NOT auto-force balanced performanceMode");
+  assert.equal(resLowRam.profile.autoTunedPerformanceMode, null);
 
   const resUserOverride = runWebOSCase("4.5.0", 1024, { data: { performanceMode: "ultra" } });
   assert.equal(resUserOverride.cfg.performanceMode, undefined, "user-saved performanceMode is not overwritten");

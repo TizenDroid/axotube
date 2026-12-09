@@ -553,6 +553,11 @@ function ButtonRenderer(disabled, text, iconType, command) {
         },
       ],
     },
+    accessibilityData: {
+      accessibilityData: {
+        label: text,
+      },
+    },
     icon: {
       iconType,
     },

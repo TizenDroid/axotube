@@ -458,9 +458,11 @@ test("5. youtubeTurbo.js is strict ES5, has 0 MutationObserver/setInterval, and 
     },
   };
 
-  // Every single TURBO_FLAGS key must be applied immediately upon assignment
+  // Every single TURBO_FLAGS key must be applied immediately upon assignment (26 flags: web_component_pruning & cow_optimize_idom_compat removed)
   const expectedKeys = Object.keys(turbo.TURBO_FLAGS);
-  assert.equal(expectedKeys.length, 28);
+  assert.equal(expectedKeys.length, 26);
+  assert.equal("web_component_pruning" in turbo.TURBO_FLAGS, false);
+  assert.equal("cow_optimize_idom_compat" in turbo.TURBO_FLAGS, false);
   for (const key of expectedKeys) {
     assert.deepEqual(ytcfgStore[key], turbo.TURBO_FLAGS[key], `ytcfg.d().${key} patched`);
     assert.deepEqual(ytcfgStore.EXPERIMENT_FLAGS[key], turbo.TURBO_FLAGS[key], `EXPERIMENT_FLAGS.${key} patched`);
@@ -738,7 +740,7 @@ test("11. Medium performance mode strips Tier A only, preserves Tier B/visuals, 
 
   const tierAKeys = Object.keys(turbo.TURBO_TIER_A_FLAGS);
   const tierBKeys = Object.keys(turbo.TURBO_TIER_B_FLAGS);
-  assert.equal(tierAKeys.length, 17);
+  assert.equal(tierAKeys.length, 15);
   assert.equal(tierBKeys.length, 11);
 
   // In medium mode: ALL Tier A flags must be patched
