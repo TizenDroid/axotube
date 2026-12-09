@@ -216,7 +216,7 @@ export function jumpToHighlight(handlerOverride, deps) {
   var doc = d.document !== undefined ? d.document : typeof document !== "undefined" ? document : null;
   if (typeof isWatchPageActive === "function" && !isWatchPageActive(win, doc)) {
     toast(
-      translate("app.name") || "axotube",
+      translate("app.name") || "AxoTube",
       translate("sponsorblock.toasts.noHighlight") || "No highlight found for this video",
     );
     return false;
@@ -230,7 +230,7 @@ export function jumpToHighlight(handlerOverride, deps) {
   var highlight = handler ? findHighlightSegment(handler.segments) : null;
   if (!handler || !video || !highlight) {
     toast(
-      translate("app.name") || "axotube",
+      translate("app.name") || "AxoTube",
       translate("sponsorblock.toasts.noHighlight") || "No highlight found for this video",
     );
     return false;
@@ -242,7 +242,7 @@ export function jumpToHighlight(handlerOverride, deps) {
     return false;
   }
   toast(
-    translate("app.name") || "axotube",
+    translate("app.name") || "AxoTube",
     translate("sponsorblock.toasts.jumpedToHighlight") || "Jumped to highlight",
   );
   return true;

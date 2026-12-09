@@ -15,7 +15,7 @@ var FILE_NAME = "axotube-launch.json";
 
 function writable(dir) {
   try {
-    fs.accessSync(dir, fs.W_OK); // fs.constants is missing on Node 4
+    fs.accessSync(dir, ((fs["constants"] && typeof fs["constants"].W_OK === "number") ? fs["constants"].W_OK : fs.W_OK)); // fs.constants is missing on Node 4
     return true;
   } catch (e) {
     return false;

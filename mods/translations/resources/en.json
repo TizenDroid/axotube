@@ -394,7 +394,7 @@
     "endAfterStart": "End time must be after Start"
   },
   "app": {
-    "name": "axotube"
+    "name": "AxoTube"
   },
   "menu": {
     "play": "Play",

@@ -103,7 +103,7 @@ export function syncFullSponsorBadge(hasFullSponsor, docOverride, deps) {
   }
   if (typeof toast === "function") {
     try {
-      toast(translate("app.name") || "axotube", label);
+      toast(translate("app.name") || "AxoTube", label);
     } catch (e) {}
   }
   return null;
@@ -149,7 +149,7 @@ export function voteLastSkippedSegment(voteType, deps) {
     if (!noSegMsg || noSegMsg === "sponsorblock.toasts.noSkipToVote") {
       noSegMsg = "No recent SponsorBlock skip to vote on";
     }
-    toast(translate("app.name") || "axotube", noSegMsg);
+    toast(translate("app.name") || "AxoTube", noSegMsg);
     return Promise.resolve({ ok: false, reason: "no_segment" });
   }
 
@@ -161,13 +161,13 @@ export function voteLastSkippedSegment(voteType, deps) {
       if (!msg || msg === key) {
         msg = type === 1 ? "Upvoted last skipped segment" : "Downvoted last skipped segment";
       }
-      toast(translate("app.name") || "axotube", msg);
+      toast(translate("app.name") || "AxoTube", msg);
     } else {
       var errMsg = translate("sponsorblock.toasts.voteFailed");
       if (!errMsg || errMsg === "sponsorblock.toasts.voteFailed") {
         errMsg = "Could not submit SponsorBlock vote";
       }
-      toast(translate("app.name") || "axotube", errMsg);
+      toast(translate("app.name") || "AxoTube", errMsg);
     }
     return result;
   });

@@ -54,16 +54,17 @@ function assertEs5(file) {
 function resolveModsDir(platform) {
   if (platform === "all") return path.join(ROOT, "dist");
   const outDir = path.join(ROOT, "dist", "platforms", platform);
-  const npmCmd = process.platform === "win32" ? "npm.cmd" : "npm";
-  execFileSync(npmCmd, ["run", "build", "--prefix", "mods"], {
+  const cmd = process.platform === "win32" ? (process.env.ComSpec || "cmd.exe") : "npm";
+  const cmdArgs = process.platform === "win32"
+    ? ["/d", "/s", "/c", "npm.cmd", "run", "build", "--prefix", "mods"]
+    : ["run", "build", "--prefix", "mods"];
+  execFileSync(cmd, cmdArgs, {
     cwd: ROOT,
     stdio: "inherit",
     env: Object.assign({}, process.env, {
       AXOTUBE_PLATFORM: platform,
       AXOTUBE_OUT_DIR: outDir,
     }),
-    // Node 20+ refuses to launch .cmd files without a shell on Windows.
-    shell: process.platform === "win32",
   });
   return outDir;
 }
@@ -168,12 +169,14 @@ servicePkg.version = VERSION;
 fs.writeFileSync(path.join(WEBOS_SERVICE_DIST, "package.json"), JSON.stringify(servicePkg, null, 2) + "\n", "utf8");
 fs.copyFileSync(serviceDescSrc, path.join(WEBOS_SERVICE_DIST, "services.json"));
 const destServiceIndex = path.join(WEBOS_SERVICE_DIST, "index.js");
-const npmCmd = process.platform === "win32" ? "npm.cmd" : "npm";
-execFileSync(npmCmd, ["run", "build", "--prefix", "service"], {
+const svcCmd = process.platform === "win32" ? (process.env.ComSpec || "cmd.exe") : "npm";
+const svcArgs = process.platform === "win32"
+  ? ["/d", "/s", "/c", "npm.cmd", "run", "build", "--prefix", "service"]
+  : ["run", "build", "--prefix", "service"];
+execFileSync(svcCmd, svcArgs, {
   cwd: ROOT,
   stdio: "inherit",
   env: Object.assign({}, process.env, { AXOTUBE_SERVICE_TARGET: "webos" }),
-  shell: process.platform === "win32",
 });
 if (!fs.existsSync(destServiceIndex)) {
   fail("Rollup build did not produce " + path.relative(ROOT, destServiceIndex));

@@ -162,6 +162,24 @@
         "most relevant"
       ]
     },
+    "hideUpdateReminder": {
+      "type": "boolean",
+      "default": true,
+      "section": "browse",
+      "group": "Home Feed",
+      "tier": "advanced",
+      "order": 55,
+      "label": "Hide update reminder",
+      "description": "Hide YouTube's unsupported device or update reminder banner.",
+      "control": "switch",
+      "searchAliases": [
+        "update",
+        "reminder",
+        "unsupported",
+        "device",
+        "banner"
+      ]
+    },
     "enableSponsorBlock": {
       "type": "boolean",
       "default": true,

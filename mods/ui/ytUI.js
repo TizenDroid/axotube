@@ -111,16 +111,22 @@ function canDispatch() {
 }
 
 function showToast(title, subtitle, thumbnails) {
+  const safeTitle =
+    typeof title === "string" && title.trim()
+      ? title.trim().toLowerCase() === "axotube"
+        ? "AxoTube"
+        : title
+      : "AxoTube";
   const overlayToastRenderer = {
     title: {
-      simpleText: title,
+      simpleText: safeTitle,
     },
     subtitle: {
       simpleText: subtitle,
     },
     accessibilityData: {
       accessibilityData: {
-        label: subtitle ? `${title} - ${subtitle}` : title,
+        label: subtitle ? `${safeTitle} - ${subtitle}` : safeTitle,
       },
     },
     trackingParams: "CAEQlYkGGhMI",
@@ -142,7 +148,7 @@ function showToast(title, subtitle, thumbnails) {
     if (typeof configRead === "function" && configRead("enableWebosNativeToasts") && typeof getHostBridge === "function") {
       const bridge = getHostBridge();
       if (bridge && typeof bridge.showNativeToast === "function") {
-        bridge.showNativeToast(subtitle ? title + " - " + subtitle : title);
+        bridge.showNativeToast(subtitle ? safeTitle + " - " + subtitle : safeTitle);
       }
     }
   } catch (e) {}

@@ -230,13 +230,6 @@ function createAuthHeaderTracker() {
     }
     headers.origin = "https://www.youtube.com";
     if (headers.referer) headers.referer = "https://www.youtube.com/tv";
-    if (
-      parsedTarget.pathname &&
-      (parsedTarget.pathname.indexOf("/youtubei/v1/player") === 0 ||
-        parsedTarget.pathname.indexOf("/initplayback") === 0)
-    ) {
-      headers["user-agent"] = "Mozilla/5.0 (compatible; Cobalt/24.lts.2.1030519-gold) AppleWebKit/537.36";
-    }
     headers["accept-encoding"] = "gzip, deflate";
     return headers;
   }

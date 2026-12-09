@@ -86,7 +86,7 @@ function resolvePersistentPreviewDir(fallbackDir) {
   for (var i = 0; i < list.length; i++) {
     try {
       if (fs.existsSync(path.join(list[i], PREVIEW_FILE))) {
-        fs.accessSync(list[i], fs.W_OK);
+        fs.accessSync(list[i], ((fs["constants"] && typeof fs["constants"].W_OK === "number") ? fs["constants"].W_OK : fs.W_OK));
         return list[i];
       }
     } catch (e) {}
@@ -95,7 +95,7 @@ function resolvePersistentPreviewDir(fallbackDir) {
   for (var j = 0; j < list.length; j++) {
     try {
       mkdirpSync(list[j]);
-      fs.accessSync(list[j], fs.W_OK);
+      fs.accessSync(list[j], ((fs["constants"] && typeof fs["constants"].W_OK === "number") ? fs["constants"].W_OK : fs.W_OK));
       return list[j];
     } catch (e) {}
   }

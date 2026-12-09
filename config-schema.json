@@ -7,6 +7,7 @@
     "removeLiveVideos": false,
     "removeTopLiveGames": false,
     "removeMostRelevant": false,
+    "hideUpdateReminder": true,
     "enableSponsorBlock": true,
     "enableSponsorBlockToasts": true,
     "sponsorBlockManualSkips": [

@@ -60,8 +60,7 @@ function rewriteTrustedText(text, portOrOpts, contentTypeArg) {
   var escapedProxyPrefix = escapedOrigin + "\\/cors-bypass\\/";
   var originHost = extractHostname(origin);
 
-  var skipGooglevideo = !!(isObj && portOrOpts.isPlayerApi);
-  if (!skipGooglevideo && text.indexOf("googlevideo.com") !== -1) {
+  if (text.indexOf("googlevideo.com") !== -1) {
     text = text.replace(/https:\/\/([a-zA-Z0-9-.]+)\.googlevideo\.com/g, proxyPrefix + "https://$1.googlevideo.com");
     if (runNonCssApiRules) {
       text = text.replace(

@@ -97,14 +97,14 @@ function resolveStoreDir() {
   var shared = global.axotubeDataDir;
   if (shared) {
     try {
-      fs.accessSync(shared, fs.W_OK); // fs.constants is missing on Node 4
+      fs.accessSync(shared, ((fs["constants"] && typeof fs["constants"].W_OK === "number") ? fs["constants"].W_OK : fs.W_OK)); // fs.constants is missing on Node 4
       return shared;
     } catch (err) {
       // Fall through to __dirname and os.tmpdir().
     }
   }
   try {
-    fs.accessSync(__dirname, fs.W_OK); // fs.constants is missing on Node 4
+    fs.accessSync(__dirname, ((fs["constants"] && typeof fs["constants"].W_OK === "number") ? fs["constants"].W_OK : fs.W_OK)); // fs.constants is missing on Node 4
     return __dirname;
   } catch (err) {
     return os.tmpdir();

@@ -16,6 +16,7 @@ import {
   getCinemaZoomLabel,
   cycleLoopMode,
   getLoopButtonLabel,
+  hasChaptersForVideo,
   openChapterStrip,
   closeChapterStrip,
   jumpNextChapter,
@@ -422,7 +423,8 @@ function patchNativeResolverInstance(instance) {
           ),
         );
 
-        if (configRead("enableChapterStrip") !== false && !chaptersOnBar) {
+        const hasChapters = typeof hasChaptersForVideo !== "function" || hasChaptersForVideo();
+        if (configRead("enableChapterStrip") !== false && !chaptersOnBar && hasChapters) {
           pushThreeDotItem(
             buttonItem(
               { title: t("player.chapters") || "Chapters" },

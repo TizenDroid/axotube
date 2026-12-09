@@ -381,6 +381,11 @@ export function getChaptersForVideo(videoId, opts) {
   return fallback;
 }
 
+export function hasChaptersForVideo(videoId, opts) {
+  var list = getChaptersForVideo(videoId, opts);
+  return Array.isArray(list) && list.length > 0;
+}
+
 export function clearChapterCache() {
   chapterCache.clear();
 }

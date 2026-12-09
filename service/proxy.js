@@ -238,7 +238,7 @@ var BUNDLE_CACHE_DIR = (function () {
   var preferred = path.join(DATA_DIR, "bundle-cache");
   try {
     mkdirp(preferred);
-    fs.accessSync(preferred, fs.W_OK); // fs.constants is missing on Node 4
+    fs.accessSync(preferred, ((fs["constants"] && typeof fs["constants"].W_OK === "number") ? fs["constants"].W_OK : fs.W_OK)); // fs.constants is missing on Node 4
     return preferred;
   } catch (e) {
     return path.join(os.tmpdir(), "axotube-bundle-cache");
@@ -526,6 +526,10 @@ function resolveRequestOrigin(req) {
   return "http://localhost:" + PORT;
 }
 
+app.get("/.well-known/appspecific/*", function (_req, res) {
+  res.status(204).end();
+});
+
 app.all("*", function (req, res) {
   var reqOrigin = resolveRequestOrigin(req);
   var isCorsBypass = req.path.indexOf("/cors-bypass/") === 0;
@@ -534,9 +538,6 @@ app.all("*", function (req, res) {
   if (isCorsBypass) {
     parsedTarget = authHeaders.parseCorsTarget(req.url.substring("/cors-bypass/".length));
     if (!parsedTarget) return res.status(403).send("Blocked CORS proxy target");
-    if (parsedTarget.pathname && parsedTarget.pathname.indexOf("/initplayback") === 0) {
-      return res.status(503).send("Onesie fallback");
-    }
   } else {
     parsedTarget = URL.parse("https://www.youtube.com" + req.url);
   }
@@ -680,12 +681,7 @@ app.all("*", function (req, res) {
             safeMode: isSafeModeRequested(req.url)
           });
         }
-        text = rewrite.rewriteTrustedText(text, {
-          port: PORT,
-          origin: reqOrigin,
-          contentType: contentType,
-          isPlayerApi: req.url.indexOf("/youtubei/v1/player") === 0
-        });
+        text = rewrite.rewriteTrustedText(text, { port: PORT, origin: reqOrigin, contentType: contentType });
         var rawBuf = toBuffer(text);
 
         if (clientWantsGzip && rawBuf.length >= GZIP_MIN_BYTES) {

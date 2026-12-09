@@ -271,7 +271,7 @@ export function buildSettingsTree() {
   var homeFeedSub = sec("settings.submenus.homeFeed", "HOME", [sec("settings.home.startup", "HOME", tables.startupPages), {
     name: t("settings.home.refreshFeed"),
     icon: "REPLAY", action: "AXO_REFRESH_FEED"
-  }].concat(_toConsumableArray(picks(["reloadHomeOnStartup", "removeLiveVideos", "removeTopLiveGames", "removeMostRelevant"]))));
+  }].concat(_toConsumableArray(picks(["reloadHomeOnStartup", "removeLiveVideos", "removeTopLiveGames", "removeMostRelevant", "hideUpdateReminder"]))));
   var sidebarSub = sec("settings.submenus.sidebar", "TAB_LIBRARY", [].concat(_toConsumableArray(picks(["sortSubscriptionsByAlphabet", "disableChannelsOnSidebar"])), [arrSub("settings.home.sidebarItems", "disabledSidebarContents", tables.sidebarItems, "TAB_MORE")]));
   var browseSection = sec("settings.sections.browse", "EXPLORE", [pick("enableShorts"), watchedSub, deArrowSub, hoverPreviewsSub, thumbnailsSub, homeFeedSub, sidebarSub].concat(_toConsumableArray(renderSection("browse")), [resetSectionRow("browse")]));
 

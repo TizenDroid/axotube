@@ -218,9 +218,14 @@ function updateStyle() {
   var surfaceContainers =
     "\n    ytlr-animated-overlay,\n" +
     "    ytlr-overlay-panel-renderer > div,\n" +
-    '    ytlr-overlay-panel-renderer [idomkey="overlay-content-container"],\n' +
     "    yt-overlay-toast-renderer {\n" +
     "        background-color: var(--axo-surface) !important;\n" +
+    "    }\n" +
+    '    ytlr-overlay-panel-renderer [idomkey="overlay-content-container"] {\n' +
+    "        background-color: transparent !important;\n" +
+    "        background-image: none !important;\n" +
+    "        border: none !important;\n" +
+    "        box-shadow: none !important;\n" +
     "    }\n" +
     "    ytlr-ghost-box {\n" +
     "        background-color: var(--axo-surface-elevated) !important;\n" +

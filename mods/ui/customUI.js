@@ -4,7 +4,7 @@ import { extractAssignedFunctions } from "../utils/ASTParser.js";
 import { configRead, configChangeEmitter } from "../config.js";
 import { ButtonRenderer } from "./ytUI.js";
 import { isSpeedControlAllowed } from "./speedUI.js";
-import { getLoopButtonLabel } from "../chunks/watchLazy.js";
+import { getLoopButtonLabel, hasChaptersForVideo } from "../chunks/watchLazy.js";
 import { scheduleTimeout } from "../shared/scheduler.js";
 import { onWatchEnter } from "../shared/playerLifecycle.js";
 import { subscribeRoute } from "../shared/eventBus.js";
@@ -351,6 +351,7 @@ function applyPatches() {
               if (
                 configRead("enableChaptersButton") === true &&
                 configRead("enableChapterStrip") !== false &&
+                (typeof hasChaptersForVideo !== "function" || hasChaptersForVideo()) &&
                 !res.find((item) => item.type === "TRANSPORT_CONTROLS_BUTTON_TYPE_CHAPTERS")
               ) {
                 const settingsIdx = res.findIndex(

@@ -84,6 +84,7 @@ function readFlags() {
     removeLiveVideos: !!configRead("removeLiveVideos"),
     removeTopLiveGames: !!configRead("removeTopLiveGames"),
     removeMostRelevant: !!configRead("removeMostRelevant"),
+    hideUpdateReminder: configRead("hideUpdateReminder") !== false,
     sponsorManualSkips: configRead("sponsorBlockManualSkips"),
     sponsorHighlight: !!configRead("enableSponsorBlockHighlight"),
   };
@@ -100,6 +101,47 @@ function shelfOptions(flags, adsOn, previews) {
       mostRelevant: flags.removeMostRelevant,
     },
   };
+}
+
+
+const UPDATE_REMINDER_RE = /no longer (?:fully )?supports|newer device|unsupported device|device is no longer supported|update (?:your )?(?:youtube|app|device|tv)|upgrade (?:your )?device|app version is no longer/i;
+
+function collectAlertText(n) {
+  if (!n) return "";
+  if (typeof n === "string") return n;
+  if (typeof n.simpleText === "string") return n.simpleText;
+  if (typeof n.content === "string") return n.content;
+  if (Array.isArray(n.runs)) return n.runs.map((r) => (r && r.text) || "").join("");
+  if (typeof n !== "object") return "";
+  return ["alertMessage", "text", "title", "subtitle", "header", "body", "message"].map((k) => (n[k] ? collectAlertText(n[k]) : "")).join(" ");
+}
+
+export function isUpdateReminderRenderer(renderer, key) {
+  if (!renderer || typeof renderer !== "object") return false;
+  const txt = collectAlertText(renderer);
+  if (UPDATE_REMINDER_RE.test(txt)) return true;
+  if (key === "alertWithActionsRenderer") {
+    const lower = txt.toLowerCase();
+    if (lower.indexOf("sign in") === -1 && lower.indexOf("account") === -1) {
+      if (lower.indexOf("support") !== -1 || lower.indexOf("device") !== -1 || lower.indexOf("update") !== -1) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+const UPDATE_REMINDER_KEYS = ["alertWithActionsRenderer", "statementBannerRenderer", "bannerRenderer", "alertRenderer"];
+export function stripUpdateReminderItems(list, enabled) {
+  if (!enabled || !Array.isArray(list)) return list;
+  return list.filter((item) => {
+    if (!item || typeof item !== "object") return true;
+    for (let i = 0; i < UPDATE_REMINDER_KEYS.length; i++) {
+      const k = UPDATE_REMINDER_KEYS[i];
+      if (item[k] && isUpdateReminderRenderer(item[k], k)) return false;
+    }
+    return true;
+  });
 }
 
 function sortSecondaryNavTabs(tabs) {
@@ -133,6 +175,7 @@ function filterYoutubeResponse(r, text) {
   if (browseList?.contents) {
     runGuarded("browse", () => {
       browseList.contents = applySigninPromptFilter(browseList.contents, "feedNudgeRenderer", flags);
+      if (flags.hideUpdateReminder) browseList.contents = stripUpdateReminderItems(browseList.contents, true);
       if (adsOn) browseList.contents = removeBrowseAdSlots(browseList.contents);
       applySeparateWatchedShelf(browseList.contents, r);
       processShelves(browseList.contents, shelfOptions(flags, adsOn, true));
@@ -142,18 +185,27 @@ function filterYoutubeResponse(r, text) {
   if (r?.title?.runs) PatchSettings(r);
 
   if (r?.contents?.sectionListRenderer?.contents) {
-    runGuarded("sectionList", () =>
-      processShelves(r.contents.sectionListRenderer.contents, shelfOptions(flags, adsOn, true)),
-    );
+    runGuarded("sectionList", () => {
+      if (flags.hideUpdateReminder) {
+        r.contents.sectionListRenderer.contents = stripUpdateReminderItems(r.contents.sectionListRenderer.contents, true);
+      }
+      processShelves(r.contents.sectionListRenderer.contents, shelfOptions(flags, adsOn, true));
+    });
   }
 
   if (r?.continuationContents?.sectionListContinuation?.contents) {
-    runGuarded("sectionContinuation", () =>
+    runGuarded("sectionContinuation", () => {
+      if (flags.hideUpdateReminder) {
+        r.continuationContents.sectionListContinuation.contents = stripUpdateReminderItems(
+          r.continuationContents.sectionListContinuation.contents,
+          true,
+        );
+      }
       processShelves(
         r.continuationContents.sectionListContinuation.contents,
         shelfOptions(flags, adsOn, true),
-      ),
-    );
+      );
+    });
   }
 
   if (Array.isArray(r?.continuationContents?.horizontalListContinuation?.items)) {
@@ -194,6 +246,7 @@ function filterYoutubeResponse(r, text) {
   if (watchNext) {
     runGuarded("watchNext", () => {
       watchNext.contents = applySigninPromptFilter(watchNext.contents, "alertWithActionsRenderer", flags);
+      if (flags.hideUpdateReminder) watchNext.contents = stripUpdateReminderItems(watchNext.contents, true);
       processShelves(watchNext.contents, shelfOptions(flags, adsOn, false));
       injectQueuedVideosShelf(watchNext.contents);
     });
@@ -371,6 +424,20 @@ export function initAdblock() {
           return true;
         },
       },
+    );
+  }
+
+  if (typeof registerNodeVisitor === "function") {
+    registerNodeVisitor(
+      ["alertWithActionsRenderer", "statementBannerRenderer", "bannerRenderer"],
+      function updateReminderVisitor(node, ctx) {
+        if (configRead("hideUpdateReminder") === false) return;
+        if (isUpdateReminderRenderer(node, ctx && ctx.key)) {
+          bump("bannerRemoved");
+          return REMOVE_NODE;
+        }
+      },
+      { name: "hideUpdateReminder", priority: 11 },
     );
   }
 

@@ -156,10 +156,10 @@ function writeJson(file, value) {
 }
 
 
-// The writable check uses fs.W_OK: fs.constants does not exist on Node 4.
+// The writable check uses ((fs["constants"] && typeof fs["constants"].W_OK === "number") ? fs["constants"].W_OK : fs.W_OK): fs.constants does not exist on Node 4.
 function canWrite(dir) {
   try {
-    fs.accessSync(dir, fs.W_OK);
+    fs.accessSync(dir, ((fs["constants"] && typeof fs["constants"].W_OK === "number") ? fs["constants"].W_OK : fs.W_OK));
     return true;
   } catch (err) {
     return false;

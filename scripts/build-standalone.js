@@ -58,12 +58,13 @@ function sha256(bytes) {
 function resolveModsDir(platform) {
   if (platform === "all") return path.join(ROOT, "dist");
   const outDir = path.join(ROOT, "dist", "platforms", platform);
-  const npmCmd = process.platform === "win32" ? "npm.cmd" : "npm";
-  execFileSync(npmCmd, ["run", "build", "--prefix", "mods"], {
+  const cmd = process.platform === "win32" ? (process.env.ComSpec || "cmd.exe") : "npm";
+  const cmdArgs = process.platform === "win32"
+    ? ["/d", "/s", "/c", "npm.cmd", "run", "build", "--prefix", "mods"]
+    : ["run", "build", "--prefix", "mods"];
+  execFileSync(cmd, cmdArgs, {
     cwd: ROOT,
     stdio: "inherit",
-    // Node 20+ refuses to launch .cmd files without a shell on Windows.
-    shell: process.platform === "win32",
     env: Object.assign({}, process.env, {
       AXOTUBE_PLATFORM: platform,
       AXOTUBE_OUT_DIR: outDir,

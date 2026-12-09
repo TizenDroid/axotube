@@ -97,7 +97,7 @@ export function cycleLoopMode(depsOverride) {
   loopMode = next;
   lastLoopTriggeredAt = 0;
   d.showToast(
-    d.t("app.name", "axotube"),
+    d.t("app.name", "AxoTube"),
     getLoopButtonLabel(d.t, next),
   );
   return next;

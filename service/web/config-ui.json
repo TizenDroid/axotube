@@ -135,6 +135,22 @@
         "most relevant"
       ]
     },
+    "hideUpdateReminder": {
+      "label": "Hide update reminder",
+      "description": "Hide YouTube's unsupported device or update reminder banner.",
+      "section": "browse",
+      "group": "Home Feed",
+      "order": 55,
+      "control": "switch",
+      "tier": "advanced",
+      "searchAliases": [
+        "update",
+        "reminder",
+        "unsupported",
+        "device",
+        "banner"
+      ]
+    },
     "enableSponsorBlock": {
       "label": "Use SponsorBlock",
       "description": "Skip or mark sponsored segments and fillers using community data.",

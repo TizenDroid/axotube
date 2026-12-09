@@ -133,7 +133,7 @@ export function jumpToLiveEdge(depsOverride) {
   if (!isWatchActive(d)) {
     var notWatchLiveMsg = d.t("live.notLive");
     if (!notWatchLiveMsg || notWatchLiveMsg === "live.notLive") notWatchLiveMsg = "Not watching a live stream";
-    d.showToast(d.t("app.name") || "axotube", notWatchLiveMsg);
+    d.showToast(d.t("app.name") || "AxoTube", notWatchLiveMsg);
     return false;
   }
   var video = typeof d.getCurrentVideo === "function" ? d.getCurrentVideo() : null;
@@ -148,7 +148,7 @@ export function jumpToLiveEdge(depsOverride) {
   if (!video || !isLiveStream(video, doc)) {
     var notLiveMsg = d.t("live.notLive");
     if (!notLiveMsg || notLiveMsg === "live.notLive") notLiveMsg = "Not watching a live stream";
-    d.showToast(d.t("app.name") || "axotube", notLiveMsg);
+    d.showToast(d.t("app.name") || "AxoTube", notLiveMsg);
     return false;
   }
 
@@ -166,7 +166,7 @@ export function jumpToLiveEdge(depsOverride) {
 
   var jumpedMsg = d.t("live.jumpedToEdge");
   if (!jumpedMsg || jumpedMsg === "live.jumpedToEdge") jumpedMsg = "Jumped to live edge";
-  d.showToast(d.t("app.name") || "axotube", jumpedMsg);
+  d.showToast(d.t("app.name") || "AxoTube", jumpedMsg);
   return true;
 }
 

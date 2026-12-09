@@ -65,6 +65,7 @@ import {
   closeChapterStrip,
   captureChaptersFromResponse,
   getChaptersForVideo,
+  hasChaptersForVideo,
 } from "../features/chapterStrip.js";
 import {
   initSponsorBlockSubmitter,
@@ -195,6 +196,7 @@ function destroyWatchChunk() {
     closeChapterStrip: closeChapterStrip,
     captureChaptersFromResponse: captureChaptersFromResponse,
     getChaptersForVideo: getChaptersForVideo,
+    hasChaptersForVideo: hasChaptersForVideo,
     initSponsorBlockSubmitter: initSponsorBlockSubmitter,
     destroySponsorBlockSubmitter: destroySponsorBlockSubmitter,
     markSegmentStart: markSegmentStart,

@@ -50,6 +50,9 @@ const COMMERCE_OVERLAY_TEXT_RE = /view products|featured products|tagged product
 const MAX_TILES_PER_SWEEP = 200;
 const SWEEP_DELAYS_MS = [0, 500, 1500, 3000];
 const ADBLOCK_BODY_CLASS = "axo-adblock-enabled";
+const UPDATE_REMINDER_BODY_CLASS = "axotube-hide-update-reminder";
+export const UPDATE_REMINDER_ATTR = "data-axotube-update-reminder";
+const UPDATE_REMINDER_TEXT_RE = /no longer (?:fully )?supports|newer device|unsupported device|device is no longer supported|update (?:your )?(?:youtube|app|device|tv)/i;
 
 let installed = false;
 let pendingTimers = [];
@@ -263,6 +266,12 @@ function startBodyClassSubscription(docOverride) {
   if (!doc) return;
   bodyClassObserver = subscribeBodyClass(
     function (nextClassName) {
+      if (configRead("hideUpdateReminder") !== false) {
+        const uStr = " " + String(nextClassName || "").replace(/\s+/g, " ") + " ";
+        if (uStr.indexOf(" " + UPDATE_REMINDER_BODY_CLASS + " ") === -1) {
+          syncBodyClassFlag(UPDATE_REMINDER_BODY_CLASS, true, doc);
+        }
+      }
       if (!configRead("enableAdBlock")) return;
       const clsStr = " " + String(nextClassName || "").replace(/\s+/g, " ") + " ";
       if (clsStr.indexOf(" " + ADBLOCK_BODY_CLASS + " ") === -1) {
@@ -298,23 +307,66 @@ function scheduleBoundedSweeps(docOverride) {
   }
 }
 
-function syncAdBlockBodyClass(enabled, docOverride) {
+
+function syncBodyClassFlag(className, enabled, docOverride) {
   const doc = getDoc(docOverride);
   const body = doc && doc.body;
   if (!body) return;
   if (body.classList && typeof body.classList.add === "function") {
-    if (enabled) body.classList.add(ADBLOCK_BODY_CLASS);
-    else body.classList.remove(ADBLOCK_BODY_CLASS);
+    if (enabled) body.classList.add(className);
+    else body.classList.remove(className);
   } else if (typeof body.className === "string") {
-    const parts = body.className.split(/\s+/).filter(function (c) { return c && c !== ADBLOCK_BODY_CLASS; });
-    if (enabled) parts.push(ADBLOCK_BODY_CLASS);
+    const parts = body.className.split(/\s+/).filter(function (c) { return c && c !== className; });
+    if (enabled) parts.push(className);
     body.className = parts.join(" ");
   }
 }
 
+export function sweepUpdateReminders(docOverride) {
+  const doc = getDoc(docOverride);
+  if (!doc || typeof doc.querySelectorAll !== "function") return 0;
+  const hideOn = configRead("hideUpdateReminder") !== false;
+  syncBodyClassFlag(UPDATE_REMINDER_BODY_CLASS, hideOn, doc);
+  if (!hideOn) {
+    const marked = doc.querySelectorAll("[" + UPDATE_REMINDER_ATTR + '="1"]');
+    for (let m = 0; m < marked.length; m++) {
+      if (typeof marked[m].removeAttribute === "function") {
+        marked[m].removeAttribute(UPDATE_REMINDER_ATTR);
+      }
+    }
+    return 0;
+  }
+  const alerts = doc.querySelectorAll("ytlr-alert-with-actions-renderer");
+  let hidden = 0;
+  for (let i = 0; i < alerts.length; i++) {
+    const el = alerts[i];
+    const txt = String((el && el.textContent) || "");
+    if (!UPDATE_REMINDER_TEXT_RE.test(txt)) continue;
+    if (typeof el.setAttribute === "function" && el.getAttribute(UPDATE_REMINDER_ATTR) !== "1") {
+      el.setAttribute(UPDATE_REMINDER_ATTR, "1");
+      hidden++;
+    }
+    const parent = el.parentElement || el.parentNode;
+    if (parent && typeof parent.setAttribute === "function") {
+      const pCls = String(parent.className || "");
+      if (
+        pCls.indexOf("TXB27d") !== -1 ||
+        pCls.indexOf("RuKowd") !== -1 ||
+        pCls.indexOf("B3hoEd") !== -1
+      ) {
+        parent.setAttribute(UPDATE_REMINDER_ATTR, "1");
+      }
+    }
+  }
+  return hidden;
+}
+
+function syncAdBlockBodyClass(enabled, docOverride) { syncBodyClassFlag(ADBLOCK_BODY_CLASS, enabled, docOverride); }
+
 export function syncDomAdFallback(docOverride) {
   const enabled = !!configRead("enableAdBlock");
   syncAdBlockBodyClass(enabled, docOverride);
+  sweepUpdateReminders(docOverride);
   ensureFallbackStyle(enabled, docOverride);
   if (enabled) {
     startBodyClassSubscription(docOverride);
@@ -343,6 +395,7 @@ export function installDomAdFallback() {
 
   if (typeof subscribeRoute === "function") {
     subscribeRoute(function () {
+      sweepUpdateReminders();
       if (configRead("enableAdBlock")) {
         syncAdBlockBodyClass(true);
         scheduleBoundedSweeps();
@@ -352,7 +405,7 @@ export function installDomAdFallback() {
 
   if (configChangeEmitter && typeof configChangeEmitter.addEventListener === "function") {
     configChangeEmitter.addEventListener("configChange", (event) => {
-      if (event && event.detail && event.detail.key === "enableAdBlock") {
+      if (event && event.detail && (event.detail.key === "enableAdBlock" || event.detail.key === "hideUpdateReminder")) {
         syncDomAdFallback();
       }
     });

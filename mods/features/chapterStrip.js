@@ -19,6 +19,7 @@ import {
   captureChaptersFromResponse,
   resolveActiveVideoId,
   getChaptersForVideo,
+  hasChaptersForVideo,
   clearChapterCache,
   getCurrentChapterIndex,
 } from "./chapters/parser.js";
@@ -48,6 +49,7 @@ export {
   formatChapterTime,
   captureChaptersFromResponse,
   getChaptersForVideo,
+  hasChaptersForVideo,
   clearChapterCache,
   getCurrentChapterIndex,
   hideChapterPill,
