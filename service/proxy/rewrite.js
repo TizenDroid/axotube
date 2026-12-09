@@ -60,7 +60,8 @@ function rewriteTrustedText(text, portOrOpts, contentTypeArg) {
   var escapedProxyPrefix = escapedOrigin + "\\/cors-bypass\\/";
   var originHost = extractHostname(origin);
 
-  if (text.indexOf("googlevideo.com") !== -1) {
+  var skipGooglevideo = !!(isObj && portOrOpts.isPlayerApi);
+  if (!skipGooglevideo && text.indexOf("googlevideo.com") !== -1) {
     text = text.replace(/https:\/\/([a-zA-Z0-9-.]+)\.googlevideo\.com/g, proxyPrefix + "https://$1.googlevideo.com");
     if (runNonCssApiRules) {
       text = text.replace(
@@ -99,6 +100,9 @@ function rewriteTrustedText(text, portOrOpts, contentTypeArg) {
   }
 
   if (runJsRules) {
+    if (originHost && originHost !== "localhost" && text.indexOf("http://local") !== -1) {
+      text = text.replace(/http:\/\/local(?![A-Za-z0-9_])/g, (isHttps ? "https://" : "http://") + originHost);
+    }
     if (text.indexOf('Set(["www.youtube.com","accounts.google.com"]);') !== -1) {
       var extraHosts = '"localhost"';
       if (originHost && originHost !== "localhost") {

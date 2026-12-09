@@ -534,6 +534,9 @@ app.all("*", function (req, res) {
   if (isCorsBypass) {
     parsedTarget = authHeaders.parseCorsTarget(req.url.substring("/cors-bypass/".length));
     if (!parsedTarget) return res.status(403).send("Blocked CORS proxy target");
+    if (parsedTarget.pathname && parsedTarget.pathname.indexOf("/initplayback") === 0) {
+      return res.status(503).send("Onesie fallback");
+    }
   } else {
     parsedTarget = URL.parse("https://www.youtube.com" + req.url);
   }
@@ -546,7 +549,7 @@ app.all("*", function (req, res) {
   var clientAborted = false;
 
   function onClientAbort() {
-    if (res.finished || clientAborted) return;
+    if (res.finished || res.writableEnded || clientAborted) return;
     clientAborted = true;
     upstreamAbort.abort();
     if (activeUpstreamBody) {
@@ -559,7 +562,7 @@ app.all("*", function (req, res) {
     }
   }
 
-  req.on("close", onClientAbort);
+  req.on("aborted", onClientAbort);
   res.on("close", onClientAbort);
   res.on("error", onClientAbort);
 
@@ -677,7 +680,12 @@ app.all("*", function (req, res) {
             safeMode: isSafeModeRequested(req.url)
           });
         }
-        text = rewrite.rewriteTrustedText(text, { port: PORT, origin: reqOrigin, contentType: contentType });
+        text = rewrite.rewriteTrustedText(text, {
+          port: PORT,
+          origin: reqOrigin,
+          contentType: contentType,
+          isPlayerApi: req.url.indexOf("/youtubei/v1/player") === 0
+        });
         var rawBuf = toBuffer(text);
 
         if (clientWantsGzip && rawBuf.length >= GZIP_MIN_BYTES) {
@@ -710,7 +718,11 @@ app.all("*", function (req, res) {
       });
     })
     .catch(function (error) {
-      if (clientAborted || (error && error.name === "AbortError")) return;
+      if (clientAborted) return;
+      if (error && error.name === "AbortError") {
+        if (!res.headersSent) res.status(504).send("Upstream Timeout");
+        return;
+      }
       console.error("Proxy Error for [" + targetUrl + "]: " + error);
       if (!res.headersSent) res.status(502).send("Proxy Connection Broken");
     });

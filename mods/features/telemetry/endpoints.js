@@ -9,6 +9,7 @@
  * /youtubei/v1/log_event is gated by flags.eventLogging.
  */
 export var AD_TELEMETRY_PATHS = ["/pagead/", "/eligibility_check", "/api/stats/ads"];
+var EXTRA_AD_TELEMETRY_PATHS = ["/measurement/follow_on/", "doubleclick.net"];
 
 // Event logging (clicks, impressions, interactions). YouTube also uses it to shape home and
 // recommendations, so it is blocked only when the setting says so.
@@ -28,7 +29,7 @@ function matchesAny(url, paths) {
 
 export function shouldBlockRequestUrl(url, flags) {
   if (typeof url !== "string" || !url) return false;
-  if (flags.ads && matchesAny(url, AD_TELEMETRY_PATHS)) return true;
+  if (flags.ads && (matchesAny(url, AD_TELEMETRY_PATHS) || matchesAny(url, EXTRA_AD_TELEMETRY_PATHS))) return true;
   if (flags.viewStats && matchesAny(url, VIEW_STATS_PATHS)) return true;
   if (flags.eventLogging && matchesAny(url, EVENT_LOG_PATHS)) return true;
   return false;

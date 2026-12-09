@@ -560,12 +560,16 @@ function applyDeArrow(item, videoId, data, titlesEnabled, thumbnailsEnabled) {
   }
 }
 
+var RE_VALID_VIDEO_ID = /^[A-Za-z0-9_-]{11}$/;
+
 function extractVideoIdFromItem(item) {
   if (!item || !item.tileRenderer) return null;
   var tile = item.tileRenderer;
-  if (tile.contentId) return tile.contentId;
+  var candidate = tile.contentId;
+  if (typeof candidate === "string" && RE_VALID_VIDEO_ID.test(candidate)) return candidate;
   if (tile.onSelectCommand && tile.onSelectCommand.watchEndpoint && tile.onSelectCommand.watchEndpoint.videoId) {
-    return tile.onSelectCommand.watchEndpoint.videoId;
+    var epVid = tile.onSelectCommand.watchEndpoint.videoId;
+    if (typeof epVid === "string" && RE_VALID_VIDEO_ID.test(epVid)) return epVid;
   }
   return null;
 }

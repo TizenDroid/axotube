@@ -230,6 +230,13 @@ function createAuthHeaderTracker() {
     }
     headers.origin = "https://www.youtube.com";
     if (headers.referer) headers.referer = "https://www.youtube.com/tv";
+    if (
+      parsedTarget.pathname &&
+      (parsedTarget.pathname.indexOf("/youtubei/v1/player") === 0 ||
+        parsedTarget.pathname.indexOf("/initplayback") === 0)
+    ) {
+      headers["user-agent"] = "Mozilla/5.0 (compatible; Cobalt/24.lts.2.1030519-gold) AppleWebKit/537.36";
+    }
     headers["accept-encoding"] = "gzip, deflate";
     return headers;
   }
@@ -254,9 +261,10 @@ function rewriteSetCookieHeader(cookies) {
     return String(cookieStr)
       .replace(/^__Secure-/i, "__LocalSecure-")
       .replace(/^__Host-/i, "__LocalHost-")
-      .replace(/Domain=[^;]+/i, "Domain=localhost")
-      .replace(/;\s*Secure/i, "")
-      .replace(/;\s*SameSite=None/i, "")
+      .replace(/;\s*Domain=[^;]+/gi, "")
+      .replace(/^\s*Domain=[^;]+;\s*/i, "")
+      .replace(/;\s*Secure/gi, "")
+      .replace(/;\s*SameSite=None/gi, "")
       .replace(/;\s*;/g, ";")
       .replace(/;\s*$/, "");
   });
