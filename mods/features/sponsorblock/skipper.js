@@ -6,6 +6,7 @@ import { configRead } from "../../config.js";
 import { showToast } from "../../ui/ytUI.js";
 import { t } from "../../translations/t.js";
 import { isWatchPageActive } from "../../shared/ytSelectors.js";
+import { getCurrentPlayer, seekPlayerVideo } from "../../shared/playerLifecycle.js";
 
 // Times are in media seconds.
 export var LEAD_S = 0.1;
@@ -236,10 +237,28 @@ export function jumpToHighlight(handlerOverride, deps) {
     return false;
   }
 
-  try {
-    video.currentTime = highlight.start;
-  } catch (e) {
-    return false;
+  var player =
+    typeof d.getCurrentPlayer === "function"
+      ? d.getCurrentPlayer()
+      : typeof getCurrentPlayer === "function"
+        ? getCurrentPlayer()
+        : null;
+  var sought = false;
+  if (typeof seekPlayerVideo === "function") {
+    sought = seekPlayerVideo(video, highlight.start, player);
+  } else if (player && typeof player.seekTo === "function") {
+    try {
+      player.seekTo(highlight.start, true);
+      sought = true;
+    } catch (e) {}
+  }
+  if (!sought) {
+    try {
+      video.currentTime = highlight.start;
+      sought = true;
+    } catch (e) {
+      return false;
+    }
   }
   toast(
     translate("app.name") || "AxoTube",

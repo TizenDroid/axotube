@@ -117,7 +117,7 @@ test("a redirect to another media host stays on the proxy", { timeout: 60000 }, 
   await withProxy(async () => {
     const r = await get("/cors-bypass/https://rr1---sn-test.googlevideo.com/redirect");
     assert.equal(r.status, 302);
-    assert.equal(r.headers.location, "http://localhost:8081/cors-bypass/https://rr2---sn-test.googlevideo.com/videoplayback?rn=99");
+    assert.equal(r.headers.location, "http://127.0.0.1:8081/cors-bypass/https://rr2---sn-test.googlevideo.com/videoplayback?rn=99");
   });
 });
 

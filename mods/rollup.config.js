@@ -185,6 +185,7 @@ function runtimeBridgePlugin(chunkName) {
       'export function onWatchEnter(){var r=rt();return typeof r.onWatchEnter==="function"?r.onWatchEnter.apply(null,arguments):function(){};}',
       'export function onWatchLeave(){var r=rt();return typeof r.onWatchLeave==="function"?r.onWatchLeave.apply(null,arguments):function(){};}',
       'export function onVideoChange(){var r=rt();return typeof r.onVideoChange==="function"?r.onVideoChange.apply(null,arguments):function(){};}',
+      'export function seekPlayerVideo(){var r=rt();return typeof r.seekPlayerVideo==="function"?r.seekPlayerVideo.apply(null,arguments):false;}',
     ].join("\n"),
     "/mods/shared/responsePipeline.js": [
       'function rt(){return(typeof window!=="undefined"&&window.__AXOTUBE_RUNTIME__)||{};}',

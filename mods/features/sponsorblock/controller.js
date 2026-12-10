@@ -2,7 +2,7 @@
 // Owns SponsorBlockHandler lifecycle (loading, segment matching, seek retries,
 // settle window, undo exemption, and chapter-aware CSS progress-bar rendering).
 import { configRead } from "../../config.js";
-import { getCurrentVideo } from "../../shared/playerLifecycle.js";
+import { getCurrentPlayer, getCurrentVideo, seekPlayerVideo } from "../../shared/playerLifecycle.js";
 import { isWatchPageActive } from "../../shared/ytSelectors.js";
 import { setStyle, removeStyle } from "../../shared/styleManager.js";
 import { OVERLAY_ID, renderSponsorBlockOverlay, clearSponsorBlockOverlay } from "../sponsorBlockBar.js";
@@ -370,6 +370,16 @@ export class SponsorBlockHandler {
 
   seekTo(target) {
     this.seekIssuedAt = Date.now();
+    if (typeof seekPlayerVideo === "function") {
+      if (seekPlayerVideo(this.video, target)) return;
+    }
+    var player = typeof getCurrentPlayer === "function" ? getCurrentPlayer() : null;
+    if (player && typeof player.seekTo === "function") {
+      try {
+        player.seekTo(target, true);
+        return;
+      } catch (e) {}
+    }
     this.video.currentTime = target;
   }
 

@@ -128,24 +128,8 @@ function textThemeCss(theme) {
   var palette = TEXT_THEMES[theme];
   if (!palette) return "";
   return (
-    "\n    #container,\n" +
-    "    yt-formatted-string,\n" +
-    "    ytlr-tile-metadata-renderer,\n" +
-    '    ytlr-tile-metadata-renderer [idomkey="title"],\n' +
-    "    ytlr-guide-entry-renderer,\n" +
-    "    ytlr-video-title-tray,\n" +
-    "    ytlr-watch-metadata,\n" +
-    "    ytlr-overlay-panel-header-renderer {\n" +
-    "        color: var(--axo-text-primary) !important;\n" +
-    "    }\n" +
-    "    ytlr-line,\n" +
-    "    ytlr-line-renderer,\n" +
-    "    ytlr-tile-metadata-renderer ytlr-line,\n" +
-    "    ytlr-tile-metadata-renderer ytlr-line-renderer,\n" +
-    '    ytlr-watch-metadata [idomkey="details-container"],\n' +
-    '    ytlr-overlay-panel-header-renderer [idomkey="subtitle"] {\n' +
-    "        color: var(--axo-text-secondary) !important;\n" +
-    "    }\n"
+    '#container,yt-formatted-string,ytlr-tile-metadata-renderer,ytlr-tile-metadata-renderer [idomkey="title"],ytlr-guide-entry-renderer,ytlr-video-title-tray,ytlr-watch-metadata,ytlr-overlay-panel-header-renderer{color:var(--axo-text-primary)!important}' +
+    'ytlr-line,ytlr-line-renderer,ytlr-tile-metadata-renderer ytlr-line,ytlr-tile-metadata-renderer ytlr-line-renderer,ytlr-watch-metadata [idomkey="details-container"],ytlr-overlay-panel-header-renderer [idomkey="subtitle"]{color:var(--axo-text-secondary)!important}'
   );
 }
 
@@ -173,86 +157,48 @@ function updateStyle() {
   var tokens = computeThemeTokens(effectiveColor, configRead("textTheme"));
 
   var rootVars =
-    "\n    :root {\n" +
-    "        --axo-bg: " + tokens.bg + ";\n" +
-    "        --axo-surface: " + tokens.surface + ";\n" +
-    "        --axo-surface-elevated: " + tokens.surfaceElevated + ";\n" +
-    "        --axo-scrim: " + tokens.scrim + ";\n" +
-    "        --axo-text-primary: " + tokens.textPrimary + ";\n" +
-    "        --axo-text-secondary: " + tokens.textSecondary + ";\n" +
-    "    }\n";
+    ":root{--axo-bg: " + tokens.bg +
+    ";--axo-surface: " + tokens.surface +
+    ";--axo-surface-elevated: " + tokens.surfaceElevated +
+    ";--axo-scrim: " + tokens.scrim +
+    ";--axo-text-primary: " + tokens.textPrimary +
+    ";--axo-text-secondary: " + tokens.textSecondary + "}";
 
-  // A dark scrim sits between the background and the content, so text stays readable on top of it.
-  var containerBg = bgUrl
-    ? '\n        background-color: var(--axo-bg) !important;\n        background-image: linear-gradient(rgba(0, 0, 0, 0.5), rgba(0, 0, 0, 0.5)), url("' +
+  var bgImgRules = bgUrl
+    ? 'background-color:var(--axo-bg)!important;background-image:linear-gradient(rgba(0, 0, 0, 0.5), rgba(0, 0, 0, 0.5)),url("' +
       bgUrl +
-      '") !important;\n        background-size: cover !important;\n        background-position: center !important;\n        background-repeat: no-repeat !important;'
-    : "\n        background-color: " + tokens.bg + " !important;\n        background-image: none !important;";
+      '")!important;background-size:cover!important;background-position:center!important;background-repeat:no-repeat!important'
+    : "";
+
+  var containerBg = bgUrl
+    ? bgImgRules
+    : "background-color: " + tokens.bg + " !important;background-image:none!important";
 
   var pageContainersBg = bgUrl
-    ? '\n        background-color: var(--axo-bg) !important;\n        background-image: linear-gradient(rgba(0, 0, 0, 0.5), rgba(0, 0, 0, 0.5)), url("' +
-      bgUrl +
-      '") !important;\n        background-size: cover !important;\n        background-position: center !important;\n        background-repeat: no-repeat !important;'
-    : "\n        background-color: var(--axo-bg) !important;\n        background-image: none !important;";
+    ? bgImgRules
+    : "background-color:var(--axo-bg)!important;background-image:none!important";
 
   var pageContainers =
-    "\n    html,\n" +
-    "    body,\n" +
-    "    ytlr-app,\n" +
-    "    ytlr-surface-page,\n" +
-    "    ytlr-tv-browse-renderer,\n" +
-    "    ytlr-classic-search-page,\n" +
-    "    ytlr-welcome,\n" +
-    "    ytlr-welcome-immersive-value-prop {" +
-    pageContainersBg +
-    "\n    }\n";
+    "html,body,ytlr-app,ytlr-surface-page,ytlr-tv-browse-renderer,ytlr-classic-search-page,ytlr-welcome,ytlr-welcome-immersive-value-prop{" +
+    pageContainersBg + "}";
 
   var backdropOverrides =
-    "\n    ytlr-app-background-container,\n" +
-    "    ytlr-app-background-container::before,\n" +
-    "    ytlr-app-background-container::after {\n" +
-    "        background-color: transparent !important;\n" +
-    "        background-image: none !important;\n" +
-    "    }\n";
+    "ytlr-app-background-container,ytlr-app-background-container::before,ytlr-app-background-container::after{background-color:transparent!important;background-image:none!important}";
 
   var surfaceContainers =
-    "\n    ytlr-animated-overlay,\n" +
-    "    ytlr-overlay-panel-renderer > div,\n" +
-    "    yt-overlay-toast-renderer {\n" +
-    "        background-color: var(--axo-surface) !important;\n" +
-    "    }\n" +
-    '    ytlr-overlay-panel-renderer [idomkey="overlay-content-container"] {\n' +
-    "        background-color: transparent !important;\n" +
-    "        background-image: none !important;\n" +
-    "        border: none !important;\n" +
-    "        box-shadow: none !important;\n" +
-    "    }\n" +
-    "    ytlr-ghost-box {\n" +
-    "        background-color: var(--axo-surface-elevated) !important;\n" +
-    "    }\n";
+    "ytlr-animated-overlay,ytlr-overlay-panel-renderer > div,yt-overlay-toast-renderer{background-color:var(--axo-surface)!important}" +
+    'ytlr-overlay-panel-renderer [idomkey="overlay-content-container"]{background-color: transparent !important;background-image:none!important;border:none!important;box-shadow:none!important}' +
+    "ytlr-ghost-box{background-color:var(--axo-surface-elevated)!important}" +
+    ".WEB_PAGE_TYPE_WATCH #container,.WEB_PAGE_TYPE_WATCH ytlr-surface-page,.WEB_PAGE_TYPE_WATCH ytlr-tv-browse-renderer,.WEB_PAGE_TYPE_WATCH ytlr-watch-default ytlr-animated-overlay,ytlr-watch-default ytlr-animated-overlay{background-color:transparent!important;background-image:none!important}";
 
   var textTheme = textThemeCss(configRead("textTheme"));
 
-  // The navigation bar is transparent so it shows the page behind it without painting a block.
   var navbar =
-    "\n      ytlr-guide-response {\n" +
-    "          background-image: none !important;\n" +
-    "          background-color: transparent !important;\n" +
-    "      }\n" +
-    "      ytlr-guide-response > div {\n" +
-    "          background-image: none !important;\n" +
-    "          background-color: transparent !important;\n" +
-    "      }\n" +
-    "      ytlr-guide-response .zylon-ve {\n" +
-    "          background-image: none !important;\n" +
-    "          background-color: transparent !important;\n" +
-    "      }\n";
+    "ytlr-guide-response {background-image:none!important;background-color: transparent !important}ytlr-guide-response > div,ytlr-guide-response .zylon-ve{background-image:none!important;background-color:transparent!important}";
 
   css =
     rootVars +
-    "\n    #container {" +
-    containerBg +
-    "\n    }\n" +
+    "#container {" + containerBg + "}" +
     pageContainers +
     backdropOverrides +
     surfaceContainers +

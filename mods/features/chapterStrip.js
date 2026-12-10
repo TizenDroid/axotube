@@ -10,6 +10,7 @@ import {
   onWatchEnter,
   onWatchLeave,
   onVideoChange,
+  seekPlayerVideo,
 } from "../shared/playerLifecycle.js";
 import { showToast } from "../ui/ytUI.js";
 import { t } from "../translations/t.js";
@@ -67,6 +68,31 @@ var hashListener = null;
 var attachedVideo = null;
 var videoTimeUpdateListener = null;
 
+function seekToChapterTime(video, targetTime, opts) {
+  var player =
+    opts && typeof opts.getCurrentPlayer === "function"
+      ? opts.getCurrentPlayer()
+      : typeof getCurrentPlayer === "function"
+        ? getCurrentPlayer()
+        : null;
+  if (typeof seekPlayerVideo === "function") {
+    if (seekPlayerVideo(video, targetTime, player)) return true;
+  }
+  if (player && typeof player.seekTo === "function") {
+    try {
+      player.seekTo(targetTime, true);
+      return true;
+    } catch (e) {}
+  }
+  if (!video) return false;
+  try {
+    video.currentTime = targetTime;
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+
 export function jumpNextChapter(opts) {
   var o = opts || {};
   var toastFn = typeof o.showToast === "function" ? o.showToast : showToast;
@@ -92,9 +118,7 @@ export function jumpNextChapter(opts) {
     return false;
   }
   var target = chapters[curIdx + 1];
-  try {
-    video.currentTime = target.startTime;
-  } catch (e) {}
+  seekToChapterTime(video, target.startTime, o);
   showChapterToast(target, o);
   return true;
 }
@@ -119,9 +143,7 @@ export function jumpPrevChapter(opts) {
   var curIdx = getCurrentChapterIndex(chapters, video.currentTime);
   if (curIdx <= 0) {
     if (video.currentTime > chapters[0].startTime + 1) {
-      try {
-        video.currentTime = chapters[0].startTime;
-      } catch (e) {}
+      seekToChapterTime(video, chapters[0].startTime, o);
       showChapterToast(chapters[0], o);
       return true;
     }
@@ -131,9 +153,7 @@ export function jumpPrevChapter(opts) {
     return false;
   }
   var target = chapters[curIdx - 1];
-  try {
-    video.currentTime = target.startTime;
-  } catch (e) {}
+  seekToChapterTime(video, target.startTime, o);
   showChapterToast(target, o);
   return true;
 }

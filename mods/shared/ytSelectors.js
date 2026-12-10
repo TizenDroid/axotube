@@ -32,7 +32,7 @@ var OVERLAY_MODALS = [
 
 var YT_SELECTORS = {
   video: ["video", ".html5-video-player video", "ytlr-player video"],
-  player: [".html5-video-player", "ytlr-player", "#ytlr-player__player-container-player"],
+  player: ["#movie_player", ".html5-video-player", "ytlr-player", "#ytlr-player__player-container-player"],
   playerContainer: ["ytlr-player-container", "#ytlr-player__player-container"],
   watchPage: ["ytlr-watch-default", "ytlr-watch-page", "ytlr-player-page", "ytlr-watch-metadata"],
   browsePage: ["ytlr-surface-page", "ytlr-tv-browse-renderer", "ytlr-browse-page"],

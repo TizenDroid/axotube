@@ -48,8 +48,19 @@ test("a redirect to a host outside the allowlist is returned unchanged", () => {
   assert.equal(rewrite("http://rr4---sn-test.googlevideo.com/y", from), "http://localhost:8081/cors-bypass/http://rr4---sn-test.googlevideo.com/y");
 });
 
+test("rewriteCorsRedirect preserves an explicit origin such as 127.0.0.1:8081", () => {
+  const auth = require(path.join(ROOT, "service/proxy/authHeaders.js"));
+  const from = "https://redirector.googlevideo.com/videoplayback?id=abc";
+  const out = auth.rewriteCorsRedirect(
+    "https://rr4---sn-test.googlevideo.com/videoplayback?id=abc&x=1",
+    from,
+    "http://127.0.0.1:8081"
+  );
+  assert.equal(out, "http://127.0.0.1:8081/cors-bypass/https://rr4---sn-test.googlevideo.com/videoplayback?id=abc&x=1");
+});
+
 test("the proxy routes cors-bypass redirects through the helper", () => {
   const src = fs.readFileSync(path.join(ROOT, "service/proxy.js"), "utf8");
   assert.match(src, /if \(lower === ['"]location['"]\) \{/);
-  assert.match(src, /isCorsBypass\s*\?\s*(?:authHeaders\.)?rewriteCorsRedirect\(location, targetUrl(?:, PORT)?\)/);
+  assert.match(src, /isCorsBypass\s*\?\s*(?:authHeaders\.)?rewriteCorsRedirect\(location, targetUrl(?:, (?:PORT|reqOrigin))?\)/);
 });

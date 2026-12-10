@@ -37,6 +37,7 @@ import {
   onWatchEnter,
   onWatchLeave,
   onVideoChange,
+  seekPlayerVideo,
 } from "../shared/playerLifecycle.js";
 import { registerResponseHook, registerNodeVisitor, registerResponseVisitor, walkJsonTree, REMOVE_NODE } from "../shared/responsePipeline.js";
 import { fetchWithTimeout } from "../shared/fetch.js";
@@ -118,6 +119,7 @@ export function installRuntimeBridge(winOverride) {
     onWatchEnter: onWatchEnter,
     onWatchLeave: onWatchLeave,
     onVideoChange: onVideoChange,
+    seekPlayerVideo: seekPlayerVideo,
     registerResponseHook: registerResponseHook,
     registerNodeVisitor: registerNodeVisitor,
     registerResponseVisitor: registerResponseVisitor,

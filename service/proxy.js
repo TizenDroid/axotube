@@ -276,10 +276,11 @@ function fetchUpstream(url, options, retriesLeft) {
 // Determines whether an upstream response requires buffering and text rewriting.
 // Images, video/audio chunks, fonts, binary blobs, redirects, and empty responses
 // are streamed directly (proxyRes.pipe(res)) with zero in-memory buffering.
-function shouldRewriteResponse(contentType, statusCode, method) {
+function shouldRewriteResponse(contentType, statusCode, method, targetUrl) {
   var m = String(method || "GET").toUpperCase();
   if (m === "HEAD" || statusCode === 204 || statusCode === 304) return false;
   if (typeof statusCode === "number" && statusCode >= 300 && statusCode < 400) return false;
+  if (targetUrl && String(targetUrl).indexOf("/api/timedtext") !== -1) return false;
   var ct = String(contentType || "").toLowerCase();
   if (!ct) return false;
   return (
@@ -530,6 +531,14 @@ app.get("/.well-known/appspecific/*", function (_req, res) {
   res.status(204).end();
 });
 
+app.get("/", function (req, res) {
+  var rawUrl = String((req && req.url) || "/");
+  var qIdx = rawUrl.indexOf("?");
+  var query = qIdx !== -1 ? rawUrl.substring(qIdx) : "";
+  res.setHeader("Location", "/tv" + query);
+  res.status(302).end();
+});
+
 app.all("*", function (req, res) {
   var reqOrigin = resolveRequestOrigin(req);
   var isCorsBypass = req.path.indexOf("/cors-bypass/") === 0;
@@ -589,7 +598,7 @@ app.all("*", function (req, res) {
 
       logSuspiciousMedia(req, targetUrl, response);
       var contentType = response.headers.get("content-type") || "";
-      var needsRewrite = shouldRewriteResponse(contentType, response.status, req.method);
+      var needsRewrite = shouldRewriteResponse(contentType, response.status, req.method, targetUrl);
       var skipHeaders = needsRewrite ? REWRITE_SKIP_HEADERS : PASSTHROUGH_SKIP_HEADERS;
 
       res.status(req.method === "OPTIONS" ? 200 : response.status);
@@ -611,7 +620,7 @@ app.all("*", function (req, res) {
             res.setHeader(
               key,
               isCorsBypass
-                ? authHeaders.rewriteCorsRedirect(location, targetUrl, PORT)
+                ? authHeaders.rewriteCorsRedirect(location, targetUrl, reqOrigin)
                 : location.replace("https://www.youtube.com/", reqOrigin + "/")
             );
           }
@@ -673,7 +682,7 @@ app.all("*", function (req, res) {
 
       return readDecompressedText(response).then(function (text) {
         if (clientAborted || res.finished) return;
-        if (!isCorsBypass && req.url.indexOf("/tv") === 0 && req.url.indexOf("/tv_config") === -1) {
+        if (!isCorsBypass && req.url.indexOf("/tv") === 0 && req.url.indexOf("/tv_config") === -1 && String(contentType || "").toLowerCase().indexOf("text/html") !== -1) {
           var selectedBundle = bundleServe.selectUserScriptBundle(req.headers["user-agent"], bundleUpdater);
           text = rewrite.injectPageBundles(text, {
             port: PORT,

@@ -607,6 +607,6 @@ test("strips nested qrCodeRenderer / shopping engagement panel / productCardRend
 
   const uiCss = fs.readFileSync(path.join(ROOT, "mods", "ui", "ui.css"), "utf8");
   assert.ok(uiCss.includes("ytlr-watch-next-shelf ytlr-tile-metadata-renderer"), "styles full tile metadata container");
-  assert.ok(uiCss.includes("width: 100% !important") && uiCss.includes("linear-gradient(to bottom, rgba(15, 15, 15, 0.78)"), "sets full-bleed edge-to-edge dark gradient scrim on watch-next section");
+  assert.ok(uiCss.includes("background: transparent !important") && uiCss.includes("overflow: visible !important") && !uiCss.includes("linear-gradient(to bottom, rgba(15, 15, 15, 0.78)"), "keeps watch-next section transparent and unclipped");
   assert.ok(uiCss.includes("body.axo-adblock-enabled ytlr-watch-default ytlr-qr-code-renderer"), "hides watch-player qr-code-renderer");
 });

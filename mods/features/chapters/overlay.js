@@ -2,7 +2,7 @@
 // Strictly ES5 / Chromium 38-47 safe.
 import { configRead } from "../../config.js";
 import { registerKeyHandler, KEY_PRIORITIES } from "../../shared/keyDispatcher.js";
-import { getCurrentPlayer, getCurrentVideo } from "../../shared/playerLifecycle.js";
+import { getCurrentPlayer, getCurrentVideo, seekPlayerVideo } from "../../shared/playerLifecycle.js";
 import { isWatchPageActive, hasOpenOverlayInDom, isTextInputActive } from "../../shared/ytSelectors.js";
 import { showToast } from "../../ui/ytUI.js";
 import { t } from "../../translations/t.js";
@@ -179,10 +179,30 @@ function selectChapterAt(idx, opts) {
   var chapter = stripChapters[idx];
   if (!chapter) return false;
   var video = typeof o.getCurrentVideo === "function" ? o.getCurrentVideo() : getCurrentVideo();
-  if (video) {
-    try {
-      video.currentTime = chapter.startTime;
-    } catch (e) {}
+  var player =
+    typeof o.getCurrentPlayer === "function"
+      ? o.getCurrentPlayer()
+      : typeof getCurrentPlayer === "function"
+        ? getCurrentPlayer()
+        : null;
+  if (video || (player && typeof player.seekTo === "function")) {
+    if (typeof seekPlayerVideo === "function") {
+      seekPlayerVideo(video, chapter.startTime, player);
+    } else if (player && typeof player.seekTo === "function") {
+      try {
+        player.seekTo(chapter.startTime, true);
+      } catch (e) {
+        if (video) {
+          try {
+            video.currentTime = chapter.startTime;
+          } catch (e2) {}
+        }
+      }
+    } else if (video) {
+      try {
+        video.currentTime = chapter.startTime;
+      } catch (e) {}
+    }
   }
   showChapterToast(chapter, o);
   closeChapterStrip(doc);

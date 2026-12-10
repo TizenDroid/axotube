@@ -125,15 +125,21 @@ function parseCorsTarget(rawTarget) {
 }
 
 // Keeps a cors-bypass redirect on the proxy when its target is an allowed host.
-function rewriteCorsRedirect(location, fromUrl, port) {
-  var targetPort = port || 8081;
+function rewriteCorsRedirect(location, fromUrl, portOrOrigin) {
+  var originPrefix;
+  if (typeof portOrOrigin === "string" && /^https?:\/\//i.test(portOrOrigin)) {
+    originPrefix = portOrOrigin.replace(/\/+$/, "");
+  } else {
+    var targetPort = portOrOrigin || 8081;
+    originPrefix = "http://localhost:" + targetPort;
+  }
   var absolute;
   try {
     absolute = URL.resolve(fromUrl, location);
   } catch (e) {
     return location;
   }
-  return parseCorsTarget(absolute) ? "http://localhost:" + targetPort + "/cors-bypass/" + absolute : location;
+  return parseCorsTarget(absolute) ? originPrefix + "/cors-bypass/" + absolute : location;
 }
 
 function corsOriginFor(origin) {

@@ -10,15 +10,44 @@ function getWin() {
   return typeof window !== "undefined" ? window : null;
 }
 
+var PLAYER_SEEK_SELECTORS = ["#movie_player", ".html5-video-player", "ytlr-player", "#ytlr-player__player-container-player"];
+
+function findSeekablePlayer(doc) {
+  if (!doc) return null;
+  var i, j, list, el;
+  if (typeof doc.getElementById === "function") {
+    try {
+      el = doc.getElementById("movie_player");
+      if (el && typeof el.seekTo === "function") return el;
+    } catch (e) {}
+  }
+  for (i = 0; i < PLAYER_SEEK_SELECTORS.length; i++) {
+    try {
+      if (typeof doc.querySelectorAll === "function") {
+        list = doc.querySelectorAll(PLAYER_SEEK_SELECTORS[i]);
+        for (j = 0; list && j < list.length; j++) {
+          if (list[j] && typeof list[j].seekTo === "function") return list[j];
+        }
+      } else if (typeof doc.querySelector === "function") {
+        el = doc.querySelector(PLAYER_SEEK_SELECTORS[i]);
+        if (el && typeof el.seekTo === "function") return el;
+      }
+    } catch (e) {}
+  }
+  return null;
+}
+
 function getCurrentPlayer() {
   var doc = getDoc();
   if (!doc) return null;
+  var seekable = findSeekablePlayer(doc);
+  if (seekable) return seekable;
   if (typeof queryOne === "function") {
     return queryOne("player", doc);
   }
   if (typeof doc.querySelector !== "function") return null;
   try {
-    return doc.querySelector(".html5-video-player");
+    return doc.querySelector("#movie_player") || doc.querySelector(".html5-video-player") || doc.querySelector("ytlr-player");
   } catch (e) {
     return null;
   }

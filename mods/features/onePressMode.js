@@ -1,6 +1,6 @@
 import { getSponsorBlock } from "../core/runtimeState.js";
 import { configRead } from "../config.js";
-import { getCurrentPlayer, getCurrentVideo, onWatchLeave, onVideoChange } from "../shared/playerLifecycle.js";
+import { getCurrentPlayer, getCurrentVideo, onWatchLeave, onVideoChange, seekPlayerVideo } from "../shared/playerLifecycle.js";
 import { showToast } from "../ui/ytUI.js";
 import {
   getFocusedLeaf,
@@ -389,6 +389,9 @@ function clampTarget(video, t) {
 function seekTo(video, t) {
   var target = clampTarget(video, t);
   if (target === null) return;
+  if (typeof seekPlayerVideo === "function" && seekPlayerVideo(video, target)) return;
+  var p = typeof getCurrentPlayer === "function" ? getCurrentPlayer() : null;
+  if (p && typeof p.seekTo === "function") { try { p.seekTo(target, true); return; } catch (e) {} }
   video.currentTime = target;
 }
 
@@ -534,7 +537,7 @@ function onKeyDown(event) {
     var target = clampTarget(video, base + step);
     if (target !== null) {
       pendingTarget = target;
-      video.currentTime = target;
+      seekTo(video, target);
       showActionToast((step > 0 ? "+" : "") + step + "s", "");
     }
     held[code] = {

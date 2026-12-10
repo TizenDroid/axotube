@@ -70,6 +70,19 @@ function getCurrentVideoId() {
   return discoveryGetCurrentVideoId(currentPlayer);
 }
 
+function seekPlayerVideo(video, targetSeconds, playerOverride) {
+  var target = Number(targetSeconds);
+  if (!isFinite(target)) return false;
+  if (target < 0) target = 0;
+  var p = playerOverride || getCurrentPlayer() || currentPlayer;
+  if (p && typeof p.seekTo === "function") {
+    try { p.seekTo(target, true); return true; } catch (e) {}
+  }
+  var v = video || getCurrentVideo() || currentVideo;
+  if (!v) return false;
+  try { v.currentTime = target; return true; } catch (e) { return false; }
+}
+
 function syncVideoMetrics(video) {
   var m = readVideoMetrics(video, { currentTime: lastCurrentTime });
   lastCurrentTime = m.currentTime;
@@ -604,6 +617,7 @@ export {
   onWatchLeave,
   onVideoChange,
   refreshPlayerLifecycle,
+  seekPlayerVideo,
   watchPlayer,
   watchVideo,
   watchVideoId,

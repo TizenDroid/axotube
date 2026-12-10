@@ -13,7 +13,7 @@ import {
   isTextInputActive,
   isElementClosingOrHidden,
 } from "../shared/ytSelectors.js";
-import { getCurrentPlayer, getCurrentVideo } from "../shared/playerLifecycle.js";
+import { getCurrentPlayer, getCurrentVideo, seekPlayerVideo } from "../shared/playerLifecycle.js";
 import { tryDispatchNativeCommand } from "../shared/nativeCommand.js";
 import { showToast } from "../ui/ytUI.js";
 import { t } from "../translations/t.js";
@@ -185,6 +185,13 @@ function getDefaultDeps(d) {
 
 var resolveDeps = createDepResolver(getDefaultDeps);
 
+function seekVideo(video, target, deps) {
+  var p = deps && deps.getCurrentPlayer ? deps.getCurrentPlayer() : null;
+  if (typeof seekPlayerVideo === "function") return seekPlayerVideo(video, target, p);
+  if (p && typeof p.seekTo === "function") { try { p.seekTo(target, true); return true; } catch (e) {} }
+  try { video.currentTime = target; return true; } catch (e) { return false; }
+}
+
 function handleNavigationDigit(digit, deps) {
   var onWatch = !!deps.isWatchPageActive(deps.window, deps.document);
 
@@ -253,9 +260,7 @@ function handleNavigationDigit(digit, deps) {
     if (onWatch) {
       var video = deps.getCurrentVideo();
       if (!video) return false;
-      try {
-        video.currentTime = 0;
-      } catch (e) {}
+      seekVideo(video, 0, deps);
       deps.showToast(
         deps.t("numberKeys.title", "Shortcut"),
         deps.t("numberKeys.restarted", "Restarted (0:00)"),
@@ -281,9 +286,7 @@ function handleSeekPercentDigit(digit, deps) {
   var duration = Number(video.duration);
   if (!isFinite(duration) || duration <= 0) return false;
   var target = digit === 0 ? 0 : (digit / 10) * duration;
-  try {
-    video.currentTime = target;
-  } catch (e) {
+  if (!seekVideo(video, target, deps)) {
     return false;
   }
   var pct = digit * 10;
