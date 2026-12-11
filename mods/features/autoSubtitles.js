@@ -200,6 +200,8 @@ function detachActiveRefresh() {
 
 // Once per video, when playback starts: put the video's own track back if it is set
 // (or force English auto-generated captions when forceEnglishAuto is enabled).
+// onApiChange only re-applies without detaching, so it never prematurely cancels the
+// onStateChange(1) / onPlaybackStartExternal one-shot refresh.
 function refreshOnPlaybackStart(player, videoId, currentGen) {
   detachActiveRefresh();
   if (!player || typeof player.addEventListener !== "function") return;
@@ -221,7 +223,7 @@ function refreshOnPlaybackStart(player, videoId, currentGen) {
       }
     } catch (e) {}
   };
-  var runRefresh = function () {
+  var runRefresh = function (finalize) {
     if (fired) return;
     if (currentGen !== generation || !isAutoSubtitlesActive() || !isWatchActive()) {
       fired = true;
@@ -231,18 +233,20 @@ function refreshOnPlaybackStart(player, videoId, currentGen) {
     var s = settings();
     var res = tryEnable(player, videoId, s.language, s.allowAuto, true, s.forceEnglishAuto);
     if (res === "retry") return;
-    fired = true;
-    cleanup();
+    if (finalize) {
+      fired = true;
+      cleanup();
+    }
   };
   var onExternalStart = function () {
-    runRefresh();
+    runRefresh(true);
   };
   var onApiChange = function () {
-    runRefresh();
+    runRefresh(false);
   };
   var onStateChange = function (evt) {
     var state = evt && typeof evt === "object" ? evt.data : evt;
-    if (state === 1) runRefresh();
+    if (state === 1) runRefresh(true);
   };
   activeRefreshCleanup = cleanup;
   player.addEventListener("onPlaybackStartExternal", onExternalStart);
@@ -251,7 +255,7 @@ function refreshOnPlaybackStart(player, videoId, currentGen) {
   if (typeof PlayerController !== "undefined" && PlayerController && typeof PlayerController.on === "function") {
     unsubPlay = PlayerController.on("play", function (evt) {
       if (!evt || !videoId || !evt.videoId || evt.videoId === videoId) {
-        runRefresh();
+        runRefresh(true);
       }
     });
   }

@@ -1,6 +1,6 @@
 {
   "name": "org.axotube.tv.service",
-  "version": "1.67.2",
+  "version": "1.67.3",
   "description": "AxoTube LG webOS companion service (Web Config & DIAL casting)",
   "main": "index.js",
   "private": true

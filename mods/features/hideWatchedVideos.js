@@ -2,7 +2,7 @@
 // and Separate "Watched / Rewatch" Home shelf.
 // Registered on the single-pass responsePipeline visitor for tileRenderer and lockupViewModel nodes.
 import { configRead, configWrite, configChangeEmitter } from "../config.js";
-import { subscribeDom } from "../shared/domBus.js";
+import { subscribeDom, subscribeBodyClass } from "../shared/domBus.js";
 import { registerNodeVisitor, REMOVE_NODE } from "../shared/responsePipeline.js";
 import { isUltraPerformance } from "../shared/performanceMode.js";
 import { ShelfRenderer } from "../ui/ytUI.js";
@@ -19,6 +19,7 @@ var REWATCH_TITLE_RE = /^(watched\s*\/\s*rewatch|continue watching|watch again|r
 var dimmerActive = false;
 var hideVisitorRegistered = false;
 var dimmerObserver = null;
+var dimmerBodyClassUnsub = null;
 var dimmerListenersBound = false;
 var syncingWatchedConfig = false;
 var bodyReadyListener = null;
@@ -77,7 +78,7 @@ function getCurrentPageName() {
   if (!hash || hash === "/") return "home";
   if (hash.indexOf("/search") === 0) return "search";
   var params = parseHashParams(hash);
-  var browseId = params.browseId || params.browse_id || "";
+  var browseId = params.c || params.browseId || params.browse_id || "";
   if (browseId === "FEwhat_to_watch" || browseId === "FEtopics") return "home";
   if (browseId.indexOf("UC") === 0) return "channels";
   return browseId.replace("FE", "").replace("topics_", "");
@@ -475,11 +476,40 @@ export function syncWatchedDimMode() {
         { debounceMs: 150 },
       );
     }
+    if (!dimmerBodyClassUnsub && typeof subscribeBodyClass === "function") {
+      dimmerBodyClassUnsub = subscribeBodyClass(function (nextClassName) {
+        var c = getHideContext();
+        if (!c || c.mode !== "dim") return;
+        var clsStr = " " + String(nextClassName || "").replace(/\s+/g, " ") + " ";
+        if (typeof document !== "undefined" && document.body && document.body.classList) {
+          if (clsStr.indexOf(" axo-dim-watched ") === -1) {
+            document.body.classList.add("axo-dim-watched");
+          }
+          var wantUltra = isUltraMode();
+          var hasUltra = clsStr.indexOf(" axo-dim-watched-ultra ") !== -1;
+          if (wantUltra && !hasUltra) {
+            document.body.classList.add("axo-dim-watched-ultra");
+          } else if (!wantUltra && hasUltra) {
+            document.body.classList.remove("axo-dim-watched-ultra");
+          }
+        }
+      });
+    }
     dimmerActive = true;
   } else {
     document.body.classList.remove("axo-dim-watched");
     document.body.classList.remove("axo-dim-watched-ultra");
-    if (typeof dimmerObserver === "function") {
+    if (typeof dimmerBodyClassUnsub === "function") {
+      try {
+        dimmerBodyClassUnsub();
+      } catch (e) {}
+      dimmerBodyClassUnsub = null;
+    }
+    if (typeof dimmerBodyClassUnsub === "function") {
+    try { dimmerBodyClassUnsub(); } catch (e) {}
+    dimmerBodyClassUnsub = null;
+  }
+  if (typeof dimmerObserver === "function") {
       try {
         dimmerObserver();
       } catch (e) {}
@@ -565,6 +595,10 @@ export function destroyWatchedVideosDimmer() {
       unsubWatchedHash();
       unsubWatchedHash = null;
     }
+  }
+  if (typeof dimmerBodyClassUnsub === "function") {
+    try { dimmerBodyClassUnsub(); } catch (e) {}
+    dimmerBodyClassUnsub = null;
   }
   if (typeof dimmerObserver === "function") {
     try { dimmerObserver(); } catch (e) {}

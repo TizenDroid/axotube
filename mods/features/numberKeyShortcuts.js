@@ -87,6 +87,12 @@ function navigateBrowse(browseId, fallbackHash, deps) {
   navigateCommand({ browseEndpoint: { browseId: browseId } }, fallbackHash, deps);
 }
 
+function isAsrCaptionTrack(track) {
+  if (!track) return false;
+  if (String(track.kind || "").toLowerCase() === "asr") return true;
+  return /^a\./.test(String(track.vss_id || track.vssId || ""));
+}
+
 function toggleSubtitlesOnPlayer(player, readCfg) {
   if (!player || typeof player.getOption !== "function" || typeof player.setOption !== "function") {
     return { ok: false, state: "unavailable" };
@@ -98,25 +104,48 @@ function toggleSubtitlesOnPlayer(player, readCfg) {
       } catch (e) {}
     }
     var current = player.getOption("captions", "track");
-    if (current && current.languageCode) {
+    var subOn = typeof player.isSubtitlesOn === "function" ? !!player.isSubtitlesOn() : !!(current && current.languageCode);
+    if ((current && current.languageCode) || subOn) {
       player.setOption("captions", "track", {});
+      if (typeof player.toggleSubtitlesOff === "function") {
+        try {
+          player.toggleSubtitlesOff();
+        } catch (e) {}
+      }
       return { ok: true, state: "off" };
     }
-    var tracks = player.getOption("captions", "tracklist");
+    var tracks = player.getOption("captions", "tracklist", { includeAsr: true });
+    if (!Array.isArray(tracks) || tracks.length === 0) {
+      tracks = player.getOption("captions", "tracklist");
+    }
     if (!Array.isArray(tracks) || tracks.length === 0) {
       return { ok: false, state: "unavailable" };
     }
-    var prefLang = String((readCfg && readCfg("autoSubtitleLanguage")) || "en").toLowerCase();
-    var chosen = null;
+    var prefLang = String((readCfg && readCfg("autoSubtitleLanguage")) || "en").toLowerCase().split("-")[0];
+    var forceEnAuto = !!(readCfg && readCfg("autoSubtitleForceEnglishAuto"));
+    var allowAuto = readCfg ? readCfg("autoSubtitleAllowAuto") !== false : true;
+    var manualMatch = null;
+    var asrMatch = null;
     for (var i = 0; i < tracks.length; i++) {
       var item = tracks[i];
-      if (item && item.languageCode && String(item.languageCode).toLowerCase().indexOf(prefLang) === 0) {
-        chosen = item;
-        break;
+      if (!item || !item.languageCode) continue;
+      var base = String(item.languageCode).toLowerCase().split("-")[0];
+      var matchLang = forceEnAuto ? base === "en" : base === prefLang;
+      if (!matchLang) continue;
+      if (isAsrCaptionTrack(item)) {
+        if (!asrMatch) asrMatch = item;
+      } else if (!manualMatch) {
+        manualMatch = item;
       }
     }
+    var chosen = forceEnAuto ? (asrMatch || manualMatch) : (manualMatch || (allowAuto ? asrMatch : null));
     if (!chosen) chosen = tracks[0];
     player.setOption("captions", "track", chosen);
+    if (typeof player.toggleSubtitlesOn === "function") {
+      try {
+        player.toggleSubtitlesOn();
+      } catch (e) {}
+    }
     return {
       ok: true,
       state: "on",

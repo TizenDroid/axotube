@@ -312,7 +312,8 @@ function createAuthHeaderTracker() {
     var headers = {};
     var host = String((parsedTarget && parsedTarget.hostname) || "").toLowerCase();
     var sendCookies = !isCorsBypass || !!COOKIE_CORS_HOSTS[host];
-    var sendBearerAuth = !isCorsBypass || !!BEARER_AUTH_CORS_HOSTS[host];
+    var isAccountStats = isAccountStatsPath(parsedTarget.pathname) && !!ACCOUNT_CORS_HOSTS[host];
+    var sendBearerAuth = !isCorsBypass || !!BEARER_AUTH_CORS_HOSTS[host] || isAccountStats;
     var blocked = isCorsBypass
       ? (sendCookies ? CORS_COOKIE_BLOCKED_HEADERS : CORS_NO_COOKIE_BLOCKED_HEADERS)
       : BASE_BLOCKED_HEADERS;
@@ -336,7 +337,6 @@ function createAuthHeaderTracker() {
 
     headers.host = parsedTarget.host;
     // A watch-history report names the account through authorization & x-goog-authuser.
-    var isAccountStats = isAccountStatsPath(parsedTarget.pathname) && !!ACCOUNT_CORS_HOSTS[host];
     if (isAccountStats) {
       if (!headers.authorization && lastYoutubeAuthorization) {
         headers.authorization = lastYoutubeAuthorization;

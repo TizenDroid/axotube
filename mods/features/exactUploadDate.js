@@ -5,7 +5,7 @@
 // it cleanly into the watch metadata bar without duplicating on re-renders.
 // ES5 / Chromium 38-47 safe.
 import { configRead, configChangeEmitter } from "../config.js";
-import { subscribeElement } from "../shared/domBus.js";
+import { subscribeElement, subscribeDom } from "../shared/domBus.js";
 import { createBoundedCache } from "../shared/boundedCache.js";
 import { registerResponseHook } from "../shared/responsePipeline.js";
 import {
@@ -39,10 +39,11 @@ var MONTHS = [
 ];
 
 var METADATA_SUBTITLE_SELECTORS = [
+  "ytlr-watch-metadata ytlr-video-metadata-line > div",
+  "ytlr-video-title-tray ytlr-video-metadata-line > div",
+  "ytlr-watch-metadata ytlr-video-metadata-line",
+  "ytlr-video-title-tray ytlr-video-metadata-line",
   "ytlr-watch-metadata yt-core-attributed-string",
-  "ytlr-watch-metadata yt-formatted-string",
-  "ytlr-video-title-tray yt-core-attributed-string",
-  "ytlr-video-title-tray yt-formatted-string",
   "ytlr-video-title-tray",
   "ytlr-watch-metadata",
   "ytlr-video-metadata-renderer",
@@ -56,6 +57,7 @@ var configListener = null;
 var hashListener = null;
 var metaObserver = null;
 var observedContainer = null;
+var domWaitUnsub = null;
 
 function extractText(node) {
   if (!node) return "";
@@ -311,6 +313,12 @@ export function renderExactUploadDate(videoIdOverride, docOverride, opts) {
 }
 
 function disconnectObserver() {
+  if (typeof domWaitUnsub === "function") {
+    try {
+      domWaitUnsub();
+    } catch (e) {}
+    domWaitUnsub = null;
+  }
   if (typeof metaObserver === "function") {
     try {
       metaObserver();
@@ -321,9 +329,29 @@ function disconnectObserver() {
 }
 
 function ensureMetadataObserver() {
-  if (typeof subscribeElement !== "function") return;
   var target = findMetadataTarget();
-  if (!target || target === observedContainer) return;
+  if (!target) {
+    if (!domWaitUnsub && typeof subscribeDom === "function") {
+      domWaitUnsub = subscribeDom(
+        function () {
+          if (!initialized || !configRead("enableExactUploadDate")) return;
+          var found = findMetadataTarget();
+          if (found) {
+            if (typeof domWaitUnsub === "function") {
+              try { domWaitUnsub(); } catch (e) {}
+              domWaitUnsub = null;
+            }
+            renderExactUploadDate();
+            ensureMetadataObserver();
+          }
+        },
+        { debounceMs: 120 },
+      );
+    }
+    return;
+  }
+  if (typeof subscribeElement !== "function") return;
+  if (target === observedContainer) return;
   disconnectObserver();
   observedContainer = target;
   try {
