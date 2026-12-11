@@ -5,6 +5,9 @@
 // diagnostics, webConfigPage) and adds optional webos-service Luna bindings.
 // Strict ES5 / Node 4-8 compatible.
 
+// Node 4 shims (Buffer.from etc.) must be installed before anything else loads.
+require("../../service/node4-compat.js");
+
 var http = require("http");
 var fs = require("fs");
 var path = require("path");
