@@ -203,7 +203,15 @@ test("v1.64.0: zero floating slop badges and no redundant Service connected toas
   const onePressSrc = readRel("mods/features/onePressMode.js");
   assert.equal(onePressSrc.includes("axotube-hold-2x-indicator"), false);
   assert.equal(onePressSrc.includes("axo-onepress-speed-badge"), false);
-  assert.equal(onePressSrc.includes("document.createElement"), false);
+  // v1.68 adds a single storyboard seek-preview overlay; element creation is
+  // allowed only inside showSeekPreview, never while building badges.
+  const previewStart = onePressSrc.indexOf("function showSeekPreview");
+  assert.ok(previewStart > -1, "showSeekPreview must exist");
+  let createAt = onePressSrc.indexOf("document.createElement");
+  while (createAt !== -1) {
+    assert.ok(createAt > previewStart, "onePressMode creates elements only inside showSeekPreview");
+    createAt = onePressSrc.indexOf("document.createElement", createAt + 1);
+  }
 
   const chapterOverlaySrc = readRel("mods/features/chapters/overlay.js");
   assert.equal(chapterOverlaySrc.includes("axo-chapter-pill-title"), false);
