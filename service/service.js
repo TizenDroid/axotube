@@ -456,6 +456,18 @@ var lastCastRestartAt = 0;
 function restartCastDiscovery(reason) {
   if (!dialStarted) return { restarted: false, reason: "discovery-not-running" };
   if (castRestartTimer) return { restarted: false, reason: "in-progress" };
+  if (reason === "focus" && typeof dialServer.isSsdpBound === "function" && dialServer.isSsdpBound()) {
+    if (Date.now() - lastCastRestartAt < CAST_RESTART_MIN_INTERVAL_MS) {
+      return { restarted: false, reason: "already-healthy" };
+    }
+    lastCastRestartAt = Date.now();
+    if (typeof dialServer.announceAlive === "function") {
+      try {
+        dialServer.announceAlive();
+      } catch (err) {}
+    }
+    return { restarted: false, reason: "already-healthy" };
+  }
   if (Date.now() - lastCastRestartAt < CAST_RESTART_MIN_INTERVAL_MS) {
     return { restarted: false, reason: "too-soon" };
   }

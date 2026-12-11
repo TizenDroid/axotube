@@ -63,6 +63,7 @@ import { subscribeRoute, subscribeVisibility, subscribeKey, resetEventBus, getEv
 import { isSafeModeActive } from "../ui/bootLoader.js";
 import AXOTUBE_VERSION from "../version.js";
 import { deArrowTitleFor, getDeArrowData, getOriginalTile } from "../features/deArrow.js";
+import { getResolutionClampInfo } from "../features/preferredVideoQuality.js";
 import {
   formatDislikeCount,
   getCachedVoteData,
@@ -173,6 +174,7 @@ export function installRuntimeBridge(winOverride) {
     deArrowTitleFor: deArrowTitleFor,
     getDeArrowData: getDeArrowData,
     getOriginalTile: getOriginalTile,
+    getResolutionClampInfo: getResolutionClampInfo,
     formatDislikeCount: formatDislikeCount,
     getCachedVoteData: getCachedVoteData,
     fetchVoteData: fetchVoteData,

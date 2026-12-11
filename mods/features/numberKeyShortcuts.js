@@ -112,6 +112,12 @@ function toggleSubtitlesOnPlayer(player, readCfg) {
           player.toggleSubtitlesOff();
         } catch (e) {}
       }
+      try {
+        var offData = typeof player.getVideoData === "function" ? player.getVideoData() : null;
+        if (typeof window !== "undefined" && window) {
+          window.__axotubeUserCaptionOffVideoId = (offData && offData.video_id) || null;
+        }
+      } catch (e) {}
       return { ok: true, state: "off" };
     }
     var tracks = player.getOption("captions", "tracklist", { includeAsr: true });
@@ -146,6 +152,11 @@ function toggleSubtitlesOnPlayer(player, readCfg) {
         player.toggleSubtitlesOn();
       } catch (e) {}
     }
+    try {
+      if (typeof window !== "undefined" && window) {
+        window.__axotubeUserCaptionOffVideoId = null;
+      }
+    } catch (e) {}
     return {
       ok: true,
       state: "on",

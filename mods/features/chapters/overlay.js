@@ -3,7 +3,7 @@
 import { configRead } from "../../config.js";
 import { registerKeyHandler, KEY_PRIORITIES } from "../../shared/keyDispatcher.js";
 import { getCurrentPlayer, getCurrentVideo } from "../../shared/playerLifecycle.js";
-import { getCurrentTime, seekTo } from "../../shared/player/controller.js";
+import { getCurrentTime, seekTo, getStoryboardFrameAtTime } from "../../shared/player/controller.js";
 import { isWatchPageActive, hasOpenOverlayInDom, isTextInputActive } from "../../shared/ytSelectors.js";
 import { showToast } from "../../ui/ytUI.js";
 import { t } from "../../translations/t.js";
@@ -59,6 +59,27 @@ function applyStyles(el, styles) {
   for (var i = 0; i < keys.length; i++) {
     el.style[keys[i]] = styles[keys[i]];
   }
+}
+
+function buildStoryboardSpriteStyles(frame) {
+  var cols = frame.columns > 0 ? frame.columns : 1;
+  var rows = frame.rows > 0 ? frame.rows : 1;
+  var col = Math.max(0, Math.min(cols - 1, Number(frame.column) || 0));
+  var row = Math.max(0, Math.min(rows - 1, Number(frame.row) || 0));
+  var posX = cols > 1 ? (col / (cols - 1)) * 100 : 0;
+  var posY = rows > 1 ? (row / (rows - 1)) * 100 : 0;
+  var safeUrl = String(frame.url || "").replace(/"/g, '\\"');
+  return {
+    width: "100%",
+    height: "112px",
+    borderRadius: "8px",
+    marginBottom: "8px",
+    backgroundColor: "#111111",
+    backgroundImage: 'url("' + safeUrl + '")',
+    backgroundRepeat: "no-repeat",
+    backgroundSize: (cols * 100) + "% " + (rows * 100) + "%",
+    backgroundPosition: posX + "% " + posY + "%",
+  };
 }
 
 export function hideChapterPill(docOverride) {
@@ -247,6 +268,21 @@ export function openChapterStrip(opts) {
   closeChapterStrip(doc);
 
   var video = typeof o.getCurrentVideo === "function" ? o.getCurrentVideo() : getCurrentVideo();
+  var player =
+    o.player !== undefined
+      ? o.player
+      : typeof o.getCurrentPlayer === "function"
+        ? o.getCurrentPlayer()
+        : typeof getCurrentPlayer === "function"
+          ? getCurrentPlayer()
+          : null;
+  var sbFrameFn =
+    typeof o.getStoryboardFrameAtTime === "function"
+      ? o.getStoryboardFrameAtTime
+      : typeof getStoryboardFrameAtTime === "function"
+        ? getStoryboardFrameAtTime
+        : null;
+
   var activeIdx = getCurrentChapterIndex(chapters, video ? getCurrentTime({ video: video }) : 0);
   if (activeIdx < 0) activeIdx = 0;
 
@@ -297,9 +333,10 @@ export function openChapterStrip(opts) {
       var card = doc.createElement("button");
       card.type = "button";
       card.className = "axo-chapter-card";
+      var startSec = typeof ch.startTime === "number" ? ch.startTime : (typeof ch.startSec === "number" ? ch.startSec : 0);
       if (typeof card.setAttribute === "function") {
         card.setAttribute("data-chapter-index", String(idx));
-        card.setAttribute("data-chapter-time", String(ch.startTime));
+        card.setAttribute("data-chapter-time", String(startSec));
         card.setAttribute("data-active", idx === activeIdx ? "true" : "false");
         card.setAttribute("data-focused", idx === stripFocusedIdx ? "true" : "false");
       }
@@ -317,9 +354,10 @@ export function openChapterStrip(opts) {
         cursor: "pointer",
       });
 
-      if (ch.thumbnailUrl) {
+      var thumbUrl = ch.thumbnailUrl || ch.thumbnail || "";
+      if (thumbUrl) {
         var img = doc.createElement("img");
-        img.src = ch.thumbnailUrl;
+        img.src = thumbUrl;
         img.alt = ch.title;
         applyStyles(img, {
           width: "100%",
@@ -330,11 +368,33 @@ export function openChapterStrip(opts) {
           backgroundColor: "#111111",
         });
         card.appendChild(img);
+      } else if (sbFrameFn) {
+        var sbFrame = null;
+        try {
+          sbFrame = sbFrameFn(startSec, { player: player });
+        } catch (e) {
+          sbFrame = null;
+        }
+        if (sbFrame && sbFrame.url) {
+          var sbThumb = doc.createElement("div");
+          sbThumb.className = "axo-chapter-thumb axo-chapter-storyboard-thumb";
+          if (typeof sbThumb.setAttribute === "function") {
+            sbThumb.setAttribute("aria-label", ch.title || "");
+            if (typeof sbFrame.levelIndex === "number") {
+              sbThumb.setAttribute("data-storyboard-level", String(sbFrame.levelIndex));
+            }
+            if (typeof sbFrame.frameIndex === "number") {
+              sbThumb.setAttribute("data-storyboard-frame", String(sbFrame.frameIndex));
+            }
+          }
+          applyStyles(sbThumb, buildStoryboardSpriteStyles(sbFrame));
+          card.appendChild(sbThumb);
+        }
       }
 
       var timeEl = doc.createElement("div");
       timeEl.className = "axo-chapter-time";
-      timeEl.textContent = formatChapterTime(ch.startTime) + (idx === activeIdx ? " (Now)" : "");
+      timeEl.textContent = formatChapterTime(startSec) + (idx === activeIdx ? " (Now)" : "");
       applyStyles(timeEl, {
         fontSize: "13px",
         fontWeight: "700",
@@ -427,4 +487,4 @@ export function resetChapterPillState() {
   lastPillChapterIdx = -1;
 }
 
-export { isOnWatch, isEnabled, showChapterToast };
+export { isOnWatch, isEnabled, showChapterToast, buildStoryboardSpriteStyles };

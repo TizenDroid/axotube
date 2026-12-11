@@ -268,6 +268,7 @@ var SETTING_ICON = {
   // Playback
   preferredVideoQuality: "VIDEO_QUALITY_4K",
   videoPreferredCodec: "VIDEO_QUALITY",
+  codecPriority: "VIDEO_QUALITY",
   cinemaZoomMode: "SCREEN_SWITCH",
   videoSpeed: "SLOW_MOTION_VIDEO",
   speedSettingsIncrement: "SPEED_RUN",

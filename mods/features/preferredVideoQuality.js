@@ -3,6 +3,8 @@ import { configRead, configChangeEmitter } from "../config.js";
 import { getCurrentPlayer, watchPlayer, watchVideoId, onWatchEnter, onWatchLeave } from "../shared/playerLifecycle.js";
 import {
   getAvailableQualityData,
+  getMaxPlaybackQuality,
+  qualityLevelToLabel,
   setQualityRange,
   getPlayerStateObject,
   getVideoId,
@@ -300,4 +302,100 @@ export function destroyPreferredVideoQuality() {
   }
   qualityHandlerInstance = null;
   setPreferredVideoQualityHandler(null);
+}
+
+var HIGH_RES_PREFERENCES = { "1080p": 1080, "1440p": 1440, "2160p": 2160 };
+
+function parseQualityHeight(labelOrLevel) {
+  if (typeof labelOrLevel !== "string" || !labelOrLevel) return 0;
+  var label = typeof qualityLevelToLabel === "function" ? qualityLevelToLabel(labelOrLevel) : labelOrLevel;
+  var parsed = parseInt(label || labelOrLevel, 10);
+  return isFinite(parsed) && parsed > 0 ? parsed : 0;
+}
+
+function normalizeQualityLabel(labelOrLevel) {
+  if (typeof labelOrLevel !== "string" || !labelOrLevel) return null;
+  var label = typeof qualityLevelToLabel === "function" ? qualityLevelToLabel(labelOrLevel) : labelOrLevel;
+  var px = parseInt(label || labelOrLevel, 10);
+  if (isFinite(px) && px > 0) return String(px) + "p";
+  return label || null;
+}
+
+export function getResolutionClampInfo(opts) {
+  var o = opts || {};
+  var preferred =
+    o.preferred !== undefined
+      ? o.preferred
+      : typeof configRead === "function"
+        ? configRead(CONFIG_KEYS.QUALITY)
+        : null;
+  var preferredStr = typeof preferred === "string" && preferred ? preferred : "auto";
+  var experimentalResolutionEnabled =
+    typeof o.experimentalResolutionEnabled === "boolean"
+      ? o.experimentalResolutionEnabled
+      : typeof configRead === "function"
+        ? !!configRead("enableExperimentalResolution")
+        : false;
+  var viewportHeight =
+    typeof o.viewportHeight === "number" && isFinite(o.viewportHeight)
+      ? o.viewportHeight
+      : typeof window !== "undefined" && window && typeof window.innerHeight === "number" && isFinite(window.innerHeight)
+        ? window.innerHeight
+        : null;
+  var player =
+    o.player !== undefined
+      ? o.player
+      : typeof getCurrentPlayer === "function"
+        ? getCurrentPlayer()
+        : null;
+
+  var actualMaxPx = 0;
+  var actualMaxLabel = null;
+
+  var maxPlayback =
+    typeof getMaxPlaybackQuality === "function" ? getMaxPlaybackQuality({ player: player }) : null;
+  if (maxPlayback && maxPlayback !== "auto") {
+    var mpPx = parseQualityHeight(maxPlayback);
+    if (mpPx > 0) {
+      actualMaxPx = mpPx;
+      actualMaxLabel = normalizeQualityLabel(maxPlayback);
+    }
+  }
+
+  if (actualMaxPx === 0 && typeof getAvailableQualityData === "function") {
+    var available = getAvailableQualityData({ player: player });
+    if (Array.isArray(available) && available.length > 0) {
+      for (var i = 0; i < available.length; i++) {
+        var entry = available[i];
+        if (!entry) continue;
+        var candidate = entry.qualityLabel || entry.quality;
+        var px = parseQualityHeight(candidate);
+        if (px > actualMaxPx) {
+          actualMaxPx = px;
+          actualMaxLabel = normalizeQualityLabel(candidate);
+        }
+      }
+    }
+  }
+
+  var preferredPx = Object.prototype.hasOwnProperty.call(HIGH_RES_PREFERENCES, preferredStr)
+    ? HIGH_RES_PREFERENCES[preferredStr]
+    : 0;
+  var clamped = !!(
+    preferredPx >= 1080 &&
+    !experimentalResolutionEnabled &&
+    actualMaxPx > 0 &&
+    actualMaxPx < preferredPx
+  );
+
+  return {
+    clamped: clamped,
+    preferred: preferredStr,
+    actualMax: actualMaxLabel,
+    viewportHeight: viewportHeight,
+    experimentalResolutionEnabled: experimentalResolutionEnabled,
+    hint: clamped
+      ? "Clamped to " + actualMaxLabel + " - enable Unlock 1440p / 4K in Experimental"
+      : null,
+  };
 }

@@ -8,6 +8,8 @@ import { isAudioModeActive } from "../chunks/audioModeLazy.js";
 import { registerKeyHandler, KEY_PRIORITIES } from "../shared/keyDispatcher.js";
 import { getDiagErrors } from "../shared/diagTelemetry.js";
 import { getProxyUrl, getBootMetrics, getDiagErrors as getRuntimeDiagErrors, getSafeMode, setDiagnosticsSummaryFn, getSelectorHealthState, getBootWatchdog } from "../core/runtimeState.js";
+import { getVideoId, getBandwidthEstimate, getPlaybackQuality, getMaxPlaybackQuality } from "../shared/player/controller.js";
+import { getResolutionClampInfo } from "./preferredVideoQuality.js";
 
 var KEY_RED = 403;
 var initialized = false;
@@ -19,6 +21,40 @@ function proxyBase() {
   if (proxyUrl) return proxyUrl;
   if (location.port === "8081") return location.protocol + "//" + location.hostname + ":8081";
   return null;
+}
+
+function getPlaybackTelemetry() {
+  var videoId = typeof getVideoId === "function" ? getVideoId() : null;
+  var bwRaw = typeof getBandwidthEstimate === "function" ? getBandwidthEstimate() : null;
+  var bandwidthBytesPerSec =
+    typeof bwRaw === "number" && isFinite(bwRaw) && bwRaw >= 0 ? Math.round(bwRaw) : null;
+  var bandwidthMbps =
+    bandwidthBytesPerSec !== null
+      ? Math.round(((bandwidthBytesPerSec * 8) / 1000000) * 100) / 100
+      : null;
+  var preferredVideoQuality =
+    typeof configRead === "function" ? configRead("preferredVideoQuality") || "auto" : "auto";
+  var videoPreferredCodec =
+    typeof configRead === "function" ? configRead("videoPreferredCodec") || "auto" : "auto";
+  var codecPriority =
+    typeof configRead === "function" ? configRead("codecPriority") || "auto" : "auto";
+  var currentQuality =
+    typeof getPlaybackQuality === "function" ? getPlaybackQuality() : null;
+  var maxPlaybackQuality =
+    typeof getMaxPlaybackQuality === "function" ? getMaxPlaybackQuality() : null;
+  var resolutionClamp =
+    typeof getResolutionClampInfo === "function" ? getResolutionClampInfo() : null;
+  return {
+    videoId: videoId || null,
+    bandwidthBytesPerSec: bandwidthBytesPerSec,
+    bandwidthMbps: bandwidthMbps,
+    preferredVideoQuality: preferredVideoQuality,
+    videoPreferredCodec: videoPreferredCodec,
+    codecPriority: codecPriority,
+    currentQuality: currentQuality || null,
+    maxPlaybackQuality: maxPlaybackQuality || null,
+    resolutionClamp: resolutionClamp,
+  };
 }
 
 function getBootMetricsSummary() {
@@ -53,6 +89,7 @@ function getBootMetricsSummary() {
     watchdog: watchdogApi && typeof watchdogApi.getWatchdogState === "function"
       ? watchdogApi.getWatchdogState()
       : null,
+    playback: getPlaybackTelemetry(),
   };
   for (var i = 0; i < list.length; i++) {
     var m = list[i];
@@ -116,6 +153,10 @@ export function destroyStandaloneDiagnostics() {
     window.removeEventListener("keydown", fallbackKeyDown, true);
     fallbackKeyDown = null;
   }
+}
+
+export function getDiagnosticsSummary() {
+  return getBootMetricsSummary();
 }
 
 export var destroy = destroyStandaloneDiagnostics;

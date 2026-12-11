@@ -1,6 +1,7 @@
 // Audio-Only Mode pure #000000 OLED overlay and drifting anti-burn-in HUD.
 // Strictly ES5 / Chromium 38-47 safe.
 import { scheduleInterval } from "../../shared/scheduler.js";
+import { formatClock } from "../../shared/clockFormat.js";
 
 export var AUDIO_MODE_OVERLAY_ID = "axo-audio-mode-overlay";
 export var AUDIO_MODE_HUD_ID = "axo-audio-mode-hud";
@@ -28,7 +29,7 @@ var driftTimer = null;
 var clockTimer = null;
 var positionIndex = 0;
 
-function readNowPlaying(player) {
+function readNowPlaying(player, doc) {
   var title = "";
   var channel = "";
   if (player && typeof player.getVideoData === "function") {
@@ -37,6 +38,25 @@ function readNowPlaying(player) {
       if (data) {
         if (typeof data.title === "string") title = data.title;
         if (typeof data.author === "string") channel = data.author;
+      }
+    } catch (e) {}
+  }
+  var d = doc || (typeof document !== "undefined" ? document : null);
+  if ((!title || !channel) && d && typeof d.querySelector === "function") {
+    try {
+      if (!title) {
+        var tEl =
+          d.querySelector("ytlr-watch-metadata > yt-formatted-string") ||
+          d.querySelector("ytlr-watch-metadata yt-formatted-string");
+        if (tEl && typeof tEl.textContent === "string") {
+          title = tEl.textContent.trim();
+        }
+      }
+      if (!channel) {
+        var cEl = d.querySelector("ytlr-watch-metadata ytlr-video-metadata-line yt-formatted-string");
+        if (cEl && typeof cEl.textContent === "string") {
+          channel = cEl.textContent.trim();
+        }
       }
     } catch (e) {}
   }
@@ -80,7 +100,7 @@ function updateHudContent(deps, playerOverride) {
     clockEl.textContent = formatCurrentTime(d);
   }
   var player = playerOverride || (typeof d.getCurrentPlayer === "function" ? d.getCurrentPlayer() : null);
-  var info = readNowPlaying(player);
+  var info = readNowPlaying(player, d.document);
   if (titleEl) {
     titleEl.textContent = info.title || "";
   }

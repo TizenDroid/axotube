@@ -1024,3 +1024,19 @@ function defineHidden(target, name, value) {
   defineIfMissing(Number, 'MAX_SAFE_INTEGER', MAX_SAFE);
   defineIfMissing(Number, 'MIN_SAFE_INTEGER', -MAX_SAFE);
 }());
+
+// -----------------------------------------------------------------------------
+// Expandable legacy polyfills registry (mods/shared/legacyPolyfills.js)
+// Loaded via CommonJS require so Rollup bundles it automatically while this
+// file stays a classic ES5 script for direct VM / Chromium 47 test loading.
+// -----------------------------------------------------------------------------
+(function () {
+  if (typeof require === 'function') {
+    try {
+      var legacy = require('./shared/legacyPolyfills.js');
+      if (legacy && typeof legacy.installLegacyPolyfills === 'function') {
+        legacy.installLegacyPolyfills(typeof window !== 'undefined' ? window : globalThis);
+      }
+    } catch (_e) {}
+  }
+}());

@@ -80,6 +80,7 @@ function readFlags() {
     shorts: !!configRead("enableShorts"),
     sortSubscriptions: !!configRead("sortSubscriptionsByAlphabet"),
     preferredCodec: configRead("videoPreferredCodec"),
+    codecPriority: configRead("codecPriority"),
     blockPlayerTracking: configRead("blockPlayerAdTracking") !== false,
     removeLiveVideos: !!configRead("removeLiveVideos"),
     removeTopLiveGames: !!configRead("removeTopLiveGames"),
@@ -178,7 +179,7 @@ function filterYoutubeResponse(r, text) {
   if (!playerTrackingHandledByVisitor && scanAds && flags.blockPlayerTracking) {
     runGuarded("playerTracking", function () { stripPlayerTracking(r); });
   }
-  runGuarded("streamFormats", function () { applyStreamFormatFilter(r, flags.preferredCodec); });
+  runGuarded("streamFormats", function () { applyStreamFormatFilter(r, flags.preferredCodec, flags.codecPriority); });
   runGuarded("playerNotices", function () { applyPlayerNotices(r, flags); });
 
   var browseList =

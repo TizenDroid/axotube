@@ -125,9 +125,15 @@ function escapeRegExp(str) {
 // request goes to the real host.
 function parseCorsTarget(rawTarget, reqOrigin) {
   var decoded = String(rawTarget || "");
-  try {
-    decoded = decodeURIComponent(decoded);
-  } catch (e) {}
+  // Only percent-decode when the target URL itself was passed through encodeURIComponent
+  // (e.g. "https%3A%2F%2F..."). Decoding an already-raw URL turns %23 inside query params
+  // like euri=https%3A%2F%2Fwww.youtube.com%2Ftv%23%2Fwatch into a literal # fragment,
+  // which strips docid/st/et/vm from /api/stats/playback and /api/stats/watchtime.
+  if (/^https?%3A/i.test(decoded)) {
+    try {
+      decoded = decodeURIComponent(decoded);
+    } catch (e) {}
+  }
   var hostPattern = "localhost|127\\.0\\.0\\.1";
   if (typeof reqOrigin === "string" && reqOrigin) {
     var mOrigin = /^https?:\/\/(\[[^\]]+\]|[^\/?#:]+)(?::\d+)?/i.exec(reqOrigin.trim());
@@ -299,7 +305,7 @@ function createAuthHeaderTracker() {
   function rememberYoutubeAuthorization(req, parsedTarget) {
     if (!req || !req.headers || !parsedTarget || !parsedTarget.pathname) return;
     var host = String(parsedTarget.hostname || "").toLowerCase();
-    if (!ACCOUNT_CORS_HOSTS[host] || parsedTarget.pathname.indexOf("/youtubei/") !== 0) return;
+    if ((!ACCOUNT_CORS_HOSTS[host] && !BEARER_AUTH_CORS_HOSTS[host]) || parsedTarget.pathname.indexOf("/youtubei/") !== 0) return;
     var auth = req.headers.authorization;
     if (auth) lastYoutubeAuthorization = String(auth);
     var authUser = req.headers["x-goog-authuser"];
@@ -326,16 +332,19 @@ function createAuthHeaderTracker() {
       if (blocked[lower]) {
         if (!(lower === "authorization" && sendBearerAuth)) continue;
       }
-      // A cors-bypass stats report may carry the page's own SIP hash, which is the freshest
-      // credential the player has. Anything else on that path is a spoof attempt: drop it so
-      // the remembered header below is used instead.
-      if (
-        lower === "authorization" &&
-        isCorsBypass &&
-        isAccountStats &&
-        !/^SAPISIDHASH\s/.test(String(reqHeaders[key]))
-      ) {
-        continue;
+      // A cors-bypass stats report may carry the page's own SIP hash (desktop) or OAuth2
+      // Bearer token (TVHTML5), which is the freshest credential the player has. Drop a
+      // mismatched scheme (e.g. Bearer when the session is SAPISIDHASH) or unknown scheme
+      // so the remembered header below is used instead.
+      if (lower === "authorization" && isCorsBypass && isAccountStats) {
+        var authVal = String(reqHeaders[key]);
+        var isSipHash = /^SAPISIDHASH\s/.test(authVal);
+        var isTvBearer =
+          /^Bearer\s/i.test(authVal) &&
+          (!lastYoutubeAuthorization || /^Bearer\s/i.test(lastYoutubeAuthorization));
+        if (!isSipHash && !isTvBearer) {
+          continue;
+        }
       }
       headers[lower] = reqHeaders[key];
     }

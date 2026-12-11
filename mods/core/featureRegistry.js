@@ -29,6 +29,7 @@ var configListenerBound = false;
 var boundEmitter = null;
 var boundListener = null;
 var lastContext = null;
+var bootGeneration = 0;
 
 function nowMs() {
   if (typeof performance !== "undefined" && performance && typeof performance.now === "function") {
@@ -131,6 +132,9 @@ function runFeatureInit(feature, ctx) {
     recordMetric(feature.id, feature.stage, "skipped", 0, null);
     return;
   }
+  if (activeState[feature.id]) {
+    return;
+  }
   var start = nowMs();
   try {
     if (typeof feature.init === "function") {
@@ -178,6 +182,21 @@ function scheduleIdle(fn, ctx) {
   st(fn, IDLE_FALLBACK_MS);
 }
 
+function detachConfigListener() {
+  if (configListenerBound && boundEmitter && boundListener && typeof boundEmitter.removeEventListener === "function") {
+    boundEmitter.removeEventListener("configChange", boundListener);
+  }
+  configListenerBound = false;
+  boundEmitter = null;
+  boundListener = null;
+}
+
+function getMetricStatus(id) {
+  if (!Object.prototype.hasOwnProperty.call(metricsById, id)) return null;
+  var entry = metrics[metricsById[id]];
+  return entry ? entry.status : null;
+}
+
 function handleConfigChange(ctx) {
   for (var i = 0; i < features.length; i++) {
     var f = features[i];
@@ -187,7 +206,12 @@ function handleConfigChange(ctx) {
     if (isActive && !shouldBeActive) {
       runFeatureDestroy(f, ctx);
     } else if (!isActive && shouldBeActive) {
-      runFeatureInit(f, ctx);
+      var status = getMetricStatus(f.id);
+      if (status !== "error") {
+        runFeatureInit(f, ctx);
+      }
+    } else if (!isActive && !shouldBeActive && getMetricStatus(f.id) === "error") {
+      recordMetric(f.id, f.stage, "skipped", 0, null);
     }
   }
 }
@@ -221,6 +245,9 @@ export function registerFeature(def) {
 export function bootFeatures(ctx) {
   var bootCtx = ctx || {};
   lastContext = bootCtx;
+  bootGeneration += 1;
+  var currentGen = bootGeneration;
+  detachConfigListener();
 
   var syncStages = ["pre-boot", "boot", "player"];
   for (var s = 0; s < syncStages.length; s++) {
@@ -242,6 +269,7 @@ export function bootFeatures(ctx) {
 
   if (idleFeatures.length > 0) {
     scheduleIdle(function () {
+      if (currentGen !== bootGeneration) return;
       for (var k = 0; k < idleFeatures.length; k++) {
         runFeatureInit(idleFeatures[k], bootCtx);
       }
@@ -250,9 +278,6 @@ export function bootFeatures(ctx) {
 
   var emitter = bootCtx.configChangeEmitter;
   if (emitter && typeof emitter.addEventListener === "function") {
-    if (configListenerBound && boundEmitter && boundListener && typeof boundEmitter.removeEventListener === "function") {
-      boundEmitter.removeEventListener("configChange", boundListener);
-    }
     boundEmitter = emitter;
     boundListener = function () {
       handleConfigChange(bootCtx);
@@ -309,17 +334,13 @@ export function getFeatureBootSummary() {
 }
 
 export function resetFeatureRegistry() {
-  if (configListenerBound && boundEmitter && boundListener && typeof boundEmitter.removeEventListener === "function") {
-    boundEmitter.removeEventListener("configChange", boundListener);
-  }
+  bootGeneration += 1;
+  detachConfigListener();
   features = [];
   featureIndex = {};
   metrics = [];
   metricsById = {};
   activeState = {};
-  configListenerBound = false;
-  boundEmitter = null;
-  boundListener = null;
   lastContext = null;
   publishMetrics();
 }

@@ -16,7 +16,7 @@ function getTrackField(track, key) {
   return undefined;
 }
 
-function getLanguageInfo(track) {
+export function getLanguageInfo(track) {
   if (!track || typeof track !== "object") return null;
   if (typeof track.getLanguageInfo === "function") {
     try {
@@ -24,7 +24,32 @@ function getLanguageInfo(track) {
       if (info && typeof info === "object") return info;
     } catch (e) {}
   }
-  return null;
+  // Live 2026 Leanback audio track objects store language metadata on a minified
+  // own property (e.g. track.Fb = { name, id, isDefault, isAutoDubbed }).
+  var keys = Object.keys(track);
+  var fallback = null;
+  for (var i = 0; i < keys.length; i++) {
+    var key = keys[i];
+    if (key === "captionTracks" || key === "captionTrack") continue;
+    var val;
+    try {
+      val = track[key];
+    } catch (e) {
+      continue;
+    }
+    if (!val || typeof val !== "object" || Array.isArray(val)) continue;
+    if (val === track) continue;
+    try {
+      if (typeof val.nodeType === "number" || val.window === val) continue;
+      if (typeof val.isAutoDubbed === "boolean") {
+        return val;
+      }
+      if (!fallback && typeof val.id === "string" && typeof val.name === "string") {
+        fallback = val;
+      }
+    } catch (e2) {}
+  }
+  return fallback;
 }
 
 function readLangInfoField(info, methodName, propName) {
@@ -51,7 +76,7 @@ function getTrackStringName(track) {
   return "";
 }
 
-function hasAutoDubbedFlag(track, langInfo) {
+export function hasAutoDubbedFlag(track, langInfo) {
   if (track && typeof track.isAutoDubbed === "function") {
     try {
       if (track.isAutoDubbed()) return true;
@@ -59,13 +84,15 @@ function hasAutoDubbedFlag(track, langInfo) {
   } else if (getTrackField(track, "isAutoDubbed") === true) {
     return true;
   }
-  var infoAuto = readLangInfoField(langInfo, "getIsAutoDubbed", "isAutoDubbed");
+  var resolvedInfo = langInfo !== undefined ? langInfo : getLanguageInfo(track);
+  var infoAuto = readLangInfoField(resolvedInfo, "getIsAutoDubbed", "isAutoDubbed");
   if (infoAuto === true) return true;
   return false;
 }
 
 function isDefaultAudioTrack(track, langInfo) {
-  var infoDefault = readLangInfoField(langInfo, "getIsDefault", "isDefault");
+  var resolvedInfo = langInfo !== undefined ? langInfo : getLanguageInfo(track);
+  var infoDefault = readLangInfoField(resolvedInfo, "getIsDefault", "isDefault");
   if (infoDefault === true) return true;
   if (getTrackField(track, "isDefault") === true) return true;
   return false;
@@ -73,8 +100,11 @@ function isDefaultAudioTrack(track, langInfo) {
 
 export function isOriginalAudioTrack(track) {
   if (!track || typeof track !== "object") return false;
-  if (getTrackField(track, "isOriginal") === true) return true;
   var langInfo = getLanguageInfo(track);
+  if (getTrackField(track, "isOriginal") === true) return true;
+  if (readLangInfoField(langInfo, "getIsOriginal", "isOriginal") === true) return true;
+  if (hasAutoDubbedFlag(track, langInfo)) return false;
+
   var infoId = String(readLangInfoField(langInfo, "getId", "id") || "");
   if (infoId) {
     if (/\.4$/.test(infoId) || infoId.toLowerCase().indexOf("original") !== -1) {
@@ -83,6 +113,9 @@ export function isOriginalAudioTrack(track) {
   }
   var infoName = String(readLangInfoField(langInfo, "getName", "name") || "").toLowerCase();
   if (infoName.indexOf("original") !== -1) return true;
+  var infoXtags = String(readLangInfoField(langInfo, "getXtags", "xtags") || "").toLowerCase();
+  if (infoXtags.indexOf("acont=original") !== -1) return true;
+
   var strName = getTrackStringName(track).toLowerCase();
   if (strName.indexOf("original") !== -1) return true;
   var audioTrackId = String(getTrackField(track, "audioTrackId") || "");

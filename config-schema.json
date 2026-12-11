@@ -75,6 +75,7 @@
     "enablePaidPromotionOverlay": true,
     "speedSettingsIncrement": 0.25,
     "videoPreferredCodec": "any",
+    "codecPriority": "resolution",
     "enableAutoSubtitles": true,
     "autoSubtitleLanguage": "en",
     "autoSubtitleAllowAuto": true,
@@ -240,6 +241,10 @@
       "vp9",
       "av01",
       "avc1"
+    ],
+    "codecPriority": [
+      "resolution",
+      "codec"
     ],
     "autoSubtitleLanguage": [
       "en",

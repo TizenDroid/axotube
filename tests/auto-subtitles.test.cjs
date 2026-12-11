@@ -322,3 +322,17 @@ test("refreshOnPlaybackStart cleans up previous listeners across video switches 
   assert.equal(listenerLists.onStateChange.length, 0, "all onStateChange listeners cleaned up when disabled");
   assert.equal(listenerLists.onPlaybackStartExternal.length, 0, "all onPlaybackStartExternal listeners cleaned up when disabled");
 });
+
+test("post-apply verification restores captions if YouTube TV wipes track shortly after startup", () => {
+  const t = load({ enableAutoSubtitles: true, autoSubtitleLanguage: "en", autoSubtitleAllowAuto: true });
+  const p = player("v11", [EN]);
+  t.sandbox.player = p;
+  t.start("v11");
+  assert.deepEqual(p.state.sets, ["English"]);
+
+  // Simulate YouTube TV wiping captions back to {} ~400ms after playback started
+  p.state.track = {};
+  const ran = t.runQueued();
+  assert.equal(ran, 1, "post-apply verify timer was scheduled");
+  assert.deepEqual(p.state.sets, ["English", "English"], "restores wiped track once");
+});

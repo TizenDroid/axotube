@@ -495,22 +495,24 @@ function execute_once_dom_loaded() {
     }
   }, 1000);
 
-  var launchData = configRead("launchToOnStartup");
-  if (launchData) {
-    var launchCmd = parseLaunchToCommand(launchData);
-    if (launchCmd) {
-      scheduleStartupCommand(launchCmd);
-    } else {
-      console.warn("[AxoTube:ui] Invalid launchToOnStartup value:", launchData);
-    }
-  } else if (configRead("reloadHomeOnStartup")) {
-    try {
-      if (typeof location !== "undefined" && location && location.hash && location.hash.substring(1) !== "/") {
-        location.hash = "/";
+  if (!isDeepLinkLaunch()) {
+    var launchData = configRead("launchToOnStartup");
+    if (launchData) {
+      var launchCmd = parseLaunchToCommand(launchData);
+      if (launchCmd) {
+        scheduleStartupCommand(launchCmd);
+      } else {
+        console.warn("[AxoTube:ui] Invalid launchToOnStartup value:", launchData);
       }
-      scheduleStartupCommand({ browseEndpoint: { browseId: "FEwhat_to_watch" } }, { singleDispatch: true });
-    } catch (e) {
-      console.warn("[AxoTube:ui] Reload home on startup failed:", e);
+    } else if (configRead("reloadHomeOnStartup")) {
+      try {
+        if (typeof location !== "undefined" && location && location.hash && location.hash.substring(1) !== "/") {
+          location.hash = "/";
+        }
+        scheduleStartupCommand({ browseEndpoint: { browseId: "FEwhat_to_watch" } }, { singleDispatch: true });
+      } catch (e) {
+        console.warn("[AxoTube:ui] Reload home on startup failed:", e);
+      }
     }
   }
 
@@ -524,6 +526,26 @@ function execute_once_dom_loaded() {
   }
 
   ensureResolveCommandPatched();
+}
+
+export function isDeepLinkLaunch(locOverride) {
+  var loc = locOverride || (typeof location !== "undefined" ? location : null);
+  if (!loc) return false;
+  var hash = String(loc.hash || "");
+  var search = String(loc.search || "");
+  if (/[?&](?:v|list|video_id)=[^&]+/i.test(search)) return true;
+  if (!hash || hash === "#" || hash === "#/") return false;
+  if (/^#\/(?:watch|search|channel|playlist|results)/i.test(hash)) return true;
+  if (/[?&](?:v|list)=[^&]+/i.test(hash)) return true;
+  if (/^#\/browse/i.test(hash)) {
+    // Non-Home browse routes (e.g. Subscriptions, History, Library) are explicit deep-links.
+    if (!/[?&]c=FEwhat_to_watch(?:&|$)/i.test(hash) && !/^#\/browse\/FEwhat_to_watch(?:[?/#]|$)/i.test(hash)) {
+      if (/[?&]c=[^&]+/i.test(hash) || /^#\/browse\/[^?&/#]+/i.test(hash)) {
+        return true;
+      }
+    }
+  }
+  return false;
 }
 
 function ensureResolveCommandPatched() {

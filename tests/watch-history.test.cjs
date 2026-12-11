@@ -307,3 +307,57 @@ test("proxy.js captures and forwards Authorization and x-goog-authuser on /api/s
   );
   assert.equal(explicitUser["x-goog-authuser"], "2");
 });
+
+test("proxy.js forwards TVHTML5 OAuth2 Bearer tokens on cors-bypass stats reports and remembers youtubei.googleapis.com auth", () => {
+  const { build, remember } = loadProxyHelpers();
+  const at = (hostname, pathname) => ({ host: hostname, hostname, pathname });
+
+  // Cold start: TVHTML5 sends Bearer token on /cors-bypass/https://www.youtube.com/api/stats/watchtime
+  const coldStart = build(
+    { headers: { cookie: "__LocalSecure-3PSID=abc", authorization: "Bearer ya29.fresh_tv_token" } },
+    at("www.youtube.com", "/api/stats/watchtime?ver=2"),
+    true,
+  );
+  assert.equal(coldStart.authorization, "Bearer ya29.fresh_tv_token");
+
+  // Capture Bearer token from youtubei.googleapis.com /youtubei/v1/player
+  remember(
+    { headers: { authorization: "Bearer ya29.from_googleapis", "x-goog-authuser": "0" } },
+    at("youtubei.googleapis.com", "/youtubei/v1/player"),
+  );
+  const fallbackToRemembered = build(
+    { headers: { cookie: "__LocalSecure-3PSID=abc" } },
+    at("s.youtube.com", "/api/stats/watchtime?ver=2"),
+    true,
+  );
+  assert.equal(fallbackToRemembered.authorization, "Bearer ya29.from_googleapis");
+
+  // Refreshed TV Bearer token supersedes older remembered Bearer token
+  const refreshed = build(
+    { headers: { cookie: "__LocalSecure-3PSID=abc", authorization: "Bearer ya29.refreshed_token" } },
+    at("www.youtube.com", "/api/stats/playback?ver=2"),
+    true,
+  );
+  assert.equal(refreshed.authorization, "Bearer ya29.refreshed_token");
+});
+
+test("parseCorsTarget preserves percent-encoded # (%23) in euri so /api/stats/watchtime keeps docid/st/et/vm", () => {
+  const { parseCorsTarget } = require(path.join(ROOT, "service", "proxy", "authHeaders.js"));
+  const raw =
+    "https://www.youtube.com/api/stats/watchtime?ns=yt&el=leanback&cpn=abc123" +
+    "&euri=https%3A%2F%2Fwww.youtube.com%2Ftv%23%2Fwatch%3Fv%3D8xHn-BCZ2_s" +
+    "&st=0&et=30&docid=8xHn-BCZ2_s&ei=ei123&plid=plid456&vm=VM_TOKEN";
+  const parsed = parseCorsTarget(raw, "http://127.0.0.1:8081");
+  assert.ok(parsed, "parses raw cors-bypass stats URL");
+  assert.equal(parsed.hash, null, "encoded %23 in euri must not become a URL hash fragment");
+  assert.ok(parsed.path.includes("docid=8xHn-BCZ2_s"), "docid preserved in HTTP path");
+  assert.ok(parsed.path.includes("st=0&et=30"), "watchtime st/et preserved in HTTP path");
+  assert.ok(parsed.path.includes("vm=VM_TOKEN"), "vm token preserved in HTTP path");
+
+  // Scheme-encoded targets (encodeURIComponent) still decode cleanly.
+  const enc = encodeURIComponent("https://www.youtube.com/api/stats/playback?ver=2&docid=abc");
+  const parsedEnc = parseCorsTarget(enc, "http://127.0.0.1:8081");
+  assert.ok(parsedEnc, "parses scheme-encoded cors-bypass URL");
+  assert.equal(parsedEnc.hostname, "www.youtube.com");
+  assert.ok(parsedEnc.path.includes("docid=abc"));
+});

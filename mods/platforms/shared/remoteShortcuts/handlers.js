@@ -76,6 +76,31 @@ export function executeShortcutAction(actionId, ctx) {
 
   if (actionId === "toggleForceEnglishSubtitles") {
     var nextForceEn = !readCfg("autoSubtitleForceEnglishAuto");
+    var playerForForce = ctx.getPlayer();
+    var forceVid = null;
+    if (playerForForce && typeof playerForForce.getVideoData === "function") {
+      try {
+        var fData = playerForForce.getVideoData();
+        if (fData && fData.video_id) forceVid = fData.video_id;
+      } catch (e) {}
+    }
+    if (!nextForceEn) {
+      if (typeof window !== "undefined" && window) {
+        window.__axotubeUserCaptionOffVideoId = forceVid || "__force_en_off__";
+      }
+      if (playerForForce && isWatchActive(d.window, d.document)) {
+        try {
+          if (typeof playerForForce.setOption === "function") {
+            playerForForce.setOption("captions", "track", {});
+          }
+          if (typeof playerForForce.toggleSubtitlesOff === "function") {
+            playerForForce.toggleSubtitlesOff();
+          }
+        } catch (e) {}
+      }
+    } else if (typeof window !== "undefined" && window) {
+      window.__axotubeUserCaptionOffVideoId = null;
+    }
     writeCfg("autoSubtitleForceEnglishAuto", nextForceEn);
     toast(
       "English Subtitles",

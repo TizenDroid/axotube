@@ -14,9 +14,13 @@ const SERVICE_URL = "http://127.0.0.1:8090";
 const MAX_FOCUS_FAILURES = 3;
 const FOCUS_BACKOFF_BASE_MS = 15000;
 const FOCUS_BACKOFF_MAX_MS = 300000;
+const FOCUS_MIN_HIDDEN_MS = 5000;
+const FOCUS_SUCCESS_COOLDOWN_MS = 60000;
 
 let focusFailures = 0;
 let nextFocusAllowedAt = 0;
+let lastHiddenAt = 0;
+let lastFocusSentAt = 0;
 
 function serviceHost() {
   if (typeof window === "undefined") return false;
@@ -39,6 +43,8 @@ function serviceBaseUrl() {
 export function resetCastDiscoveryBackoff() {
   focusFailures = 0;
   nextFocusAllowedAt = 0;
+  lastHiddenAt = 0;
+  lastFocusSentAt = 0;
 }
 
 export function getCastDiscoveryState() {
@@ -100,10 +106,17 @@ export function initCastDiscovery() {
   if (visibilityListener || typeof document === "undefined" || typeof document.addEventListener !== "function") return;
   resetCastDiscoveryBackoff();
   visibilityListener = function () {
-    if (document.hidden) return;
+    if (document.hidden) {
+      lastHiddenAt = Date.now();
+      return;
+    }
     if (!serviceHost()) return;
     if (focusFailures >= MAX_FOCUS_FAILURES) return;
-    if (Date.now() < nextFocusAllowedAt) return;
+    const now = Date.now();
+    if (now < nextFocusAllowedAt) return;
+    if (lastHiddenAt && now - lastHiddenAt < FOCUS_MIN_HIDDEN_MS) return;
+    if (lastFocusSentAt && now - lastFocusSentAt < FOCUS_SUCCESS_COOLDOWN_MS) return;
+    lastFocusSentAt = now;
     requestCastRestart("focus");
   };
   visibilityListener = subscribeVisibility(visibilityListener);

@@ -1150,6 +1150,31 @@
         "avc"
       ]
     },
+    "codecPriority": {
+      "label": "Codec priority",
+      "description": "Prefer higher resolution when the chosen video format is unavailable at 1080p/4K, or strictly lock to the chosen codec.",
+      "section": "playback",
+      "group": "Quality & Format",
+      "order": 3,
+      "control": "select",
+      "options": {
+        "resolution": "Prefer Higher Resolution",
+        "codec": "Strict Codec Lock"
+      },
+      "dependencies": [
+        {
+          "key": "videoPreferredCodec",
+          "notValue": "any"
+        }
+      ],
+      "searchAliases": [
+        "codec priority",
+        "resolution priority",
+        "strict codec",
+        "h264 1080p",
+        "vp9 fallback"
+      ]
+    },
     "enableAutoSubtitles": {
       "label": "Auto subtitles",
       "description": "Turn on subtitles automatically when a video starts.",

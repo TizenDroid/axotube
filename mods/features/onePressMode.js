@@ -1,7 +1,7 @@
 import { getSponsorBlock } from "../core/runtimeState.js";
 import { configRead } from "../config.js";
 import { getCurrentPlayer, getCurrentVideo, onWatchLeave, onVideoChange } from "../shared/playerLifecycle.js";
-import { getCurrentTime, getDuration, seekTo as controllerSeekTo } from "../shared/player/controller.js";
+import { getCurrentTime, getDuration, seekTo as controllerSeekTo, getStoryboardFrameAtTime } from "../shared/player/controller.js";
 import { showToast } from "../ui/ytUI.js";
 import {
   getFocusedLeaf,
@@ -123,6 +123,122 @@ function showActionToast(title, subtitle) {
   } catch (e) {
     if (typeof reportNonFatal === "function") reportNonFatal("onePressMode:showToast", e);
   }
+}
+
+var SEEK_PREVIEW_ID = "axo-seek-preview";
+var SEEK_PREVIEW_HIDE_MS = 1400;
+var seekPreviewTimer = null;
+
+function formatSeekTime(seconds) {
+  var total = Math.max(0, Math.floor(Number(seconds) || 0));
+  var hrs = Math.floor(total / 3600);
+  var mins = Math.floor((total % 3600) / 60);
+  var secs = total % 60;
+  var secStr = secs < 10 ? "0" + secs : String(secs);
+  if (hrs > 0) {
+    var minStr = mins < 10 ? "0" + mins : String(mins);
+    return hrs + ":" + minStr + ":" + secStr;
+  }
+  return mins + ":" + secStr;
+}
+
+function hideSeekPreview() {
+  if (seekPreviewTimer !== null) {
+    if (typeof seekPreviewTimer === "function") {
+      try { seekPreviewTimer(); } catch (e) {}
+    }
+    seekPreviewTimer = null;
+  }
+  if (typeof document === "undefined" || !document || typeof document.getElementById !== "function") return;
+  var el = document.getElementById(SEEK_PREVIEW_ID);
+  if (el && el.parentNode && typeof el.parentNode.removeChild === "function") {
+    el.parentNode.removeChild(el);
+  }
+}
+
+function showSeekPreview(targetTime, deltaLabel) {
+  if (typeof getStoryboardFrameAtTime !== "function") return false;
+  if (typeof document === "undefined" || !document || typeof document.createElement !== "function") return false;
+  var host = document.body || document.documentElement;
+  if (!host || typeof host.appendChild !== "function") return false;
+
+  var frame = null;
+  try {
+    frame = getStoryboardFrameAtTime(targetTime, { player: getCurrentPlayer() });
+  } catch (e) {
+    frame = null;
+  }
+  if (!frame || !frame.url) return false;
+
+  var container = typeof document.getElementById === "function" ? document.getElementById(SEEK_PREVIEW_ID) : null;
+  var thumb = null;
+  var caption = null;
+  if (!container) {
+    container = document.createElement("div");
+    container.id = SEEK_PREVIEW_ID;
+    if (container.style) {
+      container.style.position = "fixed";
+      container.style.left = "50%";
+      container.style.bottom = "110px";
+      container.style.transform = "translateX(-50%)";
+      container.style.zIndex = "999998";
+      container.style.pointerEvents = "none";
+      container.style.padding = "8px";
+      container.style.borderRadius = "10px";
+      container.style.backgroundColor = "rgba(12, 12, 12, 0.88)";
+      container.style.border = "1px solid rgba(255, 255, 255, 0.2)";
+      container.style.textAlign = "center";
+      container.style.color = "#ffffff";
+      container.style.fontFamily = '"YouTube Sans", Roboto, Arial, sans-serif';
+    }
+    thumb = document.createElement("div");
+    thumb.className = "axo-seek-preview-thumb";
+    if (thumb.style) {
+      thumb.style.width = "192px";
+      thumb.style.height = "108px";
+      thumb.style.borderRadius = "6px";
+      thumb.style.backgroundColor = "#111111";
+      thumb.style.backgroundRepeat = "no-repeat";
+    }
+    caption = document.createElement("div");
+    caption.className = "axo-seek-preview-caption";
+    if (caption.style) {
+      caption.style.marginTop = "6px";
+      caption.style.fontSize = "14px";
+      caption.style.fontWeight = "700";
+    }
+    container.appendChild(thumb);
+    container.appendChild(caption);
+    host.appendChild(container);
+  } else {
+    thumb = container.firstChild;
+    caption = container.lastChild;
+  }
+
+  var cols = frame.columns > 0 ? frame.columns : 1;
+  var rows = frame.rows > 0 ? frame.rows : 1;
+  var col = Math.max(0, Math.min(cols - 1, Number(frame.column) || 0));
+  var row = Math.max(0, Math.min(rows - 1, Number(frame.row) || 0));
+  var posX = cols > 1 ? (col / (cols - 1)) * 100 : 0;
+  var posY = rows > 1 ? (row / (rows - 1)) * 100 : 0;
+  var safeUrl = String(frame.url).replace(/"/g, '\\"');
+  if (thumb && thumb.style) {
+    thumb.style.backgroundImage = 'url("' + safeUrl + '")';
+    thumb.style.backgroundSize = (cols * 100) + "% " + (rows * 100) + "%";
+    thumb.style.backgroundPosition = posX + "% " + posY + "%";
+  }
+  if (caption) {
+    var ts = formatSeekTime(targetTime);
+    caption.textContent = deltaLabel ? deltaLabel + " • " + ts : ts;
+  }
+
+  if (seekPreviewTimer !== null && typeof seekPreviewTimer === "function") {
+    try { seekPreviewTimer(); } catch (e2) {}
+  }
+  if (typeof scheduleTimeout === "function") {
+    seekPreviewTimer = scheduleTimeout(hideSeekPreview, SEEK_PREVIEW_HIDE_MS);
+  }
+  return true;
 }
 
 function showHoldSpeedIndicator(visible) {
@@ -449,7 +565,11 @@ function startProgressiveSeekTicker(entry, dir) {
     if (!v) return;
     pendingTarget = null;
     var step = nextProgressiveSeekStep(dir);
-    seekTo(v, getCurrentTime({ video: v }) + dir * step);
+    var nextTarget = clampTarget(v, getCurrentTime({ video: v }) + dir * step);
+    if (nextTarget !== null) {
+      seekTo(v, nextTarget);
+      showSeekPreview(nextTarget, (dir > 0 ? "+" : "-") + step + "s");
+    }
   });
 }
 
@@ -566,7 +686,9 @@ function onKeyDown(event) {
     if (target !== null) {
       pendingTarget = target;
       seekTo(video, target);
-      showActionToast((step > 0 ? "+" : "") + step + "s", "");
+      var deltaStr = (step > 0 ? "+" : "") + step + "s";
+      showActionToast(deltaStr, "");
+      showSeekPreview(target, deltaStr);
     }
     held[code] = {
       timer: scheduleTimeout(function () {
@@ -616,6 +738,7 @@ function onBlur() {
     }
   }
   showHoldSpeedIndicator(false);
+  hideSeekPreview();
   resetProgressiveSeek();
   streakDir = 0;
   streakCount = 0;

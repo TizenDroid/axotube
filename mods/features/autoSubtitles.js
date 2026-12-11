@@ -21,10 +21,13 @@ import { scheduleTimeout } from "../shared/scheduler.js";
 
 var MAX_ATTEMPTS = 15;
 var RETRY_MS = 1000;
+var POST_APPLY_VERIFY_MS = 1200;
 
 var generation = 0;
 var activeVideoId = null;
 var activeRefreshCleanup = null;
+var lastAppliedVideoId = null;
+var lastAppliedTrack = null;
 
 var TRANSLATION_LANGUAGE_NAMES = {
   en: "English",
@@ -106,6 +109,20 @@ export function chooseTrack(tracks, language, allowAuto, forceEnglishAuto) {
   return null;
 }
 
+export function tracksMatch(a, b) {
+  if (!a || !b) return false;
+  if (baseLanguage(a.languageCode) !== baseLanguage(b.languageCode)) return false;
+  var aVss = String(a.vss_id || a.vssId || "");
+  var bVss = String(b.vss_id || b.vssId || "");
+  if (aVss && bVss && aVss !== bVss) return false;
+  if (!aVss || !bVss) {
+    if (isAsrTrack(a) !== isAsrTrack(b)) return false;
+  }
+  var aTl = a.translationLanguage && a.translationLanguage.languageCode ? baseLanguage(a.translationLanguage.languageCode) : "";
+  var bTl = b.translationLanguage && b.translationLanguage.languageCode ? baseLanguage(b.translationLanguage.languageCode) : "";
+  return aTl === bTl;
+}
+
 function describe(track) {
   if (!track) return "none";
   var kind = isAsrTrack(track) ? "asr" : track.kind || "manual";
@@ -160,7 +177,21 @@ export function tryEnable(player, videoId, language, allowAuto, refresh, forceEn
     "pick=" + describe(pick),
   );
   if (!pick) return "done";
+  // Skip redundant setOption calls when the exact same translated track is already active
+  // (or already applied for this same video), preventing unnecessary /api/timedtext 429s.
+  var subOn = typeof player.isSubtitlesOn === "function" ? !!player.isSubtitlesOn() : true;
+  if (refresh && pick.translationLanguage && tracksMatch(current, pick)) {
+    if (subOn) return "set";
+  }
+  var alreadyAppliedForVideo = !!(videoId && videoId === lastAppliedVideoId && tracksMatch(lastAppliedTrack, pick));
+  if (!refresh && alreadyAppliedForVideo && tracksMatch(current, pick) && subOn) {
+    return "set";
+  }
   if (typeof player.setOption === "function") player.setOption("captions", "track", pick);
+  if (videoId) {
+    lastAppliedVideoId = videoId;
+    lastAppliedTrack = pick;
+  }
   if (typeof player.toggleSubtitlesOn === "function") {
     try {
       player.toggleSubtitlesOn();
@@ -262,6 +293,7 @@ function refreshOnPlaybackStart(player, videoId, currentGen) {
 }
 
 var retryTimerId = null;
+var verifyTimerId = null;
 var initialized = false;
 var configChangeListener = null;
 var unsubVideoChange = null;
@@ -269,11 +301,60 @@ var hashChangeListener = null;
 var unsubWatchEnter = null;
 var unsubWatchLeave = null;
 
+function isUserCaptionOffForVideo(videoId) {
+  return !!(
+    videoId &&
+    typeof window !== "undefined" &&
+    window &&
+    window.__axotubeUserCaptionOffVideoId === videoId
+  );
+}
+
+function clearVerifyTimer() {
+  if (verifyTimerId !== null) {
+    if (typeof verifyTimerId === "function") {
+      verifyTimerId();
+    } else if (typeof clearTimeout === "function") {
+      clearTimeout(verifyTimerId);
+    }
+    verifyTimerId = null;
+  }
+}
+
 function clearRetryTimer() {
   if (retryTimerId !== null) {
     if (typeof retryTimerId === "function") retryTimerId();
     retryTimerId = null;
   }
+  clearVerifyTimer();
+}
+
+function schedulePostApplyVerify(videoId, currentGen) {
+  clearVerifyTimer();
+  var sched =
+    typeof scheduleTimeout === "function"
+      ? scheduleTimeout
+      : typeof setTimeout === "function"
+        ? setTimeout
+        : null;
+  if (!sched) return;
+  verifyTimerId = sched(function () {
+    verifyTimerId = null;
+    if (!initialized || currentGen !== generation || !isAutoSubtitlesActive() || !isWatchActive()) return;
+    if (isUserCaptionOffForVideo(videoId)) return;
+    var p = getCurrentPlayer();
+    if (!p || typeof p.getOption !== "function") return;
+    var reported = playerVideoId(p);
+    if (videoId && reported && reported !== videoId) return;
+    var cur = null;
+    try {
+      cur = p.getOption("captions", "track");
+    } catch (e) {}
+    var subOn = typeof p.isSubtitlesOn === "function" ? !!p.isSubtitlesOn() : !!(cur && cur.languageCode);
+    if ((cur && cur.languageCode) || subOn) return;
+    var s = settings();
+    tryEnable(p, videoId, s.language, s.allowAuto, false, s.forceEnglishAuto);
+  }, POST_APPLY_VERIFY_MS);
 }
 
 function startForVideo(videoId) {
@@ -293,7 +374,10 @@ function startForVideo(videoId) {
       if (attempts < MAX_ATTEMPTS) retryTimerId = scheduleTimeout(step, RETRY_MS);
       return;
     }
-    if (result === "set") refreshOnPlaybackStart(player, videoId, current);
+    if (result === "set") {
+      refreshOnPlaybackStart(player, videoId, current);
+      schedulePostApplyVerify(videoId, current);
+    }
   };
   step();
 }
@@ -354,6 +438,16 @@ export function initAutoSubtitles() {
       }
       var player = getCurrentPlayer();
       var vid = playerVideoId(player) || activeVideoId;
+      // When Force English Subtitles is turned OFF (e.g. via remote shortcut), do not
+      // immediately re-enable captions if the user just turned them off for this video.
+      if (key === "autoSubtitleForceEnglishAuto" && !configRead("autoSubtitleForceEnglishAuto")) {
+        if (isUserCaptionOffForVideo(vid)) {
+          generation += 1;
+          clearRetryTimer();
+          detachActiveRefresh();
+          return;
+        }
+      }
       if (vid) startForVideo(vid);
     };
     configChangeEmitter.addEventListener("configChange", configChangeListener);
@@ -399,6 +493,8 @@ export function initAutoSubtitles() {
 export function destroyAutoSubtitles() {
   initialized = false;
   generation += 1;
+  lastAppliedVideoId = null;
+  lastAppliedTrack = null;
   clearRetryTimer();
   detachActiveRefresh();
   if (typeof unsubVideoChange === "function") {

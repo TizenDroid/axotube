@@ -14,6 +14,7 @@ import { configRead } from "../../config.js";
 import { getPairingInfo } from "../../shared/pairingInfo.js";
 import { getServiceStatus, refreshStatus } from "../../shared/serviceStatus.js";
 import { getSleepTimerLabel } from "../../features/sleepTimer.js";
+import { getResolutionClampInfo } from "../../features/preferredVideoQuality.js";
 import { GITHUB_URL, DISCORD_URL, DIAGNOSTICS_URL, manifestList, manifestSetting, manifestEnum, manifestThemeColors, getSettingsTables, getSegmentTypes, segmentMode, toggle, radio, submenu, heading, livePanel, withHint, launchChoice, platformCaps, isSettingAllowed, isDependencyMet, rangeValuesFor, formatRangeVal, SECTION_ICON, SETTING_ICON, CUSTOM_CONTROLS, SPECIAL_RENDER, SIMPLE_MODE_ITEMS } from "./metadata.js";
 export function renderManifestSetting(entry, caps, labelOverride) {
   if (!entry || !isSettingAllowed(entry, caps) || !isDependencyMet(entry) || CUSTOM_CONTROLS[entry.control]) return null;
@@ -28,9 +29,16 @@ export function renderManifestSetting(entry, caps, labelOverride) {
     var f = fmt || function (v) {
       return entry.options && entry.options[v] || String(v);
     };
-    return submenu(label, icon, Object.keys(entry.options || {}).map(function (v) {
+    var enumNode = submenu(label, icon, Object.keys(entry.options || {}).map(function (v) {
       return radio(f(v), entry.key, v);
     }), heading(label, sub));
+    if (entry.key === "preferredVideoQuality" && typeof getResolutionClampInfo === "function") {
+      var clampInfo = getResolutionClampInfo();
+      if (clampInfo && clampInfo.clamped && clampInfo.hint) {
+        withHint(enumNode, clampInfo.hint);
+      }
+    }
+    return enumNode;
   }
   if (entry.type === "number") {
     if (typeof extra === "number") return {
@@ -242,7 +250,13 @@ export function buildSettingsTree() {
   var presetColors = manifestThemeColors();
 
   // 1. Playback
-  var qualityFormatSub = sec("settings.submenus.qualityFormat", "VIDEO_QUALITY_4K", picks(["preferredVideoQuality", "videoPreferredCodec", "cinemaZoomMode"]));
+  var qualityFormatSub = sec("settings.submenus.qualityFormat", "VIDEO_QUALITY_4K", picks(["preferredVideoQuality", "videoPreferredCodec", "codecPriority", "cinemaZoomMode"]));
+  if (typeof getResolutionClampInfo === "function") {
+    var qfClamp = getResolutionClampInfo();
+    if (qfClamp && qfClamp.clamped && qfClamp.hint) {
+      withHint(qualityFormatSub, qfClamp.hint);
+    }
+  }
   var speedSub = sec("settings.submenus.speed", "SPEED_RUN", picks(["videoSpeed", "speedSettingsIncrement"]));
   var videoBehaviorSub = sec("settings.submenus.videoBehavior", "REPLAY", picks(["enableStartFromZero", "enableGoHomeOnVideoEnd", "enableReturnDislike", "enableExactUploadDate", "enableChapterStrip", "enablePauseOnBlur", "enableAutoResumeOnMenuClose", "enableAutoUnstall"]));
   var playerButtonsSub = sec("settings.submenus.playerButtons", "EQUALIZER", picks(["enablePatchingVideoPlayer", "enableSpeedControlsButton", "enableLoopButton", "enableChaptersButton", "enableCinemaZoomButton", "enablePreviousNextButtons", "enableMPButton", "enableSwapMPWithPIP", "enableSuperThanksButton", "enableRemainingTime"]));

@@ -113,7 +113,11 @@ function findDateTextInNext(root) {
     if (!cur || typeof cur !== "object") continue;
     if (cur.dateText) {
       var dt = extractText(cur.dateText);
-      if (dt) return dt;
+      if (dt && formatExactUploadDate(dt)) return dt;
+    }
+    if (cur.publishedTimeText) {
+      var pt = extractText(cur.publishedTimeText);
+      if (pt && formatExactUploadDate(pt)) return pt;
     }
     if (cur.publishDate && typeof cur.publishDate === "string") {
       return cur.publishDate;
@@ -142,7 +146,14 @@ function findDateTextInNext(root) {
           key === "videoDetails" ||
           key === "itemSectionRenderer" ||
           key === "engagementPanels" ||
-          key === "videoDescriptionHeaderRenderer"
+          key === "engagementPanelSectionListRenderer" ||
+          key === "content" ||
+          key === "structuredDescriptionContentRenderer" ||
+          key === "items" ||
+          key === "header" ||
+          key === "videoDescriptionHeaderRenderer" ||
+          key === "expandableVideoDescriptionBodyRenderer" ||
+          key === "videoDescriptionInfocardsSectionRenderer"
         ) {
           var child = cur[key];
           if (child && typeof child === "object") stack.push(child);
@@ -268,6 +279,12 @@ export function renderExactUploadDate(videoIdOverride, docOverride, opts) {
     try {
       var pr = player.getPlayerResponse();
       if (pr) formatted = captureUploadDateFromResponse(pr);
+    } catch (e) {}
+  }
+  if (!formatted && player && typeof player.getWatchNextResponse === "function") {
+    try {
+      var wn = player.getWatchNextResponse();
+      if (wn) formatted = captureUploadDateFromResponse(wn);
     } catch (e) {}
   }
   if (!formatted) return false;

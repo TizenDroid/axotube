@@ -462,6 +462,29 @@ final class LocalProxy {
                 send(output, 200, "text/plain", new byte[0], null);
                 return;
             }
+            if (("/axotube/config".equals(path) || "/axotube/config/".equals(path)
+                    || "/config".equals(path) || "/config/".equals(path)) && "GET".equals(req.method)) {
+                String hostHeader = req.headers.get("host");
+                String host = "127.0.0.1";
+                if (hostHeader != null && !hostHeader.trim().isEmpty()) {
+                    String trimmed = hostHeader.trim();
+                    if (trimmed.matches("^[a-zA-Z0-9.\\-:\\[\\]]+$")) {
+                        if (trimmed.startsWith("[")) {
+                            int end = trimmed.indexOf(']');
+                            if (end > 1) host = trimmed.substring(0, end + 1);
+                        } else {
+                            int colon = trimmed.indexOf(':');
+                            host = colon >= 0 ? trimmed.substring(0, colon) : trimmed;
+                        }
+                    }
+                    if (host.isEmpty()) host = "127.0.0.1";
+                }
+                Map<String, List<String>> redirectHeaders = new HashMap<>();
+                redirectHeaders.put("Location", java.util.Collections.singletonList("http://" + host + ":" + ControlServer.DEFAULT_PORT + "/"));
+                startResponse(output, 302, redirectHeaders, false, false, 0, null);
+                output.flush();
+                return;
+            }
             if (("/axotube/update".equals(path) || "/axotube/update/status".equals(path) || "/axotube/bundle/status".equals(path)) && "GET".equals(req.method)) {
                 send(output, 200, "application/json; charset=utf-8",
                         bundles.status().toString().getBytes(StandardCharsets.UTF_8), null);

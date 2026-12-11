@@ -61,3 +61,33 @@ test("exactUploadDate.js targets metadata line instead of title and avoids idomk
   assert.ok(!src.includes("[idomkey="), "never uses [idomkey=...]");
   assert.ok(src.includes("subscribeDom"), "waits via subscribeDom if metadata is not mounted yet");
 });
+
+test("ui.css disables grayscale filter for watched tiles in Ultra Performance Mode", () => {
+  const css = fs.readFileSync(path.join(ROOT, "mods", "ui", "ui.css"), "utf8");
+  assert.ok(
+    css.includes("body.axo-dim-watched.axo-dim-watched-ultra"),
+    "ui.css must define axo-dim-watched-ultra override to drop grayscale filter in ultra mode",
+  );
+});
+
+test("ui.css and theme.js provide player readability scrims, timestamp contrast, and FixedUI action pills", () => {
+  const css = fs.readFileSync(path.join(ROOT, "mods", "ui", "ui.css"), "utf8");
+  const themeSrc = fs.readFileSync(path.join(ROOT, "mods", "ui", "theme.js"), "utf8");
+
+  assert.ok(
+    css.includes("body.WEB_PAGE_TYPE_WATCH ytlr-watch-default > div > yt-focus-container::before"),
+    "ui.css adds bottom control scrim scoped to watch focus container",
+  );
+  assert.ok(
+    css.includes("body.WEB_PAGE_TYPE_WATCH ytlr-watch-default ytlr-progress-bar > div"),
+    "ui.css boosts progress bar timestamp contrast",
+  );
+  assert.ok(
+    css.includes("body.WEB_PAGE_TYPE_WATCH ytlr-player-actions-container > yt-button-container"),
+    "ui.css provides dark action pills when FixedUI removes body.app-quality-root",
+  );
+  assert.ok(
+    themeSrc.includes("ytlr-watch-default ytlr-animated-overlay{background-color:transparent!important}"),
+    "theme.js keeps watch animated-overlay background-color transparent without stripping background-image scrims",
+  );
+});

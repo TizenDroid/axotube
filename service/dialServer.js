@@ -375,11 +375,18 @@ function createDialServer(options) {
     return false;
   }
 
+  function announceAlive() {
+    if (stopped || !ssdpBound || !ssdpSocket) return false;
+    sendSsdpNotify("ssdp:alive");
+    return true;
+  }
+
   return {
     DIAL_ST: DIAL_ST,
     deviceUuid: deviceUuid,
     startSsdp: startSsdp,
     stopSsdp: stopSsdp,
+    announceAlive: announceAlive,
     handleHttpRequest: handleHttpRequest,
     getSsdpPort: function () { return ssdpActivePort; },
     isSsdpBound: function () { return ssdpBound; },

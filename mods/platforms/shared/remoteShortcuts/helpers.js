@@ -90,6 +90,24 @@ export function resolveVideoDetails(player, winOverride, docOverride) {
     if (m && m[1]) videoId = m[1];
   }
   if (!videoId) return null;
+  if ((!title || !channel) && doc && typeof doc.querySelector === "function") {
+    try {
+      if (!title) {
+        var titleEl =
+          doc.querySelector("ytlr-watch-metadata > yt-formatted-string") ||
+          doc.querySelector("ytlr-watch-metadata yt-formatted-string");
+        if (titleEl && typeof titleEl.textContent === "string") {
+          title = titleEl.textContent.trim();
+        }
+      }
+      if (!channel) {
+        var chanEl = doc.querySelector("ytlr-watch-metadata ytlr-video-metadata-line yt-formatted-string");
+        if (chanEl && typeof chanEl.textContent === "string") {
+          channel = chanEl.textContent.trim();
+        }
+      }
+    } catch (e) {}
+  }
   return {
     videoId: videoId,
     title: title,
@@ -122,6 +140,12 @@ export function togglePlayerSubtitles(player, readCfg) {
           player.toggleSubtitlesOff();
         } catch (e) {}
       }
+      try {
+        var offData = typeof player.getVideoData === "function" ? player.getVideoData() : null;
+        if (typeof window !== "undefined" && window) {
+          window.__axotubeUserCaptionOffVideoId = (offData && offData.video_id) || null;
+        }
+      } catch (e) {}
       return { ok: true, state: "off" };
     }
     var tracks = player.getOption("captions", "tracklist", { includeAsr: true });
@@ -156,6 +180,11 @@ export function togglePlayerSubtitles(player, readCfg) {
         player.toggleSubtitlesOn();
       } catch (e) {}
     }
+    try {
+      if (typeof window !== "undefined" && window) {
+        window.__axotubeUserCaptionOffVideoId = null;
+      }
+    } catch (e) {}
     return {
       ok: true,
       state: "on",
@@ -179,7 +208,7 @@ export function refreshFeedAction(deps) {
 
   var hash = win && win.location ? String(win.location.hash || "") : "";
   var browseId = "FEtopics";
-  var browseMatch = /^#\/browse\/([^?&/#]+)/i.exec(hash);
+  var browseMatch = /^#\/browse\/([^?&/#]+)/i.exec(hash) || /^#\/browse\?(?:[^#]*&)?c=([^&#]+)/i.exec(hash);
   if (browseMatch && browseMatch[1]) {
     browseId = browseMatch[1];
   }

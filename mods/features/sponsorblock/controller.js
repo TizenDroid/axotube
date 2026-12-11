@@ -182,6 +182,7 @@ export class SponsorBlockHandler {
       self.handleSeeked();
     };
     this.onDuration = function () {
+      self.syncVideoDurationFallback();
       self.redrawBar();
       self.tick();
     };
@@ -217,10 +218,25 @@ export class SponsorBlockHandler {
     );
   }
 
+  resolveVideoDuration(explicitDuration) {
+    var dur = Number(explicitDuration);
+    if (isFinite(dur) && dur > 0) return dur;
+    if (typeof isAdPlaying === "function" && isAdPlaying()) return 0;
+    var video = this.video || (typeof getCurrentVideo === "function" ? getCurrentVideo() : null);
+    var live = typeof getDuration === "function" ? getDuration({ video: video }) : 0;
+    return typeof live === "number" && isFinite(live) && live > 0 ? live : 0;
+  }
+
+  syncVideoDurationFallback() {
+    if (this.videoDuration > 0) return;
+    var live = this.resolveVideoDuration(0);
+    if (live > 0) this.videoDuration = live;
+  }
+
   apply(segments) {
     if (this.destroyed) return;
     this.segments = segments;
-    this.videoDuration = segments.videoDuration || 0;
+    this.videoDuration = this.resolveVideoDuration(segments && segments.videoDuration);
     this.hasFullSponsor = !!segments.hasFullSponsor;
     this.refresh();
     this.tick();
@@ -266,6 +282,7 @@ export class SponsorBlockHandler {
     for (var i = 0; i < this.listeners.length; i++) {
       video.addEventListener(this.listeners[i][0], this.listeners[i][1]);
     }
+    this.syncVideoDurationFallback();
     this.redrawBar();
     syncFullSponsorBadge(this.hasFullSponsor);
     this.tick();
@@ -298,6 +315,9 @@ export class SponsorBlockHandler {
     var time = getCurrentTime({ video: video });
     if (!(time >= 0)) return;
     var dur = getDuration({ video: video });
+    if (!(this.videoDuration > 0) && dur > 0) {
+      this.videoDuration = dur;
+    }
     if (
       this.videoDuration > 0 &&
       dur > 0 &&
