@@ -235,10 +235,26 @@ step("commands reject a body that is an array", function () {
   });
 });
 
-step("command queue is empty at the start", function () {
-  return loopback("GET", "/api/command").then(function (res) {
-    expectStatus(res, 200, "command empty");
-    expect(res.json.id === null && res.json.command === null, "command empty: queue not empty");
+// A standalone service queues its boot notice ("AxoTube service is running") before the
+// first client connects, so the queue is not necessarily empty on a fresh boot. Drain it
+// through the public ack route and prove the ack loop can reach an empty queue.
+step("the command queue drains to empty on a fresh boot", function () {
+  var drained = 0;
+  function next() {
+    return loopback("GET", "/api/command").then(function (res) {
+      expectStatus(res, 200, "command empty");
+      if (res.json.id === null && res.json.command === null) return true;
+      drained += 1;
+      expect(drained <= 60, "command empty: queue never drained");
+      expect(typeof res.json.id === "number", "command empty: pending command has no id");
+      return loopback("POST", "/api/command/ack", {}, { id: res.json.id }).then(function (ack) {
+        expectStatus(ack, 200, "command prefill ack");
+        return next();
+      });
+    });
+  }
+  return next().then(function () {
+    state.prefillDrained = drained;
   });
 });
 
