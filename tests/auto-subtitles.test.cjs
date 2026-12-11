@@ -180,7 +180,7 @@ test("forceEnglishAuto prefers English ASR, falls back to English manual, then a
   const translated = t.mod.chooseTrack([FR, JP_TRANS], "fr", false, true);
   assert.ok(translated, "returns cloned translatable track");
   assert.equal(translated.languageCode, "ja");
-  assert.deepEqual(translated.translationLanguage, { languageCode: "en" });
+  assert.deepEqual(translated.translationLanguage, { languageCode: "en", languageName: "English" });
   assert.equal(JP_TRANS.translationLanguage, undefined, "does not mutate original track");
   // 4. Returns null when no English or translatable track exists
   assert.equal(t.mod.chooseTrack([FR], "fr", false, true), null);

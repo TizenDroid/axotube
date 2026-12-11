@@ -616,6 +616,10 @@ export function installResponsePipeline(filters) {
       args[0] = inputText;
       result = nativeParse.apply(this, args);
     }
+    return runPipelineOnObject(result, text);
+  }
+
+  function runPipelineOnObject(result, text) {
     if (!result || typeof result !== "object" || Array.isArray(result)) {
       return result;
     }
@@ -652,6 +656,41 @@ export function installResponsePipeline(filters) {
     return result;
   }
 
+  function hookResponsePrototypeJson() {
+    try {
+      if (
+        typeof Response === "function" &&
+        Response.prototype &&
+        typeof Response.prototype.json === "function" &&
+        !Response.prototype.json.__axotubePipelineWrapped
+      ) {
+        var origJson = Response.prototype.json;
+        var wrappedJson = function responseJsonPipeline() {
+          var promise = origJson.apply(this, arguments);
+          if (!promise || typeof promise.then !== "function") {
+            return promise;
+          }
+          return promise.then(function (parsed) {
+            return runPipelineOnObject(parsed, undefined);
+          });
+        };
+        try {
+          Object.defineProperty(wrappedJson, "__axotubePipelineWrapped", {
+            value: true,
+            configurable: true,
+            enumerable: false,
+            writable: true,
+          });
+        } catch (e0) {
+          wrappedJson.__axotubePipelineWrapped = true;
+        }
+        Response.prototype.json = wrappedJson;
+      }
+    } catch (e) {
+      // Ignore environments where Response.prototype.json cannot be overwritten.
+    }
+  }
+
   // YouTube may snapshot JSON.parse into its _yttv module namespace after
   // our userscript starts. Rebind those late snapshots as modules appear.
   function bindNativeParsers() {
@@ -678,6 +717,7 @@ export function installResponsePipeline(filters) {
 
   JSON.parse = parse;
   installedParse = parse;
+  hookResponsePrototypeJson();
   syncGlobalMetrics();
   var nativeParserFound = bindNativeParsers();
   // Catch the initial creation of _yttv promptly, then back off. The rescan is

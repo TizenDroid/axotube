@@ -6,7 +6,8 @@ import { configRead } from "../../config.js";
 import { showToast } from "../../ui/ytUI.js";
 import { t } from "../../translations/t.js";
 import { isWatchPageActive } from "../../shared/ytSelectors.js";
-import { getCurrentPlayer, seekPlayerVideo } from "../../shared/playerLifecycle.js";
+import { getCurrentPlayer } from "../../shared/playerLifecycle.js";
+import { getVideo, seekTo } from "../../shared/player/controller.js";
 
 // Times are in media seconds.
 export var LEAD_S = 0.1;
@@ -223,10 +224,7 @@ export function jumpToHighlight(handlerOverride, deps) {
     return false;
   }
 
-  var video = (handler && handler.video) || (typeof d.getVideo === "function" ? d.getVideo() : null);
-  if (!video && typeof document !== "undefined" && typeof document.querySelector === "function") {
-    video = document.querySelector("video");
-  }
+  var video = (handler && handler.video) || (typeof d.getVideo === "function" ? d.getVideo() : getVideo());
 
   var highlight = handler ? findHighlightSegment(handler.segments) : null;
   if (!handler || !video || !highlight) {
@@ -243,22 +241,8 @@ export function jumpToHighlight(handlerOverride, deps) {
       : typeof getCurrentPlayer === "function"
         ? getCurrentPlayer()
         : null;
-  var sought = false;
-  if (typeof seekPlayerVideo === "function") {
-    sought = seekPlayerVideo(video, highlight.start, player);
-  } else if (player && typeof player.seekTo === "function") {
-    try {
-      player.seekTo(highlight.start, true);
-      sought = true;
-    } catch (e) {}
-  }
-  if (!sought) {
-    try {
-      video.currentTime = highlight.start;
-      sought = true;
-    } catch (e) {
-      return false;
-    }
+  if (!seekTo(highlight.start, { video: video, player: player || undefined })) {
+    return false;
   }
   toast(
     translate("app.name") || "AxoTube",

@@ -5,6 +5,7 @@
 import { configRead, configChangeEmitter } from "../../config.js";
 import { showToast } from "../../ui/ytUI.js";
 import { getCurrentVideo, PlayerController } from "../../shared/playerLifecycle.js";
+import { getCurrentTime, getDuration, seekTo } from "../../shared/player/controller.js";
 import { hasOpenOverlayInDom, isWatchPageActive, isTextInputActive } from "../../shared/ytSelectors.js";
 import { dispatchShortcutAction, isTextInputFocused } from "../shared/remoteShortcuts.js";
 import { registerKeyHandler, KEY_PRIORITIES } from "../../shared/keyDispatcher.js";
@@ -200,12 +201,11 @@ export function initWebOSMagicRemote(deps) {
     var dir = delta < 0 ? 1 : -1;
 
     if (action === "seek") {
-      var cur = isFinite(video.currentTime) ? video.currentTime : 0;
-      var dur = isFinite(video.duration) && video.duration > 0 ? video.duration : Infinity;
+      var cur = getCurrentTime({ video: video });
+      var durVal = getDuration({ video: video });
+      var dur = durVal > 0 ? durVal : Infinity;
       var target = Math.max(0, Math.min(dur, cur + dir * 10));
-      try {
-        video.currentTime = target;
-      } catch (e) {}
+      seekTo(target, { video: video });
       if (typeof event.preventDefault === "function") event.preventDefault();
       toast("Seek", dir > 0 ? "+10s" : "-10s");
       return;

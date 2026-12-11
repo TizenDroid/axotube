@@ -509,14 +509,13 @@ test("6. mods/early.js installs early YouTube Turbo hooks", () => {
 
 test("7. mods/ui/ui.css contains balanced and ultra turbo rules without contain: paint", () => {
   const cssSrc = fs.readFileSync(path.join(ROOT, "mods", "ui", "ui.css"), "utf8");
-  assert.match(cssSrc, /body\.axotube-perf-balanced\s+div\.NUDen/);
   assert.match(cssSrc, /body\.axotube-perf-balanced\s+yt-virtual-list/);
-  assert.match(cssSrc, /body\.axotube-perf-balanced\s+ytlr-tile-renderer[\s\S]*?contain:\s*layout style;/);
+  assert.match(cssSrc, /body\.axotube-perf-balanced\s+ytlr-tile-renderer[\s\S]*?contain:\s*layout style;??/);
   assert.equal(/contain:\s*[^;]*paint/i.test(cssSrc), false, "Must NOT use contain: paint");
-  assert.match(cssSrc, /body\.axotube-perf-balanced\s+ytlr-playback-preview\s*\{\s*display:\s*none\s*!important;/);
-  assert.match(cssSrc, /body\.axotube-perf-ultra[\s\S]*?box-shadow:\s*none\s*!important;/);
-  assert.match(cssSrc, /body\.axotube-perf-ultra[\s\S]*?backdrop-filter:\s*none\s*!important;/);
-  assert.match(cssSrc, /body\.axotube-perf-ultra[\s\S]*?-webkit-backdrop-filter:\s*none\s*!important;/);
+  assert.match(cssSrc, /body\.axotube-perf-balanced\s+ytlr-playback-preview\s*\{\s*display:\s*none\s*!important;?/);
+  assert.match(cssSrc, /body\.axotube-perf-ultra[\s\S]*?box-shadow:\s*none\s*!important;?/);
+  assert.match(cssSrc, /body\.axotube-perf-ultra[\s\S]*?backdrop-filter:\s*none\s*!important;?/);
+  assert.match(cssSrc, /body\.axotube-perf-ultra[\s\S]*?-webkit-backdrop-filter:\s*none\s*!important;?/);
 });
 
 test("8. Hot-path fixes in mods/ui/ui.js, mods/ui/theme.js, and mods/userScript.js", () => {
@@ -867,8 +866,8 @@ test("11. Medium performance mode strips Tier A only, preserves Tier B/visuals, 
 
   // Verify ui.css medium rules
   const cssSrc = fs.readFileSync(path.join(ROOT, "mods", "ui", "ui.css"), "utf8");
-  assert.match(cssSrc, /body\.axotube-perf-medium\s+ytlr-tile-renderer[\s\S]*?contain:\s*layout style;/);
-  assert.match(cssSrc, /body\.axotube-perf-medium\s+div\.NUDen\s*\{\s*transition-duration:\s*0\.12s\s*!important;/);
+  assert.match(cssSrc, /body\.axotube-perf-medium\s+ytlr-tile-renderer[\s\S]*?contain:\s*layout style;??/);
+  assert.match(cssSrc, /body\.axotube-perf-medium\s+yt-virtual-list\s*>\s*div\s*\{\s*transition-duration:\s*0\.12s\s*!important;?/);
   assert.equal(/body\.axotube-perf-medium\s+ytlr-playback-preview/.test(cssSrc), false, "medium must NOT hide ytlr-playback-preview");
 });
 

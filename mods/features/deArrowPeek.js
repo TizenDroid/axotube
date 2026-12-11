@@ -7,7 +7,8 @@
 // the currently focused tile as fallback, and appends View Original Title /
 // View Original Thumbnail items when a menu items array is present.
 import { configRead } from "../config.js";
-import { getFocusedLeaf } from "../shared/ytSelectors.js";
+import { getFocusedLeaf, queryOne } from "../shared/ytSelectors.js";
+import { getLockupVideoId } from "../shared/lockupHelper.js";
 import {
   deArrowTitleFor,
   deArrowThumbnailsFor,
@@ -45,6 +46,11 @@ function extractVideoIdFromEndpoint(ep) {
   ) {
     var p = ep.playlistEditEndpoint.customAction.parameters;
     if (p.tileRenderer && p.tileRenderer.contentId) return p.tileRenderer.contentId;
+    if (p.lockupViewModel) {
+      if (p.lockupViewModel.contentId) return p.lockupViewModel.contentId;
+      var lvId = getLockupVideoId(p.lockupViewModel);
+      if (lvId) return lvId;
+    }
     if (p.contentId) return p.contentId;
     if (p.videoId) return p.videoId;
   }
@@ -90,6 +96,12 @@ function extractVideoIdFromMenuItems(items) {
   return null;
 }
 
+function isTileTag(tagName) {
+  if (!tagName) return false;
+  var upper = String(tagName).toUpperCase();
+  return upper === "YTLR-TILE-RENDERER" || upper === "YT-LOCKUP-VIEW-MODEL";
+}
+
 function extractVideoIdFromFocusedTile() {
   if (typeof document === "undefined" || !document) return null;
   var tile = null;
@@ -99,7 +111,7 @@ function extractVideoIdFromFocusedTile() {
       var node = leaf;
       var depth = 0;
       while (node && node !== document && depth < 16) {
-        if (node.tagName && String(node.tagName).toUpperCase() === "YTLR-TILE-RENDERER") {
+        if (isTileTag(node.tagName)) {
           tile = node;
           break;
         }
@@ -108,9 +120,9 @@ function extractVideoIdFromFocusedTile() {
       }
     } catch (e) {}
   }
-  if (!tile && typeof document.querySelector === "function") {
+  if (!tile) {
     try {
-      tile = document.querySelector("ytlr-tile-renderer.zylon-focus");
+      tile = queryOne("focusedTile", document);
     } catch (e) {}
   }
   if (!tile) return null;

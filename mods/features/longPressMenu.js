@@ -3,6 +3,15 @@ import { configRead } from "../config.js";
 import { isWatchPageActive } from "../shared/ytSelectors.js";
 import { reportNonFatal } from "../shared/diagTelemetry.js";
 import {
+  unwrapCard,
+  getLockupVideoId,
+  getLockupTapCommand,
+  getLockupLongPressCommand,
+  getLockupTitle,
+  getLockupThumbnails,
+  getLockupMetadataLines,
+} from "../shared/lockupHelper.js";
+import {
   longPressData,
   queueMenuItem,
   videoDetailsMenuItem,
@@ -218,6 +227,28 @@ function isSupportedVideoTile(tile) {
   return true;
 }
 
+function isSupportedVideoLockup(lockup) {
+  if (!lockup || typeof lockup !== "object") return false;
+  var tapCmd = getLockupTapCommand(lockup);
+  if (!tapCmd || !tapCmd.watchEndpoint) return false;
+  var videoId = getLockupVideoId(lockup);
+  if (!videoId) return false;
+
+  if (typeof lockup.contentType === "string" && lockup.contentType) {
+    var upperType = lockup.contentType.toUpperCase();
+    if (
+      NON_VIDEO_CONTENT_TYPES[upperType] ||
+      upperType.indexOf("CHANNEL") !== -1 ||
+      upperType.indexOf("PLAYLIST") !== -1 ||
+      upperType.indexOf("BANNER") !== -1 ||
+      upperType.indexOf("SETTINGS") !== -1
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
 function getExistingMenuItems(onLongPressCommand) {
   if (!onLongPressCommand || typeof onLongPressCommand !== "object") return null;
   if (
@@ -253,7 +284,72 @@ function getExistingMenuItems(onLongPressCommand) {
   return null;
 }
 
+function copyLockupMetadata(metadata) {
+  if (!metadata || typeof metadata !== "object") return metadata;
+  var lm = metadata.lockupMetadataViewModel;
+  if (!lm || typeof lm !== "object") return {};
+  var lmCopy = {};
+  if (lm.title && typeof lm.title === "object") {
+    lmCopy.title = copyPrimitiveFields(lm.title);
+  }
+  var rows =
+    lm.metadata &&
+    lm.metadata.contentMetadataViewModel &&
+    lm.metadata.contentMetadataViewModel.metadataRows;
+  if (Array.isArray(rows)) {
+    var rowsCopy = [];
+    for (var i = 0; i < rows.length; i++) {
+      var parts = rows[i] && rows[i].metadataParts;
+      if (!Array.isArray(parts)) continue;
+      var partsCopy = [];
+      for (var j = 0; j < parts.length; j++) {
+        if (parts[j] && parts[j].text && typeof parts[j].text === "object") {
+          partsCopy.push({ text: copyPrimitiveFields(parts[j].text) });
+        }
+      }
+      rowsCopy.push({ metadataParts: partsCopy });
+    }
+    lmCopy.metadata = {
+      contentMetadataViewModel: {
+        metadataRows: rowsCopy,
+      },
+    };
+  }
+  return { lockupMetadataViewModel: lmCopy };
+}
+
 function makeQueuePayload(item) {
+  if (item && item.lockupViewModel) {
+    var lvSrc = item.lockupViewModel;
+    var lvCopy = {};
+    var lvVideoId = getLockupVideoId(lvSrc);
+    if (lvSrc.contentType !== undefined) lvCopy.contentType = lvSrc.contentType;
+    if (lvVideoId) lvCopy.contentId = lvVideoId;
+    else if (lvSrc.contentId !== undefined) lvCopy.contentId = lvSrc.contentId;
+    if (lvSrc.metadata !== undefined) lvCopy.metadata = copyLockupMetadata(lvSrc.metadata);
+    var lvThumbs = getLockupThumbnails(lvSrc);
+    if (Array.isArray(lvThumbs)) {
+      lvCopy.contentImage = {
+        thumbnailViewModel: {
+          image: {
+            sources: copyThumbnails(lvThumbs),
+          },
+        },
+      };
+    }
+    var tapCmd = getLockupTapCommand(lvSrc);
+    if (tapCmd) {
+      lvCopy.rendererContext = {
+        commandContext: {
+          onTap: {
+            innertubeCommand: copyOnSelectCommand(tapCmd),
+          },
+        },
+      };
+    }
+    return { lockupViewModel: lvCopy };
+  }
+
   var src = item.tileRenderer;
   var tile = {};
   var videoId = resolveTileVideoId(src);
@@ -294,7 +390,45 @@ function extractDuration(tile) {
   return "";
 }
 
+function extractLockupDuration(lockup) {
+  var overlays =
+    lockup &&
+    lockup.contentImage &&
+    lockup.contentImage.thumbnailViewModel &&
+    lockup.contentImage.thumbnailViewModel.overlays;
+  if (!Array.isArray(overlays)) return "";
+  for (var i = 0; i < overlays.length; i++) {
+    var ov = overlays[i];
+    if (!ov || typeof ov !== "object") continue;
+    var badges =
+      (ov.thumbnailOverlayBadgeViewModel && ov.thumbnailOverlayBadgeViewModel.thumbnailBadges) ||
+      (ov.thumbnailBottomOverlayViewModel && ov.thumbnailBottomOverlayViewModel.badges);
+    if (!Array.isArray(badges)) continue;
+    for (var j = 0; j < badges.length; j++) {
+      var bm = badges[j] && badges[j].thumbnailBadgeViewModel;
+      if (bm && typeof bm.text === "string" && bm.text) {
+        return bm.text;
+      }
+    }
+  }
+  return "";
+}
+
 function makeVideoDetailsPayload(item) {
+  if (item && item.lockupViewModel) {
+    var lv = item.lockupViewModel;
+    var lvLines = getLockupMetadataLines(lv);
+    var lvThumbs = getLockupThumbnails(lv);
+    return {
+      videoId: getLockupVideoId(lv),
+      title: getLockupTitle(lv),
+      channel: lvLines[0] || "",
+      metadata: lvLines.slice(1).join(" · "),
+      duration: extractLockupDuration(lv),
+      thumbnails: Array.isArray(lvThumbs) ? copyThumbnails(lvThumbs) : null,
+    };
+  }
+
   var src = (item && item.tileRenderer) || {};
   var meta = (src.metadata && src.metadata.tileMetadataRenderer) || {};
   var lines = Array.isArray(meta.lines) ? meta.lines : [];
@@ -383,6 +517,25 @@ function appendWave2Actions(menuItems) {
   }
 }
 
+function appendAxoActionsToMenu(existingItems, item) {
+  if (!Array.isArray(existingItems)) return;
+  if (!hasQueueItem(existingItems)) {
+    existingItems.push(queueMenuItem(makeQueuePayload(item)));
+  }
+  if (typeof videoDetailsMenuItem === "function" && !hasSignalAction(existingItems, "AXO_VIDEO_DETAILS")) {
+    existingItems.push(videoDetailsMenuItem(makeVideoDetailsPayload(item)));
+  }
+  if (
+    isWatchContext() &&
+    typeof audioModeMenuItem === "function" &&
+    configRead("enableAudioOnlyMode") !== false &&
+    !hasSignalAction(existingItems, "AXO_TOGGLE_AUDIO_MODE")
+  ) {
+    existingItems.push(audioModeMenuItem());
+  }
+  appendWave2Actions(existingItems);
+}
+
 export function addLongPress(items) {
   if (!configRead("enableLongPress")) return;
   if (!Array.isArray(items)) return;
@@ -390,31 +543,66 @@ export function addLongPress(items) {
   for (var i = 0; i < items.length; i++) {
     var item = items[i];
     try {
-      if (!item || !item.tileRenderer) continue;
+      var card = unwrapCard(item);
+      if (!card) continue;
+
+      if (card.type === "lockupViewModel") {
+        var lockup = card.node;
+        if (!isSupportedVideoLockup(lockup)) continue;
+
+        var existingLockupLongPress = getLockupLongPressCommand(lockup);
+        if (existingLockupLongPress) {
+          appendAxoActionsToMenu(getExistingMenuItems(existingLockupLongPress), item);
+          continue;
+        }
+
+        var lvTitle = getLockupTitle(lockup);
+        var lvThumbs = getLockupThumbnails(lockup);
+        if (!lvTitle || !Array.isArray(lvThumbs) || lvThumbs.length === 0) continue;
+        var lvLines = getLockupMetadataLines(lockup);
+        var lvSubtitle = lvLines[0] || "";
+        var lvTapCmd = getLockupTapCommand(lockup);
+        var lvCopiedItem = makeQueuePayload(item);
+        var lvDetails = makeVideoDetailsPayload(item);
+        var lvData = longPressData({
+          videoId: getLockupVideoId(lockup),
+          thumbnails: copyThumbnails(lvThumbs),
+          title: lvTitle,
+          subtitle: lvSubtitle,
+          watchEndpointData: copyPrimitiveFields(lvTapCmd.watchEndpoint),
+          item: lvCopiedItem,
+          details: lvDetails,
+        });
+        var lvBuiltItems =
+          lvData &&
+          lvData.showMenuCommand &&
+          lvData.showMenuCommand.menu &&
+          lvData.showMenuCommand.menu.menuRenderer &&
+          lvData.showMenuCommand.menu.menuRenderer.items;
+        appendWave2Actions(lvBuiltItems);
+        if (!lockup.rendererContext || typeof lockup.rendererContext !== "object") {
+          lockup.rendererContext = {};
+        }
+        if (!lockup.rendererContext.commandContext || typeof lockup.rendererContext.commandContext !== "object") {
+          lockup.rendererContext.commandContext = {};
+        }
+        if (
+          !lockup.rendererContext.commandContext.onLongPress ||
+          typeof lockup.rendererContext.commandContext.onLongPress !== "object"
+        ) {
+          lockup.rendererContext.commandContext.onLongPress = {};
+        }
+        lockup.rendererContext.commandContext.onLongPress.innertubeCommand = lvData;
+        continue;
+      }
+
       if (!isSupportedVideoTile(item.tileRenderer)) continue;
 
       // YouTube's own long-press command carries its menu ("Not interested",
       // "Go to channel", ...). Never replace it: when we can read its item list,
       // append Add to Queue, Video Details, and Wave 2 actions to it.
       if (item.tileRenderer.onLongPressCommand) {
-        var existingItems = getExistingMenuItems(item.tileRenderer.onLongPressCommand);
-        if (Array.isArray(existingItems)) {
-          if (!hasQueueItem(existingItems)) {
-            existingItems.push(queueMenuItem(makeQueuePayload(item)));
-          }
-          if (typeof videoDetailsMenuItem === "function" && !hasSignalAction(existingItems, "AXO_VIDEO_DETAILS")) {
-            existingItems.push(videoDetailsMenuItem(makeVideoDetailsPayload(item)));
-          }
-          if (
-            isWatchContext() &&
-            typeof audioModeMenuItem === "function" &&
-            configRead("enableAudioOnlyMode") !== false &&
-            !hasSignalAction(existingItems, "AXO_TOGGLE_AUDIO_MODE")
-          ) {
-            existingItems.push(audioModeMenuItem());
-          }
-          appendWave2Actions(existingItems);
-        }
+        appendAxoActionsToMenu(getExistingMenuItems(item.tileRenderer.onLongPressCommand), item);
         continue;
       }
 

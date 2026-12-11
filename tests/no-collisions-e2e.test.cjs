@@ -878,6 +878,8 @@ test("E2E: longPressMenu does NOT inject watch-only actions onto Home tiles, and
     vm.runInContext(
       stripModuleSyntax(read("mods/shared/ytSelectors.js")) +
         "\n" +
+        stripModuleSyntax(read("mods/shared/lockupHelper.js")) +
+        "\n" +
         stripModuleSyntax(read("mods/features/longPressMenu.js")) +
         "\nglobalThis.addLongPress = addLongPress;",
       ctx,

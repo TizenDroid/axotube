@@ -135,7 +135,7 @@ test("the Java euri pattern is the same regex as the Node pattern", () => {
 
 test("the Java proxy has the same cookie host list and cookie rule as Node", () => {
   const java = read("android/app/src/main/java/org/axotube/tv/LocalProxy.java");
-  assert.ok(java.includes('COOKIE_CORS_HOSTS = new HashSet<>(Arrays.asList("www.youtube.com", "youtube.com", "s.youtube.com"))'));
+  assert.ok(java.includes('"www.youtube.com", "youtube.com", "s.youtube.com"') && java.includes('"suggestqueries-clients6.youtube.com", "youtubei-att.googleapis.com"'));
   assert.ok(java.includes('("cookie".equals(key) && !cookieHost)'));
-  assert.ok(java.includes('Arrays.asList("authorization", "proxy-authorization", "x-axotube-token")'));
+  assert.ok(java.includes('BEARER_AUTH_CORS_HOSTS') && java.includes('"proxy-authorization"') && java.includes('"x-axotube-token"'));
 });

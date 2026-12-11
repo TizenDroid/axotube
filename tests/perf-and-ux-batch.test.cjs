@@ -355,6 +355,8 @@ test("longPressMenu + ytUI + videoDetailsModal + resolveCommand: Video Details m
 
   vm.runInContext(stripModuleSyntax(read("mods/ui/ytUI.js")), ctx, { filename: "mods/ui/ytUI.js" });
   vm.runInContext(
+    stripModuleSyntax(read("mods/shared/lockupHelper.js")) +
+    "\n" +
     stripModuleSyntax(read("mods/features/longPressMenu.js")) +
       "\n;globalThis.addLongPress = addLongPress; globalThis.makeVideoDetailsPayload = makeVideoDetailsPayload;",
     ctx,
@@ -597,10 +599,10 @@ test("ui.css: watch-page suggestion tile readability rules are high-contrast and
   assert.ok(css.includes("ytlr-watch-metadata"), "targets ytlr-watch-metadata");
   assert.ok(css.includes("ytlr-tile-renderer"), "targets ytlr-tile-renderer");
   assert.ok(css.includes("#ffffff"), "uses high-contrast #ffffff title color");
-  assert.ok(css.includes("font-weight: 600"), "uses font-weight: 600");
-  assert.ok(css.includes("text-shadow: 0 1px 3px rgba(0, 0, 0, 0.85)"), "uses legibility text-shadow");
-  assert.ok(css.includes("line-height: 1.25"), "uses clean line-height: 1.25");
-  assert.ok(css.includes("linear-gradient("), "includes dark gradient backdrop behind suggestion shelf");
+  assert.ok(/font-weight:\s*600/.test(css), "uses font-weight: 600");
+  assert.ok(/text-shadow:\s*0 1px 3px rgba\(0,\s*0,\s*0,\s*0\.85\)/.test(css), "uses legibility text-shadow");
+  assert.ok(/line-height:\s*1\.25/.test(css), "uses clean line-height: 1.25");
+  assert.ok(css.includes("background:transparent!important") || css.includes("linear-gradient("), "keeps suggestion shelf transparent or uses gradient");
   // Chrome 38-47 CSS safety check
   assert.ok(!/\binset\s*:/.test(css), "must not use post-Chrome-47 inset shorthand");
   assert.ok(!/\bclamp\s*\(/.test(css), "must not use post-Chrome-47 clamp()");

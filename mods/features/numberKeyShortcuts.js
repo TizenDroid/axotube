@@ -13,7 +13,8 @@ import {
   isTextInputActive,
   isElementClosingOrHidden,
 } from "../shared/ytSelectors.js";
-import { getCurrentPlayer, getCurrentVideo, seekPlayerVideo } from "../shared/playerLifecycle.js";
+import { getCurrentPlayer, getCurrentVideo } from "../shared/playerLifecycle.js";
+import { getDuration, seekTo } from "../shared/player/controller.js";
 import { tryDispatchNativeCommand } from "../shared/nativeCommand.js";
 import { showToast } from "../ui/ytUI.js";
 import { t } from "../translations/t.js";
@@ -186,10 +187,8 @@ function getDefaultDeps(d) {
 var resolveDeps = createDepResolver(getDefaultDeps);
 
 function seekVideo(video, target, deps) {
-  var p = deps && deps.getCurrentPlayer ? deps.getCurrentPlayer() : null;
-  if (typeof seekPlayerVideo === "function") return seekPlayerVideo(video, target, p);
-  if (p && typeof p.seekTo === "function") { try { p.seekTo(target, true); return true; } catch (e) {} }
-  try { video.currentTime = target; return true; } catch (e) { return false; }
+  var p = deps && deps.getCurrentPlayer ? deps.getCurrentPlayer() : undefined;
+  return seekTo(target, { video: video, player: p });
 }
 
 function handleNavigationDigit(digit, deps) {
@@ -283,7 +282,7 @@ function handleSeekPercentDigit(digit, deps) {
   if (!deps.isWatchPageActive(deps.window, deps.document)) return false;
   var video = deps.getCurrentVideo();
   if (!video) return false;
-  var duration = Number(video.duration);
+  var duration = getDuration({ video: video, player: deps.getCurrentPlayer ? deps.getCurrentPlayer() : undefined });
   if (!isFinite(duration) || duration <= 0) return false;
   var target = digit === 0 ? 0 : (digit / 10) * duration;
   if (!seekVideo(video, target, deps)) {

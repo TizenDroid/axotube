@@ -6,29 +6,49 @@ import { scheduleTimeout } from "./scheduler.js";
 
 export var FETCH_TIMEOUT = 5000;
 
+function createCallerAbortError(signal) {
+  if (signal && signal.reason !== undefined) return signal.reason;
+  try {
+    if (typeof DOMException === "function") {
+      return new DOMException("The operation was aborted.", "AbortError");
+    }
+  } catch (e) {}
+  var err = new Error("The operation was aborted.");
+  err.name = "AbortError";
+  return err;
+}
+
 export function createFetchWithTimeout(timeout) {
   return function (url, options) {
     var opts = options || {};
+    var callerSignal = opts && opts.signal ? opts.signal : null;
+    if (callerSignal && callerSignal.aborted) {
+      return Promise.reject(createCallerAbortError(callerSignal));
+    }
+
     var controller = null;
     try {
       if (typeof AbortController === "function") controller = new AbortController();
     } catch (e) {}
 
-    var callerSignal = opts && opts.signal ? opts.signal : null;
     var onCallerAbort = null;
-    if (callerSignal && controller) {
-      onCallerAbort = function () {
-        try {
-          controller.abort();
-        } catch (e) {}
-      };
-      if (callerSignal.aborted) {
-        onCallerAbort();
-      } else if (typeof callerSignal.addEventListener === "function") {
-        try {
-          callerSignal.addEventListener("abort", onCallerAbort);
-        } catch (e) {}
-      }
+    var callerAbortPromise = null;
+    if (callerSignal) {
+      callerAbortPromise = new Promise(function (_, reject) {
+        onCallerAbort = function () {
+          try {
+            if (controller) controller.abort();
+          } catch (e) {}
+          reject(createCallerAbortError(callerSignal));
+        };
+        if (callerSignal.aborted) {
+          onCallerAbort();
+        } else if (typeof callerSignal.addEventListener === "function") {
+          try {
+            callerSignal.addEventListener("abort", onCallerAbort);
+          } catch (e) {}
+        }
+      });
     }
 
     var requestOptions = opts;
@@ -43,7 +63,7 @@ export function createFetchWithTimeout(timeout) {
     }
 
     var timeoutId = null;
-    var timeoutPromise = new Promise((_, reject) => {
+    var timeoutPromise = new Promise(function (_, reject) {
       timeoutId = scheduleTimeout(function () {
         try {
           if (controller) controller.abort();
@@ -65,7 +85,10 @@ export function createFetchWithTimeout(timeout) {
       }
     };
 
-    return Promise.race([fetch(url, requestOptions), timeoutPromise]).then(
+    var raceList = [fetch(url, requestOptions), timeoutPromise];
+    if (callerAbortPromise) raceList.push(callerAbortPromise);
+
+    return Promise.race(raceList).then(
       function (res) {
         cleanup();
         return res;
@@ -73,7 +96,7 @@ export function createFetchWithTimeout(timeout) {
       function (err) {
         cleanup();
         throw err;
-      },
+      }
     );
   };
 }

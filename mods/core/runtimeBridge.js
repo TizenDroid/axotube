@@ -31,6 +31,10 @@ import {
   getCurrentVideo,
   getCurrentVideoId,
   getPlayerVideoId,
+  getPlayerCurrentTime,
+  getPlayerDuration,
+  isPlayerAdPlaying,
+  isPlayerErrorState,
   watchPlayer,
   watchVideo,
   watchVideoId,
@@ -39,6 +43,7 @@ import {
   onVideoChange,
   seekPlayerVideo,
 } from "../shared/playerLifecycle.js";
+import * as playerController from "../shared/player/controller.js";
 import { registerResponseHook, registerNodeVisitor, registerResponseVisitor, walkJsonTree, REMOVE_NODE } from "../shared/responsePipeline.js";
 import { fetchWithTimeout } from "../shared/fetch.js";
 import { getJSON } from "../shared/getJSON.js";
@@ -105,14 +110,22 @@ export function installRuntimeBridge(winOverride) {
     queryOne: ytSelectors.queryOne,
     queryAll: ytSelectors.queryAll,
     getActiveScopeRoot: ytSelectors.getActiveScopeRoot,
+    getPageType: ytSelectors.getPageType,
+    findTileTitleElement: ytSelectors.findTileTitleElement,
+    isVirtualListWrapper: ytSelectors.isVirtualListWrapper,
     getPlatformCapabilities: getPlatformCapabilities,
     getActivePlatformId: getActivePlatformId,
     isWebOS: isWebOS,
     PlayerController: PlayerController,
+    playerController: playerController,
     getCurrentPlayer: getCurrentPlayer,
     getCurrentVideo: getCurrentVideo,
     getCurrentVideoId: getCurrentVideoId,
     getPlayerVideoId: getPlayerVideoId,
+    getPlayerCurrentTime: getPlayerCurrentTime,
+    getPlayerDuration: getPlayerDuration,
+    isPlayerAdPlaying: isPlayerAdPlaying,
+    isPlayerErrorState: isPlayerErrorState,
     watchPlayer: watchPlayer,
     watchVideo: watchVideo,
     watchVideoId: watchVideoId,

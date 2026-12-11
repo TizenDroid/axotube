@@ -6,6 +6,7 @@ let cachedRegistry = null;
 let cachedKey = null;
 let cachedRoot = null;
 let cachedInstance = null;
+let cachedIsCtor = false;
 let resolverPatcher = null;
 let watchingRoutes = false;
 let retryTimers = [];
@@ -21,9 +22,11 @@ function registry() {
 function inspectRoot(roots, key) {
   try {
     const root = roots[key];
-    const instance = root && root.instance;
-    if (instance && typeof instance.resolveCommand === "function") {
-      return { root, instance };
+    if (typeof root === "function" && root.instance && typeof root.instance.resolveCommand === "function") {
+      return { root, instance: root.instance, isCtor: true };
+    }
+    if (root && typeof root === "object" && root.instance && typeof root.instance.resolveCommand === "function") {
+      return { root, instance: root.instance, isCtor: false };
     }
   } catch (e) {
     // Some host entries have getters that throw on older YouTube builds.
@@ -43,7 +46,7 @@ function applyPatch(instance) {
 function findResolver() {
   const roots = registry();
   if (roots) {
-    if (roots === cachedRegistry && cachedRoot !== null) {
+    if (roots === cachedRegistry && cachedRoot !== null && cachedIsCtor) {
       const cached = inspectRoot(roots, cachedKey);
       if (cached && cached.root === cachedRoot && cached.instance === cachedInstance) {
         applyPatch(cached.instance);
@@ -55,15 +58,33 @@ function findResolver() {
     cachedRoot = null;
     cachedInstance = null;
     cachedKey = null;
+    cachedIsCtor = false;
+    let fallbackKey = null;
+    let fallbackFound = null;
     try {
       for (const key in roots) {
         const found = inspectRoot(roots, key);
         if (!found) continue;
-        cachedKey = key;
-        cachedRoot = found.root;
-        cachedInstance = found.instance;
-        applyPatch(found.instance);
-        return found.instance;
+        if (found.isCtor) {
+          cachedKey = key;
+          cachedRoot = found.root;
+          cachedInstance = found.instance;
+          cachedIsCtor = true;
+          applyPatch(found.instance);
+          return found.instance;
+        }
+        if (!fallbackFound) {
+          fallbackKey = key;
+          fallbackFound = found;
+        }
+      }
+      if (fallbackFound) {
+        cachedKey = fallbackKey;
+        cachedRoot = fallbackFound.root;
+        cachedInstance = fallbackFound.instance;
+        cachedIsCtor = false;
+        applyPatch(fallbackFound.instance);
+        return fallbackFound.instance;
       }
     } catch (e) {
       // A broken registry must not break the TV's command processing.

@@ -3,12 +3,13 @@ import { getHostBridge } from "../shared/nativeHost.js";
 
 import { scheduleTimeout } from "../shared/scheduler.js";
 // Preferred video codec. When a family is chosen, the other families are
-// refused through MediaSource.isTypeSupported, so YouTube's adaptive selection
-// only sees the preferred one. Same idea as h264ify (adapted from its MIT
-// licensed approach). "any" changes nothing unless Android TV reports a codec
-// has no hardware decoder (e.g. software-only AV1).
+// refused through MediaSource.isTypeSupported and navigator.mediaCapabilities.decodingInfo,
+// so YouTube's adaptive selection only sees the preferred one. Same idea as h264ify
+// (adapted from its MIT licensed approach). "any" changes nothing unless Android TV
+// reports a codec has no hardware decoder (e.g. software-only AV1).
 //
-// Read at load and applied through the MediaSource chain, so a change reloads.
+// Read at load and applied through the MediaSource / MediaCapabilities chain,
+// so a change reloads.
 
 var FAMILY_CODECS = {
   avc1: ["avc1"],
@@ -66,38 +67,85 @@ export function resolveBlockedPrefixes(preference, hwCodecs) {
   return blocked;
 }
 
+function isBlockedCodecString(mimeType, blocked) {
+  if (!mimeType || !blocked || !blocked.length) return false;
+  var lower = String(mimeType).toLowerCase();
+  if (lower.indexOf("codecs") !== -1) {
+    for (var i = 0; i < blocked.length; i++) {
+      if (lower.indexOf(blocked[i]) !== -1) return true;
+    }
+  }
+  return false;
+}
+
 export function installCodecPreference(preference, hwCodecsOverride) {
-  if (!window.MediaSource || typeof MediaSource.isTypeSupported !== "function") return false;
+  if (typeof window === "undefined") return false;
   var hw = hwCodecsOverride !== undefined ? hwCodecsOverride : readHardwareCodecs();
   var blocked = resolveBlockedPrefixes(preference, hw);
   if (blocked.length === 0) return false;
 
-  var nativeIsTypeSupported = MediaSource.isTypeSupported.bind(MediaSource);
-  MediaSource.isTypeSupported = function (type) {
-    var lower = String(type).toLowerCase();
-    if (lower.indexOf("codecs") !== -1) {
-      for (var i = 0; i < blocked.length; i++) {
-        if (lower.indexOf(blocked[i]) !== -1) return false;
-      }
-    }
-    return nativeIsTypeSupported(type);
-  };
-  return true;
+  var installedAny = false;
+
+  if (window.MediaSource && typeof window.MediaSource.isTypeSupported === "function") {
+    var nativeIsTypeSupported =
+      window.MediaSource.isTypeSupported.__axoNative ||
+      window.MediaSource.isTypeSupported.bind(window.MediaSource);
+    var wrappedIsTypeSupported = function (type) {
+      if (isBlockedCodecString(type, blocked)) return false;
+      return nativeIsTypeSupported(type);
+    };
+    wrappedIsTypeSupported.__axoNative = nativeIsTypeSupported;
+    window.MediaSource.isTypeSupported = wrappedIsTypeSupported;
+    installedAny = true;
+  }
+
+  var nav = window.navigator;
+  var mc = nav && nav.mediaCapabilities;
+  if (mc && typeof mc.decodingInfo === "function") {
+    var nativeDecodingInfo = mc.decodingInfo.__axoNative || mc.decodingInfo.bind(mc);
+    var wrappedDecodingInfo = function (config) {
+      try {
+        var contentType =
+          config && config.video && typeof config.video.contentType === "string"
+            ? config.video.contentType
+            : "";
+        if (isBlockedCodecString(contentType, blocked)) {
+          if (typeof Promise === "function") {
+            return Promise.resolve({
+              supported: false,
+              smooth: false,
+              powerEfficient: false,
+            });
+          }
+        }
+      } catch (e) {}
+      return nativeDecodingInfo(config);
+    };
+    wrappedDecodingInfo.__axoNative = nativeDecodingInfo;
+    try {
+      mc.decodingInfo = wrappedDecodingInfo;
+      installedAny = true;
+    } catch (e) {}
+  }
+
+  return installedAny;
 }
 
 var OWNER_KEY = "__axotubeCodecOwner";
 var codecConfigListener = null;
 
 export function initCodecPreference() {
-  if (typeof window === "undefined" || window[OWNER_KEY]) return;
-  window[OWNER_KEY] = true;
-  try {
-    installCodecPreference(configRead("videoPreferredCodec"));
-  } catch (e) {
-    console.warn("[AxoTube:codecPreference] Could not install codec preference:", e);
+  if (typeof window === "undefined") return;
+  if (!window[OWNER_KEY]) {
+    window[OWNER_KEY] = true;
+    try {
+      installCodecPreference(configRead("videoPreferredCodec"));
+    } catch (e) {
+      console.warn("[AxoTube:codecPreference] Could not install codec preference:", e);
+    }
   }
 
-  if (configChangeEmitter && typeof configChangeEmitter.addEventListener === "function") {
+  if (!codecConfigListener && configChangeEmitter && typeof configChangeEmitter.addEventListener === "function") {
     codecConfigListener = function (event) {
       if ((event.detail && event.detail.key ? event.detail.key : "") === "videoPreferredCodec") {
         scheduleTimeout(function () {

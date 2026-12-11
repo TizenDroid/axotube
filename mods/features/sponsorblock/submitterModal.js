@@ -191,7 +191,6 @@ export function openCategoryPickerModal(videoId, startTime, endTime, callbacks, 
   applyStyles(listEl, {
     display: "flex",
     flexDirection: "column",
-    gap: "8px",
   });
 
   function chooseItem(idx) {
@@ -225,6 +224,7 @@ export function openCategoryPickerModal(videoId, startTime, endTime, callbacks, 
         fontSize: "16px",
         fontWeight: "600",
         cursor: "pointer",
+        marginBottom: idx < items.length - 1 ? "8px" : "0",
       });
       if (typeof btn.addEventListener === "function") {
         btn.addEventListener("click", function () {
@@ -263,7 +263,7 @@ export function openCategoryPickerModal(videoId, startTime, endTime, callbacks, 
     }
     if (code === 13 || key === "Enter") {
       chooseItem(modalFocusedIdx);
-      return { handled: true };
+      return { handled: true, swallowKeyUp: true };
     }
     return false;
   };

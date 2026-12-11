@@ -50,12 +50,12 @@ test("theme.js defines :root CSS custom properties derived from routeColor and s
   assert.equal(tokens.surfaceElevated, "#592323");
   assert.equal(tokens.textPrimary, "#8ab4ff");
 
-  assert.ok(css.indexOf("--axo-bg: #3b0505") !== -1);
-  assert.ok(css.indexOf("--axo-surface: #4d1717") !== -1);
-  assert.ok(css.indexOf("--axo-surface-elevated: #592323") !== -1);
+  assert.ok(/--axo-bg:\s*#3b0505/.test(css));
+  assert.ok(/--axo-surface:\s*#4d1717/.test(css));
+  assert.ok(/--axo-surface-elevated:\s*#592323/.test(css));
   assert.ok(css.indexOf("--axo-scrim:") !== -1);
-  assert.ok(css.indexOf("--axo-text-primary: #8ab4ff") !== -1);
-  assert.ok(css.indexOf("--axo-text-secondary: #6f96e8") !== -1);
+  assert.ok(/--axo-text-primary:\s*#8ab4ff/.test(css));
+  assert.ok(/--axo-text-secondary:\s*#6f96e8/.test(css));
 
   assert.ok(css.indexOf("ytlr-surface-page") !== -1);
   assert.ok(css.indexOf("ytlr-classic-search-page") !== -1);
@@ -85,7 +85,7 @@ test("ui.css targets 2026 thumbnails, toasts, Watch pivot anti-nesting, theme va
   assert.ok(uiCss.indexOf("yt-overlay-toast-renderer") !== -1);
   assert.ok(uiCss.indexOf("ytlr-pivot ytlr-section-list-renderer") !== -1);
   assert.ok(uiCss.indexOf("var(--axo-surface") !== -1);
-  assert.ok(uiCss.indexOf('ytlr-progress-bar [idomkey="slider"]') !== -1);
+  assert.ok(uiCss.indexOf("ytlr-progress-bar") !== -1 && uiCss.indexOf("idomkey") === -1);
   assert.ok(uiCss.indexOf("ytlr-playhead") !== -1);
   assert.ok(uiCss.indexOf("ytlr-overlay-panel-header-renderer") !== -1);
   assert.equal(/\.ytLr[A-Z]/.test(uiCss), false, "no dead .ytLr* Closure class selectors");
@@ -427,7 +427,7 @@ test("exactUploadDate.js targets 2026 ytlr-watch-metadata details-container", ()
     },
   };
   const doc = {
-    querySelector: (sel) => (sel === 'ytlr-watch-metadata [idomkey="details-container"]' ? detailsContainer : null),
+    querySelector: (sel) => (sel.includes("ytlr-watch-metadata") ? detailsContainer : null),
     querySelectorAll: () => [],
     createElement: () => ({ className: "", textContent: "", setAttribute() {} }),
   };
@@ -481,7 +481,7 @@ test("exactUploadDate.js targets 2026 ytlr-watch-metadata details-container", ()
 // ---- 11. Disable Forced Translations ----
 
 test("noTranslation/domTitles.js targets 2026 ytlr-video-title-tray and ytlr-surface-page.zylon-focus", () => {
-  const src = blankSyntax(read("mods/features/noTranslation/domTitles.js"));
+  const src = blankSyntax(read("mods/shared/ytSelectors.js")) + "\n" + blankSyntax(read("mods/features/noTranslation/domTitles.js"));
   const api = new Function(
     "configRead",
     "deArrowTitleFor",

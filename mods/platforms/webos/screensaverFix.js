@@ -2,6 +2,7 @@ import { debugLogsOn } from "../../shared/debugLog.js";
 import { isWebOS } from "../../shared/webos.js";
 import { subscribeDom, subscribeBodyClass, subscribeElement } from "../../shared/domBus.js";
 import { scheduleInterval, scheduleTimeout } from "../../shared/scheduler.js";
+import { getCurrentTime, seekTo } from "../../shared/player/controller.js";
 
 import { subscribeRoute } from "../../shared/eventBus.js";
 // Keeps the LG webOS TV screensaver from activating during playback and recovers
@@ -326,17 +327,17 @@ export function initWebOSScreensaverFix() {
     else delete video.__axoPausedAt;
     if (!since || Date.now() - since < LONG_PAUSE_MS) return;
 
-    const startTime = video.currentTime;
+    const startTime = getCurrentTime({ video: video });
     const check = { video: video, timer: 0 };
     check.timer = scheduleTimeout(function () {
       if (pendingCheck !== check) return;
       pendingCheck = null;
       if (!isNodeConnected(video) || video.paused || video.seeking || video.readyState < 3) return;
-      if (video.currentTime !== startTime) return;
+      if (getCurrentTime({ video: video }) !== startTime) return;
       if (debugLogsOn()) {
         console.log("[AxoTube:screensaver] decoder stall after long pause; seeking in place at", startTime);
       }
-      video.currentTime = startTime;
+      seekTo(startTime, { video: video, clampToDuration: false });
     }, FROZEN_CHECK_MS);
     pendingCheck = check;
   }

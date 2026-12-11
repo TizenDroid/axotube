@@ -5,6 +5,7 @@
 // Resets "single" mode cleanly on video change (hashchange / new videoId).
 // ES5 / Chromium 38-47 safe.
 import { PlayerController, getCurrentVideo, watchVideo, onWatchLeave, onVideoChange } from "../shared/playerLifecycle.js";
+import { getCurrentTime, getDuration, seekTo } from "../shared/player/controller.js";
 import { isWatchPageActive, isInlinePreviewVideo } from "../shared/ytSelectors.js";
 import { showToast } from "../ui/ytUI.js";
 import { t } from "../translations/t.js";
@@ -113,9 +114,7 @@ function triggerLoopSeek(video, d) {
   if (loopMode === "single") {
     loopMode = "off";
   }
-  try {
-    video.currentTime = 0;
-  } catch (e) {
+  if (!seekTo(0, { video: video, clampToDuration: false })) {
     return false;
   }
   if (typeof video.play === "function") {
@@ -139,8 +138,8 @@ export function handleLoopTimeUpdate(video, depsOverride) {
     onWatch = false;
   }
   if (!onWatch) return false;
-  var dur = video.duration;
-  var cur = video.currentTime;
+  var dur = getDuration({ video: video });
+  var cur = getCurrentTime({ video: video });
   if (typeof dur !== "number" || !isFinite(dur) || dur <= 0) return false;
   if (typeof cur !== "number" || !isFinite(cur)) return false;
   if (dur - cur <= LOOP_END_THRESHOLD_S) {

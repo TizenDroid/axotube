@@ -42,8 +42,11 @@ export function processShelves(shelves, opts) {
       shelves.splice(i, 1);
       continue;
     }
-    if (!shelve.shelfRenderer) continue;
-    var sr = shelve.shelfRenderer;
+    var sr =
+      shelve.shelfRenderer ||
+      shelve.clusterShelfRenderer ||
+      shelve.clusterShelfViewModel;
+    if (!sr) continue;
 
     var kind = optionalShelfKind(shelfTitle(sr));
     if (kind && optional[kind]) {
@@ -52,15 +55,35 @@ export function processShelves(shelves, opts) {
       continue;
     }
 
-    var list = sr.content && (sr.content.horizontalListRenderer || sr.content.gridRenderer);
-    if (!list || !list.items) continue;
+    var list =
+      sr.content &&
+      (sr.content.horizontalListRenderer ||
+        sr.content.gridRenderer ||
+        sr.content.shelfListViewModel);
+    var container = null;
+    var itemsProp = null;
+    if (list && Array.isArray(list.items)) {
+      container = list;
+      itemsProp = "items";
+    } else if (Array.isArray(sr.items)) {
+      container = sr;
+      itemsProp = "items";
+    } else if (Array.isArray(sr.contents)) {
+      container = sr;
+      itemsProp = "contents";
+    }
+    if (!container) continue;
 
-    if (o.removeShorts && sr.tvhtml5ShelfRendererType === SHORTS_SHELF_TYPE) {
+    if (
+      o.removeShorts &&
+      (sr.tvhtml5ShelfRendererType === SHORTS_SHELF_TYPE ||
+        sr.shelfType === SHORTS_SHELF_TYPE)
+    ) {
       shelves.splice(i, 1);
       continue;
     }
 
-    var items = list.items;
+    var items = container[itemsProp];
     var dropped = 0;
     if (o.removeAds || o.removeShorts) {
       var before = items.length;
@@ -69,7 +92,7 @@ export function processShelves(shelves, opts) {
       });
       dropped = before - items.length;
       if (dropped) {
-        list.items = items;
+        container[itemsProp] = items;
         bump("itemRemoved", dropped);
       }
     }
@@ -80,6 +103,6 @@ export function processShelves(shelves, opts) {
       continue;
     }
 
-    list.items = decorateItems(items, o.addPreviews !== false);
+    container[itemsProp] = decorateItems(items, o.addPreviews !== false);
   }
 }

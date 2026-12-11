@@ -92,7 +92,7 @@ test("watch-history reports are never blocked even with all telemetry toggles on
   assert.equal(shouldBlockRequestUrl("https://s.youtube.com/api/stats/playback?ver=2", allOn), false);
   assert.equal(shouldBlockRequestUrl("https://www.youtube.com/ptracking?html5=1", allOn), false);
   assert.equal(shouldBlockRequestUrl("https://s.youtube.com/api/stats/qoe?ver=2", allOn), true);
-  assert.equal(shouldBlockRequestUrl("https://s.youtube.com/api/stats/atr?ver=2", allOn), true);
+  assert.equal(shouldBlockRequestUrl("https://s.youtube.com/api/stats/atr?ver=2", allOn), false);
 });
 
 test("a player response (it carries playbackTracking, the watch-history report URLs) is not touched", () => {

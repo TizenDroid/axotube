@@ -1,6 +1,7 @@
 import { getSponsorBlock } from "../core/runtimeState.js";
 import { configRead } from "../config.js";
-import { getCurrentPlayer, getCurrentVideo, onWatchLeave, onVideoChange, seekPlayerVideo } from "../shared/playerLifecycle.js";
+import { getCurrentPlayer, getCurrentVideo, onWatchLeave, onVideoChange } from "../shared/playerLifecycle.js";
+import { getCurrentTime, getDuration, seekTo as controllerSeekTo } from "../shared/player/controller.js";
 import { showToast } from "../ui/ytUI.js";
 import {
   getFocusedLeaf,
@@ -54,6 +55,7 @@ var OUTSIDE_PLAYER_TAGS = {
   "YTLR-BROWSE-PAGE": true,
   "YTLR-PIVOT": true,
   "YTLR-TILE-RENDERER": true,
+  "YT-LOCKUP-VIEW-MODEL": true,
   "YTLR-POPUP-CONTAINER": true,
   "YTLR-DIALOG-RENDERER": true,
   "YTLR-OVERLAY-PANEL-RENDERER": true,
@@ -149,7 +151,13 @@ function isWatching() {
     if (!isWatchPageActive(window, document)) return false;
   } else {
     var hash = (window.location && window.location.hash) || "";
-    if (String(hash).indexOf("#/watch") !== 0 || !/[?&]v=[^&]+/.test(hash)) return false;
+    var bodyIsWatch = !!(
+      document &&
+      document.body &&
+      document.body.classList &&
+      document.body.classList.contains("WEB_PAGE_TYPE_WATCH")
+    );
+    if (!bodyIsWatch && (String(hash).indexOf("#/watch") !== 0 || !/[?&]v=[^&]+/.test(hash))) return false;
     var shorts = document.querySelector("ytlr-shorts-page");
     if (shorts && shorts.classList && shorts.classList.contains("zylon-focus")) return false;
     var browse = document.querySelector("ytlr-browse-page, ytlr-search-page, ytlr-classic-search-page");
@@ -207,7 +215,7 @@ function focusIsOnTile(target) {
   if (!target) return false;
   if (typeof target.closest === "function") {
     try {
-      var tile = target.closest("ytlr-tile-renderer");
+      var tile = target.closest("ytlr-tile-renderer, yt-lockup-view-model");
       return !!tile && !isHiddenByAncestor(tile);
     } catch (e) {}
   }
@@ -216,7 +224,7 @@ function focusIsOnTile(target) {
   var doc = typeof document !== "undefined" ? document : null;
   while (node && node !== doc && depth < 16) {
     var tag = node.tagName ? String(node.tagName).toUpperCase() : "";
-    if (tag === "YTLR-TILE-RENDERER") {
+    if (tag === "YTLR-TILE-RENDERER" || tag === "YT-LOCKUP-VIEW-MODEL") {
       return !isHiddenByAncestor(node);
     }
     node = node.parentNode;
@@ -381,7 +389,7 @@ function setRate(video, rate) {
 }
 
 function clampTarget(video, t) {
-  var duration = video.duration;
+  var duration = getDuration({ video: video });
   if (!(duration > 0)) return null;
   return Math.max(0, Math.min(duration, t));
 }
@@ -389,10 +397,7 @@ function clampTarget(video, t) {
 function seekTo(video, t) {
   var target = clampTarget(video, t);
   if (target === null) return;
-  if (typeof seekPlayerVideo === "function" && seekPlayerVideo(video, target)) return;
-  var p = typeof getCurrentPlayer === "function" ? getCurrentPlayer() : null;
-  if (p && typeof p.seekTo === "function") { try { p.seekTo(target, true); return; } catch (e) {} }
-  video.currentTime = target;
+  controllerSeekTo(target, { video: video, clampToDuration: false });
 }
 
 function stopPress(event) {
@@ -421,7 +426,7 @@ function startProgressiveSeekTicker(entry, dir) {
     if (!v) return;
     pendingTarget = null;
     var step = nextProgressiveSeekStep(dir);
-    seekTo(v, v.currentTime + dir * step);
+    seekTo(v, getCurrentTime({ video: v }) + dir * step);
   });
 }
 
@@ -533,7 +538,7 @@ function onKeyDown(event) {
     var dir = code === KEY_LEFT ? -1 : 1;
     if (accelDir !== 0 && accelDir !== dir) resetProgressiveSeek();
     var step = tapStep(dir, now) * dir;
-    var base = streakCount > 0 && pendingTarget !== null ? pendingTarget : video.currentTime;
+    var base = streakCount > 0 && pendingTarget !== null ? pendingTarget : getCurrentTime({ video: video });
     var target = clampTarget(video, base + step);
     if (target !== null) {
       pendingTarget = target;

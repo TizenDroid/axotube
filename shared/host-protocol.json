@@ -4,10 +4,35 @@
     "control": 8090,
     "proxy": 8081
   },
+  "exactCorsHosts": [
+    "www.gstatic.com",
+    "fonts.gstatic.com",
+    "yt3.ggpht.com",
+    "clients1.google.com",
+    "s.youtube.com",
+    "suggestqueries-clients6.youtube.com",
+    "jnn-pa.googleapis.com",
+    "youtubetoken-pa.googleapis.com",
+    "oauthdelegation-pa.googleapis.com",
+    "youtubei-att.googleapis.com",
+    "youtubei.googleapis.com",
+    "yt3.googleusercontent.com",
+    "redirector.googlevideo.com",
+    "www.youtube.com",
+    "youtube.com"
+  ],
   "cookieCorsHosts": [
     "www.youtube.com",
     "youtube.com",
-    "s.youtube.com"
+    "s.youtube.com",
+    "suggestqueries-clients6.youtube.com",
+    "youtubei-att.googleapis.com"
+  ],
+  "bearerAuthCorsHosts": [
+    "youtubetoken-pa.googleapis.com",
+    "oauthdelegation-pa.googleapis.com",
+    "youtubei.googleapis.com",
+    "youtubei-att.googleapis.com"
   ],
   "forwardedHeaders": [
     "x-goog-authuser",

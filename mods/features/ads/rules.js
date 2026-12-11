@@ -7,20 +7,22 @@ export const SHORTS_SHELF_TYPE = "TVHTML5_SHELF_RENDERER_TYPE_SHORTS";
 // Any response that contains none of these substrings cannot contain the ad
 // structures below, so the ad pass can be skipped for it. Keep in sync with the
 // keys the filters test for.
-const AD_TEXT_MARKERS = [
+var AD_TEXT_MARKERS = [
   "adSlot",
   "adPlacements",
   "playerAds",
+  "ssdaiAdsConfig",
+  "playerAdParams",
   "promo",
   "Promo",
   "hideLogo",
   "tvMasthead",
-  "attestation",
   "adBreak",
   "adClientParams",
   "inFeedAd",
   "displayAd",
   "adBadge",
+  "adDisclosureBannerViewModel",
   "BADGE_STYLE_TYPE_AD",
   "sparkles",
   "promotedVideo",
@@ -28,6 +30,14 @@ const AD_TEXT_MARKERS = [
   "adInfo",
   "adDetails",
   "videoDisplayFullButtonedAd",
+  "pageTopAdLayoutRenderer",
+  "sequenceItemInPlayerAdLayoutRenderer",
+  "playerBytesSequenceItemAdLayoutRenderer",
+  "aboveFeedAdLayoutRenderer",
+  "belowPlayerAdLayoutRenderer",
+  "playerUnderlayAdLayoutRenderer",
+  "videoInterstitialButtonedCenteredLayoutRenderer",
+  "videoInterstitialCenteredLayoutViewModel",
 ];
 
 // Top-level response keys the orchestrator cares about. A response with none
@@ -36,6 +46,8 @@ export const KNOWN_TOP_LEVEL_KEYS = [
   "adPlacements",
   "playerAds",
   "adSlots",
+  "ssdaiAdsConfig",
+  "playerAdParams",
   "paidContentOverlay",
   "streamingData",
   "contents",
@@ -46,14 +58,15 @@ export const KNOWN_TOP_LEVEL_KEYS = [
   "continuationContents",
   "playerOverlays",
   "transportControls",
-  "attestation",
   "adBreakHeartbeatParams",
+  "adBreakParams",
   "playerResponse",
 ];
 
-const AD_ITEM_KEYS = [
+export const AD_ITEM_KEYS = [
   "adSlotRenderer",
   "tvMastheadRenderer",
+  "tvMastheadAutoplayVideoRenderer",
   "inFeedAdLayoutRenderer",
   "displayAdRenderer",
   "promotedVideoRenderer",
@@ -61,26 +74,37 @@ const AD_ITEM_KEYS = [
   "compactPromotedItemRenderer",
   "compactPromotedVideoRenderer",
   "videoDisplayFullButtonedAdRenderer",
+  "pageTopAdLayoutRenderer",
+  "sequenceItemInPlayerAdLayoutRenderer",
+  "playerBytesSequenceItemAdLayoutRenderer",
+  "aboveFeedAdLayoutRenderer",
+  "belowPlayerAdLayoutRenderer",
+  "playerUnderlayAdLayoutRenderer",
+  "videoInterstitialButtonedCenteredLayoutRenderer",
+  "videoInterstitialCenteredLayoutViewModel",
+  "mealbarPromoRenderer",
+  "genericPromoRenderer",
 ];
 
-const TILE_AD_META_KEYS = [
+var TILE_AD_META_KEYS = [
   "adBadgeRenderer",
   "adInfoRenderer",
   "adDetails",
   "adBadgeViewModel",
+  "adDisclosureBannerViewModel",
 ];
 
-const RE_RECOMMEND = /recommend/i;
-const RE_TOP_LIVE_GAMES = /top\s+live\s+games?/i;
-const RE_MOST_RELEVANT = /most\s+relevant/i;
-const RE_LIVE_NOW = /^live(\s+now)?$/i;
+var RE_RECOMMEND = /recommend/i;
+var RE_TOP_LIVE_GAMES = /top\s+live\s+games?/i;
+var RE_MOST_RELEVANT = /most\s+relevant/i;
+var RE_LIVE_NOW = /^live(\s+now)?$/i;
 
 export function hasOwn(obj, key) {
   return Object.prototype.hasOwnProperty.call(obj, key);
 }
 
 export function hasKnownTopLevelKey(r) {
-  for (let i = 0; i < KNOWN_TOP_LEVEL_KEYS.length; i++) {
+  for (var i = 0; i < KNOWN_TOP_LEVEL_KEYS.length; i++) {
     if (r[KNOWN_TOP_LEVEL_KEYS[i]]) return true;
   }
   return false;
@@ -89,27 +113,29 @@ export function hasKnownTopLevelKey(r) {
 /** True when the raw text might hold ad structures. No text means "unknown", so scan. */
 export function textMayHaveAds(text) {
   if (typeof text !== "string") return true;
-  for (let i = 0; i < AD_TEXT_MARKERS.length; i++) {
+  for (var i = 0; i < AD_TEXT_MARKERS.length; i++) {
     if (text.indexOf(AD_TEXT_MARKERS[i]) !== -1) return true;
   }
   return false;
 }
 
 export function dropItemsWithKey(list, key) {
-  return list.filter((el) => !(el && el[key]));
+  return list.filter(function (el) {
+    return !(el && el[key]);
+  });
 }
 
 function hasAdBadgeOrMeta(node, depth) {
   if (!node || typeof node !== "object" || depth > 6) return false;
   if (Array.isArray(node)) {
-    for (let i = 0; i < node.length; i++) {
-      const el = node[i];
+    for (var i = 0; i < node.length; i++) {
+      var el = node[i];
       if (el && typeof el === "object" && hasAdBadgeOrMeta(el, depth + 1)) return true;
     }
     return false;
   }
-  for (let i = 0; i < TILE_AD_META_KEYS.length; i++) {
-    if (node[TILE_AD_META_KEYS[i]]) return true;
+  for (var j = 0; j < TILE_AD_META_KEYS.length; j++) {
+    if (node[TILE_AD_META_KEYS[j]]) return true;
   }
   if (
     node.style === "BADGE_STYLE_TYPE_AD" ||
@@ -124,9 +150,9 @@ function hasAdBadgeOrMeta(node, depth) {
     return true;
   }
   if (depth < 6) {
-    for (const key in node) {
+    for (var key in node) {
       if (!hasOwn(node, key)) continue;
-      const val = node[key];
+      var val = node[key];
       if (val === "BADGE_STYLE_TYPE_AD") return true;
       if (val && typeof val === "object" && hasAdBadgeOrMeta(val, depth + 1)) {
         return true;
@@ -138,49 +164,92 @@ function hasAdBadgeOrMeta(node, depth) {
 
 export function isAdItem(item) {
   if (!item || typeof item !== "object") return false;
-  for (let i = 0; i < AD_ITEM_KEYS.length; i++) {
+  for (var i = 0; i < AD_ITEM_KEYS.length; i++) {
     if (item[AD_ITEM_KEYS[i]]) return true;
   }
   if (item.tileRenderer && hasAdBadgeOrMeta(item.tileRenderer, 0)) {
+    return true;
+  }
+  if (item.lockupViewModel && hasAdBadgeOrMeta(item.lockupViewModel, 0)) {
     return true;
   }
   return false;
 }
 
 export function isShortsItem(item) {
-  return !!(
-    item &&
+  if (!item || typeof item !== "object") return false;
+  if (
     item.tileRenderer &&
     (item.tileRenderer.tvhtml5ShelfRendererType === "TVHTML5_TILE_RENDERER_TYPE_SHORTS" ||
       (item.tileRenderer.onSelectCommand && item.tileRenderer.onSelectCommand.reelWatchEndpoint))
-  );
+  ) {
+    return true;
+  }
+  var lvm = item.lockupViewModel;
+  if (lvm && typeof lvm === "object") {
+    if (lvm.contentType === "LOCKUP_CONTENT_TYPE_SHORT") return true;
+    var rc = lvm.rendererContext;
+    var cc = rc && rc.commandContext;
+    var onTap = (cc && cc.onTap) || lvm.onTap;
+    if (
+      onTap &&
+      onTap.innertubeCommand &&
+      onTap.innertubeCommand.reelWatchEndpoint
+    ) {
+      return true;
+    }
+  }
+  return false;
 }
 
 export function isAdShelf(shelve) {
   if (!shelve || typeof shelve !== "object") return false;
+  if (
+    shelve.pageTopAdLayoutRenderer ||
+    shelve.aboveFeedAdLayoutRenderer ||
+    shelve.belowPlayerAdLayoutRenderer ||
+    shelve.playerUnderlayAdLayoutRenderer ||
+    shelve.sequenceItemInPlayerAdLayoutRenderer ||
+    shelve.playerBytesSequenceItemAdLayoutRenderer ||
+    shelve.videoInterstitialButtonedCenteredLayoutRenderer ||
+    shelve.videoInterstitialCenteredLayoutViewModel
+  ) {
+    return true;
+  }
   // promoShelfRenderer and similar promotional containers (avoid Object.keys allocation).
-  for (const key in shelve) {
+  for (var key in shelve) {
     if (hasOwn(shelve, key) && key.toLowerCase().indexOf("promo") !== -1) return true;
   }
   // Premium upsell shelves are flagged with hideLogo.
-  return !!(shelve.shelfRenderer && shelve.shelfRenderer.tvhtml5Metadata &&
-    shelve.shelfRenderer.tvhtml5Metadata.hideLogo);
+  var sr = shelve.shelfRenderer || shelve.clusterShelfRenderer || shelve.clusterShelfViewModel;
+  return !!(sr && sr.tvhtml5Metadata && sr.tvhtml5Metadata.hideLogo);
 }
 
-/** The full-width home banner (tvMastheadRenderer). */
+/** The full-width home banner (tvMastheadRenderer / tvMastheadAutoplayVideoRenderer). */
 export function isBannerShelf(shelve) {
-  return !!(shelve && typeof shelve === "object" && shelve.tvMastheadRenderer);
+  return !!(
+    shelve &&
+    typeof shelve === "object" &&
+    (shelve.tvMastheadRenderer || shelve.tvMastheadAutoplayVideoRenderer)
+  );
 }
 
 /** English shelf title text, or "" when the shape is not recognised. */
 export function shelfTitle(shelfRenderer) {
   if (!shelfRenderer) return "";
-  const title =
+  var title =
     shelfRenderer.title ||
-    (shelfRenderer.headerRenderer && shelfRenderer.headerRenderer.tvHeaderRenderer &&
-      shelfRenderer.headerRenderer.tvHeaderRenderer.title);
+    (shelfRenderer.headerRenderer &&
+      shelfRenderer.headerRenderer.tvHeaderRenderer &&
+      shelfRenderer.headerRenderer.tvHeaderRenderer.title) ||
+    (shelfRenderer.header &&
+      shelfRenderer.header.shelfHeaderViewModel &&
+      shelfRenderer.header.shelfHeaderViewModel.title) ||
+    (shelfRenderer.header && shelfRenderer.header.title);
   if (!title) return "";
+  if (typeof title === "string") return title;
   if (typeof title.simpleText === "string") return title.simpleText;
+  if (typeof title.content === "string") return title.content;
   if (title.runs && title.runs[0] && typeof title.runs[0].text === "string") {
     return title.runs[0].text;
   }

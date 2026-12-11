@@ -4,7 +4,7 @@
 //
 // The open state is read from the page, not from commands. Escape and other closers
 // do not always send a command, and panels overlap. Open/closing state is checked
-// via visibility, opacity, aria-hidden, zylon-hidden, and legacy closing class.
+// via visibility, opacity, aria-hidden, and zylon-hidden.
 import { configRead, configChangeEmitter } from "../config.js";
 import { queryOne, isElementClosingOrHidden } from "../shared/ytSelectors.js";
 import { subscribeDom, subscribeElement } from "../shared/domBus.js";
@@ -13,25 +13,37 @@ import { setStyle, removeStyle } from "../shared/styleManager.js";
 import { subscribeRoute } from "../shared/eventBus.js";
 import { scheduleTimeout } from "../shared/scheduler.js";
 
-const BODY_CLASS = "axo-panel-shrink";
-const STYLE_ID = "axo-panel-shrink-style";
-const PANEL_SELECTOR =
+var BODY_CLASS = "axo-panel-shrink";
+var STYLE_ID = "axo-panel-shrink-style";
+var PANEL_SELECTOR =
   "yt-unified-overlay-stage ytlr-overlay-panel-renderer, ytlr-engagement-panel-section-list-renderer";
-const PANEL_INNER_SELECTOR = "ytlr-animated-overlay";
-const LEGACY_CLOSING_CLASS = "frHKed";
-const CSS = `
-body.${BODY_CLASS} ytlr-player-container {
-  transform: scale(var(--axo-panel-scale, 0.6));
-  transform-origin: 0 0;
-  transition: transform 0.25s ease;
+var PANEL_INNER_SELECTOR = "ytlr-animated-overlay";
+
+function buildPanelShrinkCss(scale) {
+  return (
+    "\nbody.app-quality-root." + BODY_CLASS + " ytlr-player-container,\n" +
+    "body." + BODY_CLASS + " ytlr-player-container {\n" +
+    "  -webkit-transform: scale(" + scale + ") !important;\n" +
+    "  transform: scale(" + scale + ") !important;\n" +
+    "  -webkit-transform-origin: 0 0 !important;\n" +
+    "  transform-origin: 0 0 !important;\n" +
+    "  -webkit-transition: -webkit-transform 0.25s ease;\n" +
+    "  transition: transform 0.25s ease;\n" +
+    "}\n"
+  );
 }
-`;
+
+function resolveScaleString() {
+  var pct = Number(configRead("panelShrinkPercent"));
+  var num = isFinite(pct) && pct > 0 ? pct / 100 : 0.6;
+  return String(num);
+}
 
 function isNodeClosingOrHiddenFallback(el) {
   if (!el) return true;
   if (el.hidden === true) return true;
   if (el.classList && typeof el.classList.contains === "function") {
-    if (el.classList.contains("zylon-hidden") || el.classList.contains(LEGACY_CLOSING_CLASS)) {
+    if (el.classList.contains("zylon-hidden")) {
       return true;
     }
   }
@@ -66,7 +78,7 @@ export function engagementPanelOpen(root) {
     return !isElementClosingOrHidden(root);
   }
   if (isNodeClosingOrHiddenFallback(root)) return false;
-  const inner = typeof root.querySelector === "function" ? root.querySelector(PANEL_INNER_SELECTOR) : null;
+  var inner = typeof root.querySelector === "function" ? root.querySelector(PANEL_INNER_SELECTOR) : null;
   if (!inner) return true;
   return !isNodeClosingOrHiddenFallback(inner);
 }
@@ -75,21 +87,22 @@ function onWatchPage() {
   return /#\/watch/.test(location.hash || "");
 }
 
-function ensureStyle() {
-  setStyle(STYLE_ID, CSS, { preferNonceStyle: true });
+function ensureStyle(scale) {
+  var s = scale || resolveScaleString();
+  setStyle(STYLE_ID, buildPanelShrinkCss(s), { preferNonceStyle: true });
 }
 
-let lastScale = null;
-let rootObserver = null;
-let observedRoot = null;
-let frame = null;
+var lastScale = null;
+var rootObserver = null;
+var observedRoot = null;
+var frame = null;
 
 // Runs only while a panel can open: the watch page, with the feature on. Watching the
 // container all the time meant every tile added during a browse-page scroll scheduled a sync.
-let containerObserver = null;
-let observedContainer = null;
+var containerObserver = null;
+var observedContainer = null;
 function syncContainerObserver(wanted) {
-  const container = wanted ? document.getElementById("container") || document.body : null;
+  var container = wanted ? document.getElementById("container") || document.body : null;
   if (container === observedContainer && !!containerObserver === wanted) return;
   if (typeof containerObserver === "function") {
     try {
@@ -105,24 +118,23 @@ function syncContainerObserver(wanted) {
 function sync() {
   frame = null;
   if (!document.body) return;
-  const wanted = !!configRead("enablePanelShrink") && onWatchPage();
+  var wanted = !!configRead("enablePanelShrink") && onWatchPage();
   syncContainerObserver(wanted);
-  const root = wanted
+  var root = wanted
     ? typeof queryOne === "function"
       ? queryOne("overlayPanels", document)
       : document.querySelector(PANEL_SELECTOR)
     : null;
   attachRootObserver(root);
-  ensureStyle();
 
-  const on = !!configRead("enablePanelShrink") && onWatchPage() && engagementPanelOpen(root);
-  if (document.body.classList.contains(BODY_CLASS) !== on) document.body.classList.toggle(BODY_CLASS, on);
-
-  const scale = String(Number(configRead("panelShrinkPercent")) / 100);
+  var scale = resolveScaleString();
   if (scale !== lastScale) {
     lastScale = scale;
-    document.documentElement.style.setProperty("--axo-panel-scale", scale);
+    ensureStyle(scale);
   }
+
+  var on = !!configRead("enablePanelShrink") && onWatchPage() && engagementPanelOpen(root);
+  if (document.body.classList.contains(BODY_CLASS) !== on) document.body.classList.toggle(BODY_CLASS, on);
 }
 
 function scheduleSync() {
@@ -148,10 +160,10 @@ function attachRootObserver(root) {
   });
 }
 
-let panelHashUnsub = null;
-let panelStartTimer = null;
-let panelConfigListener = null;
-let panelInitialized = false;
+var panelHashUnsub = null;
+var panelStartTimer = null;
+var panelConfigListener = null;
+var panelInitialized = false;
 
 function start() {
   if (!panelInitialized) return;
@@ -161,8 +173,8 @@ function start() {
   }
   panelHashUnsub = typeof subscribeRoute === "function" ? subscribeRoute(scheduleSync) : null;
   if (configChangeEmitter && typeof configChangeEmitter.addEventListener === "function") {
-    panelConfigListener = (event) => {
-      const key = event.detail && event.detail.key;
+    panelConfigListener = function (event) {
+      var key = event.detail && event.detail.key;
       if (key === "enablePanelShrink" || key === "panelShrinkPercent") scheduleSync();
     };
     configChangeEmitter.addEventListener("configChange", panelConfigListener);

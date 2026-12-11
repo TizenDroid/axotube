@@ -2,7 +2,13 @@
 // Owns SponsorBlockHandler lifecycle (loading, segment matching, seek retries,
 // settle window, undo exemption, and chapter-aware CSS progress-bar rendering).
 import { configRead } from "../../config.js";
-import { getCurrentPlayer, getCurrentVideo, seekPlayerVideo } from "../../shared/playerLifecycle.js";
+import { getCurrentVideo } from "../../shared/playerLifecycle.js";
+import {
+  getCurrentTime,
+  getDuration,
+  seekTo as controllerSeekTo,
+  isAdPlaying,
+} from "../../shared/player/controller.js";
 import { isWatchPageActive } from "../../shared/ytSelectors.js";
 import { setStyle, removeStyle } from "../../shared/styleManager.js";
 import { OVERLAY_ID, renderSponsorBlockOverlay, clearSponsorBlockOverlay } from "../sponsorBlockBar.js";
@@ -35,10 +41,9 @@ var BAR_REFRESH_MS = 1000;
 // VacuumTube does it. The rules live in a <style> element in <head>, so a bar
 // that leanback re-renders keeps them.
 var STYLE_ID = "axotube-sponsorblock-segments";
-var SLIDER_SELECTOR = 'ytlr-progress-bar [idomkey="slider"]';
-var CHAPTER_PIECE_SELECTOR =
-  'ytlr-multi-markers-player-bar-renderer [idomkey="progress-bar"] > [idomkey^="chapter-"]';
-var CHAPTER_SELECTOR = 'ytlr-multi-markers-player-bar-renderer [idomkey^="chapter-"]';
+var SLIDER_SELECTOR = "ytlr-progress-bar > div";
+var CHAPTER_PIECE_SELECTOR = "ytlr-multi-markers-player-bar-renderer > div > div";
+var CHAPTER_SELECTOR = "ytlr-multi-markers-player-bar-renderer > div > div";
 var BAR_BASE_RULE =
   SLIDER_SELECTOR +
   "::after, " +
@@ -99,7 +104,7 @@ function getChapters(duration) {
   for (var j = 0; j < pieces.length; j++) {
     var width = parseFloat(pieces[j].style.width);
     chapters.push({
-      key: pieces[j].getAttribute("idomkey"),
+      key: j + 1,
       from: (start / total) * duration,
       to: ((start + width) / total) * duration,
     });
@@ -116,11 +121,11 @@ function buildSegmentCss(items, duration, chapters) {
   var css = BAR_BASE_RULE + " " + SLIDER_SELECTOR + "::after { background: " + layersFor(sorted, 0, duration) + "; }";
   if (chapters) {
     for (var i = 0; i < chapters.length; i++) {
-      var key = String(chapters[i].key).replace(/["\\]/g, "\\$&");
+      var nth = Number(chapters[i].key) || i + 1;
       css +=
-        ' ytlr-multi-markers-player-bar-renderer [idomkey="' +
-        key +
-        '"]::after { background: ' +
+        " ytlr-multi-markers-player-bar-renderer > div > div:nth-child(" +
+        nth +
+        ")::after { background: " +
         layersFor(sorted, chapters[i].from, chapters[i].to) +
         "; }";
     }
@@ -248,7 +253,7 @@ export class SponsorBlockHandler {
     this.detach();
     if (!video) return;
     this.video = video;
-    this.lastT = video.currentTime || 0;
+    this.lastT = getCurrentTime({ video: video }) || 0;
     this.listeners = [
       ["timeupdate", this.onTick],
       ["play", this.onTick],
@@ -288,14 +293,15 @@ export class SponsorBlockHandler {
       return;
     }
     this.refreshBar();
-    if (video.paused) return;
+    if (video.paused || isAdPlaying()) return;
     if (video.seeking && Date.now() - this.seekIssuedAt < SEEK_STUCK_MS) return;
-    var time = video.currentTime;
+    var time = getCurrentTime({ video: video });
     if (!(time >= 0)) return;
+    var dur = getDuration({ video: video });
     if (
       this.videoDuration > 0 &&
-      isFinite(video.duration) &&
-      Math.abs(video.duration - this.videoDuration) > DURATION_TOLERANCE_S
+      dur > 0 &&
+      Math.abs(dur - this.videoDuration) > DURATION_TOLERANCE_S
     ) {
       return;
     }
@@ -312,7 +318,7 @@ export class SponsorBlockHandler {
     if (
       this.video &&
       this.frameId === null &&
-      isNearNextSegment(this.active, this.done, this.exemptUuids, this.video.currentTime)
+      isNearNextSegment(this.active, this.done, this.exemptUuids, getCurrentTime({ video: this.video }))
     ) {
       this.frameId = requestAnimationFrame(this.frame);
     }
@@ -320,7 +326,7 @@ export class SponsorBlockHandler {
 
   skipAt(index, time) {
     var seg = this.active[index];
-    var duration = this.video ? this.video.duration : NaN;
+    var duration = getDuration({ video: this.video }) || NaN;
     var jump = computeJumpTarget(this.active, index, time, duration);
     for (var i = 0; i < jump.keys.length; i++) this.done[jump.keys[i]] = true;
     if (jump.to <= time + MIN_MOVE_S) return;
@@ -348,7 +354,7 @@ export class SponsorBlockHandler {
     if (seek.attempt >= SEEK_RETRY_MARGINS_S.length) return false;
     seek.attempt += 1;
     var target = seek.to + SEEK_RETRY_MARGINS_S[seek.attempt - 1];
-    var duration = this.video ? this.video.duration : NaN;
+    var duration = getDuration({ video: this.video }) || NaN;
     if (duration > 0 && target > duration - END_CLAMP_S) target = Math.max(0, duration - END_CLAMP_S);
     if (!(target > seek.lastTarget + MIN_MOVE_S)) return false;
     seek.lastTarget = target;
@@ -370,23 +376,13 @@ export class SponsorBlockHandler {
 
   seekTo(target) {
     this.seekIssuedAt = Date.now();
-    if (typeof seekPlayerVideo === "function") {
-      if (seekPlayerVideo(this.video, target)) return;
-    }
-    var player = typeof getCurrentPlayer === "function" ? getCurrentPlayer() : null;
-    if (player && typeof player.seekTo === "function") {
-      try {
-        player.seekTo(target, true);
-        return;
-      } catch (e) {}
-    }
-    this.video.currentTime = target;
+    controllerSeekTo(target, { video: this.video, clampToDuration: false });
   }
 
   handleSeeked() {
     var video = this.video;
     if (this.destroyed || !video) return;
-    var time = video.currentTime;
+    var time = getCurrentTime({ video: video });
     var pending = this.pending;
 
     if (pending) {
@@ -432,7 +428,7 @@ export class SponsorBlockHandler {
     if (fromLeftKey) {
       if (!isWithinUndoWallWindow(rec, Date.now())) return false;
     } else {
-      var since = this.video.currentTime - rec.endTime;
+      var since = getCurrentTime({ video: this.video }) - rec.endTime;
       if (since < 0 || since > UNDO_WINDOW_S) return false;
     }
 
@@ -475,7 +471,7 @@ export class SponsorBlockHandler {
       return;
     }
     var video = this.video || getCurrentVideo();
-    var duration = video ? video.duration : 0;
+    var duration = getDuration({ video: video });
     var chapters = getChapters(duration);
     var key = this.drawnKey + "|" + duration + "|" + chapterKey(chapters);
     if (key !== this.barKey) {

@@ -18,14 +18,14 @@ test("proxy.js echoes allowed origins with credentials and keeps the wildcard ot
   assert.match(proxy, /credentials:\s*!!origin/);
   // Every CORS response path goes through applyCors, none sets a bare wildcard.
   assert.doesNotMatch(proxy, /setHeader\(['"]Access-Control-Allow-Origin['"], ['"]\*['"]\);\s*\n\s*(?!\s*\/\/)/);
-  assert.ok((proxy.match(/applyCors\(req, res\)/g) || []).length >= 2, "applyCors defined and called");
+  assert.ok((proxy.match(/applyCors\(req,\s*res\b/g) || []).length >= 2, "applyCors defined and called");
 });
 
 test("LocalProxy.java echoes allowed origins with credentials", () => {
   assert.match(java, /static String corsOrigin\(String origin\)/);
   assert.match(java, /Access-Control-Allow-Credentials: true/);
   assert.match(java, /sendPreflight\(output, req\.headers\.get\("access-control-request-headers"\), req\.headers\.get\("origin"\)\)/);
-  assert.match(java, /startResponse\(output, code, rewritten, true, hasBody, -1, req\.headers\.get\("origin"\)\)/);
+  assert.match(java, /startResponse\(output, code, rewritten, true, hasBody, (?:streamLength|-1), req\.headers\.get\("origin"\)\)/);
 });
 
 test("corsOriginFor behaves as intended (evaluated from the source)", () => {

@@ -3,9 +3,14 @@ import { bump } from "./stats.js";
 import { configRead } from "../../config.js";
 import { registerResponseVisitor, walkJsonTree } from "../../shared/responsePipeline.js";
 
-// Player-level ad tracking: the attestation block and ad-break heartbeat
-// parameters. They are only used for ad-break bookkeeping, not for playback.
-export var PLAYER_TRACKING_KEYS = ["attestation", "adBreakHeartbeatParams"];
+// Player-level ad-break tracking and SSDAI ad parameters. Attestation is
+// intentionally preserved so BotGuard / PO-token integrity checks remain intact.
+export var PLAYER_TRACKING_KEYS = [
+  "adBreakHeartbeatParams",
+  "adBreakParams",
+  "ssdaiAdsConfig",
+  "playerAdParams",
+];
 
 function stripKeys(obj) {
   var n = 0;

@@ -4,10 +4,25 @@
 //
 
 (function (global) {
+	if (typeof global.DOMRect === "function") {
+		if (typeof global.DOMRect.fromRect !== "function") {
+			Object.defineProperty(global.DOMRect, "fromRect", {
+				value: function fromRect(rect) {
+					rect = rect || {};
+					return new global.DOMRect(rect.x, rect.y, rect.width, rect.height);
+				},
+				writable: true,
+				configurable: true,
+				enumerable: false
+			});
+		}
+		return;
+	}
+
 	function number(v) {
 		return v === undefined ? 0 : Number(v);
 	}
-	
+
 	function different(u, v) {
 		return u !== v && !(isNaN(u) && isNaN(v));
 	}
@@ -99,6 +114,16 @@
 			}
 		});
 	}
-	
+
+	Object.defineProperty(DOMRect, "fromRect", {
+		value: function fromRect(rect) {
+			rect = rect || {};
+			return new DOMRect(rect.x, rect.y, rect.width, rect.height);
+		},
+		writable: true,
+		configurable: true,
+		enumerable: false
+	});
+
 	global.DOMRect = DOMRect;
-}(self));
+}(typeof self !== "undefined" ? self : window));

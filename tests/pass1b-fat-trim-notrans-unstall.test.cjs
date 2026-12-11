@@ -8,6 +8,7 @@ const vm = require("node:vm");
 
 const ROOT = path.resolve(__dirname, "..");
 const acorn = require(path.join(ROOT, "mods", "node_modules", "acorn"));
+const { loadPlayerController } = require("./support/module-source.cjs");
 
 function stripEsm(src) {
   return src
@@ -386,6 +387,7 @@ test("Upgrade 3: noTranslation.js focus-triggered Home tile oEmbed restoration (
     isWatchPageActive: () => onWatch,
     getDeArrowData: () => null,
     deArrowTitleFor: () => null,
+    findTileTitleElement: (tile) => (tile && tile.querySelector ? tile.querySelector("title") : null),
   };
 
   vm.runInNewContext(
@@ -433,7 +435,7 @@ test("Upgrade 3: noTranslation.js focus-triggered Home tile oEmbed restoration (
 test("Upgrade 4: playbackRecovery Auto-Unstall Watchdog (8s nudge, 15s reload with 60s anti-loop, paused/off-watch guards, clean teardown)", () => {
   const raw = fs.readFileSync(path.join(ROOT, "mods", "features", "playbackRecovery.js"), "utf8");
   assert.equal(raw.indexOf("\u2014"), -1);
-  const stripped = stripEsm(raw);
+  const stripped = stripEsm(fs.readFileSync(path.join(ROOT, "mods", "shared", "player", "controller.js"), "utf8")) + "\n" + stripEsm(raw);
 
   const cfg = { enableAutoUnstall: true };
   let onWatch = true;
@@ -499,6 +501,9 @@ test("Upgrade 4: playbackRecovery Auto-Unstall Watchdog (8s nudge, 15s reload wi
     t: (k) => (k === "app.name" ? "AxoTube" : k),
     showToast: (title, msg) => toasts.push({ title, msg }),
     PlayerController: null,
+    getCurrentPlayer: () => null,
+    getCurrentVideo: () => video,
+    getPlayerVideoId: () => "",
     onWatchEnter: () => () => {},
     onWatchLeave: () => () => {},
     isWatchPageActive: () => onWatch,

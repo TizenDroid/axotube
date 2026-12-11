@@ -35,30 +35,52 @@ import java.util.zip.InflaterInputStream;
 final class LocalProxy {
     static final int PORT = 8081;
     private static final String TAG = "AxoTubeProxy";
-    private static final String ORIGIN = "http://localhost:" + PORT;
+    private static final String DEFAULT_ORIGIN = "http://localhost:" + PORT;
     private static final int HEADER_LIMIT = 32768;
     private static final int BODY_LIMIT = 8 * 1024 * 1024;
     private static final String CHUNKS_PREFIX = "/axotube/chunks/";
     private static final Pattern CHUNK_NAME_PATTERN = Pattern.compile("^[a-z0-9-]+\\.js$");
+    private static final Pattern SCRIPT_NONCE_PATTERN = Pattern.compile(
+            "<script\\b[^>]*\\bnonce\\s*=\\s*(?:\"([^\"]+)\"|'([^']+)'|([^\\s\"'=<>`]+))",
+            Pattern.CASE_INSENSITIVE);
+    private static final Pattern VALID_NONCE_PATTERN = Pattern.compile("^[A-Za-z0-9+/=_-]{4,128}$");
+    private static final String NOOP_SW_JS =
+            "self.addEventListener('install',function(){self.skipWaiting();});"
+            + "self.addEventListener('activate',function(e){e.waitUntil(self.registration.unregister());});";
     private static final int MAX_GZIP_CACHE_ENTRIES = 32;
     // One line per upstream response (path, status, content type, encoding). Turn off
     // once the APK's icon issue is resolved.
     private static final boolean LOG_REQUESTS = true;
     private static final Set<String> CORS_HOSTS = new HashSet<>(Arrays.asList(
-            "www.gstatic.com", "yt3.ggpht.com", "clients1.google.com", "s.youtube.com",
-            "jnn-pa.googleapis.com", "yt3.googleusercontent.com", "redirector.googlevideo.com",
-            "www.youtube.com",
-            "youtube.com"));
+            "www.gstatic.com", "fonts.gstatic.com", "yt3.ggpht.com", "clients1.google.com",
+            "s.youtube.com", "suggestqueries-clients6.youtube.com", "jnn-pa.googleapis.com",
+            "youtubetoken-pa.googleapis.com", "oauthdelegation-pa.googleapis.com",
+            "youtubei-att.googleapis.com", "youtubei.googleapis.com",
+            "yt3.googleusercontent.com", "redirector.googlevideo.com",
+            "www.youtube.com", "youtube.com"));
     private static final Set<String> DROP_RESPONSE = new HashSet<>(Arrays.asList(
             "content-encoding", "content-length", "transfer-encoding",
             "content-security-policy", "alt-svc", "connection",
-            "access-control-allow-origin", "access-control-allow-credentials", "keep-alive"));
-    // Same host list as COOKIE_CORS_HOSTS in service/proxy.js.
-    private static final Set<String> COOKIE_CORS_HOSTS = new HashSet<>(Arrays.asList("www.youtube.com", "youtube.com", "s.youtube.com"));
-    // Same host list as ACCOUNT_CORS_HOSTS in service/proxy.js: the hosts that also identify the
-    // account by its Authorization header. The last one the page sent on /youtubei/ is kept and
-    // given to /api/stats/ requests, which cannot carry one themselves.
-    private static final Set<String> ACCOUNT_CORS_HOSTS = new HashSet<>(Arrays.asList("www.youtube.com", "youtube.com", "s.youtube.com"));
+            "access-control-allow-origin", "access-control-allow-credentials",
+            "access-control-expose-headers", "keep-alive"));
+    private static final List<String> DEFAULT_EXPOSE_HEADERS = Arrays.asList(
+            "Content-Length", "Content-Range", "Accept-Ranges", "Content-Type",
+            "X-Head-Time-Millis", "X-Head-Seqnum", "X-Walltime-Ms", "X-Segment-Lmt",
+            "X-Bandwidth-Est", "X-Bandwidth-Est3", "X-Response-Itag", "X-Restrict-Formats-Hint");
+    // Same host list as COOKIE_CORS_HOSTS in service/proxy/authHeaders.js.
+    private static final Set<String> COOKIE_CORS_HOSTS = new HashSet<>(Arrays.asList(
+            "www.youtube.com", "youtube.com", "s.youtube.com",
+            "suggestqueries-clients6.youtube.com", "youtubei-att.googleapis.com"));
+    // Same host list as ACCOUNT_CORS_HOSTS in service/proxy/authHeaders.js: the hosts that also
+    // identify the account by its Authorization header. The last one the page sent on /youtubei/
+    // is kept and given to /api/stats/ requests, which cannot carry one themselves.
+    private static final Set<String> ACCOUNT_CORS_HOSTS = new HashSet<>(Arrays.asList(
+            "www.youtube.com", "youtube.com", "s.youtube.com",
+            "suggestqueries-clients6.youtube.com", "youtubei-att.googleapis.com"));
+    // Same host list as BEARER_AUTH_CORS_HOSTS in service/proxy/authHeaders.js.
+    private static final Set<String> BEARER_AUTH_CORS_HOSTS = new HashSet<>(Arrays.asList(
+            "youtubetoken-pa.googleapis.com", "oauthdelegation-pa.googleapis.com",
+            "youtubei.googleapis.com", "youtubei-att.googleapis.com"));
     private static volatile String lastYoutubeAuthorization = null;
     private static volatile String lastYoutubeAuthUser = null;
     private static final Set<String> DROP_REQUEST = new HashSet<>(Arrays.asList(
@@ -183,6 +205,44 @@ final class LocalProxy {
         return result;
     }
 
+    static String resolveRequestOrigin(Map<String, String> headers) {
+        if (headers != null) {
+            String host = headers.get("host");
+            if (host != null) {
+                host = host.trim();
+                if (!host.isEmpty() && host.matches("[a-zA-Z0-9.\\-:\\[\\]]+")) {
+                    return "http://" + host;
+                }
+            }
+        }
+        return DEFAULT_ORIGIN;
+    }
+
+    static String extractScriptNonce(String html) {
+        if (html == null || html.isEmpty()) return "";
+        Matcher m = SCRIPT_NONCE_PATTERN.matcher(html);
+        if (!m.find()) return "";
+        String candidate = m.group(1) != null ? m.group(1)
+                : (m.group(2) != null ? m.group(2) : m.group(3));
+        if (candidate == null || !VALID_NONCE_PATTERN.matcher(candidate).matches()) return "";
+        return candidate;
+    }
+
+    static boolean isHtmlShellPath(String path) {
+        if (path == null) return false;
+        int qIdx = path.indexOf('?');
+        String pathname = qIdx >= 0 ? path.substring(0, qIdx) : path;
+        return "/tv".equals(pathname) || "/tv/".equals(pathname)
+                || "/tv/splash".equals(pathname) || "/tv/splash/".equals(pathname);
+    }
+
+    static boolean isServiceWorkerPath(String path) {
+        if (path == null) return false;
+        int qIdx = path.indexOf('?');
+        String pathname = qIdx >= 0 ? path.substring(0, qIdx) : path;
+        return "/tv/sw.js".equals(pathname) || "/sw.js".equals(pathname);
+    }
+
     private static String reason(int status) {
         switch (status) {
             case 200: return "OK";
@@ -224,6 +284,32 @@ final class LocalProxy {
         text.append("Vary: Origin\r\n");
     }
 
+    static String mergeExposeHeaders(List<String> upstreamValues) {
+        java.util.ArrayList<String> merged = new java.util.ArrayList<>();
+        Set<String> seen = new HashSet<>();
+        for (String h : DEFAULT_EXPOSE_HEADERS) {
+            if (seen.add(h.toLowerCase(Locale.ROOT))) merged.add(h);
+        }
+        if (upstreamValues != null) {
+            for (String raw : upstreamValues) {
+                if (raw == null) continue;
+                for (String part : raw.split(",")) {
+                    String trimmed = part.trim();
+                    if (trimmed.isEmpty() || trimmed.contains("\r") || trimmed.contains("\n")) continue;
+                    if (seen.add(trimmed.toLowerCase(Locale.ROOT))) {
+                        merged.add(trimmed);
+                    }
+                }
+            }
+        }
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < merged.size(); i++) {
+            if (i > 0) sb.append(", ");
+            sb.append(merged.get(i));
+        }
+        return sb.toString();
+    }
+
     private static void startResponse(OutputStream out, int status, Map<String, List<String>> headers,
                                       boolean cors, boolean bodyPresent, long length, String requestOrigin) throws Exception {
         StringBuilder text = new StringBuilder("HTTP/1.1 " + status + " " + reason(status) + "\r\n");
@@ -232,6 +318,16 @@ final class LocalProxy {
             appendCorsOrigin(text, requestOrigin);
             text.append("Access-Control-Allow-Methods: GET, POST, OPTIONS, PUT, PATCH, DELETE\r\n");
             text.append("Access-Control-Allow-Headers: Content-Type, Range, Accept, Origin, Referer\r\n");
+            java.util.ArrayList<String> upstreamExpose = null;
+            if (headers != null) {
+                for (Map.Entry<String, List<String>> entry : headers.entrySet()) {
+                    if (entry.getKey() != null && "access-control-expose-headers".equalsIgnoreCase(entry.getKey())) {
+                        if (upstreamExpose == null) upstreamExpose = new java.util.ArrayList<>();
+                        if (entry.getValue() != null) upstreamExpose.addAll(entry.getValue());
+                    }
+                }
+            }
+            text.append("Access-Control-Expose-Headers: ").append(mergeExposeHeaders(upstreamExpose)).append("\r\n");
         }
         if (length >= 0) text.append("Content-Length: ").append(bodyPresent ? length : 0).append("\r\n");
         if (headers != null) {
@@ -461,7 +557,7 @@ final class LocalProxy {
             } else {
                 upstream = new URL("https://www.youtube.com" + req.target);
             }
-            if (!cors && path.startsWith("/tv") && !path.startsWith("/tv_config")) {
+            if (!cors && isHtmlShellPath(path)) {
                 // First install is automatic like WGT, bounded to four seconds.
                 bundles.waitForFirstCheck();
             }
@@ -497,12 +593,39 @@ final class LocalProxy {
         return out.toString();
     }
 
-    // Same rule as rewriteCorsRedirect in service/proxy.js: a redirect to an allowed
+    // Same rule as rewriteCorsRedirect in service/proxy/authHeaders.js: a redirect to an allowed
     // host is wrapped in cors-bypass; anything else is returned unchanged.
-    private static String rewriteCorsRedirect(String location, URL from) {
+    private static String rewriteCorsRedirect(String location, URL from, String reqOrigin) {
         try {
             URI absolute = from.toURI().resolve(location);
-            return allowedCors(absolute) ? ORIGIN + "/cors-bypass/" + absolute : location;
+            return allowedCors(absolute) ? reqOrigin + "/cors-bypass/" + absolute : location;
+        } catch (Exception e) {
+            return location;
+        }
+    }
+
+    // Same rule as rewriteNonCorsRedirect in service/proxy/authHeaders.js:
+    // resolve against upstream URL; rewrite www.youtube.com/youtube.com to reqOrigin,
+    // wrap allowed CORS hosts in cors-bypass, and pass everything else through.
+    private static String rewriteNonCorsRedirect(String location, URL from, String reqOrigin) {
+        try {
+            URI absolute = from.toURI().resolve(location);
+            String host = absolute.getHost();
+            if (host != null) {
+                String lowerHost = host.toLowerCase(Locale.ROOT);
+                if ("www.youtube.com".equals(lowerHost) || "youtube.com".equals(lowerHost)) {
+                    String rawPath = absolute.getRawPath();
+                    StringBuilder sb = new StringBuilder(reqOrigin);
+                    sb.append(rawPath == null || rawPath.isEmpty() ? "/" : rawPath);
+                    if (absolute.getRawQuery() != null) sb.append('?').append(absolute.getRawQuery());
+                    if (absolute.getRawFragment() != null) sb.append('#').append(absolute.getRawFragment());
+                    return sb.toString();
+                }
+            }
+            if (allowedCors(absolute)) {
+                return reqOrigin + "/cors-bypass/" + absolute;
+            }
+            return location;
         } catch (Exception e) {
             return location;
         }
@@ -517,24 +640,36 @@ final class LocalProxy {
         return host.endsWith(".googlevideo.com") || host.equals("googlevideo.com");
     }
 
-    private static void copy(InputStream input, OutputStream output) throws IOException {
+    private static void copyStreaming(InputStream input, OutputStream output) throws IOException {
         byte[] buf = new byte[32768];
         int n;
-        while ((n = input.read(buf)) != -1) output.write(buf, 0, n);
+        while ((n = input.read(buf)) != -1) {
+            output.write(buf, 0, n);
+            output.flush();
+        }
     }
 
     private static String replace(String original, String regex, String replacement) {
         return Pattern.compile(regex).matcher(original).replaceAll(replacement);
     }
 
-    // Maintain the WGT's YouTube TV URL patches for video, images, and telemetry.
     static String rewriteTrustedText(String text) {
-        String proxy = ORIGIN + "/cors-bypass/";
+        return rewriteTrustedText(text, DEFAULT_ORIGIN);
+    }
+
+    // Maintain the WGT's YouTube TV URL patches for video, images, and telemetry.
+    static String rewriteTrustedText(String text, String originArg) {
+        String origin = (originArg == null || originArg.isEmpty())
+                ? DEFAULT_ORIGIN
+                : originArg.replaceAll("/+$", "");
+        String proxy = origin + "/cors-bypass/";
+        String originScheme = origin.startsWith("https://") ? "https:" : "http:";
+        String originAuthority = origin.replaceFirst("^https?://", "");
         // YouTube also embeds video URLs as JSON-escaped strings. Match both
         // escaped variants before plain URLs, preserving the original slashes.
         for (String slash : Arrays.asList("\\/", "\\\\/")) {
             String escaped = "https:" + slash + slash;
-            String prefix = "http:" + slash + slash + "localhost:" + PORT
+            String prefix = originScheme + slash + slash + originAuthority
                     + slash + "cors-bypass" + slash + escaped;
             String pattern = Pattern.quote(escaped) + "([a-zA-Z0-9.-]+)"
                     + Pattern.quote(".googlevideo.com");
@@ -549,40 +684,55 @@ final class LocalProxy {
         text = text.replace("\"//www.gstatic.com", "\"" + proxy + "https://www.gstatic.com");
         text = text.replace("(//www.gstatic.com", "(" + proxy + "https://www.gstatic.com");
         for (String host : Arrays.asList("www.gstatic.com", "yt3.ggpht.com",
-                "clients1.google.com", "s.youtube.com", "jnn-pa.googleapis.com",
-                "yt3.googleusercontent.com")) {
+                "clients1.google.com", "s.youtube.com", "suggestqueries-clients6.youtube.com",
+                "jnn-pa.googleapis.com", "youtubetoken-pa.googleapis.com",
+                "oauthdelegation-pa.googleapis.com", "youtubei-att.googleapis.com",
+                "youtubei.googleapis.com", "yt3.googleusercontent.com")) {
             text = text.replace("https://" + host, proxy + "https://" + host);
         }
-        // JSON-escaped and protocol-relative s.youtube.com URLs (watch-history / ptracking).
-        text = text.replace("https:\\/\\/s.youtube.com",
-                "http:\\/\\/localhost:" + PORT + "\\/cors-bypass\\/https:\\/\\/s.youtube.com");
-        text = text.replace("\"//s.youtube.com", "\"" + proxy + "https://s.youtube.com");
+        String escapedSingle = originScheme + "\\/\\/" + originAuthority + "\\/cors-bypass\\/";
+        for (String escapedHost : Arrays.asList("s.youtube.com", "suggestqueries-clients6.youtube.com",
+                "youtubetoken-pa.googleapis.com", "oauthdelegation-pa.googleapis.com",
+                "youtubei-att.googleapis.com", "youtubei.googleapis.com")) {
+            text = text.replace("https:\\/\\/" + escapedHost,
+                    escapedSingle + "https:\\/\\/" + escapedHost);
+            text = text.replace("\"//" + escapedHost, "\"" + proxy + "https://" + escapedHost);
+        }
         // TV lounge pairing (see proxy.js): route www.youtube.com/api/lounge through cors-bypass.
         text = replace(text, "(?<![/:.A-Za-z0-9])(?:https?:)?//www\\.youtube\\.com/api/lounge",
                 Matcher.quoteReplacement(proxy + "https://www.youtube.com/api/lounge"));
         text = text.replace("http://www.gstatic.com", proxy + "https://www.gstatic.com")
                 .replace("http://clients1.google.com", proxy + "https://clients1.google.com")
+                .replace("http://suggestqueries-clients6.youtube.com", proxy + "https://suggestqueries-clients6.youtube.com")
                 .replace("\"//clients1.google.com", "\"" + proxy + "https://clients1.google.com")
                 .replace("\"//yt3.googleusercontent.com", "\"" + proxy + "https://yt3.googleusercontent.com");
+        String originHost = "";
+        Matcher hostMatcher = Pattern.compile("^https?://([^/?#:]+)", Pattern.CASE_INSENSITIVE).matcher(origin);
+        if (hostMatcher.find()) {
+            originHost = hostMatcher.group(1).replace("\"", "");
+        }
+        String extraHosts = "\"localhost\"";
+        if (!originHost.isEmpty() && !"localhost".equals(originHost)) {
+            extraHosts += ", \"" + originHost + "\"";
+        }
         text = text.replace("Set([\"www.youtube.com\",\"accounts.google.com\"]);",
-                "Set([\"www.youtube.com\", \"accounts.google.com\", \"localhost\"]);");
+                "Set([\"www.youtube.com\", \"accounts.google.com\", " + extraHosts + "]);");
         text = text.replace(":document.location.toString()",
-                ":document.location.toString().replace(\"" + ORIGIN + "\", \"https://www.youtube.com\")");
+                ":document.location.toString().replace(\"" + origin + "\", \"https://www.youtube.com\")");
         // Same rule as proxy.js: never rewrite a value that spans an argument list.
         text = replace(text, "euri:(?:[^,(){}]+|[\\w$.]+\\(\\)),",
-                Matcher.quoteReplacement("euri:document.location.toString().replace(\"" + ORIGIN
+                Matcher.quoteReplacement("euri:document.location.toString().replace(\"" + origin
                         + "\", \"https://www.youtube.com\"),"));
         text = text.replace("this.scheme=\"https\"", "this.scheme=\"http\"")
-                .replace("=window.location.href;", "=window.location.href.replace(\"" + ORIGIN
+                .replace("=window.location.href;", "=window.location.href.replace(\"" + origin
                         + "\", \"https://www.youtube.com\");")
-                .replace("=document.location.href", "=document.location.href.replace(\"" + ORIGIN
+                .replace("=document.location.href", "=document.location.href.replace(\"" + origin
                         + "\", \"https://www.youtube.com\")");
         // Collapse any doubled proxy prefix from repeated passes (matching service/proxy.js).
         String doubled = proxy + proxy;
         while (text.contains(doubled)) {
             text = text.replace(doubled, proxy);
         }
-        String escapedSingle = "http:\\/\\/localhost:" + PORT + "\\/cors-bypass\\/";
         String escapedDoubled = escapedSingle + escapedSingle;
         while (text.contains(escapedDoubled)) {
             text = text.replace(escapedDoubled, escapedSingle);
@@ -599,18 +749,22 @@ final class LocalProxy {
     }
 
     private void proxy(Request req, URL upstream, OutputStream output, boolean cors, String path) throws Exception {
+        String reqOrigin = resolveRequestOrigin(req.headers);
+        String upstreamHost = upstream.getHost().toLowerCase(Locale.ROOT);
+        String upstreamPath = upstream.getPath() == null ? "" : upstream.getPath();
+        boolean isLongLivedStream = upstreamPath.contains("/api/lounge/bc/bind")
+                || upstreamPath.contains("/videoplayback");
         HttpURLConnection conn = (HttpURLConnection) upstream.openConnection();
         conn.setConnectTimeout(10000);
-        conn.setReadTimeout(20000);
+        conn.setReadTimeout(isLongLivedStream ? 120000 : 20000);
         conn.setInstanceFollowRedirects(false);
         conn.setRequestMethod(req.method);
-        conn.setRequestProperty("Accept-Encoding", "identity");
+        conn.setRequestProperty("Accept-Encoding", "gzip, deflate");
         conn.setRequestProperty("Host", upstream.getHost());
         conn.setRequestProperty("Origin", "https://www.youtube.com");
-        boolean cookieHost = COOKIE_CORS_HOSTS.contains(upstream.getHost().toLowerCase(java.util.Locale.ROOT));
-        String upstreamHost = upstream.getHost().toLowerCase(java.util.Locale.ROOT);
-        String upstreamPath = upstream.getPath() == null ? "" : upstream.getPath();
+        boolean cookieHost = COOKIE_CORS_HOSTS.contains(upstreamHost);
         boolean accountHost = ACCOUNT_CORS_HOSTS.contains(upstreamHost);
+        boolean bearerAuthHost = BEARER_AUTH_CORS_HOSTS.contains(upstreamHost);
         String pageAuthorization = req.headers.get("authorization");
         String pageAuthUser = req.headers.get("x-goog-authuser");
         if (accountHost && upstreamPath.startsWith("/youtubei/")) {
@@ -623,20 +777,26 @@ final class LocalProxy {
         }
         for (Map.Entry<String, String> entry : req.headers.entrySet()) {
             String key = entry.getKey();
-            if (DROP_REQUEST.contains(key) || (cors && (("cookie".equals(key) && !cookieHost)
-                    || Arrays.asList("authorization", "proxy-authorization", "x-axotube-token").contains(key)))) continue;
+            if (DROP_REQUEST.contains(key)) continue;
+            if (cors) {
+                if ("cookie".equals(key) && !cookieHost) continue;
+                if ("authorization".equals(key) && !bearerAuthHost) continue;
+                if ("proxy-authorization".equals(key) || "x-axotube-token".equals(key)) continue;
+            }
             String value = entry.getValue();
             if ("cookie".equals(key)) {
                 value = value.replace("__LocalSecure-", "__Secure-").replace("__LocalHost-", "__Host-");
             } else if ("referer".equals(key)) {
                 value = "https://www.youtube.com/tv";
+            } else if ("x-origin".equals(key)) {
+                value = "https://www.youtube.com";
             } else if ("origin".equals(key)) {
                 continue;
             }
             conn.setRequestProperty(key, value);
         }
         if (accountHost && isAccountStatsPath(upstreamPath)) {
-            if (lastYoutubeAuthorization != null && (cors || pageAuthorization == null)) {
+            if (lastYoutubeAuthorization != null && ((cors && !bearerAuthHost) || pageAuthorization == null)) {
                 conn.setRequestProperty("authorization", lastYoutubeAuthorization);
             }
             if (lastYoutubeAuthUser != null && (pageAuthUser == null || pageAuthUser.isEmpty())) {
@@ -651,8 +811,17 @@ final class LocalProxy {
         try {
             int code = conn.getResponseCode();
             String contentType = conn.getContentType() == null ? "" : conn.getContentType().toLowerCase(Locale.ROOT);
-            boolean textLike = contentType.contains("text/html") || contentType.contains("application/json")
-                    || contentType.contains("javascript") || contentType.contains("text/css");
+            boolean isSwReq = !cors && isServiceWorkerPath(path);
+            if (isSwReq && (code != 200 || !contentType.contains("javascript"))) {
+                send(output, 200, "application/javascript; charset=utf-8",
+                        NOOP_SW_JS.getBytes(StandardCharsets.UTF_8), null, "HEAD".equals(req.method));
+                return;
+            }
+            boolean isRedirect = code >= 300 && code < 400;
+            boolean isTimedText = upstreamPath.contains("/api/timedtext");
+            boolean textLike = !isRedirect && !isTimedText && (contentType.contains("text/html")
+                    || contentType.contains("application/json")
+                    || contentType.contains("javascript") || contentType.contains("text/css"));
             Map<String, List<String>> headers = new HashMap<>(conn.getHeaderFields());
             Map<String, List<String>> rewritten = new HashMap<>();
             for (Map.Entry<String, List<String>> entry : headers.entrySet()) {
@@ -663,9 +832,12 @@ final class LocalProxy {
                     for (String value : entry.getValue()) {
                         cookies.add(value.replaceAll("(?i)^__Secure-", "__LocalSecure-")
                                 .replaceAll("(?i)^__Host-", "__LocalHost-")
-                                .replaceAll("(?i)Domain=[^;]+", "Domain=localhost")
+                                .replaceAll("(?i);\\s*Domain=[^;]+", "")
+                                .replaceAll("(?i)^\\s*Domain=[^;]+;\\s*", "")
                                 .replaceAll("(?i);\\s*Secure", "")
-                                .replaceAll("(?i);\\s*SameSite=None", ""));
+                                .replaceAll("(?i);\\s*SameSite=None", "")
+                                .replaceAll(";\\s*;", ";")
+                                .replaceAll(";\\s*$", ""));
                     }
                     rewritten.put("Set-Cookie", cookies);
                 } else if ("location".equalsIgnoreCase(entry.getKey())) {
@@ -673,24 +845,35 @@ final class LocalProxy {
                     // must be wrapped too, or the follow-up request fails CORS.
                     java.util.ArrayList<String> locations = new java.util.ArrayList<>();
                     for (String location : entry.getValue()) {
-                        locations.add(cors ? rewriteCorsRedirect(location, upstream)
-                                : location.replace("https://www.youtube.com/", ORIGIN + "/"));
+                        locations.add(cors ? rewriteCorsRedirect(location, upstream, reqOrigin)
+                                : rewriteNonCorsRedirect(location, upstream, reqOrigin));
                     }
                     rewritten.put("Location", locations);
                 } else {
                     rewritten.put(entry.getKey(), entry.getValue());
                 }
             }
-            if (contentType.contains("text/") && !rewritten.containsKey("Content-Type")) {
+            if (isSwReq) {
+                rewritten.put("Content-Type", Arrays.asList("application/javascript; charset=utf-8"));
+            } else if (contentType.contains("text/") && !rewritten.containsKey("Content-Type")) {
                 rewritten.put("Content-Type", Arrays.asList(contentType));
             }
             boolean hasBody = !"HEAD".equals(req.method) && code != 204 && code != 304;
             InputStream stream = code >= 400 ? conn.getErrorStream() : conn.getInputStream();
             String encoding = conn.getHeaderField("Content-Encoding");
+            long upstreamContentLength = -1;
+            if (encoding == null) {
+                String clHeader = conn.getHeaderField("Content-Length");
+                if (clHeader != null) {
+                    try {
+                        long parsedCl = Long.parseLong(clHeader.trim());
+                        if (parsedCl >= 0) upstreamContentLength = parsedCl;
+                    } catch (NumberFormatException ignored) { }
+                }
+            }
             if (stream != null && hasBody && encoding != null) {
-                // identity is requested, but an upstream may compress anyway. DROP_RESPONSE
-                // removes Content-Encoding, so an undecoded body would reach the WebView as
-                // bytes labelled image or script. Decode here, as the Node proxy does.
+                // DROP_RESPONSE removes Content-Encoding, so decode compressed bodies
+                // before forwarding or rewriting, matching the Node proxy.
                 String enc = encoding.trim().toLowerCase(Locale.ROOT);
                 if ("gzip".equals(enc) || "x-gzip".equals(enc)) stream = new GZIPInputStream(stream);
                 else if ("deflate".equals(enc)) stream = new InflaterInputStream(stream);
@@ -711,23 +894,38 @@ final class LocalProxy {
                     buffer.write(chunk, 0, n);
                 }
                 String text = new String(buffer.toByteArray(), StandardCharsets.UTF_8);
-                if (!cors && path.startsWith("/tv") && !path.startsWith("/tv_config")) {
+                if (!cors && code == 200 && contentType.contains("text/html") && isHtmlShellPath(path)) {
                     String version = bundles.activeVersion();
+                    String nonce = extractScriptNonce(text);
+                    String nonceAttr = nonce.isEmpty() ? "" : " nonce=\"" + nonce + "\"";
                     // Marker first: the page uses it to find the control server (8090),
                     // independent of the user agent. Same as proxy.js.
-                    String early = "<script>window.__axotubeServiceUrl=\"http://127.0.0.1:8090\";</script>"
-                            + "<script src=\"" + ORIGIN + "/axotube/early.js?v=" + version + "\"></script>";
+                    String early = "<script" + nonceAttr + ">if(typeof location!==\"undefined\"&&location.origin){window.__axotubeProxyOrigin=location.origin;}window.__axotubeServiceUrl=\"http://127.0.0.1:8090\";</script>"
+                            + "<script" + nonceAttr + " src=\"" + reqOrigin + "/axotube/early.js?v=" + version + "\"></script>";
                     Matcher head = Pattern.compile("<head(\\s[^>]*)?>", Pattern.CASE_INSENSITIVE).matcher(text);
                     text = head.find() ? head.replaceFirst(Matcher.quoteReplacement(head.group() + early)) : early + text;
                     String bundleName = MainActivity.selectBundleForUserAgent(req.headers.get("user-agent"));
-                    text += "<script src=\"" + ORIGIN + "/axotube/" + bundleName + "?v=" + version + "\"></script>";
+                    String bundleTag = "<script" + nonceAttr + " src=\"" + reqOrigin + "/axotube/" + bundleName + "?v=" + version + "\"></script>";
+                    Matcher bodyClose = Pattern.compile("</body>", Pattern.CASE_INSENSITIVE).matcher(text);
+                    if (bodyClose.find()) {
+                        text = bodyClose.replaceFirst(Matcher.quoteReplacement(bundleTag + bodyClose.group()));
+                    } else {
+                        Matcher htmlClose = Pattern.compile("</html>", Pattern.CASE_INSENSITIVE).matcher(text);
+                        if (htmlClose.find()) {
+                            text = htmlClose.replaceFirst(Matcher.quoteReplacement(bundleTag + htmlClose.group()));
+                        } else {
+                            text += bundleTag;
+                        }
+                    }
                 }
-                byte[] encoded = rewriteTrustedText(text).getBytes(StandardCharsets.UTF_8);
+                byte[] encoded = rewriteTrustedText(text, reqOrigin).getBytes(StandardCharsets.UTF_8);
                 startResponse(output, code, rewritten, true, true, encoded.length, req.headers.get("origin"));
                 output.write(encoded);
             } else {
-                startResponse(output, code, rewritten, true, hasBody, -1, req.headers.get("origin"));
-                if (hasBody && stream != null) copy(stream, output);
+                long streamLength = (encoding == null && upstreamContentLength >= 0) ? upstreamContentLength : -1;
+                startResponse(output, code, rewritten, true, hasBody, streamLength, req.headers.get("origin"));
+                output.flush();
+                if (hasBody && stream != null) copyStreaming(stream, output);
             }
             output.flush();
         } finally {

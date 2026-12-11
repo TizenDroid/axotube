@@ -2,7 +2,8 @@
 // Strictly ES5 / Chromium 38-47 safe.
 import { configRead } from "../../config.js";
 import { registerKeyHandler, KEY_PRIORITIES } from "../../shared/keyDispatcher.js";
-import { getCurrentPlayer, getCurrentVideo, seekPlayerVideo } from "../../shared/playerLifecycle.js";
+import { getCurrentPlayer, getCurrentVideo } from "../../shared/playerLifecycle.js";
+import { getCurrentTime, seekTo } from "../../shared/player/controller.js";
 import { isWatchPageActive, hasOpenOverlayInDom, isTextInputActive } from "../../shared/ytSelectors.js";
 import { showToast } from "../../ui/ytUI.js";
 import { t } from "../../translations/t.js";
@@ -89,7 +90,8 @@ export function evaluateChapterPill(video, opts) {
     hideChapterPill(doc);
     return false;
   }
-  if (!video || !isFinite(video.currentTime)) return false;
+  var curTime = video ? getCurrentTime({ video: video }) : NaN;
+  if (!video || !isFinite(curTime)) return false;
   var vid = resolveActiveVideoId(o);
   if (!vid) return false;
   var chapters = getChaptersForVideo(vid, o);
@@ -100,10 +102,10 @@ export function evaluateChapterPill(video, opts) {
     lastPillChapterIdx = -1;
   }
 
-  var curIdx = getCurrentChapterIndex(chapters, video.currentTime);
+  var curIdx = getCurrentChapterIndex(chapters, curTime);
   if (curIdx < 0) return false;
   var chapter = chapters[curIdx];
-  var delta = Math.abs(video.currentTime - chapter.startTime);
+  var delta = Math.abs(curTime - chapter.startTime);
 
   if (curIdx !== lastPillChapterIdx && delta <= CHAPTER_PILL_WINDOW_S) {
     lastPillChapterIdx = curIdx;
@@ -141,10 +143,25 @@ function updateStripFocusVisuals(doc) {
       card.style.transform = focused ? "scale(1.04)" : "scale(1)";
       card.style.backgroundColor = focused ? "rgba(255, 255, 255, 0.16)" : "rgba(30, 30, 30, 0.92)";
     }
-    if (focused && typeof card.scrollIntoView === "function") {
-      try {
-        card.scrollIntoView({ behavior: "smooth", inline: "center", block: "nearest" });
-      } catch (e) {}
+    if (focused) {
+      var supportsSmooth =
+        doc &&
+        doc.documentElement &&
+        doc.documentElement.style &&
+        "scrollBehavior" in doc.documentElement.style;
+      if (supportsSmooth && typeof card.scrollIntoView === "function") {
+        try {
+          card.scrollIntoView({ behavior: "smooth", inline: "center", block: "nearest" });
+        } catch (e) {}
+      } else if (card.parentNode && typeof card.parentNode.scrollLeft === "number") {
+        try {
+          var parent = card.parentNode;
+          var targetLeft =
+            (card.offsetLeft || 0) -
+            Math.max(0, ((parent.clientWidth || 0) - (card.offsetWidth || 0)) / 2);
+          parent.scrollLeft = Math.max(0, targetLeft);
+        } catch (e) {}
+      }
     }
   }
 }
@@ -186,23 +203,7 @@ function selectChapterAt(idx, opts) {
         ? getCurrentPlayer()
         : null;
   if (video || (player && typeof player.seekTo === "function")) {
-    if (typeof seekPlayerVideo === "function") {
-      seekPlayerVideo(video, chapter.startTime, player);
-    } else if (player && typeof player.seekTo === "function") {
-      try {
-        player.seekTo(chapter.startTime, true);
-      } catch (e) {
-        if (video) {
-          try {
-            video.currentTime = chapter.startTime;
-          } catch (e2) {}
-        }
-      }
-    } else if (video) {
-      try {
-        video.currentTime = chapter.startTime;
-      } catch (e) {}
-    }
+    seekTo(chapter.startTime, { video: video, player: player || undefined });
   }
   showChapterToast(chapter, o);
   closeChapterStrip(doc);
@@ -246,7 +247,7 @@ export function openChapterStrip(opts) {
   closeChapterStrip(doc);
 
   var video = typeof o.getCurrentVideo === "function" ? o.getCurrentVideo() : getCurrentVideo();
-  var activeIdx = getCurrentChapterIndex(chapters, video ? video.currentTime : 0);
+  var activeIdx = getCurrentChapterIndex(chapters, video ? getCurrentTime({ video: video }) : 0);
   if (activeIdx < 0) activeIdx = 0;
 
   stripChapters = chapters.slice();
@@ -397,7 +398,7 @@ export function openChapterStrip(opts) {
     }
     if (code === 13 || key === "Enter") {
       selectChapterAt(stripFocusedIdx, o);
-      return { handled: true };
+      return { handled: true, swallowKeyUp: true };
     }
     return false;
   };

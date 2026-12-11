@@ -39,14 +39,13 @@ var MONTHS = [
 ];
 
 var METADATA_SUBTITLE_SELECTORS = [
-  'ytlr-watch-metadata [idomkey="details-container"]',
-  'ytlr-video-title-tray [idomkey="details-container"]',
+  "ytlr-watch-metadata yt-core-attributed-string",
+  "ytlr-watch-metadata yt-formatted-string",
+  "ytlr-video-title-tray yt-core-attributed-string",
+  "ytlr-video-title-tray yt-formatted-string",
   "ytlr-video-title-tray",
-  'ytlr-video-metadata-renderer [idomkey="subtitle"]',
-  'ytlr-video-metadata-renderer [idomkey="metadata-line"]',
-  'ytlr-watch-metadata [idomkey="subtitle"]',
-  "ytlr-video-metadata-renderer",
   "ytlr-watch-metadata",
+  "ytlr-video-metadata-renderer",
 ];
 
 var uploadDateCache = createBoundedCache(MAX_EXACT_UPLOAD_DATE_CACHE);

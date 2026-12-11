@@ -4,7 +4,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
-const { blank, BLANK_IMPORT, BLANK_EXPORT, BLANK_EXPORT_LIST } = require("./support/module-source.cjs");
+const { blank, BLANK_IMPORT, BLANK_EXPORT, BLANK_EXPORT_LIST, loadPlayerController } = require("./support/module-source.cjs");
 const chrome47 = require("./support/chrome47.cjs");
 
 const ROOT = path.resolve(__dirname, "..");
@@ -176,6 +176,8 @@ function loadSponsorBlockSplit(opts = {}) {
     showToast: (title, msg) => toasts.push({ title, msg }),
     t: (k, vars) => (vars && vars.segment ? `${k}:${vars.segment}` : k),
     getCurrentVideo: () => video,
+    getCurrentPlayer: () => null,
+    getPlayerVideoId: () => "dQw4w9WgXcQ",
     watchVideo: () => () => {},
     PlayerController: { on: () => () => {} },
     OVERLAY_ID: "axotube-sponsorblock-bar-overlay",
@@ -211,6 +213,8 @@ function loadSponsorBlockSplit(opts = {}) {
 
   const combined = [
     stripEsm("mods/shared/ytSelectors.js"),
+    stripEsm("mods/shared/player/controller.js"),
+    "var controllerSeekTo = seekTo;",
     stripEsm("mods/features/sponsorblock/fetcher.js"),
     stripEsm("mods/features/sponsorblock/skipper.js"),
     stripEsm("mods/features/sponsorblock/hud.js"),
@@ -424,12 +428,14 @@ function loadLiveTweaks(opts = {}) {
     configChangeEmitter: configEmitter,
     PlayerController: playerController,
     getCurrentVideo: () => currentVideo,
+    getCurrentPlayer: () => null,
+    getPlayerVideoId: () => "",
     showToast: (title, msg) => toasts.push({ title, msg }),
     t: (k) => k,
     console: { log() {}, warn() {}, error() {} },
   });
 
-  vm.runInContext(stripEsm("mods/shared/featureDeps.js") + "\n" + stripEsm("mods/features/liveTweaks.js"), ctx, { filename: "mods/features/liveTweaks.js" });
+  vm.runInContext(stripEsm("mods/shared/featureDeps.js") + "\n" + stripEsm("mods/shared/player/controller.js") + "\n" + stripEsm("mods/features/liveTweaks.js"), ctx, { filename: "mods/features/liveTweaks.js" });
   return {
     ctx,
     doc,
@@ -557,7 +563,7 @@ test("Android homeChannel.js: extracts up to 12 ad-free non-Short items, pushes 
     console: { log() {}, warn() {}, error() {} },
   });
 
-  vm.runInContext(stripEsm("mods/shared/featureDeps.js") + "\n" + stripEsm("mods/platforms/android/homeChannel.js"), ctx, {
+  vm.runInContext(stripEsm("mods/shared/featureDeps.js") + "\n" + stripEsm("mods/shared/player/controller.js") + "\n" + stripEsm("mods/shared/lockupHelper.js") + "\n" + stripEsm("mods/platforms/android/homeChannel.js"), ctx, {
     filename: "mods/platforms/android/homeChannel.js",
   });
 

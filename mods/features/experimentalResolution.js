@@ -19,18 +19,19 @@ import { scheduleTimeout } from "../shared/scheduler.js";
 // here. A 2160p VP9 stream can stutter on a Full HD model, which is why the
 // cap defaults to 1440p.
 
-const CAP_SIZES = { "1440p": "2560x1440", "2160p": "3840x2160" };
+var CAP_SIZES = { "1440p": "2560x1440", "2160p": "3840x2160" };
 
-const checks = {
-  width: (value) => Number(value) > 0 && Number(value) <= 7680,
-  height: (value) => Number(value) > 0 && Number(value) <= 4320,
-  framerate: (value) => Number(value) > 0 && Number(value) <= 60,
-  bitrate: (value) => Number(value) > 0 && Number(value) <= 200000000,
-  eotf: (value) =>
-    value === "bt709" || ((value === "smpte2084" || value === "arib-std-b67") && isHdrDisplay()),
-  channels: (value) => Number(value) > 0 && Number(value) <= 8,
-  cryptoblockformat: (value) => value === "subsample",
-  "decode-to-texture": (value) => value === "true" || value === "false",
+var checks = {
+  width: function (value) { return Number(value) > 0 && Number(value) <= 7680; },
+  height: function (value) { return Number(value) > 0 && Number(value) <= 4320; },
+  framerate: function (value) { return Number(value) > 0 && Number(value) <= 60; },
+  bitrate: function (value) { return Number(value) > 0 && Number(value) <= 200000000; },
+  eotf: function (value) {
+    return value === "bt709" || ((value === "smpte2084" || value === "arib-std-b67") && isHdrDisplay());
+  },
+  channels: function (value) { return Number(value) > 0 && Number(value) <= 8; },
+  cryptoblockformat: function (value) { return value === "subsample"; },
+  "decode-to-texture": function (value) { return value === "true" || value === "false"; },
 };
 
 function isHdrDisplay() {
@@ -38,8 +39,8 @@ function isHdrDisplay() {
 }
 
 function isHdrCodec(codec) {
-  const parts = codec.split(".");
-  const transfer =
+  var parts = codec.split(".");
+  var transfer =
     parts[0] === "vp09" ? parts[6] : parts[0] === "av01" ? parts[7] : undefined;
   return transfer === "16" || transfer === "18";
 }
@@ -48,30 +49,30 @@ function installContainerOverride() {
   window.h5vcc = window.h5vcc || {};
   window.h5vcc.system = window.h5vcc.system || {};
   window.h5vcc.system.getVideoContainerSizeOverride = function () {
-    const cap = configRead("experimentalMaxResolution");
+    var cap = configRead("experimentalMaxResolution");
     return CAP_SIZES[cap] || CAP_SIZES["1440p"];
   };
 }
 
 function installCapabilityChecks() {
   if (!window.MediaSource || typeof MediaSource.isTypeSupported !== "function") return;
-  const nativeIsTypeSupported = MediaSource.isTypeSupported.bind(MediaSource);
+  var nativeIsTypeSupported = MediaSource.isTypeSupported.bind(MediaSource);
 
   MediaSource.isTypeSupported = function (type) {
-    const parts = String(type).split(";");
-    const kept = [parts[0].trim()];
+    var parts = String(type).split(";");
+    var kept = [parts[0].trim()];
 
-    for (let i = 1; i < parts.length; i++) {
-      const param = parts[i].trim();
-      const eq = param.indexOf("=");
-      const key = (eq === -1 ? param : param.slice(0, eq)).trim().toLowerCase();
-      const value = (eq === -1 ? "" : param.slice(eq + 1))
+    for (var i = 1; i < parts.length; i++) {
+      var param = parts[i].trim();
+      var eq = param.indexOf("=");
+      var key = (eq === -1 ? param : param.slice(0, eq)).trim().toLowerCase();
+      var value = (eq === -1 ? "" : param.slice(eq + 1))
         .trim()
         .replace(/^"|"$/g, "");
 
       if (key === "codecs") {
-        const codecs = value.split(",");
-        for (let c = 0; c < codecs.length; c++) {
+        var codecs = value.split(",");
+        for (var c = 0; c < codecs.length; c++) {
           if (isHdrCodec(codecs[c].trim()) && !isHdrDisplay()) return false;
         }
         kept.push(param);
@@ -90,31 +91,40 @@ function installCapabilityChecks() {
 
 // Installed once, by whichever bundle loads first. The early bundle wins when
 // the proxy injects it, so the late userscript does not wrap things again.
-const OWNER_KEY = "__axotubeResolutionOwner";
-let expResConfigListener = null;
+var OWNER_KEY = "__axotubeResolutionOwner";
+var listenerAttached = false;
+var expResConfigListener = null;
 
 export function initExperimentalResolution() {
-  if (typeof window === "undefined" || window[OWNER_KEY]) return;
-  window[OWNER_KEY] = true;
-  if (configRead("enableExperimentalResolution")) {
-    try {
-      installContainerOverride();
-      installCapabilityChecks();
-    } catch (e) {
-      console.warn("[AxoTube:experimentalResolution] Could not install overrides:", e);
+  if (typeof window === "undefined") return;
+  if (!window[OWNER_KEY]) {
+    window[OWNER_KEY] = true;
+    if (configRead("enableExperimentalResolution")) {
+      try {
+        installContainerOverride();
+        installCapabilityChecks();
+      } catch (e) {
+        console.warn("[AxoTube:experimentalResolution] Could not install overrides:", e);
+      }
     }
   }
 
   // Both settings are read at load, so a change restarts the app to apply it.
   // The max setting only matters while the unlock is on, so it does not reload
-  // otherwise.
-  if (configChangeEmitter && typeof configChangeEmitter.addEventListener === "function") {
-    expResConfigListener = (event) => {
-      const key = event.detail?.key || "";
+  // otherwise. Registered per-bundle outside OWNER_KEY so settings changes still
+  // reload even when early.js installed the overrides first.
+  if (!listenerAttached && configChangeEmitter && typeof configChangeEmitter.addEventListener === "function") {
+    listenerAttached = true;
+    expResConfigListener = function (event) {
+      var key = event && event.detail && event.detail.key ? event.detail.key : "";
       if (key === "enableExperimentalResolution") {
-        scheduleTimeout(() => location.reload(), 300);
+        scheduleTimeout(function () {
+          location.reload();
+        }, 300);
       } else if (key === "experimentalMaxResolution" && configRead("enableExperimentalResolution")) {
-        scheduleTimeout(() => location.reload(), 300);
+        scheduleTimeout(function () {
+          location.reload();
+        }, 300);
       }
     };
     configChangeEmitter.addEventListener("configChange", expResConfigListener);
@@ -125,5 +135,6 @@ export function destroyExperimentalResolution() {
   if (expResConfigListener && configChangeEmitter && typeof configChangeEmitter.removeEventListener === "function") {
     configChangeEmitter.removeEventListener("configChange", expResConfigListener);
     expResConfigListener = null;
+    listenerAttached = false;
   }
 }

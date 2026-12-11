@@ -96,7 +96,7 @@ function loadHideWatchedHarness(initialConfig = {}, hash = "#/", domTiles = []) 
 
   const fakeDocument = {
     body: { classList: makeClassList(bodyClasses) },
-    querySelectorAll: (sel) => (sel === "ytlr-tile-renderer" ? fakeTileEls : []),
+    querySelectorAll: (sel) => (sel.includes("ytlr-tile-renderer") ? fakeTileEls : []),
   };
 
   let observerConnected = false;
@@ -166,6 +166,7 @@ function loadHideWatchedHarness(initialConfig = {}, hash = "#/", domTiles = []) 
     initWatchedVideosDimmer,
     destroyWatchedVideosDimmer
   };`;
+  require("./support/module-source.cjs").loadLockupHelper(ctx);
   vm.runInContext(src + "\n;initHideWatchedVideosVisitor();", ctx, { filename: "hideWatchedVideos.js" });
 
   return {

@@ -2,7 +2,7 @@
  * SponsorBlock progress-bar segment overlay renderer.
  *
  * Renders color-coded segment markers on YouTube TV's progress bar container
- * (Chrome 38–47 safe: explicit top/left/right/bottom, no CSS `inset` or flex gap).
+ * (Chrome 38-47 safe: explicit top/left/right/bottom, no CSS `inset` or flex gap).
  * Cleans up cleanly when disabled, unloaded, or when segments/duration are empty.
  * Integrates with PlayerController via bindSponsorBlockBar / destroySponsorBlockBar.
  */
@@ -27,8 +27,6 @@ export const BAR_CONTAINER_SELECTORS =
   typeof YT_SELECTORS !== "undefined" && YT_SELECTORS && YT_SELECTORS.progressBar
     ? YT_SELECTORS.progressBar
     : [
-        'ytlr-multi-markers-player-bar-renderer [idomkey="progress-bar"]',
-        'ytlr-progress-bar [idomkey="slider"]',
         "ytlr-progress-bar",
         "ytlr-multi-markers-player-bar-renderer",
         ".ytp-progress-bar",
@@ -93,9 +91,9 @@ export function renderSponsorBlockOverlay(segments, duration, docOverride) {
   }
 
   var hasChapters = false;
-  if (typeof container.querySelector === "function") {
+  if (typeof doc.querySelector === "function") {
     try {
-      hasChapters = !!container.querySelector('[idomkey^="chapter-"]');
+      hasChapters = !!doc.querySelector("ytlr-multi-markers-player-bar-renderer");
     } catch (e) {}
   }
 

@@ -133,7 +133,10 @@ function recoveryWorld(hash) {
     "MutationObserver",
     "setTimeout",
     "clearTimeout",
-    blankSyntax(read("mods/shared/domBus.js")) + "\n" + blankSyntax(read("mods/shared/scheduler.js")) + "\n" + blankSyntax(read("mods/shared/eventBus.js")) + "\n" + blankSyntax(read("mods/features/playbackRecovery.js")) + "\n;initPlaybackRecovery();",
+    "getCurrentPlayer",
+    "getCurrentVideo",
+    "getPlayerVideoId",
+    blankSyntax(read("mods/shared/domBus.js")) + "\n" + blankSyntax(read("mods/shared/scheduler.js")) + "\n" + blankSyntax(read("mods/shared/eventBus.js")) + "\n" + blankSyntax(read("mods/shared/player/controller.js")) + "\n" + blankSyntax(read("mods/features/playbackRecovery.js")) + "\n;initPlaybackRecovery();",
   )(
     (key) => key,
     () => {},
@@ -143,6 +146,9 @@ function recoveryWorld(hash) {
     Observer,
     () => 0,
     () => {},
+    () => null,
+    () => null,
+    () => "",
   );
   return {
     activeOnBody: () => live(observed, body).length,
@@ -328,8 +334,11 @@ function nowPlayingWorld(hash) {
     "WEB_CONFIG_URL",
     "circuitOpen",
     "pollFailures",
+    "getVideo",
+    "getCurrentTime",
+    "getDuration",
     decls + "\n" + fns + "\nreturn { pushNowPlaying };",
-  )(loc, document, { now: () => now }, () => "http://service", () => "http://service", fetchWithTimeout, JSON.stringify, "http://service", false, 0);
+  )(loc, document, { now: () => now }, () => "http://service", () => "http://service", fetchWithTimeout, JSON.stringify, "http://service", false, 0, () => main, (v) => (v && typeof v.currentTime === "number" ? v.currentTime : main.currentTime), (v) => (v && typeof v.duration === "number" ? v.duration : main.duration));
   const settle = () => new Promise((resolve) => setImmediate(resolve));
   return {
     push: async () => {

@@ -133,6 +133,7 @@ test("1. longPressMenu: builds identical queue and video details payloads withou
     }),
   });
 
+  vm.runInContext(stripModuleSyntax(read("mods/shared/lockupHelper.js")), ctx);
   vm.runInContext(stripModuleSyntax(read("mods/features/longPressMenu.js")), ctx);
 
   const sampleTile = {
@@ -357,7 +358,9 @@ test("4. deArrow: skips browse fetches when titles/thumbs off or ultra mode, and
     },
   });
 
+  vm.runInContext(stripModuleSyntax(read("mods/shared/ytSelectors.js")), ctx);
   vm.runInContext(stripModuleSyntax(read("mods/shared/boundedCache.js")), ctx);
+  vm.runInContext(stripModuleSyntax(read("mods/shared/lockupHelper.js")), ctx);
   vm.runInContext(stripModuleSyntax(read("mods/features/deArrow.js")), ctx);
   ctx.initDeArrow();
 
@@ -620,6 +623,7 @@ test("8. hideWatchedVideos, focusPrefetch, noTranslation: debounce options and p
     ShelfRenderer: () => ({}),
     isAdItem: () => false,
   });
+  vm.runInContext(stripModuleSyntax(read("mods/shared/lockupHelper.js")), hwCtx);
   vm.runInContext(stripModuleSyntax(read("mods/features/hideWatchedVideos.js")), hwCtx);
   hwCtx.initWatchedVideosDimmer();
   assert.equal(dimmerOpts && dimmerOpts.debounceMs, 150, "dimmerObserver must use debounceMs: 150");

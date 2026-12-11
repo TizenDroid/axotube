@@ -6,7 +6,7 @@
  *
  *   ads/rules.js            recognition rules (pure)
  *   ads/responseAds.js      top-level ad fields, browse ad slots, commerce predicates
- *   ads/player.js           player attestation / ad-break tracking
+ *   ads/player.js           player ad-break tracking
  *   ads/shelves.js          shelf and item processing, empty-shelf cleanup
  *   ads/fallback.js         bounded search for ad keys on large responses
  *   ads/domFallback.js      cold-boot CSS + bounded DOM sweep for ad tiles
@@ -103,25 +103,34 @@ function shelfOptions(flags, adsOn, previews) {
   };
 }
 
-
-const UPDATE_REMINDER_RE = /no longer (?:fully )?supports|newer device|unsupported device|device is no longer supported|update (?:your )?(?:youtube|app|device|tv)|upgrade (?:your )?device|app version is no longer/i;
+var UPDATE_REMINDER_RE = /no longer (?:fully )?supports|newer device|unsupported device|device is no longer supported|update (?:your )?(?:youtube|app|device|tv)|upgrade (?:your )?device|app version is no longer/i;
 
 function collectAlertText(n) {
   if (!n) return "";
   if (typeof n === "string") return n;
   if (typeof n.simpleText === "string") return n.simpleText;
   if (typeof n.content === "string") return n.content;
-  if (Array.isArray(n.runs)) return n.runs.map((r) => (r && r.text) || "").join("");
+  if (Array.isArray(n.runs)) {
+    return n.runs
+      .map(function (r) {
+        return (r && r.text) || "";
+      })
+      .join("");
+  }
   if (typeof n !== "object") return "";
-  return ["alertMessage", "text", "title", "subtitle", "header", "body", "message"].map((k) => (n[k] ? collectAlertText(n[k]) : "")).join(" ");
+  return ["alertMessage", "text", "title", "subtitle", "header", "body", "message"]
+    .map(function (k) {
+      return n[k] ? collectAlertText(n[k]) : "";
+    })
+    .join(" ");
 }
 
 export function isUpdateReminderRenderer(renderer, key) {
   if (!renderer || typeof renderer !== "object") return false;
-  const txt = collectAlertText(renderer);
+  var txt = collectAlertText(renderer);
   if (UPDATE_REMINDER_RE.test(txt)) return true;
   if (key === "alertWithActionsRenderer") {
-    const lower = txt.toLowerCase();
+    var lower = txt.toLowerCase();
     if (lower.indexOf("sign in") === -1 && lower.indexOf("account") === -1) {
       if (lower.indexOf("support") !== -1 || lower.indexOf("device") !== -1 || lower.indexOf("update") !== -1) {
         return true;
@@ -131,13 +140,13 @@ export function isUpdateReminderRenderer(renderer, key) {
   return false;
 }
 
-const UPDATE_REMINDER_KEYS = ["alertWithActionsRenderer", "statementBannerRenderer", "bannerRenderer", "alertRenderer"];
+var UPDATE_REMINDER_KEYS = ["alertWithActionsRenderer", "statementBannerRenderer", "bannerRenderer", "alertRenderer"];
 export function stripUpdateReminderItems(list, enabled) {
   if (!enabled || !Array.isArray(list)) return list;
-  return list.filter((item) => {
+  return list.filter(function (item) {
     if (!item || typeof item !== "object") return true;
-    for (let i = 0; i < UPDATE_REMINDER_KEYS.length; i++) {
-      const k = UPDATE_REMINDER_KEYS[i];
+    for (var i = 0; i < UPDATE_REMINDER_KEYS.length; i++) {
+      var k = UPDATE_REMINDER_KEYS[i];
       if (item[k] && isUpdateReminderRenderer(item[k], k)) return false;
     }
     return true;
@@ -145,11 +154,13 @@ export function stripUpdateReminderItems(list, enabled) {
 }
 
 function sortSecondaryNavTabs(tabs) {
-  tabs.sort((a, b) => {
-    const aTitle = a?.tabRenderer?.title;
-    const bTitle = b?.tabRenderer?.title;
-    if (a.tabRenderer?.selected && !b.tabRenderer?.selected) return -1;
-    if (!a.tabRenderer?.selected && b.tabRenderer?.selected) return 1;
+  tabs.sort(function (a, b) {
+    var aTitle = a && a.tabRenderer && a.tabRenderer.title;
+    var bTitle = b && b.tabRenderer && b.tabRenderer.title;
+    var aSel = a && a.tabRenderer && a.tabRenderer.selected;
+    var bSel = b && b.tabRenderer && b.tabRenderer.selected;
+    if (aSel && !bSel) return -1;
+    if (!aSel && bSel) return 1;
     if (aTitle && bTitle) return aTitle.localeCompare(bTitle);
     return 0;
   });
@@ -158,22 +169,28 @@ function sortSecondaryNavTabs(tabs) {
 function filterYoutubeResponse(r, text) {
   if (!hasKnownTopLevelKey(r)) return;
 
-  const flags = readFlags();
+  var flags = readFlags();
   // The text pre-scan skips ad work for responses that cannot contain ad structures.
-  const scanAds = textMayHaveAds(text);
-  const adsOn = flags.adBlock && scanAds;
+  var scanAds = textMayHaveAds(text);
+  var adsOn = flags.adBlock && scanAds;
 
-  if (adsOn) runGuarded("topLevelAds", () => applyTopLevelAdFields(r));
+  if (adsOn) runGuarded("topLevelAds", function () { applyTopLevelAdFields(r); });
   if (!playerTrackingHandledByVisitor && scanAds && flags.blockPlayerTracking) {
-    runGuarded("playerTracking", () => stripPlayerTracking(r));
+    runGuarded("playerTracking", function () { stripPlayerTracking(r); });
   }
-  runGuarded("streamFormats", () => applyStreamFormatFilter(r, flags.preferredCodec));
-  runGuarded("playerNotices", () => applyPlayerNotices(r, flags));
+  runGuarded("streamFormats", function () { applyStreamFormatFilter(r, flags.preferredCodec); });
+  runGuarded("playerNotices", function () { applyPlayerNotices(r, flags); });
 
-  const browseList = r?.contents?.tvBrowseRenderer?.content?.tvSurfaceContentRenderer?.content
-    ?.sectionListRenderer;
-  if (browseList?.contents) {
-    runGuarded("browse", () => {
+  var browseList =
+    r &&
+    r.contents &&
+    r.contents.tvBrowseRenderer &&
+    r.contents.tvBrowseRenderer.content &&
+    r.contents.tvBrowseRenderer.content.tvSurfaceContentRenderer &&
+    r.contents.tvBrowseRenderer.content.tvSurfaceContentRenderer.content &&
+    r.contents.tvBrowseRenderer.content.tvSurfaceContentRenderer.content.sectionListRenderer;
+  if (browseList && browseList.contents) {
+    runGuarded("browse", function () {
       browseList.contents = applySigninPromptFilter(browseList.contents, "feedNudgeRenderer", flags);
       if (flags.hideUpdateReminder) browseList.contents = stripUpdateReminderItems(browseList.contents, true);
       if (adsOn) browseList.contents = removeBrowseAdSlots(browseList.contents);
@@ -182,10 +199,10 @@ function filterYoutubeResponse(r, text) {
     });
   }
 
-  if (r?.title?.runs) PatchSettings(r);
+  if (r && r.title && r.title.runs) PatchSettings(r);
 
-  if (r?.contents?.sectionListRenderer?.contents) {
-    runGuarded("sectionList", () => {
+  if (r && r.contents && r.contents.sectionListRenderer && r.contents.sectionListRenderer.contents) {
+    runGuarded("sectionList", function () {
       if (flags.hideUpdateReminder) {
         r.contents.sectionListRenderer.contents = stripUpdateReminderItems(r.contents.sectionListRenderer.contents, true);
       }
@@ -193,8 +210,13 @@ function filterYoutubeResponse(r, text) {
     });
   }
 
-  if (r?.continuationContents?.sectionListContinuation?.contents) {
-    runGuarded("sectionContinuation", () => {
+  if (
+    r &&
+    r.continuationContents &&
+    r.continuationContents.sectionListContinuation &&
+    r.continuationContents.sectionListContinuation.contents
+  ) {
+    runGuarded("sectionContinuation", function () {
       if (flags.hideUpdateReminder) {
         r.continuationContents.sectionListContinuation.contents = stripUpdateReminderItems(
           r.continuationContents.sectionListContinuation.contents,
@@ -208,33 +230,49 @@ function filterYoutubeResponse(r, text) {
     });
   }
 
-  if (Array.isArray(r?.continuationContents?.horizontalListContinuation?.items)) {
-    runGuarded("horizontalContinuation", () => {
-      const list = r.continuationContents.horizontalListContinuation;
-      let items = list.items;
+  if (
+    r &&
+    r.continuationContents &&
+    r.continuationContents.horizontalListContinuation &&
+    Array.isArray(r.continuationContents.horizontalListContinuation.items)
+  ) {
+    runGuarded("horizontalContinuation", function () {
+      var list = r.continuationContents.horizontalListContinuation;
+      var items = list.items;
       if (adsOn || !flags.shorts) {
-        const before = items.length;
-        items = items.filter(
-          (item) => !(adsOn && isAdItem(item)) && !(!flags.shorts && isShortsItem(item)),
-        );
-        const dropped = before - items.length;
+        var before = items.length;
+        items = items.filter(function (item) {
+          return !(adsOn && isAdItem(item)) && !(!flags.shorts && isShortsItem(item));
+        });
+        var dropped = before - items.length;
         if (dropped) bump("itemRemoved", dropped);
       }
       list.items = decorateItems(items, false);
     });
   }
 
-  const secondaryNav = r?.contents?.tvBrowseRenderer?.content?.tvSecondaryNavRenderer?.sections;
+  var secondaryNav =
+    r &&
+    r.contents &&
+    r.contents.tvBrowseRenderer &&
+    r.contents.tvBrowseRenderer.content &&
+    r.contents.tvBrowseRenderer.content.tvSecondaryNavRenderer &&
+    r.contents.tvBrowseRenderer.content.tvSecondaryNavRenderer.sections;
   if (secondaryNav) {
-    runGuarded("secondaryNav", () => {
-      for (let i = 0; i < secondaryNav.length; i++) {
-        const section = secondaryNav[i].tvSecondaryNavSectionRenderer;
+    runGuarded("secondaryNav", function () {
+      for (var i = 0; i < secondaryNav.length; i++) {
+        var section = secondaryNav[i].tvSecondaryNavSectionRenderer;
         if (!section || !section.tabs) continue;
         if (flags.sortSubscriptions) sortSecondaryNavTabs(section.tabs);
-        for (let j = 0; j < section.tabs.length; j++) {
-          const tab = section.tabs[j];
-          const surface = tab.tabRenderer.content?.tvSurfaceContentRenderer?.content;
-          if (surface?.sectionListRenderer?.contents) {
+        for (var j = 0; j < section.tabs.length; j++) {
+          var tab = section.tabs[j];
+          var surface =
+            tab &&
+            tab.tabRenderer &&
+            tab.tabRenderer.content &&
+            tab.tabRenderer.content.tvSurfaceContentRenderer &&
+            tab.tabRenderer.content.tvSurfaceContentRenderer.content;
+          if (surface && surface.sectionListRenderer && surface.sectionListRenderer.contents) {
             processShelves(surface.sectionListRenderer.contents, shelfOptions(flags, adsOn, true));
           }
         }
@@ -242,9 +280,14 @@ function filterYoutubeResponse(r, text) {
     });
   }
 
-  const watchNext = r?.contents?.singleColumnWatchNextResults?.pivot?.sectionListRenderer;
+  var watchNext =
+    r &&
+    r.contents &&
+    r.contents.singleColumnWatchNextResults &&
+    r.contents.singleColumnWatchNextResults.pivot &&
+    r.contents.singleColumnWatchNextResults.pivot.sectionListRenderer;
   if (watchNext) {
-    runGuarded("watchNext", () => {
+    runGuarded("watchNext", function () {
       watchNext.contents = applySigninPromptFilter(watchNext.contents, "alertWithActionsRenderer", flags);
       if (flags.hideUpdateReminder) watchNext.contents = stripUpdateReminderItems(watchNext.contents, true);
       processShelves(watchNext.contents, shelfOptions(flags, adsOn, false));
@@ -257,14 +300,14 @@ function filterYoutubeResponse(r, text) {
     (see commented version in git history)
     */
 
-  runGuarded("sponsorBlock", () => applySponsorBlockActions(r, flags));
+  runGuarded("sponsorBlock", function () { applySponsorBlockActions(r, flags); });
 
   // Last step: the marker text is still present, so the large-response search
   // runs for keys the known paths did not catch. Everything it finds is a miss
   // to report.
   if (adsOn && typeof text === "string" && text.length >= FALLBACK_MIN_TEXT_LENGTH) {
-    runGuarded("fallback", () => {
-      const result = boundedAdSearch(r, { player: !playerTrackingHandledByVisitor && flags.blockPlayerTracking });
+    runGuarded("fallback", function () {
+      var result = boundedAdSearch(r, { player: !playerTrackingHandledByVisitor && flags.blockPlayerTracking });
       if (result.removed) {
         bump("knownPathMiss", result.removed);
         bump("fallbackRemoved", result.removed);
@@ -274,9 +317,46 @@ function filterYoutubeResponse(r, text) {
   }
 }
 
+var DIRECT_AD_REMOVE_KEYS = {
+  adSlotRenderer: 1,
+  tvMastheadRenderer: 1,
+  tvMastheadAutoplayVideoRenderer: 1,
+  pageTopAdLayoutRenderer: 1,
+  sequenceItemInPlayerAdLayoutRenderer: 1,
+  playerBytesSequenceItemAdLayoutRenderer: 1,
+  aboveFeedAdLayoutRenderer: 1,
+  belowPlayerAdLayoutRenderer: 1,
+  playerUnderlayAdLayoutRenderer: 1,
+  videoInterstitialButtonedCenteredLayoutRenderer: 1,
+  videoInterstitialCenteredLayoutViewModel: 1,
+  mealbarPromoRenderer: 1,
+  genericPromoRenderer: 1,
+};
+
+var ADBLOCK_VISITOR_TYPES = [
+  "adSlotRenderer",
+  "tvMastheadRenderer",
+  "tvMastheadAutoplayVideoRenderer",
+  "pageTopAdLayoutRenderer",
+  "sequenceItemInPlayerAdLayoutRenderer",
+  "playerBytesSequenceItemAdLayoutRenderer",
+  "aboveFeedAdLayoutRenderer",
+  "belowPlayerAdLayoutRenderer",
+  "playerUnderlayAdLayoutRenderer",
+  "videoInterstitialButtonedCenteredLayoutRenderer",
+  "videoInterstitialCenteredLayoutViewModel",
+  "mealbarPromoRenderer",
+  "genericPromoRenderer",
+  "tileRenderer",
+  "lockupViewModel",
+  "shelfRenderer",
+  "clusterShelfRenderer",
+  "clusterShelfViewModel",
+];
+
 // Single-pass AST visitor for ad slots, banners, and ad-badged tiles/shelves.
-let adblockInitialized = false;
-let playerTrackingHandledByVisitor = false;
+var adblockInitialized = false;
+var playerTrackingHandledByVisitor = false;
 
 export function initAdblock() {
   if (adblockInitialized) return;
@@ -290,12 +370,16 @@ export function initAdblock() {
   if (typeof initCustomGuideAction === "function") initCustomGuideAction();
   if (typeof registerNodeVisitor === "function") {
     registerNodeVisitor(
-      ["adSlotRenderer", "tvMastheadRenderer", "tileRenderer", "shelfRenderer"],
+      ADBLOCK_VISITOR_TYPES,
       function adblockNodeVisitor(node, ctx) {
         if (!configRead("enableAdBlock")) return;
-        const key = ctx && ctx.key;
-        if (key === "adSlotRenderer" || key === "tvMastheadRenderer") {
-          bump(key === "tvMastheadRenderer" ? "bannerRemoved" : "itemRemoved");
+        var key = ctx && ctx.key;
+        if (key && DIRECT_AD_REMOVE_KEYS[key]) {
+          bump(
+            key === "tvMastheadRenderer" || key === "tvMastheadAutoplayVideoRenderer"
+              ? "bannerRemoved"
+              : "itemRemoved",
+          );
           return REMOVE_NODE;
         }
         if (key === "tileRenderer") {
@@ -303,8 +387,19 @@ export function initAdblock() {
             bump("itemRemoved");
             return REMOVE_NODE;
           }
-        } else if (key === "shelfRenderer") {
-          if (isAdShelf({ shelfRenderer: node }) || isBannerShelf({ shelfRenderer: node })) {
+        } else if (key === "lockupViewModel") {
+          if (isAdItem({ lockupViewModel: node })) {
+            bump("itemRemoved");
+            return REMOVE_NODE;
+          }
+        } else if (
+          key === "shelfRenderer" ||
+          key === "clusterShelfRenderer" ||
+          key === "clusterShelfViewModel"
+        ) {
+          var wrapper = {};
+          wrapper[key] = node;
+          if (isAdShelf(wrapper) || isBannerShelf(wrapper)) {
             bump("shelfRemoved");
             return REMOVE_NODE;
           }
@@ -323,17 +418,24 @@ export function initAdblock() {
 
     // Single-pass AST visitor for Super Thanks, "View products" / QR affiliate timelyActions,
     // shopping/QR overlays, "Ask" AI button, and AI-disclosed video pruning (priority 12).
-    let commerceHideSuperThanks = false;
-    let commerceHideShopping = false;
-    let commerceHideAskAi = true;
-    let commerceHideAiDisclosed = false;
+    var commerceHideSuperThanks = false;
+    var commerceHideShopping = false;
+    var commerceHideAskAi = true;
+    var commerceHideAiDisclosed = false;
     registerNodeVisitor(
-      SHOPPING_RENDERER_KEYS.concat(["tileRenderer", "videoRenderer", "gridVideoRenderer", "compactVideoRenderer", "*"]),
+      SHOPPING_RENDERER_KEYS.concat([
+        "tileRenderer",
+        "lockupViewModel",
+        "videoRenderer",
+        "gridVideoRenderer",
+        "compactVideoRenderer",
+        "*",
+      ]),
       function commerceClutterNodeVisitor(node, ctx) {
         if (!commerceHideSuperThanks && !commerceHideShopping && !commerceHideAskAi && !commerceHideAiDisclosed) {
           return;
         }
-        const key = ctx && ctx.key;
+        var key = ctx && ctx.key;
         if (commerceHideShopping && key && SHOPPING_RENDERER_KEY_SET[key]) {
           return REMOVE_NODE;
         }
@@ -347,7 +449,11 @@ export function initAdblock() {
         }
         if (
           commerceHideAiDisclosed &&
-          (key === "tileRenderer" || key === "videoRenderer" || key === "gridVideoRenderer" || key === "compactVideoRenderer") &&
+          (key === "tileRenderer" ||
+            key === "lockupViewModel" ||
+            key === "videoRenderer" ||
+            key === "gridVideoRenderer" ||
+            key === "compactVideoRenderer") &&
           isAiDisclosedVideo(node)
         ) {
           return REMOVE_NODE;
@@ -355,12 +461,13 @@ export function initAdblock() {
         if (ctx && Array.isArray(ctx.parent)) {
           // Cheap key-presence guard so leaf array elements (thumbnails, text runs, tracking params)
           // skip all 4 commerce/AI predicate calls.
-          const hasButtonKey =
+          var hasButtonKey =
             node.type !== undefined ||
             node.button !== undefined ||
             node.buttonRenderer !== undefined ||
             node.toggleButtonRenderer !== undefined ||
-            node.compactLinkRenderer !== undefined;
+            node.compactLinkRenderer !== undefined ||
+            node.buttonViewModel !== undefined;
           if (commerceHideSuperThanks && hasButtonKey && isSuperThanksItem(node)) {
             return REMOVE_NODE;
           }
@@ -373,14 +480,14 @@ export function initAdblock() {
             ) {
               if (isShoppingItem(node)) return REMOVE_NODE;
             } else if (node.url === undefined && node.text === undefined && node.key === undefined) {
-              for (const sk in node) {
+              for (var sk in node) {
                 if (SHOPPING_RENDERER_KEY_SET[sk]) return REMOVE_NODE;
               }
             }
           }
           if (
             commerceHideAskAi &&
-            (hasButtonKey || node.chipCloudChipRenderer !== undefined || node.buttonViewModel !== undefined) &&
+            (hasButtonKey || node.chipCloudChipRenderer !== undefined) &&
             isAskAiItem(node)
           ) {
             return REMOVE_NODE;
@@ -388,6 +495,9 @@ export function initAdblock() {
           if (
             commerceHideAiDisclosed &&
             (node.tileRenderer !== undefined ||
+              node.lockupViewModel !== undefined ||
+              node.lockupMetadataViewModel !== undefined ||
+              node.contentMetadataViewModel !== undefined ||
               node.videoRenderer !== undefined ||
               node.gridVideoRenderer !== undefined ||
               node.compactVideoRenderer !== undefined ||
@@ -410,11 +520,11 @@ export function initAdblock() {
         name: "commerceClutter",
         priority: 12,
         shouldRun: function (_root, meta) {
-          const adBlock = !!configRead("enableAdBlock");
-          const hideSuperThanks = !configRead("enableSuperThanksButton");
-          const hideShopping = adBlock || hideSuperThanks;
-          const hideAskAi = configRead("hideAskAiButton") !== false;
-          const hideAiDisclosed = !!configRead("hideAiDisclosedVideos");
+          var adBlock = !!configRead("enableAdBlock");
+          var hideSuperThanks = !configRead("enableSuperThanksButton");
+          var hideShopping = adBlock || hideSuperThanks;
+          var hideAskAi = configRead("hideAskAiButton") !== false;
+          var hideAiDisclosed = !!configRead("hideAiDisclosedVideos");
           commerceHideSuperThanks = hideSuperThanks;
           commerceHideShopping = hideShopping;
           commerceHideAskAi = hideAskAi;

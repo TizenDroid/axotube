@@ -4,7 +4,8 @@
 // at response-parse time (before it reaches the DOM), so tiles render at the chosen
 // quality without waiting for the focus observer. The focus observer in
 // hqThumbnailsFocusObserver.js only handles tiles the response patch missed.
-// Registered on the single-pass responsePipeline visitor for tileRenderer nodes.
+// Registered on the single-pass responsePipeline visitor for tileRenderer and
+// lockupViewModel nodes.
 
 import {
   buildThumbnailArray,
@@ -20,6 +21,7 @@ import { configRead, configChangeEmitter } from "../config.js";
 import { registerNodeVisitor } from "../shared/responsePipeline.js";
 
 const hqThumbnailsCache = createBoundedCache(MAX_HQ_CACHE_ENTRIES);
+const RE_VALID_VIDEO_ID = /^[A-Za-z0-9_-]{11}$/;
 
 function getHqMode() {
   if (typeof hqThumbnailMode === "function") {
@@ -57,7 +59,7 @@ export function buildHqThumbnails(videoID, preferredId) {
 function deepSetThumbnails(obj, thumbnails) {
   if (!obj || typeof obj !== "object") return;
   for (const key in obj) {
-    if (key === "thumbnails" && isVideoThumbnailArray(obj[key])) {
+    if ((key === "thumbnails" || key === "sources") && isVideoThumbnailArray(obj[key])) {
       obj[key] = thumbnails;
     } else if (typeof obj[key] === "object") {
       deepSetThumbnails(obj[key], thumbnails);
@@ -108,6 +110,49 @@ export function hqifyTileRenderer(tileRenderer, preferredOverride, warmOut) {
   }
 }
 
+export function hqifyLockupViewModel(lockupViewModel, preferredOverride, warmOut) {
+  const mode = getHqMode();
+  if (mode === "off") return;
+  if (!lockupViewModel || typeof lockupViewModel !== "object") return;
+  const rawPreferred = preferredOverride || resolveThumbnailQuality(configRead("hqThumbnailQuality"));
+  const preferred = capPreferredForMode(rawPreferred, mode);
+  try {
+    let videoID =
+      typeof lockupViewModel.contentId === "string" && RE_VALID_VIDEO_ID.test(lockupViewModel.contentId)
+        ? lockupViewModel.contentId
+        : null;
+    if (!videoID) {
+      const epVid =
+        lockupViewModel.rendererContext?.commandContext?.onTap?.innertubeCommand?.watchEndpoint?.videoId;
+      if (typeof epVid === "string" && RE_VALID_VIDEO_ID.test(epVid)) {
+        videoID = epVid;
+      }
+    }
+    if (!videoID) return;
+
+    const imageObj = lockupViewModel.contentImage?.thumbnailViewModel?.image;
+    const cacheKey = preferred + ":" + videoID;
+    if (imageObj && imageObj.sources === hqThumbnailsCache.get(cacheKey)) return;
+
+    let thumbnails = hqThumbnailsCache.get(cacheKey);
+    if (!thumbnails) {
+      thumbnails = hqThumbnailsCache.set(cacheKey, buildHqThumbnails(videoID, preferred));
+      if (thumbnails && thumbnails.length > 0) {
+        if (Array.isArray(warmOut)) warmOut.push(thumbnails[0].url);
+        else warmThumbnails([thumbnails[0].url]);
+      }
+    }
+
+    if (imageObj && isVideoThumbnailArray(imageObj.sources)) {
+      imageObj.sources = thumbnails;
+    } else if (lockupViewModel.contentImage) {
+      deepSetThumbnails(lockupViewModel.contentImage, thumbnails);
+    }
+  } catch (e) {
+    console.warn("[AxoTube:hqThumbnails] Error processing lockupViewModel thumbnail:", e);
+  }
+}
+
 export function hqify(items) {
   // In performance mode the focus observer upgrades only the tile being focused,
   // and in ultra / off mode thumbnail upgrades and warming are skipped completely.
@@ -115,8 +160,12 @@ export function hqify(items) {
   const preferred = resolveThumbnailQuality(configRead("hqThumbnailQuality"));
   const warm = [];
   for (const item of items) {
-    if (!item || !item.tileRenderer) continue;
-    hqifyTileRenderer(item.tileRenderer, preferred, warm);
+    if (!item) continue;
+    if (item.tileRenderer) {
+      hqifyTileRenderer(item.tileRenderer, preferred, warm);
+    } else if (item.lockupViewModel) {
+      hqifyLockupViewModel(item.lockupViewModel, preferred, warm);
+    }
   }
   if (warm.length > 0) warmThumbnails(warm);
 }
@@ -139,6 +188,20 @@ export function initHqThumbnails() {
       },
       {
         name: "hqThumbnails",
+        priority: 20,
+        shouldRun: function () {
+          return getHqMode() === "eager";
+        },
+      },
+    );
+    registerNodeVisitor(
+      "lockupViewModel",
+      function hqLockupThumbnailsVisitor(lockupViewModel) {
+        if (getHqMode() !== "eager") return;
+        hqifyLockupViewModel(lockupViewModel);
+      },
+      {
+        name: "hqThumbnailsLockup",
         priority: 20,
         shouldRun: function () {
           return getHqMode() === "eager";

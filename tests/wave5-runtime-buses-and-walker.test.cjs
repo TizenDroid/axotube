@@ -94,7 +94,7 @@ test("Wave 5: single-pass walkJsonTree and registerResponseVisitor visit each no
   assert.equal(metrics.passCount, 1, "tree walked in a single pass");
   assert.equal(v1Visits, 1, "adSlotRenderer visitor fired once");
   assert.ok(v2Visits > 0 && v2Visits <= metrics.lastNodesVisited, "wildcard visited each object node once");
-  assert.equal(payload.attestation, undefined, "top-level attestation stripped");
+  assert.deepEqual(payload.attestation, { challenge: "abc" }, "top-level attestation preserved for PO-token/bot checks");
   assert.equal(payload.playerResponse.adBreakHeartbeatParams, undefined, "nested adBreakHeartbeatParams stripped");
   assert.equal(
     payload.contents.tvBrowseRenderer.items.length,

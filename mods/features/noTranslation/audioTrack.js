@@ -16,9 +16,75 @@ function getTrackField(track, key) {
   return undefined;
 }
 
+function getLanguageInfo(track) {
+  if (!track || typeof track !== "object") return null;
+  if (typeof track.getLanguageInfo === "function") {
+    try {
+      var info = track.getLanguageInfo();
+      if (info && typeof info === "object") return info;
+    } catch (e) {}
+  }
+  return null;
+}
+
+function readLangInfoField(info, methodName, propName) {
+  if (!info || typeof info !== "object") return undefined;
+  if (typeof info[methodName] === "function") {
+    try {
+      return info[methodName]();
+    } catch (e) {}
+  }
+  if (propName && info[propName] !== undefined && info[propName] !== null) {
+    return info[propName];
+  }
+  return undefined;
+}
+
+function getTrackStringName(track) {
+  if (!track || typeof track !== "object") return "";
+  if (typeof track.toString === "function" && track.toString !== Object.prototype.toString) {
+    try {
+      var str = track.toString();
+      if (typeof str === "string" && str !== "[object Object]") return str;
+    } catch (e) {}
+  }
+  return "";
+}
+
+function hasAutoDubbedFlag(track, langInfo) {
+  if (track && typeof track.isAutoDubbed === "function") {
+    try {
+      if (track.isAutoDubbed()) return true;
+    } catch (e) {}
+  } else if (getTrackField(track, "isAutoDubbed") === true) {
+    return true;
+  }
+  var infoAuto = readLangInfoField(langInfo, "getIsAutoDubbed", "isAutoDubbed");
+  if (infoAuto === true) return true;
+  return false;
+}
+
+function isDefaultAudioTrack(track, langInfo) {
+  var infoDefault = readLangInfoField(langInfo, "getIsDefault", "isDefault");
+  if (infoDefault === true) return true;
+  if (getTrackField(track, "isDefault") === true) return true;
+  return false;
+}
+
 export function isOriginalAudioTrack(track) {
   if (!track || typeof track !== "object") return false;
   if (getTrackField(track, "isOriginal") === true) return true;
+  var langInfo = getLanguageInfo(track);
+  var infoId = String(readLangInfoField(langInfo, "getId", "id") || "");
+  if (infoId) {
+    if (/\.4$/.test(infoId) || infoId.toLowerCase().indexOf("original") !== -1) {
+      return true;
+    }
+  }
+  var infoName = String(readLangInfoField(langInfo, "getName", "name") || "").toLowerCase();
+  if (infoName.indexOf("original") !== -1) return true;
+  var strName = getTrackStringName(track).toLowerCase();
+  if (strName.indexOf("original") !== -1) return true;
   var audioTrackId = String(getTrackField(track, "audioTrackId") || "");
   if (audioTrackId) {
     if (/\.4$/.test(audioTrackId) || audioTrackId.toLowerCase().indexOf("original") !== -1) {
@@ -39,14 +105,25 @@ export function isOriginalAudioTrack(track) {
 export function isAutoDubbedAudioTrack(track) {
   if (!track || typeof track !== "object") return false;
   if (isOriginalAudioTrack(track)) return false;
-  if (getTrackField(track, "isAutoDubbed") === true) return true;
+  var langInfo = getLanguageInfo(track);
+  if (hasAutoDubbedFlag(track, langInfo)) return true;
+  var infoId = String(readLangInfoField(langInfo, "getId", "id") || "").toLowerCase();
+  if (/\.10$/.test(infoId) || infoId.indexOf("dub") !== -1 || infoId.indexOf("auto") !== -1) {
+    return true;
+  }
   var audioTrackId = String(getTrackField(track, "audioTrackId") || "").toLowerCase();
   if (/\.10$/.test(audioTrackId) || audioTrackId.indexOf("dub") !== -1 || audioTrackId.indexOf("auto") !== -1) {
     return true;
   }
+  var id = String(getTrackField(track, "id") || "").toLowerCase();
+  if (/\.10$/.test(id) || id.indexOf("dub") !== -1) {
+    return true;
+  }
+  var infoName = String(readLangInfoField(langInfo, "getName", "name") || "").toLowerCase();
+  var strName = getTrackStringName(track).toLowerCase();
   var displayName = String(getTrackField(track, "displayName") || "").toLowerCase();
   var name = String(getTrackField(track, "name") || "").toLowerCase();
-  var combined = displayName + " " + name;
+  var combined = infoName + " " + strName + " " + displayName + " " + name;
   if (
     combined.indexOf("auto-dubbed") !== -1 ||
     combined.indexOf("auto dubbed") !== -1 ||
@@ -62,9 +139,18 @@ export function isAutoDubbedAudioTrack(track) {
 
 export function selectOriginalAudioTrack(tracks) {
   if (!Array.isArray(tracks) || tracks.length === 0) return null;
+  var hasDubbed = false;
+  var defaultNonDubbed = null;
   for (var i = 0; i < tracks.length; i++) {
-    if (isOriginalAudioTrack(tracks[i])) return tracks[i];
+    var t = tracks[i];
+    if (isOriginalAudioTrack(t)) return t;
+    if (isAutoDubbedAudioTrack(t)) {
+      hasDubbed = true;
+    } else if (!defaultNonDubbed && isDefaultAudioTrack(t, getLanguageInfo(t))) {
+      defaultNonDubbed = t;
+    }
   }
+  if (hasDubbed && defaultNonDubbed) return defaultNonDubbed;
   return null;
 }
 

@@ -3,18 +3,19 @@ import { subscribeDom, subscribeElement } from "../shared/domBus.js";
 import { hasNativeResolver, tryDispatchNativeCommand } from "../shared/nativeCommand.js";
 import { getHostBridge } from "../shared/nativeHost.js";
 import { queryOne } from "../shared/ytSelectors.js";
+import { getCurrentTime } from "../shared/player/controller.js";
 import { configRead } from "../config.js";
 import { isPipPlaying, setPipPlaying, setAndroidSystemPipActive } from "../core/runtimeState.js";
 
 import { scheduleTimeout } from "../shared/scheduler.js";
-let PlayerService = null;
-let pipLoadTimer = null;
-let pipLoadAttempts = 0;
-let pipUiObserver = null;
-let pipEntryObserver = null;
-const pipTransitionTimers = [];
-const MAX_PIP_LOAD_ATTEMPTS = 120;
-const originalClasses = {
+var PlayerService = null;
+var pipLoadTimer = null;
+var pipLoadAttempts = 0;
+var pipUiObserver = null;
+var pipEntryObserver = null;
+var pipTransitionTimers = [];
+var MAX_PIP_LOAD_ATTEMPTS = 120;
+var originalClasses = {
   ytlrSearchVoice: { length: 0, classes: [] },
   ytlrSearchVoiceMicButton: { length: 0, classes: [] },
 };
@@ -33,8 +34,8 @@ function findPlayerContainerEl() {
     : document.querySelector("ytlr-player-container");
 }
 
-let pipInitialized = false;
-let pipWindowLoadListener = null;
+var pipInitialized = false;
+var pipWindowLoadListener = null;
 
 function tryAndroidSystemPip() {
   try {
@@ -42,10 +43,10 @@ function tryAndroidSystemPip() {
       return false;
     }
     if (typeof getHostBridge !== "function") return false;
-    const bridge = getHostBridge();
+    var bridge = getHostBridge();
     if (!bridge || typeof bridge.enterPip !== "function") return false;
-    const caps = typeof bridge.getCapabilities === "function" ? bridge.getCapabilities() : null;
-    const hasAndroidBridge = typeof window !== "undefined" && window && !!window.AndroidBridge;
+    var caps = typeof bridge.getCapabilities === "function" ? bridge.getCapabilities() : null;
+    var hasAndroidBridge = typeof window !== "undefined" && window && !!window.AndroidBridge;
     if (!((caps && caps.supportsSystemPip) || hasAndroidBridge)) return false;
     return !!bridge.enterPip();
   } catch (e) {
@@ -56,25 +57,35 @@ function tryAndroidSystemPip() {
 
 function schedulePipLoad() {
   if (pipLoadTimer || pipLoadAttempts >= MAX_PIP_LOAD_ATTEMPTS) return;
-  pipLoadTimer = scheduleTimeout(() => {
+  pipLoadTimer = scheduleTimeout(function () {
     pipLoadTimer = null;
     pipLoad();
   }, 250);
 }
 
+function findInYttv(predicate) {
+  if (!window._yttv) return null;
+  var keys = Object.keys(window._yttv);
+  for (var i = 0; i < keys.length; i++) {
+    var val = window._yttv[keys[i]];
+    if (predicate(val)) return val;
+  }
+  return null;
+}
+
 function pipLoad() {
   pipLoadAttempts += 1;
   try {
-    const mappings = window._yttv
-      ? Object.values(window._yttv).find((a) => a && a.mappings instanceof Map)
-      : null;
+    var mappings = findInYttv(function (a) {
+      return a && a.mappings instanceof Map;
+    });
     if (!mappings) {
       schedulePipLoad();
       return false;
     }
 
-    const playerService = mappings.get("PlayerService");
-    const PlaybackPreviewService = mappings.get("PlaybackPreviewService");
+    var playerService = mappings.get("PlayerService");
+    var PlaybackPreviewService = mappings.get("PlaybackPreviewService");
     if (!playerService || !PlaybackPreviewService) {
       schedulePipLoad();
       return false;
@@ -82,18 +93,18 @@ function pipLoad() {
     PlayerService = playerService;
 
     if (!PlaybackPreviewService.__axotubePipPatched) {
-      const PlaybackPreviewServiceStart = PlaybackPreviewService.start;
-      const PlaybackPreviewServiceStop = PlaybackPreviewService.stop;
+      var PlaybackPreviewServiceStart = PlaybackPreviewService.start;
+      var PlaybackPreviewServiceStop = PlaybackPreviewService.stop;
       if (typeof PlaybackPreviewServiceStart === "function") {
-        PlaybackPreviewService.start = function (...args) {
+        PlaybackPreviewService.start = function () {
           if (isPipPlaying()) return;
-          return PlaybackPreviewServiceStart.apply(this, args);
+          return PlaybackPreviewServiceStart.apply(this, arguments);
         };
       }
       if (typeof PlaybackPreviewServiceStop === "function") {
-        PlaybackPreviewService.stop = function (...args) {
+        PlaybackPreviewService.stop = function () {
           if (isPipPlaying()) return;
-          return PlaybackPreviewServiceStop.apply(this, args);
+          return PlaybackPreviewServiceStop.apply(this, arguments);
         };
       }
       PlaybackPreviewService.__axotubePipPatched = true;
@@ -135,8 +146,8 @@ export function destroyPictureInPicture() {
 }
 
 function rememberPipTimer(callback, delay) {
-  const timer = scheduleTimeout(() => {
-    const index = pipTransitionTimers.indexOf(timer);
+  var timer = scheduleTimeout(function () {
+    var index = pipTransitionTimers.indexOf(timer);
     if (index !== -1) pipTransitionTimers.splice(index, 1);
     callback();
   }, delay);
@@ -145,7 +156,10 @@ function rememberPipTimer(callback, delay) {
 }
 
 function clearPipTransitionTimers() {
-  while (pipTransitionTimers.length) { const c = pipTransitionTimers.pop(); if (typeof c === "function") c(); }
+  while (pipTransitionTimers.length) {
+    var c = pipTransitionTimers.pop();
+    if (typeof c === "function") c();
+  }
 }
 
 function copyCompatibleClasses(source, target, memory) {
@@ -153,13 +167,15 @@ function copyCompatibleClasses(source, target, memory) {
   if (memory.length === 0) memory.length = source.classList.length;
 
   if (memory.length !== source.classList.length && memory.classes.length) {
-    for (const className of memory.classes) target.classList.add(className);
+    for (var m = 0; m < memory.classes.length; m++) {
+      target.classList.add(memory.classes[m]);
+    }
     return;
   }
 
-  for (let i = 0; i < source.classList.length; i++) {
-    const className = source.classList[i];
-    if (!memory.classes.includes(className)) memory.classes.push(className);
+  for (var i = 0; i < source.classList.length; i++) {
+    var className = source.classList[i];
+    if (memory.classes.indexOf(className) === -1) memory.classes.push(className);
     target.classList.add(className);
   }
 }
@@ -167,32 +183,32 @@ function copyCompatibleClasses(source, target, memory) {
 function ensurePipButton() {
   if (!isPipPlaying()) return;
   try {
-    const searchBar = document.querySelector("ytlr-search-bar");
+    var searchBar = document.querySelector("ytlr-search-bar");
     if (!searchBar || document.querySelector("#axo-pip-button")) return;
-    const voiceButton = searchBar.querySelector("ytlr-search-voice");
+    var voiceButton = searchBar.querySelector("ytlr-search-voice");
     if (!voiceButton || !voiceButton.children[0] || !voiceButton.children[0].children[0]) return;
 
-    const iconClassNames = window._yttv
-      ? Object.values(window._yttv).find((a) => a instanceof Map && a.has("CLEAR_COOKIES"))
-      : null;
+    var iconClassNames = findInYttv(function (a) {
+      return a instanceof Map && a.has("CLEAR_COOKIES");
+    });
     if (!iconClassNames) return;
 
-    const iconClassToBeRemoved = iconClassNames.get("MICROPHONE_ON");
-    const iconClearCookiesClass = iconClassNames.get("CLEAR_COOKIES");
-    const pipButton = document.createElement("ytlr-search-voice");
+    var iconClassToBeRemoved = iconClassNames.get("MICROPHONE_ON");
+    var iconClearCookiesClass = iconClassNames.get("CLEAR_COOKIES");
+    var pipButton = document.createElement("ytlr-search-voice");
     copyCompatibleClasses(voiceButton, pipButton, originalClasses.ytlrSearchVoice);
     pipButton.style.left = "10.25em";
     pipButton.id = "axo-pip-button";
 
-    const pipButtonMicButton = document.createElement("ytlr-search-voice-mic-button");
+    var pipButtonMicButton = document.createElement("ytlr-search-voice-mic-button");
     copyCompatibleClasses(
       voiceButton.children[0],
       pipButtonMicButton,
       originalClasses.ytlrSearchVoiceMicButton,
     );
 
-    const pipIcon = document.createElement("yt-icon");
-    for (let i = 0; i < voiceButton.children[0].children[0].classList.length; i++) {
+    var pipIcon = document.createElement("yt-icon");
+    for (var i = 0; i < voiceButton.children[0].children[0].classList.length; i++) {
       pipIcon.classList.add(voiceButton.children[0].children[0].classList[i]);
     }
     if (iconClassToBeRemoved) pipIcon.classList.remove(iconClassToBeRemoved);
@@ -206,12 +222,11 @@ function ensurePipButton() {
   }
 }
 
-
 function startPipUiObserver() {
   if (pipUiObserver || !isPipPlaying() || !document.body) return;
   if (typeof subscribeDom !== "function") return;
   // domBus already batches bursts to one callback per frame.
-  pipUiObserver = subscribeDom(() => {
+  pipUiObserver = subscribeDom(function () {
     if (!isPipPlaying()) {
       stopPipUiObserver();
       return;
@@ -229,7 +244,7 @@ function stopPipUiObserver() {
     pipUiObserver = null;
   }
 
-  const button = document.querySelector("#axo-pip-button");
+  var button = document.querySelector("#axo-pip-button");
   if (button && button.parentNode) button.parentNode.removeChild(button);
 }
 
@@ -243,16 +258,19 @@ function cleanupPipStyles() {
   }
   stopPipUiObserver();
 
-  const video = findVideoEl();
+  var video = findVideoEl();
   if (video) {
-    ["width", "height", "top", "left", "inset"].forEach((p) => video.style.removeProperty(p));
+    var props = ["width", "height", "top", "left", "inset"];
+    for (var i = 0; i < props.length; i++) {
+      video.style.removeProperty(props[i]);
+    }
   }
-  const player = findYtlrPlayerEl();
+  var player = findYtlrPlayerEl();
   if (player) {
     player.style.removeProperty("display");
     player.style.removeProperty("background-color");
   }
-  const container = findPlayerContainerEl();
+  var container = findPlayerContainerEl();
   if (container) container.style.removeProperty("z-index");
 }
 
@@ -262,8 +280,8 @@ function enablePip() {
   }
 
   if (!PlayerService && !pipLoad()) {
-    let attempts = 0;
-    const retry = () => {
+    var attempts = 0;
+    var retry = function () {
       attempts += 1;
       if (PlayerService || pipLoad()) enablePip();
       else if (attempts < 20) rememberPipTimer(retry, 200);
@@ -275,17 +293,17 @@ function enablePip() {
   try {
     if (!hasNativeResolver()) return;
 
-    const videoElement = findVideoEl();
-    const ytlrPlayer = findYtlrPlayerEl();
-    const ytlrPlayerContainer = findPlayerContainerEl();
+    var videoElement = findVideoEl();
+    var ytlrPlayer = findYtlrPlayerEl();
+    var ytlrPlayerContainer = findPlayerContainerEl();
     if (!videoElement || !ytlrPlayer || !ytlrPlayerContainer) return;
 
     cleanupPipStyles();
-    const timestamp = Math.floor(videoElement.currentTime);
-    pipEntryObserver = subscribeElement(ytlrPlayer, (mutations) => {
-      for (const mutation of mutations) {
+    var timestamp = Math.floor(getCurrentTime({ video: videoElement }));
+    pipEntryObserver = subscribeElement(ytlrPlayer, function (mutations) {
+      for (var m = 0; m < mutations.length; m++) {
+        var mutation = mutations[m];
         if (mutation.attributeName !== "class") continue;
-        if (ytlrPlayer.classList.contains("ytLrPlayerEnabled")) continue;
 
         function setStyles() {
           if (ytlrPlayer.isConnected === false || ytlrPlayerContainer.isConnected === false) return;
@@ -297,11 +315,11 @@ function enablePip() {
         rememberPipTimer(setStyles, 500);
 
         function onPipEnter() {
-          const video = findVideoEl();
+          var video = findVideoEl();
           if (!video) return;
           video.style.removeProperty("inset");
-          video.style.width = `${window.innerWidth / 3.5}px`;
-          video.style.height = `${window.innerHeight / 3.5}px`;
+          video.style.width = (window.innerWidth / 3.5) + "px";
+          video.style.height = (window.innerHeight / 3.5) + "px";
           video.style.top = "68vh";
           video.style.left = "68vw";
           setPipPlaying(true);
@@ -316,11 +334,11 @@ function enablePip() {
           } catch (e) {}
           pipEntryObserver = null;
         }
-        rememberPipTimer(() => {
+        rememberPipTimer(function () {
           try {
             if (PlayerService && PlayerService.loadedPlaybackConfig) {
-              const config = PlayerService.loadedPlaybackConfig;
-              const playbackConfig = Object.assign({}, config);
+              var config = PlayerService.loadedPlaybackConfig;
+              var playbackConfig = Object.assign({}, config);
               if (config.watchEndpoint) {
                 playbackConfig.watchEndpoint = Object.assign({}, config.watchEndpoint, {
                   startTimeSeconds: timestamp,
@@ -351,23 +369,26 @@ function enablePip() {
 function pipToFullscreen() {
   try {
     if (!PlayerService || !PlayerService.loadedPlaybackConfig) return;
-    const videoElement = findVideoEl();
-    const { clickTrackingParams, commandMetadata, watchEndpoint } =
-      PlayerService.loadedPlaybackConfig;
-    const updatedWatchEndpoint =
+    var videoElement = findVideoEl();
+    var cfg = PlayerService.loadedPlaybackConfig;
+    var clickTrackingParams = cfg.clickTrackingParams;
+    var commandMetadata = cfg.commandMetadata;
+    var watchEndpoint = cfg.watchEndpoint;
+    var updatedWatchEndpoint =
       videoElement && watchEndpoint
         ? Object.assign({}, watchEndpoint, {
-            startTimeSeconds: Math.floor(videoElement.currentTime),
+            startTimeSeconds: Math.floor(getCurrentTime({ video: videoElement })),
           })
         : watchEndpoint;
     if (
       !tryDispatchNativeCommand({
-        clickTrackingParams,
-        commandMetadata,
+        clickTrackingParams: clickTrackingParams,
+        commandMetadata: commandMetadata,
         watchEndpoint: updatedWatchEndpoint,
       }).dispatched
-    )
+    ) {
       return;
+    }
     setPipPlaying(false);
     cleanupPipStyles();
   } catch (e) {

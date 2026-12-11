@@ -20,7 +20,8 @@ function stripEsm(src) {
 }
 
 function runModule(relPath, extraGlobals, returnExpr) {
-  const code = stripEsm(readRel(relPath)) + "\n;(" + returnExpr + ")";
+  const ctrl = "var __ctrl = (function() {\n" + stripEsm(readRel("mods/shared/player/controller.js")) + "\nreturn { getPlayer:getPlayer, getVideo:getVideo, getVideoId:getVideoId, getCurrentTime:getCurrentTime, getDuration:getDuration, getPlaybackRate:getPlaybackRate, getPlayerState:getPlayerState, getPlayerStateObject:getPlayerStateObject, isAdPlaying:isAdPlaying, isLive:isLive, isErrorState:isErrorState, seekTo:seekTo, seekBy:seekBy, getAvailableQualityData:getAvailableQualityData, setQualityRange:setQualityRange }; })();\nvar getPlayer=__ctrl.getPlayer,getVideo=__ctrl.getVideo,getVideoId=__ctrl.getVideoId,getCurrentTime=__ctrl.getCurrentTime,getDuration=__ctrl.getDuration,getPlaybackRate=__ctrl.getPlaybackRate,getPlayerState=__ctrl.getPlayerState,getPlayerStateObject=__ctrl.getPlayerStateObject,isAdPlaying=__ctrl.isAdPlaying,isLive=__ctrl.isLive,isErrorState=__ctrl.isErrorState,controllerSeekTo=__ctrl.seekTo," + (relPath.indexOf("onePressMode.js") === -1 ? "seekTo=__ctrl.seekTo," : "") + "seekBy=__ctrl.seekBy,getAvailableQualityData=__ctrl.getAvailableQualityData,setQualityRange=__ctrl.setQualityRange;\n";
+  const code = ctrl + stripEsm(readRel(relPath)) + "\n;(" + returnExpr + ")";
   const sandbox = Object.assign(
     {
       console,
@@ -41,6 +42,9 @@ function runModule(relPath, extraGlobals, returnExpr) {
       clearTimeout,
       setInterval,
       clearInterval,
+      getCurrentPlayer: () => null,
+      getCurrentVideo: () => null,
+      getPlayerVideoId: () => "",
     },
     extraGlobals
   );
@@ -56,15 +60,14 @@ test("v1.65.1: ui.css removes nested pill border on like-dislike-container and u
 
   const topPillLine = lines.find((l) => l.includes('ytlr-player-actions-container > yt-focus-container'));
   assert.ok(topPillLine, "top-level player actions pill rule exists");
-  assert.ok(topPillLine.includes('[idomkey="transport-controls"] ytlr-button-renderer'), "unifies transport-controls ytlr-button-renderer");
-  assert.ok(topPillLine.includes('[idomkey="transport-controls"] yt-button-container'), "unifies transport-controls yt-button-container");
-  assert.ok(topPillLine.includes("rgba(28, 28, 30, 0.78)"), "uses unified translucent dark surface");
+  assert.ok(topPillLine.includes('ytlr-player-actions-container > ytlr-button-renderer'), "unifies player actions ytlr-button-renderer");
+  assert.ok(topPillLine.includes('ytlr-player-actions-container > yt-button-container'), "unifies player actions yt-button-container");
+  assert.ok(/rgba\(28,\s*28,\s*30,\s*0\.78\)/.test(topPillLine), "uses unified translucent dark surface");
   assert.ok(topPillLine.includes("border:none!important") || topPillLine.includes("border: none !important"), "removes mismatched 1px border");
   assert.ok(!topPillLine.includes("1px solid rgba(255, 255, 255, 0.12)"), "no 1px border on player bar pills");
 
   const nestedPillLine = lines.find(
     (l) =>
-      l.includes('ytlr-player-actions-container yt-focus-container[idomkey="like-dislike-container"]') &&
       l.includes("ytlr-player-actions-container yt-focus-container yt-focus-container")
   );
   assert.ok(nestedPillLine, "explicit transparent rule for like-dislike-container and nested yt-focus-container exists");
@@ -77,8 +80,8 @@ test("v1.65.1: ui.css removes nested pill border on like-dislike-container and u
   assert.ok(innerBtnLine.includes("background-color:transparent!important"), "inner buttons remain transparent");
   assert.ok(innerBtnLine.includes("border:none!important"), "inner buttons have no border");
 
-  assert.ok(css.includes("background-color: #ffffff !important"), "focus state preserves solid white background");
-  assert.ok(css.includes("color: #0f0f0f !important"), "focus state preserves crisp #0f0f0f text/icon");
+  assert.ok(/background-color:\s*#ffffff\s*!important/.test(css), "focus state preserves solid white background");
+  assert.ok(/color:\s*#0f0f0f\s*!important/.test(css), "focus state preserves crisp #0f0f0f text/icon");
 });
 
 // ---------------------------------------------------------------------------
@@ -90,10 +93,10 @@ test("v1.65.1: ui.css keeps watch-next / pivot containers transparent and unclip
 
   const pivotLine = lines.find((l) => l.includes("ytlr-watch-default > ytlr-pivot"));
   assert.ok(pivotLine, "watch-next / pivot rule exists");
-  assert.ok(pivotLine.includes("background: transparent !important"), "pivot container is transparent");
+  assert.ok(/background:\s*transparent\s*!important/.test(pivotLine), "pivot container is transparent");
   assert.match(pivotLine, /background-image:\s*none\s*!important/, "pivot container has no forced gradient box");
   assert.match(pivotLine, /border:\s*none\s*!important/, "pivot container has no border-top");
-  assert.ok(pivotLine.includes("overflow: visible !important"), "pivot container stays unclipped");
+  assert.ok(/overflow:\s*visible\s*!important/.test(pivotLine), "pivot container stays unclipped");
   assert.equal(pivotLine.includes("linear-gradient("), false, "no forced linear-gradient on pivot container");
   assert.equal(pivotLine.includes("width: 100%"), false, "no forced width: 100% on pivot container");
   assert.equal(pivotLine.includes("padding: 16px 24px 24px"), false, "no forced box padding on pivot container");
@@ -101,8 +104,8 @@ test("v1.65.1: ui.css keeps watch-next / pivot containers transparent and unclip
 
   assert.ok(css.includes("ytlr-pivot ytlr-section-list-renderer"), "preserves ytlr-pivot ytlr-section-list-renderer selector");
   assert.ok(css.includes("var(--axo-text-primary,#ffffff)"), "preserves readable title color");
-  assert.ok(css.includes("var(--axo-text-secondary,rgba(255, 255, 255, 0.78))"), "preserves readable metadata color");
-  assert.ok(css.includes("text-shadow: 0 1px 3px rgba(0, 0, 0, 0.85)"), "preserves title legibility text-shadow");
+  assert.ok(/var\(--axo-text-secondary,\s*rgba\(255,\s*255,\s*255,\s*0\.78\)\)/.test(css), "preserves readable metadata color");
+  assert.ok(/text-shadow:\s*0 1px 3px rgba\(0,\s*0,\s*0,\s*0\.85\)/.test(css), "preserves title legibility text-shadow");
 });
 
 // ---------------------------------------------------------------------------
@@ -527,7 +530,7 @@ test("v1.65.1: proxy redirects / to /tv preserving query string, preserves reqOr
 test("v1.65.1: proxy injects bundles only on text/html /tv responses and never corrupts /tv/sw.js", async () => {
   const proxySrc = readRel("service/proxy.js");
   assert.ok(
-    proxySrc.includes('String(contentType || "").toLowerCase().indexOf("text/html") !== -1'),
+    (proxySrc.includes("isTvShellHtmlResponse(") || proxySrc.includes('indexOf("text/html") !== -1')),
     "proxy.js gates injectPageBundles on text/html content-type",
   );
 
@@ -570,16 +573,13 @@ test("v1.65.1: theme.js keeps WEB_PAGE_TYPE_WATCH transparent and ui.css clears 
 
   const css = readRel("mods/ui/ui.css");
   const lines = css.split("\n");
-  const shadowLine = lines.find((l) => l.includes('div[idomkey="shadow"]'));
-  assert.ok(shadowLine, "shadow rule exists");
-  assert.ok(shadowLine.includes("background-color:transparent!important"), "shadow has transparent base color");
-  assert.ok(shadowLine.includes("position:fixed!important"), "shadow spans full viewport without clipping to pivot");
+  assert.equal(css.includes('div[idomkey="shadow"]'), false, "zero brittle idomkey shadow selectors");
 
-  const innerBtnLine = lines.find((l) => l.includes("ytlr-like-button-renderer"));
+  const innerBtnLine = lines.find((l) => l.includes("ytlr-like-button-renderer") && l.includes("yt-icon-button"));
   assert.ok(innerBtnLine, "ui.css clears nested ytlr-like-button-renderer background");
   assert.ok(innerBtnLine.includes("ytlr-player-actions-container yt-focus-container ytlr-button"), "ui.css clears nested ytlr-button background");
-  assert.ok(innerBtnLine.includes("ytlr-like-button-renderer>*"), "ui.css clears nested like-button tonal wrappers");
-  assert.ok(innerBtnLine.includes("yt-icon-button>*"), "ui.css clears nested icon-button tonal wrappers");
+  assert.ok(innerBtnLine.includes("ytlr-like-button-renderer > *"), "ui.css clears nested like-button tonal wrappers");
+  assert.ok(innerBtnLine.includes("yt-icon-button > *"), "ui.css clears nested icon-button tonal wrappers");
 });
 
 test("v1.65.1: discovery.getCurrentPlayer finds seekable #movie_player / .html5-video-player / ytlr-player controller", () => {

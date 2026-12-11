@@ -9,7 +9,7 @@ const path = require("node:path");
 const { blankSyntax } = require("./support/module-source.cjs");
 
 const ROOT = path.join(__dirname, "..");
-const SOURCE = blankSyntax(fs.readFileSync(path.join(ROOT, "mods/shared/scheduler.js"), "utf8")) + "\n" + blankSyntax(fs.readFileSync(path.join(ROOT, "mods/shared/eventBus.js"), "utf8")) + "\n" + blankSyntax(fs.readFileSync(path.join(ROOT, "mods/core/runtimeState.js"), "utf8")) + "\n" + blankSyntax(fs.readFileSync(path.join(ROOT, "mods/features/preferredVideoQuality.js"), "utf8")) + "\n;initPreferredVideoQuality();";
+const SOURCE = blankSyntax(fs.readFileSync(path.join(ROOT, "mods/shared/scheduler.js"), "utf8")) + "\n" + blankSyntax(fs.readFileSync(path.join(ROOT, "mods/shared/eventBus.js"), "utf8")) + "\n" + blankSyntax(fs.readFileSync(path.join(ROOT, "mods/core/runtimeState.js"), "utf8")) + "\n" + blankSyntax(fs.readFileSync(path.join(ROOT, "mods/shared/player/controller.js"), "utf8")) + "\n" + blankSyntax(fs.readFileSync(path.join(ROOT, "mods/features/preferredVideoQuality.js"), "utf8")) + "\n;initPreferredVideoQuality();";
 
 const QUALITIES = [
   { quality: "hd1080", qualityLabel: "1080p" },
@@ -39,6 +39,8 @@ function run({ hash, preferred, cap }) {
     "configRead",
     "configChangeEmitter",
     "getCurrentPlayer",
+    "getCurrentVideo",
+    "getPlayerVideoId",
     "watchPlayer",
     "watchVideoId",
     "location",
@@ -51,6 +53,8 @@ function run({ hash, preferred, cap }) {
     (k) => cfg[k],
     { addEventListener() {} },
     () => player,
+    () => null,
+    (p) => (p && p.getVideoData ? (p.getVideoData() || {}).video_id || "" : ""),
     (cb) => cb(player),
     () => {},
     location,

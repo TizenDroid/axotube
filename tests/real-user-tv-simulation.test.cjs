@@ -750,13 +750,14 @@ test("Scenario 8: Full Teardown & Zero-Leak Re-Init clears all listeners and int
     loadModule("mods/platforms/webos/lunaBridge.js", ctx, ["initWebOSLunaBridge", "destroyWebOSLunaBridge", "getWebOSHardwareProfile", "showLunaToast"]);
     loadModule("mods/platforms/webos/index.js", ctx, ["init", "destroy", "destroyWebOSPlatform"]);
 
+    const preCastFetch = win.fetch;
     assert.equal(ctx.init(), true, "webos platform initializes");
-    assert.ok(win.fetch !== origFetch && win.fetch.__axoCastBlocked === true, "castBlock wrapped window.fetch");
+    assert.ok(win.fetch !== preCastFetch && win.fetch.__axoCastBlocked === true, "castBlock wrapped window.fetch");
     assert.ok(doc.listenerCount("webOSRelaunch") === 1, "relaunch attached document listener");
     assert.ok(win.totalListeners() > 0 && doc.totalListeners() > 0, "webos listeners active");
 
     assert.equal(ctx.destroyWebOSPlatform(), true, "destroyWebOSPlatform succeeds");
-    assert.equal(win.fetch, origFetch, "destroyWebOSCastBlock restored original window.fetch");
+    assert.equal(win.fetch, preCastFetch, "destroyWebOSCastBlock restored original window.fetch");
     assert.equal(doc.listenerCount("webOSRelaunch"), 0, "destroyWebOSRelaunch removed listener");
     assert.equal(win.totalListeners(), 0, "destroyWebOSPlatform leaves 0 window listeners");
     assert.equal(doc.totalListeners(), 0, "destroyWebOSPlatform leaves 0 document listeners");
@@ -765,7 +766,7 @@ test("Scenario 8: Full Teardown & Zero-Leak Re-Init clears all listeners and int
     // Re-init -> destroy cycle
     assert.equal(ctx.init(), true);
     assert.equal(ctx.destroyWebOSPlatform(), true);
-    assert.equal(win.fetch, origFetch);
+    assert.equal(win.fetch, preCastFetch);
     assert.equal(win.totalListeners(), 0);
     assert.equal(doc.totalListeners(), 0);
   }

@@ -6,7 +6,7 @@ import { getCurrentPlayer, getCurrentVideo, getPlayerVideoId } from "../../share
 export var MAX_CHAPTER_CACHE = 50;
 
 var CHAPTER_BAR_PIECE_SELECTOR =
-  'ytlr-multi-markers-player-bar-renderer [idomkey="progress-bar"] > [idomkey^="chapter-"]';
+  'ytlr-multi-markers-player-bar-renderer > div > div[style*="width"]';
 
 var BACK_KEY_CODES = [27, 8, 461, 10009];
 var chapterCache = createBoundedCache(MAX_CHAPTER_CACHE);

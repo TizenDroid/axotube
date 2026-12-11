@@ -1,6 +1,12 @@
 import { setPreferredVideoQualityHandler } from "../core/runtimeState.js";
 import { configRead, configChangeEmitter } from "../config.js";
 import { getCurrentPlayer, watchPlayer, watchVideoId, onWatchEnter, onWatchLeave } from "../shared/playerLifecycle.js";
+import {
+  getAvailableQualityData,
+  setQualityRange,
+  getPlayerStateObject,
+  getVideoId,
+} from "../shared/player/controller.js";
 
 import { subscribeRoute } from "../shared/eventBus.js";
 import { scheduleTimeout } from "../shared/scheduler.js";
@@ -13,6 +19,9 @@ function onWatchRoute() {
 function previewCap() {
   const cap = configRead(CONFIG_KEYS.PREVIEW_CAP);
   return cap === "480p" || cap === "720p" ? cap : null;
+}
+function isPlaybackActiveState(state) {
+  return !!(state && (state.isPlaying || state.isBuffering || state.isOrWillBePlaying));
 }
 const MAX_APPLY_RETRIES = 10;
 const APPLY_RETRY_DELAY_MS = 500;
@@ -73,24 +82,23 @@ class PreferredQualityHandler {
   #setRange(quality) {
     const videoId = this.#currentVideoId();
     const key = videoId + "|" + quality;
-    if (this.#appliedRange === key) return;
-    this.#appliedRange = key;
-    this.#player.setPlaybackQualityRange(quality, quality);
+    if (this.#appliedRange === key) return true;
+    const ok = setQualityRange(quality, quality, { player: this.#player });
+    if (ok) {
+      this.#appliedRange = key;
+    }
+    return ok;
   }
 
   #currentVideoId() {
-    try {
-      const data = this.#player && this.#player.getVideoData ? this.#player.getVideoData() : null;
-      return data && data.video_id ? data.video_id : "";
-    } catch (e) {
-      return "";
-    }
+    return getVideoId({ player: this.#player }) || "";
   }
 
   #resetApplyState() {
     this.#clearApplyRetry();
     this.#applyRetryAttempts = 0;
     this.#hasAppliedQuality = false;
+    this.#appliedRange = null;
   }
 
   #attachPlayer(playerElement) {
@@ -149,8 +157,8 @@ class PreferredQualityHandler {
     this.#applyRetryTimer = scheduleTimeout(() => {
       this.#applyRetryTimer = null;
       try {
-        const state = this.#player?.getPlayerStateObject?.();
-        if (!state?.isPlaying || this.#player !== getCurrentPlayer()) return;
+        const state = getPlayerStateObject({ player: this.#player });
+        if (!isPlaybackActiveState(state) || this.#player !== getCurrentPlayer()) return;
         this.#hasAppliedQuality = this.#applyQuality();
         if (!this.#hasAppliedQuality) this.#scheduleApplyRetry();
       } catch (e) {
@@ -161,7 +169,7 @@ class PreferredQualityHandler {
 
   #handleStateChange = () => {
     try {
-      const state = this.#player?.getPlayerStateObject?.();
+      const state = getPlayerStateObject({ player: this.#player });
       const videoData = this.#player?.getVideoData?.();
       const videoId = videoData?.video_id;
       if (videoId !== this.#lastVideoId) {
@@ -171,7 +179,7 @@ class PreferredQualityHandler {
       const isShorts = Object.values(this.#player?.getVideoStats?.() || {}).find(
         (a) => a && a === "shortspage",
       );
-      if (state?.isPlaying && !this.#hasAppliedQuality && !isShorts) {
+      if (isPlaybackActiveState(state) && !this.#hasAppliedQuality && !isShorts) {
         this.#hasAppliedQuality = this.#applyQuality();
         if (!this.#hasAppliedQuality) this.#scheduleApplyRetry();
       }
@@ -181,7 +189,13 @@ class PreferredQualityHandler {
   };
 
   #applyQuality() {
-    if (!this.#player || typeof this.#player.setPlaybackQualityRange !== "function") return false;
+    if (
+      !this.#player ||
+      (typeof this.#player.setPlaybackQualityRange !== "function" &&
+        typeof this.#player.setPlaybackQuality !== "function")
+    ) {
+      return false;
+    }
     const preferredQuality = configRead(CONFIG_KEYS.QUALITY);
     const cap = onWatchRoute() ? null : previewCap();
     try {
@@ -192,17 +206,14 @@ class PreferredQualityHandler {
         const target = prefValue && prefValue < capValue ? preferredQuality : cap;
         const quality = this.#determineQuality(target);
         if (!quality) return false;
-        this.#setRange(quality);
-        return true;
+        return this.#setRange(quality);
       }
       if (!preferredQuality || preferredQuality === "auto") {
-        this.#setRange("auto");
-        return true;
+        return this.#setRange("auto");
       }
       const quality = this.#determineQuality(preferredQuality);
       if (!quality) return false;
-      this.#setRange(quality);
-      return true;
+      return this.#setRange(quality);
     } catch (e) {
       console.warn("[AxoTube:preferredVideoQuality] Failed to apply quality:", e);
       return false;
@@ -211,7 +222,7 @@ class PreferredQualityHandler {
 
   #determineQuality(preference) {
     try {
-      const availableQualities = this.#player.getAvailableQualityData?.();
+      const availableQualities = getAvailableQualityData({ player: this.#player });
       if (!Array.isArray(availableQualities) || availableQualities.length === 0) return null;
       const getQualityValue = (label) => parseInt(label, 10) || 0;
       const targetValue = getQualityValue(preference);

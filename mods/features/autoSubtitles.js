@@ -19,12 +19,16 @@ import { scheduleTimeout } from "../shared/scheduler.js";
 // when playback starts, because the player can reset it at that point. Captions the viewer
 // turned off (an empty track) stay off unless forceEnglishAuto is enabled.
 
-const MAX_ATTEMPTS = 15;
-const RETRY_MS = 1000;
+var MAX_ATTEMPTS = 15;
+var RETRY_MS = 1000;
 
-let generation = 0;
-let activeVideoId = null;
-let activeRefreshCleanup = null;
+var generation = 0;
+var activeVideoId = null;
+var activeRefreshCleanup = null;
+
+var TRANSLATION_LANGUAGE_NAMES = {
+  en: "English",
+};
 
 function baseLanguage(code) {
   return String(code || "").toLowerCase().split("-")[0];
@@ -33,18 +37,25 @@ function baseLanguage(code) {
 export function isAsrTrack(track) {
   if (!track) return false;
   if (String(track.kind || "").toLowerCase() === "asr") return true;
-  const vss = String(track.vss_id || track.vssId || "");
+  var vss = String(track.vss_id || track.vssId || "");
   return /^a\./.test(vss);
 }
 
-function cloneTrackWithTranslation(track, languageCode) {
-  const copy = {};
-  for (const key in track) {
+function cloneTrackWithTranslation(track, languageCode, languageName) {
+  var copy = {};
+  for (var key in track) {
     if (Object.prototype.hasOwnProperty.call(track, key)) {
       copy[key] = track[key];
     }
   }
-  copy.translationLanguage = { languageCode: languageCode };
+  var resolvedName =
+    languageName ||
+    TRANSLATION_LANGUAGE_NAMES[baseLanguage(languageCode)] ||
+    String(languageCode || "");
+  copy.translationLanguage = {
+    languageCode: languageCode,
+    languageName: resolvedName,
+  };
   return copy;
 }
 
@@ -52,29 +63,53 @@ export function chooseTrack(tracks, language, allowAuto, forceEnglishAuto) {
   if (!Array.isArray(tracks) || !tracks.length) return null;
 
   if (forceEnglishAuto) {
-    const enMatches = tracks.filter((track) => track && baseLanguage(track.languageCode) === "en");
-    const enAsr = enMatches.find((track) => isAsrTrack(track));
+    var enMatches = tracks.filter(function (track) {
+      return track && baseLanguage(track.languageCode) === "en";
+    });
+    var enAsr = null;
+    var enManual = null;
+    for (var i = 0; i < enMatches.length; i++) {
+      if (isAsrTrack(enMatches[i])) {
+        if (!enAsr) enAsr = enMatches[i];
+      } else if (!enManual) {
+        enManual = enMatches[i];
+      }
+    }
     if (enAsr) return enAsr;
-    const enManual = enMatches.find((track) => !isAsrTrack(track));
     if (enManual) return enManual;
-    const translatable = tracks.find(
-      (track) => track && (track.is_translatable || track.isTranslatable),
-    );
-    if (translatable) return cloneTrackWithTranslation(translatable, "en");
+    for (var j = 0; j < tracks.length; j++) {
+      var candidate = tracks[j];
+      if (
+        candidate &&
+        (candidate.is_translateable || candidate.is_translatable || candidate.isTranslatable)
+      ) {
+        return cloneTrackWithTranslation(candidate, "en", "English");
+      }
+    }
     return null;
   }
 
-  const matches = tracks.filter((track) => track && baseLanguage(track.languageCode) === language);
-  const manual = matches.find((track) => !isAsrTrack(track));
+  var matches = tracks.filter(function (track) {
+    return track && baseLanguage(track.languageCode) === language;
+  });
+  var manual = null;
+  var autoTrack = null;
+  for (var k = 0; k < matches.length; k++) {
+    if (!isAsrTrack(matches[k])) {
+      if (!manual) manual = matches[k];
+    } else if (!autoTrack) {
+      autoTrack = matches[k];
+    }
+  }
   if (manual) return manual;
-  if (allowAuto) return matches.find((track) => isAsrTrack(track)) || null;
+  if (allowAuto) return autoTrack || null;
   return null;
 }
 
 function describe(track) {
   if (!track) return "none";
-  const kind = isAsrTrack(track) ? "asr" : track.kind || "manual";
-  const tl =
+  var kind = isAsrTrack(track) ? "asr" : track.kind || "manual";
+  var tl =
     track.translationLanguage && track.translationLanguage.languageCode
       ? "->" + track.translationLanguage.languageCode
       : "";
@@ -83,7 +118,7 @@ function describe(track) {
 
 function playerVideoId(player) {
   try {
-    const data = player && typeof player.getVideoData === "function" ? player.getVideoData() : null;
+    var data = player && typeof player.getVideoData === "function" ? player.getVideoData() : null;
     return data && data.video_id ? data.video_id : null;
   } catch (e) {
     if (typeof reportNonFatal === "function") reportNonFatal("autoSubtitles:getVideoData", e);
@@ -98,7 +133,7 @@ export function tryEnable(player, videoId, language, allowAuto, refresh, forceEn
   if (!player || typeof player.getOptions !== "function" || typeof player.getOption !== "function") {
     return "retry";
   }
-  const reported = playerVideoId(player);
+  var reported = playerVideoId(player);
   if (videoId && reported && reported !== videoId) return "retry";
   // Load the captions module BEFORE checking getOptions(): on YouTube TV,
   // "captions" is often absent from getOptions() until loadModule("captions") runs.
@@ -109,13 +144,13 @@ export function tryEnable(player, videoId, language, allowAuto, refresh, forceEn
       if (typeof reportNonFatal === "function") reportNonFatal("autoSubtitles:loadModule", e);
     }
   }
-  const options = player.getOptions() || [];
+  var options = player.getOptions() || [];
   if (options.indexOf("captions") === -1) return "retry";
-  const current = player.getOption("captions", "track");
+  var current = player.getOption("captions", "track");
   if (refresh && !forceEnglishAuto && !(current && current.languageCode)) return "done";
-  const tracks = player.getOption("captions", "tracklist") || [];
+  var tracks = player.getOption("captions", "tracklist", { includeAsr: true }) || [];
   if (!tracks.length) return "retry";
-  const pick = chooseTrack(tracks, language, allowAuto, !!forceEnglishAuto);
+  var pick = chooseTrack(tracks, language, allowAuto, !!forceEnglishAuto);
   debugLog(
     "subtitles",
     refresh ? "refresh" : "set",
@@ -157,7 +192,7 @@ function settings() {
 
 function detachActiveRefresh() {
   if (activeRefreshCleanup) {
-    const fn = activeRefreshCleanup;
+    var fn = activeRefreshCleanup;
     activeRefreshCleanup = null;
     fn();
   }
@@ -168,9 +203,9 @@ function detachActiveRefresh() {
 function refreshOnPlaybackStart(player, videoId, currentGen) {
   detachActiveRefresh();
   if (!player || typeof player.addEventListener !== "function") return;
-  let fired = false;
-  let unsubPlay = null;
-  const cleanup = function () {
+  var fired = false;
+  var unsubPlay = null;
+  var cleanup = function () {
     if (activeRefreshCleanup === cleanup) activeRefreshCleanup = null;
     if (typeof unsubPlay === "function") {
       try {
@@ -186,27 +221,27 @@ function refreshOnPlaybackStart(player, videoId, currentGen) {
       }
     } catch (e) {}
   };
-  const runRefresh = function () {
+  var runRefresh = function () {
     if (fired) return;
     if (currentGen !== generation || !isAutoSubtitlesActive() || !isWatchActive()) {
       fired = true;
       cleanup();
       return;
     }
-    const s = settings();
-    const res = tryEnable(player, videoId, s.language, s.allowAuto, true, s.forceEnglishAuto);
+    var s = settings();
+    var res = tryEnable(player, videoId, s.language, s.allowAuto, true, s.forceEnglishAuto);
     if (res === "retry") return;
     fired = true;
     cleanup();
   };
-  const onExternalStart = function () {
+  var onExternalStart = function () {
     runRefresh();
   };
-  const onApiChange = function () {
+  var onApiChange = function () {
     runRefresh();
   };
-  const onStateChange = function (evt) {
-    const state = evt && typeof evt === "object" ? evt.data : evt;
+  var onStateChange = function (evt) {
+    var state = evt && typeof evt === "object" ? evt.data : evt;
     if (state === 1) runRefresh();
   };
   activeRefreshCleanup = cleanup;
@@ -222,13 +257,13 @@ function refreshOnPlaybackStart(player, videoId, currentGen) {
   }
 }
 
-let retryTimerId = null;
-let initialized = false;
-let configChangeListener = null;
-let unsubVideoChange = null;
-let hashChangeListener = null;
-let unsubWatchEnter = null;
-let unsubWatchLeave = null;
+var retryTimerId = null;
+var initialized = false;
+var configChangeListener = null;
+var unsubVideoChange = null;
+var hashChangeListener = null;
+var unsubWatchEnter = null;
+var unsubWatchLeave = null;
 
 function clearRetryTimer() {
   if (retryTimerId !== null) {
@@ -240,15 +275,15 @@ function clearRetryTimer() {
 function startForVideo(videoId) {
   detachActiveRefresh();
   clearRetryTimer();
-  const current = ++generation;
+  var current = ++generation;
   if (!isWatchActive()) return;
-  let attempts = 0;
-  const step = () => {
+  var attempts = 0;
+  var step = function () {
     retryTimerId = null;
     if (!initialized || current !== generation || !isAutoSubtitlesActive() || !isWatchActive()) return;
-    const player = getCurrentPlayer();
-    const s = settings();
-    const result = tryEnable(player, videoId, s.language, s.allowAuto, false, s.forceEnglishAuto);
+    var player = getCurrentPlayer();
+    var s = settings();
+    var result = tryEnable(player, videoId, s.language, s.allowAuto, false, s.forceEnglishAuto);
     attempts += 1;
     if (result === "retry") {
       if (attempts < MAX_ATTEMPTS) retryTimerId = scheduleTimeout(step, RETRY_MS);
@@ -273,9 +308,9 @@ function handleVideoIdChange(videoId) {
 
 export function initAutoSubtitles() {
   if (initialized) {
-    const player = getCurrentPlayer();
-    const vid = playerVideoId(player) || activeVideoId;
-    if (vid && isAutoSubtitlesActive()) startForVideo(vid);
+    var existingPlayer = getCurrentPlayer();
+    var existingVid = playerVideoId(existingPlayer) || activeVideoId;
+    if (existingVid && isAutoSubtitlesActive()) startForVideo(existingVid);
     return;
   }
   initialized = true;
@@ -285,7 +320,7 @@ export function initAutoSubtitles() {
       unsubVideoChange = PlayerController.on("videoChange", function (evt) {
         handleVideoIdChange(evt && evt.videoId);
       });
-      const st = PlayerController.getState ? PlayerController.getState() : null;
+      var st = PlayerController.getState ? PlayerController.getState() : null;
       if (st && st.videoId) activeVideoId = st.videoId;
     } else if (typeof watchVideoId === "function") {
       unsubVideoChange = watchVideoId(handleVideoIdChange);
@@ -297,8 +332,8 @@ export function initAutoSubtitles() {
     configChangeEmitter &&
     typeof configChangeEmitter.addEventListener === "function"
   ) {
-    configChangeListener = (event) => {
-      const key = event && event.detail && event.detail.key;
+    configChangeListener = function (event) {
+      var key = event && event.detail && event.detail.key;
       if (
         key !== "enableAutoSubtitles" &&
         key !== "autoSubtitleLanguage" &&
@@ -313,8 +348,8 @@ export function initAutoSubtitles() {
         detachActiveRefresh();
         return;
       }
-      const player = getCurrentPlayer();
-      const vid = playerVideoId(player) || activeVideoId;
+      var player = getCurrentPlayer();
+      var vid = playerVideoId(player) || activeVideoId;
       if (vid) startForVideo(vid);
     };
     configChangeEmitter.addEventListener("configChange", configChangeListener);
@@ -352,8 +387,8 @@ export function initAutoSubtitles() {
   if (typeof subscribeRoute === "function" && !hashChangeListener) {
     hashChangeListener = subscribeRoute(onHashSync);
   }
-  const player = getCurrentPlayer();
-  const vid = playerVideoId(player) || activeVideoId;
+  var player = getCurrentPlayer();
+  var vid = playerVideoId(player) || activeVideoId;
   if (vid && isAutoSubtitlesActive() && isWatchActive()) startForVideo(vid);
 }
 
@@ -392,4 +427,3 @@ export function destroyAutoSubtitles() {
 }
 
 export const destroy = destroyAutoSubtitles;
-

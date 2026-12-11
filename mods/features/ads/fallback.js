@@ -8,10 +8,11 @@ export const FALLBACK_MAX_NODES = 2000;
 export const FALLBACK_MIN_TEXT_LENGTH = 10000;
 
 // Only exact ad keys are removed. Content items are never matched.
-const ITEM_KEYS = [
+var ITEM_KEYS = [
   "adSlotRenderer",
   "promoShelfRenderer",
   "tvMastheadRenderer",
+  "tvMastheadAutoplayVideoRenderer",
   "inFeedAdLayoutRenderer",
   "displayAdRenderer",
   "promotedVideoRenderer",
@@ -19,13 +20,23 @@ const ITEM_KEYS = [
   "compactPromotedItemRenderer",
   "compactPromotedVideoRenderer",
   "videoDisplayFullButtonedAdRenderer",
+  "pageTopAdLayoutRenderer",
+  "sequenceItemInPlayerAdLayoutRenderer",
+  "playerBytesSequenceItemAdLayoutRenderer",
+  "aboveFeedAdLayoutRenderer",
+  "belowPlayerAdLayoutRenderer",
+  "playerUnderlayAdLayoutRenderer",
+  "videoInterstitialButtonedCenteredLayoutRenderer",
+  "videoInterstitialCenteredLayoutViewModel",
+  "mealbarPromoRenderer",
+  "genericPromoRenderer",
 ];
-const CLEAR_ARRAY_KEYS = ["adPlacements", "adSlots"];
-const CLEAR_FLAG_KEYS = ["playerAds"];
-const PLAYER_KEYS = ["attestation", "adBreakHeartbeatParams"];
+var CLEAR_ARRAY_KEYS = ["adPlacements", "adSlots", "playerAds"];
+var DELETE_AD_KEYS = ["ssdaiAdsConfig", "playerAdParams"];
+var PLAYER_KEYS = ["adBreakHeartbeatParams", "adBreakParams"];
 
 function hasAnyItemKey(el) {
-  for (let i = 0; i < ITEM_KEYS.length; i++) {
+  for (var i = 0; i < ITEM_KEYS.length; i++) {
     if (hasOwn(el, ITEM_KEYS[i])) return true;
   }
   return false;
@@ -36,16 +47,16 @@ function hasAnyItemKey(el) {
  * opts.player: also strip player tracking keys.
  */
 export function boundedAdSearch(root, opts) {
-  const stripPlayer = !!(opts && opts.player);
-  let removed = 0;
-  let nodes = 0;
-  let truncated = false;
-  const queue = [{ node: root, depth: 0 }];
-  let head = 0;
+  var stripPlayer = !!(opts && opts.player);
+  var removed = 0;
+  var nodes = 0;
+  var truncated = false;
+  var queue = [{ node: root, depth: 0 }];
+  var head = 0;
 
   while (head < queue.length) {
-    const cur = queue[head++];
-    const node = cur.node;
+    var cur = queue[head++];
+    var node = cur.node;
     if (!node || typeof node !== "object") continue;
     if (++nodes > FALLBACK_MAX_NODES) {
       truncated = true;
@@ -53,46 +64,51 @@ export function boundedAdSearch(root, opts) {
     }
 
     if (Array.isArray(node)) {
-      for (let i = node.length - 1; i >= 0; i--) {
-        const el = node[i];
+      for (var i = node.length - 1; i >= 0; i--) {
+        var el = node[i];
         if (el && typeof el === "object" && hasAnyItemKey(el)) {
           node.splice(i, 1);
           removed++;
         }
       }
       if (cur.depth < FALLBACK_MAX_DEPTH) {
-        for (let i = 0; i < node.length; i++) {
-          queue.push({ node: node[i], depth: cur.depth + 1 });
+        for (var j = 0; j < node.length; j++) {
+          queue.push({ node: node[j], depth: cur.depth + 1 });
         }
       }
       continue;
     }
 
-    for (let i = 0; i < CLEAR_ARRAY_KEYS.length; i++) {
-      const key = CLEAR_ARRAY_KEYS[i];
-      if (Array.isArray(node[key]) && node[key].length) {
-        node[key] = [];
+    for (var k = 0; k < CLEAR_ARRAY_KEYS.length; k++) {
+      var arrKey = CLEAR_ARRAY_KEYS[k];
+      if (Array.isArray(node[arrKey])) {
+        if (node[arrKey].length) {
+          node[arrKey] = [];
+          removed++;
+        }
+      } else if (node[arrKey]) {
+        node[arrKey] = [];
         removed++;
       }
     }
-    for (let i = 0; i < CLEAR_FLAG_KEYS.length; i++) {
-      const key = CLEAR_FLAG_KEYS[i];
-      if (node[key]) {
-        node[key] = false;
+    for (var d = 0; d < DELETE_AD_KEYS.length; d++) {
+      var delKey = DELETE_AD_KEYS[d];
+      if (hasOwn(node, delKey)) {
+        delete node[delKey];
         removed++;
       }
     }
     if (stripPlayer) {
-      for (let i = 0; i < PLAYER_KEYS.length; i++) {
-        if (hasOwn(node, PLAYER_KEYS[i])) {
-          delete node[PLAYER_KEYS[i]];
+      for (var p = 0; p < PLAYER_KEYS.length; p++) {
+        if (hasOwn(node, PLAYER_KEYS[p])) {
+          delete node[PLAYER_KEYS[p]];
           removed++;
         }
       }
     }
 
     if (cur.depth < FALLBACK_MAX_DEPTH) {
-      for (const key in node) {
+      for (var key in node) {
         if (hasOwn(node, key) && node[key] && typeof node[key] === "object") {
           queue.push({ node: node[key], depth: cur.depth + 1 });
         }

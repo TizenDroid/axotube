@@ -148,7 +148,7 @@ function makeWorld(opts = {}) {
   doc.querySelector = (selector) => (selector === "video" ? video : null);
   // Chapter pieces of the bar, when a test gives some (the bar is drawn in each piece).
   doc.querySelectorAll = (selector) =>
-    opts.chapterPieces && selector.indexOf("chapter-") !== -1 ? opts.chapterPieces : [];
+    opts.chapterPieces && (selector.indexOf("chapter-") !== -1 || selector.indexOf("ytlr-multi-markers-player-bar-renderer") !== -1) ? opts.chapterPieces : [];
 
   const config = { ...DEFAULT_CONFIG, ...(opts.config || {}) };
   const configEmitter = new Events();
@@ -597,5 +597,5 @@ test("the bar's rules are written only when its layout changes, not on every red
   pieces[1].style.width = "20%";
   await play(world, 2000);
   assert.equal(world.styleEl.writes, settled + 1, "one rewrite when the chapter pieces change");
-  assert.match(world.styleEl.textContent, /chapter-b/);
+  assert.match(world.styleEl.textContent, /nth-child\(2\)|chapter-b/);
 });

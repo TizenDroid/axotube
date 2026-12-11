@@ -303,7 +303,9 @@ function syncFixedUI() {
     }
   } else {
     disconnectFixedUIBodyObserver();
-  disconnectUiClassObserver();
+    if (!isReducedMotion() && !configRead("enableReducedThumbnailBrightness") && !configRead("enableFixedUI")) {
+      disconnectUiClassObserver();
+    }
     try {
       if (
         typeof window !== "undefined" &&
@@ -658,6 +660,7 @@ export function destroyUI() {
     fallbackKeyHandler = null;
   }
   disconnectFixedUIBodyObserver();
+  disconnectUiClassObserver();
   savedLegacyApplicationQuality = undefined;
   hasSavedLegacyApplicationQuality = false;
   if (configListener && configChangeEmitter && typeof configChangeEmitter.removeEventListener === "function") {
@@ -667,4 +670,4 @@ export function destroyUI() {
   removeStyle("axotube-ui-style");
 }
 
-export const destroy = destroyUI;
+export var destroy = destroyUI;

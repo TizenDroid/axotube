@@ -423,8 +423,7 @@ test("returnDislike.js skips like-dislike-container, appends .axo-ryd-count on i
     },
     querySelector(sel) {
       if (!controlsMounted) return null;
-      if (sel.includes('idomkey="dislike-button"')) return dislikeBtn;
-      if (sel.includes('idomkey*="dislike"')) return outerContainer;
+      if (sel.includes("dislike") || sel.includes("Dislike")) return dislikeBtn;
       return null;
     },
     querySelectorAll(sel) {
@@ -474,7 +473,7 @@ test("returnDislike.js skips like-dislike-container, appends .axo-ryd-count on i
     setAttribute(k, v) { this.attributes[k] = v; },
     removeAttribute(k) { delete this.attributes[k]; },
   };
-  dislikeBtn.querySelector = (sel) => (sel === "yt-formatted-string" ? nativeLabel : null);
+  dislikeBtn.querySelector = (sel) => (sel.includes("yt-formatted-string") ? nativeLabel : null);
   doc.querySelectorAll = (sel) => (sel === "[data-axotube-ryd-orig]" && "data-axotube-ryd-orig" in nativeLabel.attributes ? [nativeLabel] : []);
 
   assert.equal(mod.applyDislikeCountToDom(522600, "dQw4w9WgXcQ", doc), true);
@@ -487,7 +486,7 @@ test("returnDislike.js skips like-dislike-container, appends .axo-ryd-count on i
 
 // 4. remainingTime.js: skips empty ytlr-time-counter shell
 test("remainingTime.js skips empty ytlr-time-counter shell and renders/restores on 2026 time-label", () => {
-  const src = stripEsm(readRel("mods/features/remainingTime.js"));
+  const src = stripEsm(readRel("mods/shared/player/controller.js")) + "\nvar isPlayerLive = isLive;\n" + stripEsm(readRel("mods/features/remainingTime.js"));
   const emitter = makeEmitter();
   let enabled = true;
 
@@ -505,13 +504,14 @@ test("remainingTime.js skips empty ytlr-time-counter shell and renders/restores 
     },
   };
   elapsedSpan.parentElement = timeLabelParent;
+  elapsedSpan.parentNode = timeLabelParent;
 
   const doc = {
     querySelector(sel) {
       if (sel === 'ytlr-time-counter[idomkey="time-counter"]' || sel === "ytlr-time-counter") {
         return emptyCounter;
       }
-      if (sel === '[idomkey="time-label"] > [idomkey="elapsedTime"]') {
+      if (sel === ".ytp-time-current") {
         return elapsedSpan;
       }
       return null;
@@ -531,6 +531,8 @@ test("remainingTime.js skips empty ytlr-time-counter shell and renders/restores 
       getCurrentTime: () => 6,
       getPlaybackRate: () => 1,
     }),
+    getCurrentVideo: () => null,
+    getPlayerVideoId: () => "",
     PlayerController: { on: () => () => {} },
     isWatchPageActive: () => true,
     subscribeElement: () => () => {},
@@ -542,7 +544,7 @@ test("remainingTime.js skips empty ytlr-time-counter shell and renders/restores 
   );
   const mod = sandbox.module.exports;
 
-  assert.equal(mod.findLabel(doc), timeLabelParent, "must skip empty ytlr-time-counter shell");
+  assert.equal(mod.findLabel(doc), elapsedSpan, "must skip empty ytlr-time-counter shell");
   mod.initRemainingTime();
   assert.equal(elapsedTextNode.data, "-3:27", "should render remaining time");
 
@@ -553,7 +555,7 @@ test("remainingTime.js skips empty ytlr-time-counter shell and renders/restores 
 });
 
 test("remainingTime.js subscribes to domBus when controls mount lazily while paused", () => {
-  const src = stripEsm(readRel("mods/features/remainingTime.js"));
+  const src = stripEsm(readRel("mods/shared/player/controller.js")) + "\nvar isPlayerLive = isLive;\n" + stripEsm(readRel("mods/features/remainingTime.js"));
   const emitter = makeEmitter();
   let mounted = false;
   let domCb = null;
@@ -572,11 +574,12 @@ test("remainingTime.js subscribes to domBus when controls mount lazily while pau
     },
   };
   elapsedSpan.parentElement = timeLabelParent;
+  elapsedSpan.parentNode = timeLabelParent;
 
   const doc = {
     querySelector(sel) {
       if (!mounted) return null;
-      if (sel === '[idomkey="time-label"] [idomkey="elapsedTime"]' || sel === '[idomkey="elapsedTime"]') {
+      if (sel === ".ytp-time-current") {
         return elapsedSpan;
       }
       return null;
@@ -596,6 +599,8 @@ test("remainingTime.js subscribes to domBus when controls mount lazily while pau
       getCurrentTime: () => 8,
       getPlaybackRate: () => 1,
     }),
+    getCurrentVideo: () => null,
+    getPlayerVideoId: () => "",
     PlayerController: { on: () => () => {} },
     isWatchPageActive: () => true,
     subscribeDom: (cb) => {
@@ -623,7 +628,7 @@ test("remainingTime.js subscribes to domBus when controls mount lazily while pau
 
 // 5. playbackTweaks.js: Start-From-Zero does not prematurely latch during transition window
 test("playbackTweaks.js Start-From-Zero resets resumed video even after transitional currentTime in (0.5, 5]", () => {
-  const src = stripEsm(readRel("mods/features/playbackTweaks.js"));
+  const src = stripEsm(readRel("mods/shared/player/controller.js")) + "\n" + stripEsm(readRel("mods/features/playbackTweaks.js"));
   const sandbox = {
     module: { exports: {} },
     getQueuedVideos: () => ({ videos: [], currentIndex: -1 }),
@@ -739,7 +744,7 @@ test("streamFormats.js matches both vp9 and vp09 codec strings while keeping aud
 
 // 8. preferredVideoQuality.js: listens to previewMaxQuality on configChange
 test("preferredVideoQuality.js reacts dynamically to previewMaxQuality configChange", () => {
-  const src = stripEsm(readRel("mods/features/preferredVideoQuality.js"));
+  const src = stripEsm(readRel("mods/shared/player/controller.js")) + "\n" + stripEsm(readRel("mods/features/preferredVideoQuality.js"));
   const emitter = makeEmitter();
   const cfg = { preferredVideoQuality: "1080p", previewMaxQuality: "720p" };
   const calls = [];
@@ -765,6 +770,8 @@ test("preferredVideoQuality.js reacts dynamically to previewMaxQuality configCha
     configRead: (k) => cfg[k],
     configChangeEmitter: emitter,
     getCurrentPlayer: () => fakePlayer,
+    getCurrentVideo: () => null,
+    getPlayerVideoId: (p) => (p && p.getVideoData ? (p.getVideoData() || {}).video_id || "" : ""),
     watchPlayer: (cb) => { cb(fakePlayer); return () => {}; },
     watchVideoId: () => () => {},
     onWatchEnter: () => () => {},
@@ -788,7 +795,7 @@ test("preferredVideoQuality.js reacts dynamically to previewMaxQuality configCha
 
 // 9. playbackRecovery.js: dynamic configChange listener for enableAutoUnstall
 test("playbackRecovery.js starts and stops unstallTimer immediately on enableAutoUnstall configChange", () => {
-  const src = stripEsm(readRel("mods/features/playbackRecovery.js"));
+  const src = stripEsm(readRel("mods/shared/player/controller.js")) + "\n" + stripEsm(readRel("mods/features/playbackRecovery.js"));
   const emitter = makeEmitter();
   let enabled = false;
   let activeIntervals = 0;
@@ -809,6 +816,9 @@ test("playbackRecovery.js starts and stops unstallTimer immediately on enableAut
     configChangeEmitter: emitter,
     t: (k) => k,
     showToast() {},
+    getCurrentPlayer: () => null,
+    getCurrentVideo: () => video,
+    getPlayerVideoId: () => "",
     PlayerController: { on: () => () => {} },
     onWatchEnter: () => () => {},
     onWatchLeave: () => () => {},
@@ -931,7 +941,7 @@ test("userScript.js allows autoFrameRate when h5vcc.tizentube.SetFrameRate is pr
 
 // 12. speedUI.js: dynamic toggle OFF of enableWebosExperimentalSpeed resets playbackRate to 1
 test("speedUI.js resets video.playbackRate to 1 when enableWebosExperimentalSpeed is toggled OFF on webOS", () => {
-  const src = stripEsm(readRel("mods/ui/speedUI.js"));
+  const src = stripEsm(readRel("mods/shared/ytSelectors.js")) + "\n" + stripEsm(readRel("mods/ui/speedUI.js"));
   const emitter = makeEmitter();
   const cfg = { videoSpeed: 1.5, enableWebosExperimentalSpeed: true };
   const video = {

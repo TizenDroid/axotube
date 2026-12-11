@@ -14,6 +14,7 @@ import { hasNativeResolver, dispatchNativeCommandWhenReady } from "../shared/nat
 import { showToast } from "../ui/ytUI.js";
 import { fetchWithTimeout } from "../shared/fetch.js";
 import { setPairingInfo, pairingInfoAge } from "../shared/pairingInfo.js";
+import { getCurrentTime, getDuration } from "../shared/player/controller.js";
 
 import { scheduleTimeout } from "../shared/scheduler.js";
 const WEB_CONFIG_URL = "http://127.0.0.1:8090";
@@ -372,8 +373,8 @@ function pushNowPlaying() {
         videoId: match ? match[1] : null,
         title: (titleEl && titleEl.textContent) || document.title,
         state: video.paused ? "paused" : "playing",
-        progress: Math.floor(video.currentTime),
-        duration: video.duration,
+        progress: Math.floor(getCurrentTime({ video: video })),
+        duration: getDuration({ video: video }),
       };
     }
   } catch (err) {

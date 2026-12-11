@@ -6,6 +6,7 @@ import { configRead, configChangeEmitter } from "../config.js";
 import { t } from "../translations/t.js";
 import { showToast } from "../ui/ytUI.js";
 import { PlayerController, onWatchEnter, onWatchLeave } from "../shared/playerLifecycle.js";
+import { getVideo, getCurrentTime, seekTo, isAdPlaying, isErrorState } from "../shared/player/controller.js";
 import { isWatchPageActive, hasOpenOverlayInDom, isTextInputActive } from "../shared/ytSelectors.js";
 import { registerKeyHandler, KEY_PRIORITIES } from "../shared/keyDispatcher.js";
 import { subscribeDom } from "../shared/domBus.js";
@@ -14,7 +15,7 @@ import { scheduleInterval, scheduleTimeout } from "../shared/scheduler.js";
 import { subscribeRoute } from "../shared/eventBus.js";
 var KEY_BLUE = 406;
 var CHECK_DELAY_MS = 500;
-var ERROR_SELECTOR = ".ytp-error";
+var TV_ERROR_OVERLAY_SELECTOR = "ytlr-error-screen-renderer, ytlr-player-error-message-renderer, ytlr-player-error-renderer";
 
 export var AUTO_UNSTALL_POLL_MS = 2000;
 export var AUTO_UNSTALL_NUDGE_MS = 8000;
@@ -44,9 +45,9 @@ var nudgedThisStall = false;
 var lastReloadAtByVideo = {};
 
 function currentSeconds() {
-  var video = typeof document !== "undefined" && document ? document.querySelector("video") : null;
-  if (!video || !isFinite(video.currentTime)) return 0;
-  return Math.max(0, Math.floor(video.currentTime));
+  var ct = getCurrentTime();
+  if (typeof ct !== "number" || !isFinite(ct)) return 0;
+  return Math.max(0, Math.floor(ct));
 }
 
 function formatTime(seconds) {
@@ -73,7 +74,11 @@ function extractVideoIdFromHash(hash) {
 }
 
 function errorVisible() {
-  var el = document.querySelector(ERROR_SELECTOR);
+  if (isErrorState()) return true;
+  if (typeof document === "undefined" || !document || typeof document.querySelector !== "function") {
+    return false;
+  }
+  var el = document.querySelector(TV_ERROR_OVERLAY_SELECTOR);
   return !!el && el.offsetWidth > 0 && el.offsetHeight > 0;
 }
 
@@ -174,15 +179,19 @@ export function checkAutoUnstallTick(nowOverride) {
     resetStallState();
     return "overlay";
   }
-  var video = typeof document !== "undefined" && document ? document.querySelector("video") : null;
+  var video = getVideo();
   if (!video || video.paused || video.ended) {
     stopUnstallPoll();
     return "not-playing";
   }
+  if (video.seeking || isAdPlaying()) {
+    resetStallState();
+    return video.seeking ? "seeking" : "ad";
+  }
   attachVideoListeners(video);
 
   var now = typeof nowOverride === "number" ? nowOverride : Date.now();
-  var ct = typeof video.currentTime === "number" && isFinite(video.currentTime) ? video.currentTime : 0;
+  var ct = getCurrentTime({ video: video });
   var rs = typeof video.readyState === "number" ? video.readyState : 4;
 
   if (rs >= 3) {
@@ -208,7 +217,7 @@ export function checkAutoUnstallTick(nowOverride) {
   if (stalledMs >= AUTO_UNSTALL_NUDGE_MS && !nudgedThisStall) {
     nudgedThisStall = true;
     try {
-      video.currentTime = ct + 0.25;
+      seekTo(ct + 0.25, { video: video });
       lastObservedTime = ct + 0.25;
     } catch (e) {}
     try {
@@ -249,7 +258,7 @@ function startUnstallPoll() {
     stopUnstallPoll();
     return;
   }
-  var video = typeof document !== "undefined" && document ? document.querySelector("video") : null;
+  var video = getVideo();
   if (!video) {
     stopUnstallPoll();
     return;
@@ -296,7 +305,7 @@ function checkNow() {
   if (errorVisible()) arm();
   else retryArmed = false;
   if (isWatchActive() && isAutoUnstallEnabled()) {
-    var v = document.querySelector("video");
+    var v = getVideo();
     if (v) {
       attachVideoListeners(v);
       if (!v.paused && !v.ended && unstallTimer === null) startUnstallPoll();
@@ -317,7 +326,7 @@ function syncBodyObserver() {
     stopUnstallPoll();
     detachVideoListeners();
   } else if (isAutoUnstallEnabled()) {
-    var v = document.querySelector("video");
+    var v = getVideo();
     if (v) {
       attachVideoListeners(v);
       if (!v.paused && !v.ended) startUnstallPoll();

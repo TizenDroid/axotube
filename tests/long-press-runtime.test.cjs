@@ -1,4 +1,4 @@
-const { blank, BLANK_IMPORT, BLANK_EXPORT, BLANK_EXPORT_LIST } = require("./support/module-source.cjs");
+const { blank, BLANK_IMPORT, BLANK_EXPORT, BLANK_EXPORT_LIST, loadLockupHelper } = require("./support/module-source.cjs");
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
@@ -29,6 +29,7 @@ function loadLongPress() {
       },
     }),
   });
+  loadLockupHelper(ctx);
   vm.runInContext(source + "\n;globalThis.addLongPress = addLongPress;", ctx);
   return ctx.addLongPress;
 }

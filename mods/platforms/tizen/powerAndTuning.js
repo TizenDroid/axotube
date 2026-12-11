@@ -9,7 +9,7 @@ import {
   getCurrentVideo,
   PlayerController,
 } from "../../shared/playerLifecycle.js";
-import { hasOpenOverlayInDom } from "../../shared/ytSelectors.js";
+import { hasOpenOverlayInDom, isVirtualListWrapper } from "../../shared/ytSelectors.js";
 
 import { subscribeVisibility } from "../../shared/eventBus.js";
 export var TIZEN_AUTOTUNE_STORAGE_KEY = "axotube:tizen:autoTuned:v1";
@@ -42,6 +42,7 @@ var TIZEN_TILE_ATTRS = {
 
 var TIZEN_TILE_TAGS = {
   "ytlr-tile-renderer": true,
+  "yt-lockup-view-model": true,
   "ytlr-thumbnail-details": true,
   "ytlr-tile-header-renderer": true,
   "ytlr-tile-metadata-renderer": true,
@@ -49,14 +50,6 @@ var TIZEN_TILE_TAGS = {
   "yt-virtual-list": true,
   "ytlr-avatar-lockup": true,
 };
-
-function tizenHasTargetClass(el, cls) {
-  if (!el || !cls) return false;
-  if (el.classList && typeof el.classList.contains === "function") {
-    try { if (el.classList.contains(cls)) return true; } catch (e) {}
-  }
-  return typeof el.className === "string" && (" " + el.className + " ").replace(/\s+/g, " ").indexOf(" " + cls + " ") !== -1;
-}
 
 function isPureTizenTileFocusBatch(records) {
   if (!records || !records.length) return false;
@@ -68,7 +61,7 @@ function isPureTizenTileFocusBatch(records) {
     var target = rec.target;
     if (!target) return false;
     var tag = target.tagName ? String(target.tagName).toLowerCase() : "";
-    if (!TIZEN_TILE_TAGS[tag] && !(tag === "div" && tizenHasTargetClass(target, "NUDen"))) {
+    if (!TIZEN_TILE_TAGS[tag] && !isVirtualListWrapper(target)) {
       return false;
     }
   }

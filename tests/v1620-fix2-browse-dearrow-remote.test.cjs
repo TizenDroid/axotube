@@ -313,7 +313,9 @@ test("2. deArrow: replaces title.runs alongside simpleText and restores patched 
     },
     subscribeDom: () => () => {},
   });
+  vm.runInContext(stripModuleSyntax(read("mods/shared/ytSelectors.js")), ctx);
   vm.runInContext(stripModuleSyntax(read("mods/shared/boundedCache.js")), ctx);
+  vm.runInContext(stripModuleSyntax(read("mods/shared/lockupHelper.js")), ctx);
   vm.runInContext(stripModuleSyntax(read("mods/features/deArrow.js")), ctx);
 
   ctx.initDeArrow();
@@ -409,6 +411,7 @@ test("3. hideWatchedVideos: direct configWrite syncs watchedVideosMode and enabl
     console,
   });
 
+  vm.runInContext(stripModuleSyntax(read("mods/shared/lockupHelper.js")), ctx);
   const src = read("mods/features/hideWatchedVideos.js")
     .replace(BLANK_IMPORT, blank)
     .replace(BLANK_EXPORT_LIST, blank)

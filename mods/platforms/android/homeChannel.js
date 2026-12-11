@@ -4,8 +4,16 @@
 import { configRead, configChangeEmitter } from "../../config.js";
 import { registerNodeVisitor } from "../../shared/responsePipeline.js";
 import { PlayerController, getCurrentPlayer, getCurrentVideo, getPlayerVideoId } from "../../shared/playerLifecycle.js";
+import { getCurrentTime, getDuration } from "../../shared/player/controller.js";
 import { getAndroidBridge } from "./bridge.js";
 import { createDepResolver } from "../../shared/featureDeps.js";
+import {
+  getLockupVideoId,
+  getLockupTitle,
+  getLockupThumbnails,
+  getLockupMetadataLines,
+  isLockupShort,
+} from "../../shared/lockupHelper.js";
 
 export var MAX_HOME_CHANNEL_ITEMS = 12;
 export var HOME_CHANNEL_THROTTLE_MS = 5 * 60 * 1000; // 5 minutes
@@ -60,7 +68,14 @@ function readText(node) {
 
 function isAdNode(node) {
   if (!node || typeof node !== "object") return true;
-  if (node.isAd || node.adSlotRenderer || node.adInfoRenderer || node.promotedSparklesWebRenderer) {
+  if (
+    node.isAd ||
+    node.adSlotRenderer ||
+    node.adInfoRenderer ||
+    node.promotedSparklesWebRenderer ||
+    node.adBadgeViewModel ||
+    node.adDisclosureBannerViewModel
+  ) {
     return true;
   }
   if (typeof node.style === "string" && /(^|_)AD($|_)/.test(node.style.toUpperCase())) {
@@ -76,6 +91,7 @@ function isAdNode(node) {
     for (var i = 0; i < badges.length; i++) {
       var b = badges[i];
       if (!b) continue;
+      if (b.adBadgeViewModel || b.adDisclosureBannerViewModel) return true;
       if (b.metadataBadgeRenderer && b.metadataBadgeRenderer.style === "BADGE_STYLE_TYPE_AD") {
         return true;
       }
@@ -92,11 +108,15 @@ function isAdNode(node) {
 
 function isShortsNode(node) {
   if (!node || typeof node !== "object") return false;
+  if (isLockupShort(node)) return true;
   if (typeof node.style === "string" && node.style.toUpperCase().indexOf("SHORTS") !== -1) {
     return true;
   }
-  if (typeof node.contentType === "string" && node.contentType.toUpperCase().indexOf("SHORTS") !== -1) {
-    return true;
+  if (typeof node.contentType === "string") {
+    var upperType = node.contentType.toUpperCase();
+    if (upperType === "LOCKUP_CONTENT_TYPE_SHORT" || upperType.indexOf("SHORTS") !== -1) {
+      return true;
+    }
   }
   if (node.onSelectCommand && node.onSelectCommand.reelWatchEndpoint) return true;
   if (node.navigationEndpoint && node.navigationEndpoint.reelWatchEndpoint) return true;
@@ -135,8 +155,23 @@ export function extractHomeChannelItem(node, typeKey) {
   var videoId = "";
   var title = "";
   var channel = "";
+  var posterArtUri = "";
 
-  if (typeKey === "tileRenderer" || node.metadata) {
+  if (typeKey === "lockupViewModel" || (node.metadata && node.metadata.lockupMetadataViewModel)) {
+    videoId = getLockupVideoId(node);
+    title = getLockupTitle(node) || readText(node.title);
+    var lines = getLockupMetadataLines(node);
+    channel = lines[0] || "";
+    var sources = getLockupThumbnails(node);
+    if (Array.isArray(sources) && sources.length > 0) {
+      for (var s = sources.length - 1; s >= 0; s--) {
+        if (sources[s] && typeof sources[s].url === "string" && sources[s].url) {
+          posterArtUri = sources[s].url;
+          break;
+        }
+      }
+    }
+  } else if (typeKey === "tileRenderer" || node.metadata) {
     var watchEp = node.onSelectCommand && node.onSelectCommand.watchEndpoint;
     videoId = (watchEp && watchEp.videoId) || node.contentId || "";
     var meta = node.metadata && node.metadata.tileMetadataRenderer;
@@ -163,7 +198,7 @@ export function extractHomeChannelItem(node, typeKey) {
     videoId: videoId,
     title: title,
     channel: channel,
-    posterArtUri: "https://i.ytimg.com/vi/" + videoId + "/hqdefault.jpg",
+    posterArtUri: posterArtUri || "https://i.ytimg.com/vi/" + videoId + "/hqdefault.jpg",
   };
 }
 
@@ -246,17 +281,19 @@ export function pushWatchNextState(options, depsOverride) {
   videoId = String(videoId || "").trim();
   if (!VIDEO_ID_RE.test(videoId)) return false;
 
+  var curSec = getCurrentTime({ video: video, player: player });
+  var durSec = getDuration({ video: video, player: player });
   var posMs =
     typeof opts.positionMs === "number"
       ? opts.positionMs
-      : video && typeof video.currentTime === "number" && isFinite(video.currentTime)
-        ? Math.max(0, Math.floor(video.currentTime * 1000))
+      : isFinite(curSec) && curSec > 0
+        ? Math.floor(curSec * 1000)
         : 0;
   var durMs =
     typeof opts.durationMs === "number"
       ? opts.durationMs
-      : video && typeof video.duration === "number" && isFinite(video.duration) && video.duration > 0
-        ? Math.floor(video.duration * 1000)
+      : isFinite(durSec) && durSec > 0
+        ? Math.floor(durSec * 1000)
         : 0;
   var completed = !!opts.completed || (durMs > 0 && posMs >= Math.floor(durMs * 0.95));
 
@@ -297,7 +334,7 @@ export function initAndroidHomeChannel(deps) {
   // 1. Low-priority (50, after adblock) single-pass responsePipeline visitor
   if (typeof d.registerNodeVisitor === "function") {
     unregisterVisitor = d.registerNodeVisitor(
-      ["tileRenderer", "videoRenderer", "gridVideoRenderer"],
+      ["tileRenderer", "lockupViewModel", "videoRenderer", "gridVideoRenderer"],
       function visitHomeChannelTile(node, ctx) {
         if (d.configRead("enableAndroidHomeChannel") === false) return;
         if (collectedItems.length >= MAX_HOME_CHANNEL_ITEMS) return;

@@ -4,6 +4,7 @@
 // ES5 / Chromium 38-47 safe.
 import { configRead, configChangeEmitter } from "../config.js";
 import { getCurrentVideo } from "../shared/playerLifecycle.js";
+import { getCurrentTime, seekTo } from "../shared/player/controller.js";
 import { queryOne, isElementClosingOrHidden, isWatchPageActive } from "../shared/ytSelectors.js";
 import { showToast } from "../ui/ytUI.js";
 import { t } from "../translations/t.js";
@@ -87,7 +88,7 @@ export function isLiveStream(video, docOverride) {
 export function getLiveEdgeDrift(video) {
   if (!video) return 0;
   var end = getSeekableEnd(video);
-  var cur = video.currentTime;
+  var cur = getCurrentTime({ video: video });
   if (!isFinite(end) || typeof cur !== "number" || !isFinite(cur)) return 0;
   var drift = end - cur;
   return drift > 0 ? drift : 0;
@@ -158,9 +159,7 @@ export function jumpToLiveEdge(depsOverride) {
   }
 
   var target = Math.max(0, end - 1);
-  try {
-    video.currentTime = target;
-  } catch (e) {
+  if (!seekTo(target, { video: video, clampToDuration: false })) {
     return false;
   }
 

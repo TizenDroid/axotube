@@ -8,6 +8,7 @@ import { subscribeBodyClass } from "../shared/domBus.js";
 
 var CONFIG_STORAGE_KEY = "axotube:config:v2";
 var STATE_KEY = "__axoYoutubeTurboState";
+var EARLY_FLAGS_KEY = "__axotubeEarlyFlags";
 
 export var TURBO_TIER_A_FLAGS = {
   enable_high_performance_list: true,
@@ -81,10 +82,25 @@ function buildTurboFlagCopy(mode) {
   return copy;
 }
 
+function getEarlyFlagsHook(win) {
+  if (!win || !win[EARLY_FLAGS_KEY] || typeof win[EARLY_FLAGS_KEY].registerConsumer !== "function") {
+    return null;
+  }
+  return win[EARLY_FLAGS_KEY];
+}
+
 function getSharedState(win) {
   if (!win) return null;
   if (!win[STATE_KEY] || typeof win[STATE_KEY] !== "object") {
-    var state = { active: false, mode: "off", originals: [], hookedProps: {}, ytcfgRef: null, ytcfgOrigSet: null };
+    var state = {
+      active: false,
+      mode: "off",
+      originals: [],
+      hookedProps: {},
+      earlyFlagsRegistered: false,
+      ytcfgRef: null,
+      ytcfgOrigSet: null,
+    };
     try {
       Object.defineProperty(win, STATE_KEY, { configurable: true, enumerable: false, writable: true, value: state });
     } catch (e) {
@@ -135,52 +151,71 @@ function recordIncomingOriginals(state, target, incomingObj) {
   }
 }
 
-function patchYtcfg(state, ytcfg) {
-  if (!ytcfg || typeof ytcfg !== "object") return;
+function recordBeforeYtcfgSet(state, ytcfg, args) {
+  if (!state.active || !ytcfg || !args) return;
+  var dBefore = null;
+  try {
+    if (typeof ytcfg.d === "function") dBefore = ytcfg.d();
+  } catch (e) {}
+  if (!dBefore || typeof dBefore !== "object") return;
+  if (args.length >= 2 && typeof args[0] === "string") {
+    var single = {};
+    single[args[0]] = args[1];
+    recordIncomingOriginals(state, dBefore, single);
+  } else if (args.length >= 1 && args[0] && typeof args[0] === "object") {
+    recordIncomingOriginals(state, dBefore, args[0]);
+    if (
+      args[0].EXPERIMENT_FLAGS &&
+      typeof args[0].EXPERIMENT_FLAGS === "object" &&
+      dBefore.EXPERIMENT_FLAGS &&
+      typeof dBefore.EXPERIMENT_FLAGS === "object"
+    ) {
+      recordIncomingOriginals(state, dBefore.EXPERIMENT_FLAGS, args[0].EXPERIMENT_FLAGS);
+    }
+  }
+}
+
+function patchYtcfgDataOnly(state, ytcfg) {
+  if (!state.active || !ytcfg || typeof ytcfg !== "object") return;
   var dataObj = null;
   try {
     if (typeof ytcfg.d === "function") dataObj = ytcfg.d();
   } catch (e) {}
-
   if (dataObj && typeof dataObj === "object") {
     patchObjectFlags(state, dataObj, false);
     if (dataObj.EXPERIMENT_FLAGS && typeof dataObj.EXPERIMENT_FLAGS === "object") {
       patchObjectFlags(state, dataObj.EXPERIMENT_FLAGS, false);
     }
   }
+}
+
+function patchYtcfg(state, ytcfg, earlyHook) {
+  if (!ytcfg || typeof ytcfg !== "object") return;
+  patchYtcfgDataOnly(state, ytcfg);
 
   if (typeof ytcfg.set === "function") {
+    if (earlyHook && typeof earlyHook.getOriginalYtcfgSet === "function") {
+      // Compose with early.js's single ytcfg.set wrapper without double-wrapping.
+      var baseOrigSet = earlyHook.getOriginalYtcfgSet(ytcfg);
+      state.ytcfgRef = ytcfg;
+      state.ytcfgOrigSet = baseOrigSet;
+      if (typeof baseOrigSet === "function") {
+        try {
+          baseOrigSet.call(ytcfg, buildTurboFlagCopy(state.mode));
+        } catch (e) {}
+      }
+      return;
+    }
+
     if (!ytcfg.__axoTurboSetWrapped) {
       var origSet = ytcfg.set;
       state.ytcfgRef = ytcfg;
       state.ytcfgOrigSet = origSet;
       var wrappedSet = function () {
         if (!state.active) return origSet.apply(this, arguments);
-        var dBefore = null;
-        try {
-          if (typeof ytcfg.d === "function") dBefore = ytcfg.d();
-        } catch (e) {}
-        if (arguments.length >= 2 && typeof arguments[0] === "string") {
-          var single = {};
-          single[arguments[0]] = arguments[1];
-          if (dBefore && typeof dBefore === "object") recordIncomingOriginals(state, dBefore, single);
-        } else if (arguments.length >= 1 && arguments[0] && typeof arguments[0] === "object" && dBefore && typeof dBefore === "object") {
-          recordIncomingOriginals(state, dBefore, arguments[0]);
-          if (arguments[0].EXPERIMENT_FLAGS && typeof arguments[0].EXPERIMENT_FLAGS === "object" && dBefore.EXPERIMENT_FLAGS && typeof dBefore.EXPERIMENT_FLAGS === "object") {
-            recordIncomingOriginals(state, dBefore.EXPERIMENT_FLAGS, arguments[0].EXPERIMENT_FLAGS);
-          }
-        }
+        recordBeforeYtcfgSet(state, ytcfg, arguments);
         var res = origSet.apply(this, arguments);
-        var dAfter = null;
-        try {
-          if (typeof ytcfg.d === "function") dAfter = ytcfg.d();
-        } catch (e2) {}
-        if (dAfter && typeof dAfter === "object") {
-          patchObjectFlags(state, dAfter, false);
-          if (dAfter.EXPERIMENT_FLAGS && typeof dAfter.EXPERIMENT_FLAGS === "object") {
-            patchObjectFlags(state, dAfter.EXPERIMENT_FLAGS, false);
-          }
-        }
+        patchYtcfgDataOnly(state, ytcfg);
         return res;
       };
       try {
@@ -313,15 +348,37 @@ function installWindowPropHook(win, state, propName, onValue) {
 }
 
 function installHooks(win, state) {
-  installWindowPropHook(win, state, "ytcfg", patchYtcfg);
-  installWindowPropHook(win, state, "environment", patchEnvironment);
+  var earlyHook = getEarlyFlagsHook(win);
+  if (earlyHook) {
+    if (!state.earlyFlagsRegistered) {
+      state.earlyFlagsRegistered = true;
+      earlyHook.registerConsumer("youtubeTurbo", {
+        onYtcfg: function (ytcfg) {
+          if (state.active) patchYtcfg(state, ytcfg, earlyHook);
+        },
+        onBeforeYtcfgSet: function (ytcfg, args) {
+          recordBeforeYtcfgSet(state, ytcfg, args);
+        },
+        onAfterYtcfgSet: function (ytcfg) {
+          patchYtcfgDataOnly(state, ytcfg);
+        },
+        onEnvironment: function (env) {
+          if (state.active) patchEnvironment(state, env);
+        },
+      });
+    }
+  } else {
+    installWindowPropHook(win, state, "ytcfg", patchYtcfg);
+    installWindowPropHook(win, state, "environment", patchEnvironment);
+  }
   installWindowPropHook(win, state, "tectonicConfig", patchTectonicConfig);
 }
 
 function applyAllRuntimeObjects(win, state) {
   if (!win || !state || !state.active) return;
+  var earlyHook = getEarlyFlagsHook(win);
   try {
-    if (win.ytcfg && typeof win.ytcfg === "object") patchYtcfg(state, win.ytcfg);
+    if (win.ytcfg && typeof win.ytcfg === "object") patchYtcfg(state, win.ytcfg, earlyHook);
   } catch (e) {}
   try {
     if (win.environment && typeof win.environment === "object") patchEnvironment(state, win.environment);

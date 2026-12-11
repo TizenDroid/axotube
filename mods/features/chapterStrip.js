@@ -10,8 +10,8 @@ import {
   onWatchEnter,
   onWatchLeave,
   onVideoChange,
-  seekPlayerVideo,
 } from "../shared/playerLifecycle.js";
+import { getCurrentTime, seekTo } from "../shared/player/controller.js";
 import { showToast } from "../ui/ytUI.js";
 import { t } from "../translations/t.js";
 import {
@@ -75,22 +75,7 @@ function seekToChapterTime(video, targetTime, opts) {
       : typeof getCurrentPlayer === "function"
         ? getCurrentPlayer()
         : null;
-  if (typeof seekPlayerVideo === "function") {
-    if (seekPlayerVideo(video, targetTime, player)) return true;
-  }
-  if (player && typeof player.seekTo === "function") {
-    try {
-      player.seekTo(targetTime, true);
-      return true;
-    } catch (e) {}
-  }
-  if (!video) return false;
-  try {
-    video.currentTime = targetTime;
-    return true;
-  } catch (e) {
-    return false;
-  }
+  return seekTo(targetTime, { video: video, player: player || undefined });
 }
 
 export function jumpNextChapter(opts) {
@@ -110,7 +95,8 @@ export function jumpNextChapter(opts) {
     }
     return false;
   }
-  var curIdx = getCurrentChapterIndex(chapters, video.currentTime);
+  var curTime = getCurrentTime({ video: video });
+  var curIdx = getCurrentChapterIndex(chapters, curTime);
   if (curIdx < 0 || curIdx + 1 >= chapters.length) {
     if (typeof toastFn === "function") {
       toastFn(t("chapters.title", "Chapters"), t("chapters.lastChapter", "Already on last chapter"));
@@ -140,9 +126,10 @@ export function jumpPrevChapter(opts) {
     }
     return false;
   }
-  var curIdx = getCurrentChapterIndex(chapters, video.currentTime);
+  var curTime = getCurrentTime({ video: video });
+  var curIdx = getCurrentChapterIndex(chapters, curTime);
   if (curIdx <= 0) {
-    if (video.currentTime > chapters[0].startTime + 1) {
+    if (curTime > chapters[0].startTime + 1) {
       seekToChapterTime(video, chapters[0].startTime, o);
       showChapterToast(chapters[0], o);
       return true;

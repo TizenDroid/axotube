@@ -356,9 +356,9 @@ test("blockPlayerAdTracking strips attestation and adBreakHeartbeatParams even w
   const bundle = loadBundle({ enableAdBlock: false, blockPlayerAdTracking: true });
   const r = makePayload();
   bundle.filters[0](r, JSON.stringify(r));
-  assert.equal("attestation" in r, false);
+  assert.equal("attestation" in r, true);
   assert.equal("adBreakHeartbeatParams" in r, false);
-  assert.equal("attestation" in r.playerResponse, false);
+  assert.equal("attestation" in r.playerResponse, true);
   assert.equal("adBreakHeartbeatParams" in r.playerResponse, false);
   assert.equal(r.playerResponse.videoDetails.videoId, "dQw4w9WgXcQ");
 
@@ -384,9 +384,9 @@ test("blockPlayerAdTracking strips attestation and adBreakHeartbeatParams even w
   vm.runInContext("initPlayerTrackingVisitor(); installResponsePipeline([]);", ctx);
 
   const parsedOn = json.parse(nativeStringify(makePayload()));
-  assert.equal("attestation" in parsedOn, false);
+  assert.equal("attestation" in parsedOn, true);
   assert.equal("adBreakHeartbeatParams" in parsedOn, false);
-  assert.equal("attestation" in parsedOn.playerResponse, false);
+  assert.equal("attestation" in parsedOn.playerResponse, true);
   assert.equal("adBreakHeartbeatParams" in parsedOn.playerResponse, false);
 
   // Toggling blockPlayerAdTracking OFF preserves both even when enableAdBlock is true

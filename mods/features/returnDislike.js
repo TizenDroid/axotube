@@ -28,23 +28,13 @@ const ORIG_TITLE_ATTR = "data-axotube-ryd-orig-title";
 const APPLIED_VIDEO_ATTR = "data-axotube-ryd-vid";
 
 const DISLIKE_BUTTON_SELECTORS = [
-  'ytlr-player-actions-container[idomkey="transport-controls"] yt-button-container[idomkey="dislike-button"]',
-  'ytlr-player-actions-container[idomkey="transport-controls"] yt-icon-button[idomkey="dislike-button"]',
-  'ytlr-player-actions-container[idomkey="transport-controls"] ytlr-toggle-button-renderer[idomkey*="dislike"]',
-  'ytlr-player-actions-container[idomkey="transport-controls"] ytlr-button-renderer[idomkey*="dislike"]',
-  'ytlr-player-actions-container[idomkey="transport-controls"] yt-button-container[role="button"][aria-label*="Dislike"]',
-  'ytlr-player-actions-container[idomkey="transport-controls"] yt-button-container[role="button"][aria-label*="dislike"]',
-  'ytlr-player-actions-container yt-button-container[idomkey="dislike-button"]',
-  'ytlr-player-actions-container yt-icon-button[idomkey="dislike-button"]',
-  'ytlr-player-actions-container ytlr-toggle-button-renderer[idomkey*="dislike"]',
-  'ytlr-player-actions-container ytlr-button-renderer[idomkey*="dislike"]',
+  "ytlr-like-button-renderer yt-focus-container > yt-icon-button:nth-child(2)",
+  'ytlr-player-actions-container yt-icon-button[aria-label*="Dislike"]',
+  'ytlr-player-actions-container yt-icon-button[aria-label*="dislike"]',
+  'ytlr-player-actions-container yt-button-container[role="button"][aria-label*="Dislike"]',
+  'ytlr-player-actions-container yt-button-container[role="button"][aria-label*="dislike"]',
   'ytlr-player-actions-container [role="button"][aria-label*="Dislike"]',
   'ytlr-player-actions-container [role="button"][aria-label*="dislike"]',
-  'yt-button-container[idomkey="dislike-button"]',
-  'yt-icon-button[idomkey="dislike-button"]',
-  '[idomkey="dislike-button"]',
-  'ytlr-toggle-button-renderer[idomkey*="dislike"]',
-  'ytlr-button-renderer[idomkey*="dislike"]',
   'ytlr-toggle-button-renderer[aria-label*="Dislike"]',
   'ytlr-toggle-button-renderer[aria-label*="dislike"]',
   'ytlr-button-renderer[aria-label*="Dislike"]',
@@ -58,20 +48,15 @@ const DISLIKE_BUTTON_SELECTORS = [
 ];
 
 const LABEL_CHILD_SELECTORS = [
-  '[idomkey="label"]',
-  '[idomkey="text"]',
+  "yt-core-attributed-string",
   "yt-formatted-string",
-  ".ytLrButtonRendererLabel",
   "span",
 ];
 
 const TOOLTIP_SELECTORS = [
-  'ytlr-tooltip',
-  'yt-tooltip-renderer',
-  '[idomkey="tooltip"]',
-  '[idomkey*="tooltip"]',
+  "ytlr-tooltip",
+  "yt-tooltip-renderer",
   '[role="tooltip"]',
-  '.ytLrTooltipRenderer',
   'ytlr-player-actions-container [class*="tooltip"]',
   'ytlr-player-actions-container [class*="Tooltip"]',
 ];
@@ -427,17 +412,13 @@ function isOuterLikeDislikeContainer(el) {
   if (!el) return false;
   var tag = typeof el.tagName === "string" ? el.tagName.toLowerCase() : "";
   if (tag === "yt-focus-container") return true;
-  if (typeof el.getAttribute === "function") {
-    var key = el.getAttribute("idomkey");
-    if (key === "like-dislike-container") return true;
-  }
   return false;
 }
 
 function isDislikeCandidate(el) {
   if (!el || typeof el.getAttribute !== "function") return false;
   if (isOuterLikeDislikeContainer(el)) return false;
-  var attrs = ["aria-label", "idomkey", "title", "data-icon", "icon"];
+  var attrs = ["aria-label", "title", "data-icon", "icon"];
   for (var i = 0; i < attrs.length; i++) {
     var val = el.getAttribute(attrs[i]);
     if (typeof val === "string" && val.toLowerCase().indexOf("dislike") !== -1) {
@@ -448,7 +429,7 @@ function isDislikeCandidate(el) {
   if (txt === "dislike") return true;
   if (typeof el.querySelector === "function") {
     try {
-      if (el.querySelector('[idomkey="dislike-button"], [aria-label*="Dislike"], [aria-label*="dislike"]')) {
+      if (el.querySelector('[aria-label*="Dislike"], [aria-label*="dislike"]')) {
         return true;
       }
     } catch (e) {}
@@ -467,7 +448,7 @@ function findDislikeButton(doc) {
   if (typeof doc.querySelectorAll === "function") {
     try {
       const candidates = doc.querySelectorAll(
-        'ytlr-player-actions-container ytlr-button-renderer, ytlr-player-actions-container ytlr-toggle-button-renderer, ytlr-player-actions-container yt-button-container[role="button"], ytlr-player-actions-container [role="button"]'
+        'ytlr-player-actions-container yt-icon-button, ytlr-player-actions-container ytlr-button-renderer, ytlr-player-actions-container ytlr-toggle-button-renderer, ytlr-player-actions-container yt-button-container[role="button"], ytlr-player-actions-container [role="button"]'
       );
       for (let j = 0; j < candidates.length; j++) {
         if (isDislikeCandidate(candidates[j])) return candidates[j];

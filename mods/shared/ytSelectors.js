@@ -2,8 +2,6 @@
 
 import { setSelectorHealthState } from "../core/runtimeState.js";
 
-var OVERLAY_CLOSING_CLASS = "frHKed";
-
 var OVERLAY_PANELS = [
   "yt-unified-overlay-stage ytlr-overlay-panel-renderer",
   "ytlr-engagement-panel-section-list-renderer",
@@ -30,6 +28,17 @@ var OVERLAY_MODALS = [
   ".axo-settings-open",
 ];
 
+var TILE_TITLE_FALLBACK_SELECTORS = [
+  "ytlr-tile-metadata-renderer yt-core-attributed-string",
+  "ytlr-tile-metadata-renderer yt-formatted-string",
+  "yt-lockup-metadata-view-model yt-core-attributed-string",
+  "yt-lockup-metadata-view-model yt-formatted-string",
+  "yt-formatted-string.title",
+  ".title",
+  "h3",
+  '[role="heading"]',
+];
+
 var YT_SELECTORS = {
   video: ["video", ".html5-video-player video", "ytlr-player video"],
   player: ["#movie_player", ".html5-video-player", "ytlr-player", "#ytlr-player__player-container-player"],
@@ -37,18 +46,14 @@ var YT_SELECTORS = {
   watchPage: ["ytlr-watch-default", "ytlr-watch-page", "ytlr-player-page", "ytlr-watch-metadata"],
   browsePage: ["ytlr-surface-page", "ytlr-tv-browse-renderer", "ytlr-browse-page"],
   searchPage: ["ytlr-classic-search-page", "ytlr-search-page"],
-  inlinePreview: ["ytlr-inline-preview-player", "#inline-preview-player"],
+  inlinePreview: ["ytlr-playback-preview", "ytlr-inline-preview-player", "#inline-preview-player"],
   progressBar: [
-    'ytlr-progress-bar [idomkey="slider"]',
     "ytlr-progress-bar",
-    'ytlr-multi-markers-player-bar-renderer [idomkey="progress-bar"]',
     "ytlr-multi-markers-player-bar-renderer",
     ".ytp-progress-bar",
   ],
-  playhead: ["ytlr-playhead", 'ytlr-progress-bar [idomkey="playhead"]'],
+  playhead: ["ytlr-playhead"],
   playerControls: [
-    'yt-focus-container[idomkey="controls"]',
-    'ytlr-player-actions-container[idomkey="transport-controls"]',
     "ytlr-player-actions-container",
     "ytlr-progress-bar",
   ],
@@ -69,16 +74,18 @@ var YT_SELECTORS = {
   overlayPanelInner: ["ytlr-animated-overlay"],
   overlayPopups: OVERLAY_POPUPS,
   overlayModals: OVERLAY_MODALS,
-  overlayClosingClass: OVERLAY_CLOSING_CLASS,
   overlayAll: OVERLAY_PANELS.concat(OVERLAY_POPUPS, OVERLAY_MODALS),
-  tile: ["ytlr-tile-renderer"],
-  focusedTile: ["ytlr-tile-renderer.zylon-focus", ".zylon-focus"],
+  tile: ["ytlr-tile-renderer", "yt-lockup-view-model"],
+  focusedTile: ["ytlr-tile-renderer.zylon-focus", "yt-lockup-view-model.zylon-focus", ".zylon-focus"],
   liveBadge: [
     ".ytp-live-badge",
     "ytlr-live-badge",
-    '[idomkey="live-badge"]',
+    'yt-badge[aria-label="LIVE"]',
+    "yt-thumbnail-badge-view-model",
     'ytlr-badge-renderer[aria-label="LIVE"]',
     'ytlr-badge-renderer[aria-label="Live"]',
+    '[aria-label="LIVE"]',
+    '[aria-label="Live"]',
   ],
   liveChat: [
     "ytlr-live-chat-text-message-renderer",
@@ -109,6 +116,72 @@ function resolveWin(winOverride, doc) {
   if (winOverride !== undefined) return winOverride;
   if (doc && doc.defaultView) return doc.defaultView;
   return typeof window !== "undefined" ? window : null;
+}
+
+function getPageType(doc) {
+  var d = resolveRoot(doc);
+  if (!d || !d.body) return "";
+  var body = d.body;
+  if (body.classList && typeof body.classList.length === "number") {
+    try {
+      for (var i = 0; i < body.classList.length; i++) {
+        var cls = String(body.classList[i] || "");
+        if (cls.indexOf("WEB_PAGE_TYPE_") === 0) return cls;
+      }
+    } catch (e) {}
+  }
+  if (typeof body.className === "string" && body.className) {
+    var parts = body.className.split(/\s+/);
+    for (var j = 0; j < parts.length; j++) {
+      if (parts[j] && parts[j].indexOf("WEB_PAGE_TYPE_") === 0) return parts[j];
+    }
+  }
+  return "";
+}
+
+function findTileTitleElement(tileEl) {
+  if (!tileEl) return null;
+  var ownerDoc = tileEl.ownerDocument || (typeof document !== "undefined" ? document : null);
+  if (typeof tileEl.querySelector === "function") {
+    var metaCandidates = ["ytlr-tile-metadata-renderer", "yt-lockup-metadata-view-model"];
+    for (var m = 0; m < metaCandidates.length; m++) {
+      try {
+        var meta = tileEl.querySelector(metaCandidates[m]);
+        if (meta && typeof meta.getAttribute === "function") {
+          var labelledBy = meta.getAttribute("aria-labelledby");
+          if (typeof labelledBy === "string" && labelledBy.trim()) {
+            var firstId = labelledBy.trim().split(/\s+/)[0];
+            if (firstId) {
+              var byId =
+                (ownerDoc && typeof ownerDoc.getElementById === "function"
+                  ? ownerDoc.getElementById(firstId)
+                  : null) ||
+                tileEl.querySelector('[id="' + firstId.replace(/"/g, '\\"') + '"]');
+              if (byId) return byId;
+            }
+          }
+        }
+      } catch (e) {}
+    }
+    for (var i = 0; i < TILE_TITLE_FALLBACK_SELECTORS.length; i++) {
+      try {
+        var el = tileEl.querySelector(TILE_TITLE_FALLBACK_SELECTORS[i]);
+        if (el) return el;
+      } catch (e) {}
+    }
+  }
+  return null;
+}
+
+function isVirtualListWrapper(el) {
+  return !!(
+    el &&
+    el.tagName &&
+    String(el.tagName).toLowerCase() === "div" &&
+    el.parentNode &&
+    el.parentNode.tagName &&
+    String(el.parentNode.tagName).toLowerCase() === "yt-virtual-list"
+  );
 }
 
 function getActiveScopeRoot(doc, scopeType) {
@@ -289,7 +362,6 @@ function isCheaplyClosingOrHidden(el) {
     } catch (e) {}
   }
   if (hasClass(el, "zylon-hidden")) return true;
-  if (hasClass(el, YT_SELECTORS.overlayClosingClass)) return true;
   return false;
 }
 
@@ -564,7 +636,12 @@ function isWatchPageActive(win, doc) {
     return false;
   }
   if (!d) return true;
+  var pageType = getPageType(d);
+  if (pageType && pageType !== "WEB_PAGE_TYPE_WATCH") {
+    return false;
+  }
   var nonWatch = [
+    "ytlr-playback-preview",
     "ytlr-shorts-page",
     "ytlr-surface-page",
     "ytlr-classic-search-page",
@@ -652,14 +729,14 @@ function isInlinePreviewVideo(el) {
   var closestFn = el["closest"];
   if (typeof closestFn === "function") {
     try {
-      if (closestFn.call(el, "ytlr-inline-preview-player, #inline-preview-player")) return true;
+      if (closestFn.call(el, "ytlr-playback-preview, ytlr-inline-preview-player, #inline-preview-player")) return true;
     } catch (e) {}
   }
   var node = el.parentNode;
   var depth = 0;
   while (node && depth < 12) {
     var tag = node.tagName ? String(node.tagName).toLowerCase() : "";
-    if (tag === "ytlr-inline-preview-player" || node.id === "inline-preview-player") {
+    if (tag === "ytlr-playback-preview" || tag === "ytlr-inline-preview-player" || node.id === "inline-preview-player") {
       return true;
     }
     node = node.parentNode;
@@ -684,4 +761,7 @@ export {
   isInlinePreviewVideo,
   checkSelectorHealth,
   getActiveScopeRoot,
+  getPageType,
+  findTileTitleElement,
+  isVirtualListWrapper,
 };

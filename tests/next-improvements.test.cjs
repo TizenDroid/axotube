@@ -192,7 +192,7 @@ test("adblock.js filters ads and Shorts in horizontalListContinuation before dec
   const src = read("mods/features/adblock.js");
   assert.ok(src.includes('import { installDomAdFallback } from "./ads/domFallback.js";'));
   assert.ok(src.includes("installDomAdFallback();"));
-  const blockIdx = src.indexOf("r?.continuationContents?.horizontalListContinuation?.items");
+  const blockIdx = src.indexOf("r.continuationContents.horizontalListContinuation.items");
   assert.ok(blockIdx !== -1);
   const snippet = src.slice(blockIdx, blockIdx + 700);
   const filterIdx = snippet.indexOf("isAdItem(item)");
@@ -235,7 +235,7 @@ test("domFallback.js injects CSS, hides ad-badged tiles, and cleans up when disa
     getElementById: (id) => styles.get(id) || null,
     createElement: () => ({ id: "", textContent: "", parentNode: null }),
     querySelectorAll: (sel) => {
-      if (sel === "ytlr-tile-renderer") return [adTile, realTile];
+      if (sel.includes("ytlr-tile-renderer")) return [adTile, realTile];
       if (sel.includes("data-axotube-ad-hidden")) {
         return [adTile, realTile].filter((t) => t.getAttribute("data-axotube-ad-hidden") === "1");
       }
@@ -289,7 +289,7 @@ test("returnDislike.js formats counts, caches results, gates on config, and upda
     removeAttribute: (k) => labelAttrs.delete(k),
   };
   const buttonEl = {
-    querySelector: (sel) => (sel === '[idomkey="label"]' ? labelEl : null),
+    querySelector: (sel) => (sel.includes("label") || sel.includes("yt-formatted-string") ? labelEl : null),
   };
   const doc = {
     querySelector: (sel) => (sel.includes("dislike") ? buttonEl : null),
@@ -623,7 +623,7 @@ test("Pass 2: returnDislike.js guards stale async responses and clears old video
     removeAttribute: (k) => labelAttrs.delete(k),
   };
   const buttonEl = {
-    querySelector: (sel) => (sel === '[idomkey="label"]' ? labelEl : null),
+    querySelector: (sel) => (sel.includes("label") || sel.includes("yt-formatted-string") ? labelEl : null),
   };
   const doc = {
     querySelector: (sel) => (sel.includes("dislike") ? buttonEl : null),

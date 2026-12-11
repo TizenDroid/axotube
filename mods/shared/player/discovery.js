@@ -116,10 +116,42 @@ function safeNumber(value, fallback) {
   return typeof value === "number" && isFinite(value) ? value : fallback;
 }
 
-function readVideoMetrics(video, prev) {
-  var cur = video ? safeNumber(video.currentTime, prev ? prev.currentTime : 0) : 0;
-  var dur = video && safeNumber(video.duration, 0) > 0 ? video.duration : 0;
-  var rate = video && safeNumber(video.playbackRate, 0) > 0 ? video.playbackRate : 1;
+function readVideoMetrics(video, prev, player) {
+  var cur = null;
+  var dur = null;
+  var rate = null;
+
+  if (player) {
+    if (typeof player.getCurrentTime === "function") {
+      try {
+        var pt = player.getCurrentTime();
+        if (typeof pt === "number" && isFinite(pt)) cur = pt;
+      } catch (e) {}
+    }
+    if (typeof player.getDuration === "function") {
+      try {
+        var pd = player.getDuration();
+        if (typeof pd === "number" && isFinite(pd) && pd > 0) dur = pd;
+      } catch (e) {}
+    }
+    if (typeof player.getPlaybackRate === "function") {
+      try {
+        var pr = player.getPlaybackRate();
+        if (typeof pr === "number" && isFinite(pr) && pr > 0) rate = pr;
+      } catch (e) {}
+    }
+  }
+
+  if (cur === null) {
+    cur = video ? safeNumber(video.currentTime, prev ? prev.currentTime : 0) : 0;
+  }
+  if (dur === null) {
+    dur = video && safeNumber(video.duration, 0) > 0 ? video.duration : 0;
+  }
+  if (rate === null) {
+    rate = video && safeNumber(video.playbackRate, 0) > 0 ? video.playbackRate : 1;
+  }
+
   var paused = video ? !!(video.paused || video.ended) : true;
   var playing = video ? !video.paused && !video.ended : false;
   return {

@@ -112,7 +112,7 @@ test("one global JSON.parse hook performs ordered ad and guide transforms", () =
   });
   const result = patched(rt.nativeStringify(input));
   assert.equal(result.adPlacements.length, 0);
-  assert.equal(result.playerAds, false);
+  assert.equal(result.playerAds.length, 0);
   assert.equal(result.adSlots.length, 0);
   assert.equal(result.paidContentOverlay, null);
   assert.equal(result.endscreen, null);
@@ -208,7 +208,7 @@ test("late and replaced _yttv JSON namespaces receive the same parse hook", () =
   rt.timers[0].cb();
   assert.equal(rt.ctx.window._yttv.later.JSON.parse, wrapped);
   const later = rt.ctx.window._yttv.later.JSON.parse('{"playerAds":[{}]}');
-  assert.equal(later.playerAds, false);
+  assert.equal(later.playerAds.length, 0);
 });
 
 test("missing native JSON modules do not cause unbounded rapid scans", () => {

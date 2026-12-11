@@ -199,7 +199,7 @@ test("ytSelectors isElementClosingOrHidden avoids getComputedStyle/getClientRect
     onGetClientRects: () => { rectCalls += 1; },
   });
   const hiddenByClosingClass = makeFakeElement({
-    classes: ["frHKed"],
+    style: { visibility: "hidden" },
     onGetClientRects: () => { rectCalls += 1; },
   });
 
@@ -361,7 +361,7 @@ test("playerLifecycle skips overlay sweeps on pure ytlr-tile-renderer / div.NUDe
 
   // Pure Browse tile-focus attribute mutations
   const tileEl = makeFakeElement({ tagName: "YTLR-TILE-RENDERER", classes: ["zylon-focus"] });
-  const nudenDiv = makeFakeElement({ tagName: "DIV", classes: ["NUDen"] });
+  const nudenDiv = makeFakeElement({ tagName: "DIV", parentNode: makeFakeElement({ tagName: "YT-VIRTUAL-LIST" }) });
   const thumbEl = makeFakeElement({ tagName: "YTLR-THUMBNAIL-DETAILS" });
   subCb([
     { type: "attributes", attributeName: "class", target: tileEl },

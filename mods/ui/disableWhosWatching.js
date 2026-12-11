@@ -132,9 +132,10 @@ export function disableWhosWatching(value, isRetry) {
 
 const LAUNCH_PARAM_RE = /(?:^|[?&#])(?:v|list|pairingCode|launch)=[^&#]+/i;
 const ACCOUNT_SELECTOR_QUERY =
-  'ytlr-account-selector, .ytlr-account-selector, [class*="account-selector"], ' +
+  'ytlr-carousel-account, ytlr-account-selector, .ytlr-account-selector, [class*="account-selector"], ' +
   "ytlr-welcome, ytlr-welcome-immersive-value-prop";
 const PROFILE_TILE_QUERY =
+  "ytlr-carousel-account ytlr-tile-renderer, ytlr-carousel-account, " +
   'ytlr-account-selector [role="button"], ytlr-account-selector ytlr-tile-renderer, ' +
   '.ytlr-account-selector [role="button"], [class*="account-selector"] [role="button"], ' +
   'ytlr-welcome [role="button"], ytlr-welcome ytlr-tile-renderer, ' +
@@ -181,8 +182,13 @@ export function hasDeepLinkOrCastTarget(locOverride, winOverride, relaunchDetail
 export function isAccountSelectorVisible(docOverride) {
   const doc = docOverride || (typeof document !== "undefined" ? document : null);
   if (!doc) return false;
-  if (doc.body && doc.body.classList && doc.body.classList.contains("ytlr-account-selector")) {
-    return true;
+  if (doc.body && doc.body.classList) {
+    if (
+      doc.body.classList.contains("WEB_PAGE_TYPE_ACCOUNT_SELECTOR") ||
+      doc.body.classList.contains("WEB_PAGE_TYPE_WELCOME")
+    ) {
+      return true;
+    }
   }
   if (typeof doc.querySelector === "function" && doc.querySelector(ACCOUNT_SELECTOR_QUERY)) {
     return true;

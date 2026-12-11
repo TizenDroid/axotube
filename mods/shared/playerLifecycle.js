@@ -15,6 +15,13 @@ import {
   detectOverlayOpenInDom,
 } from "./player/discovery.js";
 import {
+  seekTo as controllerSeekTo,
+  getCurrentTime as getPlayerCurrentTime,
+  getDuration as getPlayerDuration,
+  isAdPlaying as isPlayerAdPlaying,
+  isErrorState as isPlayerErrorState,
+} from "./player/controller.js";
+import {
   reportLifecycleError,
   notifyRouteSubscribers,
   notifyLegacy,
@@ -71,20 +78,15 @@ function getCurrentVideoId() {
 }
 
 function seekPlayerVideo(video, targetSeconds, playerOverride) {
-  var target = Number(targetSeconds);
-  if (!isFinite(target)) return false;
-  if (target < 0) target = 0;
-  var p = playerOverride || getCurrentPlayer() || currentPlayer;
-  if (p && typeof p.seekTo === "function") {
-    try { p.seekTo(target, true); return true; } catch (e) {}
-  }
-  var v = video || getCurrentVideo() || currentVideo;
-  if (!v) return false;
-  try { v.currentTime = target; return true; } catch (e) { return false; }
+  return controllerSeekTo(targetSeconds, {
+    video: video || currentVideo || undefined,
+    player: playerOverride !== undefined ? playerOverride : (getCurrentPlayer() || currentPlayer || undefined),
+  });
 }
 
-function syncVideoMetrics(video) {
-  var m = readVideoMetrics(video, { currentTime: lastCurrentTime });
+function syncVideoMetrics(video, playerOverride) {
+  var player = playerOverride !== undefined ? playerOverride : (currentPlayer || getCurrentPlayer());
+  var m = readVideoMetrics(video, { currentTime: lastCurrentTime }, player);
   lastCurrentTime = m.currentTime;
   lastDuration = m.duration;
   lastPlaybackRate = m.playbackRate;
@@ -279,7 +281,7 @@ function refreshPlayerLifecycle() {
   if (video !== oldVideo) {
     attachVideoListeners(video);
   } else if (video) {
-    syncVideoMetrics(video);
+    syncVideoMetrics(video, player);
   }
 
   if (player !== oldPlayer) notifyLegacy("player", player, oldPlayer);
@@ -319,6 +321,7 @@ var BROWSE_TILE_ATTRS = {
 
 var BROWSE_TILE_TAGS = {
   "ytlr-tile-renderer": true,
+  "yt-lockup-view-model": true,
   "ytlr-thumbnail-details": true,
   "ytlr-tile-header-renderer": true,
   "ytlr-tile-metadata-renderer": true,
@@ -326,14 +329,6 @@ var BROWSE_TILE_TAGS = {
   "yt-virtual-list": true,
   "ytlr-avatar-lockup": true,
 };
-
-function hasTargetClassName(el, cls) {
-  if (!el || !cls) return false;
-  if (el.classList && typeof el.classList.contains === "function") {
-    try { if (el.classList.contains(cls)) return true; } catch (e) {}
-  }
-  return typeof el.className === "string" && (" " + el.className + " ").replace(/\s+/g, " ").indexOf(" " + cls + " ") !== -1;
-}
 
 function isPureBrowseTileFocusBatch(records) {
   if (!records || !records.length) return false;
@@ -345,7 +340,11 @@ function isPureBrowseTileFocusBatch(records) {
     var target = rec.target;
     if (!target) return false;
     var tag = target.tagName ? String(target.tagName).toLowerCase() : "";
-    if (!BROWSE_TILE_TAGS[tag] && !(tag === "div" && hasTargetClassName(target, "NUDen"))) {
+    var isVirtualListRow =
+      tag === "div" &&
+      target.parentNode &&
+      String(target.parentNode.tagName || "").toLowerCase() === "yt-virtual-list";
+    if (!BROWSE_TILE_TAGS[tag] && !isVirtualListRow) {
       return false;
     }
   }
@@ -543,7 +542,7 @@ function getState() {
   var video = currentVideo || getCurrentVideo();
   var player = currentPlayer || getCurrentPlayer();
   var metrics = video
-    ? syncVideoMetrics(video)
+    ? syncVideoMetrics(video, player)
     : {
         currentTime: lastCurrentTime,
         duration: lastDuration,
@@ -613,6 +612,10 @@ export {
   getCurrentVideo,
   getCurrentVideoId,
   getPlayerVideoId,
+  getPlayerCurrentTime,
+  getPlayerDuration,
+  isPlayerAdPlaying,
+  isPlayerErrorState,
   onWatchEnter,
   onWatchLeave,
   onVideoChange,

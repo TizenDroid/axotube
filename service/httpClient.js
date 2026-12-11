@@ -1,7 +1,7 @@
 "use strict";
 
 // Zero-dependency strict-ES5 HTTP/HTTPS fetch client for Node 4.4.3+.
-// Supports redirects, timeouts, AbortSignal, streaming, gzip/deflate decompression,
+// Supports redirects, timeouts, AbortSignal, streaming, gzip/deflate/brotli decompression,
 // keep-alive connection pooling, bounded TTL DNS caching, and .text() / .json() / .buffer() helpers.
 
 var dns = require("dns");
@@ -267,6 +267,11 @@ function decompressStream(incoming, contentEncoding) {
     incoming.on("error", function (err) { inflate.emit("error", err); });
     return incoming.pipe(inflate);
   }
+  if (enc === "br" && typeof zlib.createBrotliDecompress === "function") {
+    var brotli = zlib.createBrotliDecompress();
+    incoming.on("error", function (err) { brotli.emit("error", err); });
+    return incoming.pipe(brotli);
+  }
   return incoming;
 }
 
@@ -367,6 +372,9 @@ function httpFetch(targetUrl, options) {
       }
 
       req = transport.request(reqOpts, function (res) {
+        if (typeof opts.timeout === "number" && opts.timeout > 0) {
+          try { req.setTimeout(0); } catch (e) {}
+        }
         incomingRef = res;
         var status = res.statusCode || 0;
         var location = res.headers && res.headers.location;

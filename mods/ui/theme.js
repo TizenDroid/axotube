@@ -124,12 +124,20 @@ function safeBackgroundUrl(value) {
   }
 }
 
-function textThemeCss(theme) {
+function textThemeCss(theme, tokens) {
   var palette = TEXT_THEMES[theme];
   if (!palette) return "";
+  var primary = (tokens && tokens.textPrimary) || palette[0];
+  var secondary = (tokens && tokens.textSecondary) || palette[1];
   return (
-    '#container,yt-formatted-string,ytlr-tile-metadata-renderer,ytlr-tile-metadata-renderer [idomkey="title"],ytlr-guide-entry-renderer,ytlr-video-title-tray,ytlr-watch-metadata,ytlr-overlay-panel-header-renderer{color:var(--axo-text-primary)!important}' +
-    'ytlr-line,ytlr-line-renderer,ytlr-tile-metadata-renderer ytlr-line,ytlr-tile-metadata-renderer ytlr-line-renderer,ytlr-watch-metadata [idomkey="details-container"],ytlr-overlay-panel-header-renderer [idomkey="subtitle"]{color:var(--axo-text-secondary)!important}'
+    "body.app-quality-root #container,body.app-quality-root yt-formatted-string,body.app-quality-root yt-core-attributed-string,body.app-quality-root ytlr-tile-metadata-renderer,body.app-quality-root yt-lockup-metadata-view-model,body.app-quality-root ytlr-guide-entry-renderer,body.app-quality-root ytlr-video-title-tray,body.app-quality-root ytlr-watch-metadata,body.app-quality-root ytlr-overlay-panel-header-renderer," +
+    "#container,yt-formatted-string,yt-core-attributed-string,ytlr-tile-metadata-renderer,yt-lockup-metadata-view-model,ytlr-guide-entry-renderer,ytlr-video-title-tray,ytlr-watch-metadata,ytlr-overlay-panel-header-renderer{color:" +
+    primary +
+    "!important}" +
+    "body.app-quality-root ytlr-line,body.app-quality-root ytlr-line-renderer,body.app-quality-root ytlr-tile-metadata-renderer ytlr-line,body.app-quality-root ytlr-tile-metadata-renderer ytlr-line-renderer,body.app-quality-root yt-content-metadata-view-model,body.app-quality-root yt-metadata-row,body.app-quality-root yt-lockup-metadata-view-model yt-metadata-row," +
+    "ytlr-line,ytlr-line-renderer,ytlr-tile-metadata-renderer ytlr-line,ytlr-tile-metadata-renderer ytlr-line-renderer,yt-content-metadata-view-model,yt-metadata-row,yt-lockup-metadata-view-model yt-metadata-row{color:" +
+    secondary +
+    "!important}"
   );
 }
 
@@ -155,50 +163,60 @@ function updateStyle() {
 
   var effectiveColor = resolveThemeRouteColor(curRouteColor, curPreset, lastColorSource);
   var tokens = computeThemeTokens(effectiveColor, configRead("textTheme"));
+  var hasCustomTheme = !!bgUrl || effectiveColor.toLowerCase() !== "#0f0f0f";
 
   var rootVars =
-    ":root{--axo-bg: " + tokens.bg +
-    ";--axo-surface: " + tokens.surface +
-    ";--axo-surface-elevated: " + tokens.surfaceElevated +
-    ";--axo-scrim: " + tokens.scrim +
-    ";--axo-text-primary: " + tokens.textPrimary +
-    ";--axo-text-secondary: " + tokens.textSecondary + "}";
+    ":root{--axo-bg:" + tokens.bg +
+    ";--axo-surface:" + tokens.surface +
+    ";--axo-surface-elevated:" + tokens.surfaceElevated +
+    ";--axo-scrim:" + tokens.scrim +
+    ";--axo-text-primary:" + tokens.textPrimary +
+    ";--axo-text-secondary:" + tokens.textSecondary + "}";
 
   var bgImgRules = bgUrl
-    ? 'background-color:var(--axo-bg)!important;background-image:linear-gradient(rgba(0, 0, 0, 0.5), rgba(0, 0, 0, 0.5)),url("' +
+    ? 'background-color:' + tokens.bg + '!important;background-image:linear-gradient(rgba(0,0,0,0.5),rgba(0,0,0,0.5)),url("' +
       bgUrl +
       '")!important;background-size:cover!important;background-position:center!important;background-repeat:no-repeat!important'
     : "";
 
   var containerBg = bgUrl
     ? bgImgRules
-    : "background-color: " + tokens.bg + " !important;background-image:none!important";
+    : "background-color:" + tokens.bg + "!important;background-image:none!important";
 
   var pageContainersBg = bgUrl
     ? bgImgRules
-    : "background-color:var(--axo-bg)!important;background-image:none!important";
+    : "background-color:" + tokens.bg + "!important;background-image:none!important";
 
   var pageContainers =
-    "html,body,ytlr-app,ytlr-surface-page,ytlr-tv-browse-renderer,ytlr-classic-search-page,ytlr-welcome,ytlr-welcome-immersive-value-prop{" +
+    "html,body,body.app-quality-root,body.app-quality-root #container,body.app-quality-root ytlr-app,body.app-quality-root ytlr-surface-page,body.app-quality-root ytlr-tv-browse-renderer,body.app-quality-root ytlr-classic-search-page,body.app-quality-root ytlr-welcome,body.app-quality-root ytlr-welcome-immersive-value-prop," +
+    "ytlr-app,ytlr-surface-page,ytlr-tv-browse-renderer,ytlr-classic-search-page,ytlr-welcome,ytlr-welcome-immersive-value-prop{" +
     pageContainersBg + "}";
 
   var backdropOverrides =
-    "ytlr-app-background-container,ytlr-app-background-container::before,ytlr-app-background-container::after{background-color:transparent!important;background-image:none!important}";
+    "body.app-quality-root ytlr-app-background-container,body.app-quality-root ytlr-app-background-container::before,body.app-quality-root ytlr-app-background-container::after," +
+    "ytlr-app-background-container,ytlr-app-background-container::before,ytlr-app-background-container::after{background-color:transparent!important;background-image:none!important}" +
+    (hasCustomTheme
+      ? "body.app-quality-root ytlr-app-background-container > div,ytlr-app-background-container > div{background-color:transparent!important;background-image:none!important;opacity:0!important}"
+      : "");
 
   var surfaceContainers =
-    "ytlr-animated-overlay,ytlr-overlay-panel-renderer > div,yt-overlay-toast-renderer{background-color:var(--axo-surface)!important}" +
-    'ytlr-overlay-panel-renderer [idomkey="overlay-content-container"]{background-color: transparent !important;background-image:none!important;border:none!important;box-shadow:none!important}' +
-    "ytlr-ghost-box{background-color:var(--axo-surface-elevated)!important}" +
+    "body.app-quality-root ytlr-animated-overlay,body.app-quality-root ytlr-overlay-panel-renderer > div,body.app-quality-root yt-overlay-toast-renderer," +
+    "ytlr-animated-overlay,ytlr-overlay-panel-renderer > div,yt-overlay-toast-renderer{background-color:" + tokens.surface + "!important}" +
+    "body.app-quality-root ytlr-overlay-panel-renderer > div > div,body.app-quality-root ytlr-overlay-panel-renderer ytlr-overlay-panel-item-list-renderer," +
+    "ytlr-overlay-panel-renderer > div > div,ytlr-overlay-panel-renderer ytlr-overlay-panel-item-list-renderer{background-color:transparent!important;background-image:none!important;border:none!important;box-shadow:none!important}" +
+    "body.app-quality-root ytlr-ghost-box,ytlr-ghost-box{background-color:" + tokens.surfaceElevated + "!important}" +
+    "body.app-quality-root.WEB_PAGE_TYPE_WATCH,body.app-quality-root.WEB_PAGE_TYPE_WATCH #container,body.app-quality-root.WEB_PAGE_TYPE_WATCH ytlr-surface-page,body.app-quality-root.WEB_PAGE_TYPE_WATCH ytlr-tv-browse-renderer,body.app-quality-root.WEB_PAGE_TYPE_WATCH ytlr-watch-default ytlr-animated-overlay," +
     ".WEB_PAGE_TYPE_WATCH #container,.WEB_PAGE_TYPE_WATCH ytlr-surface-page,.WEB_PAGE_TYPE_WATCH ytlr-tv-browse-renderer,.WEB_PAGE_TYPE_WATCH ytlr-watch-default ytlr-animated-overlay,ytlr-watch-default ytlr-animated-overlay{background-color:transparent!important;background-image:none!important}";
 
-  var textTheme = textThemeCss(configRead("textTheme"));
+  var textTheme = textThemeCss(configRead("textTheme"), tokens);
 
   var navbar =
-    "ytlr-guide-response {background-image:none!important;background-color: transparent !important}ytlr-guide-response > div,ytlr-guide-response .zylon-ve{background-image:none!important;background-color:transparent!important}";
+    "body.app-quality-root ytlr-guide-response,ytlr-guide-response{background-image:none!important;background-color:transparent!important}" +
+    "body.app-quality-root ytlr-guide-response > div,body.app-quality-root ytlr-guide-response .zylon-ve,ytlr-guide-response > div,ytlr-guide-response .zylon-ve{background-image:none!important;background-color:transparent!important}";
 
   css =
     rootVars +
-    "#container {" + containerBg + "}" +
+    "#container{" + containerBg + "}" +
     pageContainers +
     backdropOverrides +
     surfaceContainers +

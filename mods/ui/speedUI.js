@@ -2,19 +2,25 @@ import { configRead, configChangeEmitter } from "../config.js";
 import { showModal, buttonItem, overlayPanelItemListRenderer } from "./ytUI.js";
 import { dispatchNativeCommand } from "../shared/nativeCommand.js";
 import { getCurrentVideo, watchVideo } from "../shared/playerLifecycle.js";
-import { hasOpenOverlayInDom, isWatchPageActive, isTextInputActive } from "../shared/ytSelectors.js";
+import {
+  hasOpenOverlayInDom,
+  isWatchPageActive,
+  isTextInputActive,
+  isInlinePreviewVideo,
+} from "../shared/ytSelectors.js";
 import { markOverlayTransition } from "../features/pauseOnBlur.js";
 import { registerKeyHandler, KEY_PRIORITIES } from "../shared/keyDispatcher.js";
 import { isWebOS } from "../shared/webos.js";
 
 import { scheduleTimeout } from "../shared/scheduler.js";
-let boundVideo = null;
-let keyHandlersInitialized = false;
-let openModalTimer = null;
-let unregisterKeys = null;
-let fallbackKeyHandler = null;
-const MAX_SPEED_OPTIONS = 100;
-const MAX_SPEED = 5;
+var boundVideo = null;
+var keyHandlersInitialized = false;
+var openModalTimer = null;
+var unregisterKeys = null;
+var fallbackKeyHandler = null;
+var applyingSpeedGuard = false;
+var MAX_SPEED_OPTIONS = 100;
+var MAX_SPEED = 5;
 
 export function isSpeedControlAllowed() {
   if (typeof isWebOS === "function" && isWebOS()) {
@@ -23,62 +29,83 @@ export function isSpeedControlAllowed() {
   return true;
 }
 
-function isPreviewVideoEl(el) {
-  if (!el || typeof el.closest !== "function") return false;
+function isAdPlaybackActive() {
   try {
-    return !!el.closest("ytlr-inline-preview-player, #inline-preview-player");
-  } catch (e) {
-    return false;
-  }
+    if (typeof document !== "undefined" && document) {
+      var player =
+        document.getElementById("movie_player") ||
+        document.querySelector(".html5-video-player");
+      if (player) {
+        if (
+          player.classList &&
+          typeof player.classList.contains === "function" &&
+          (player.classList.contains("ad-showing") ||
+            player.classList.contains("ad-interrupting"))
+        ) {
+          return true;
+        }
+        var cls = typeof player.className === "string" ? player.className : "";
+        if (cls.indexOf("ad-showing") !== -1 || cls.indexOf("ad-interrupting") !== -1) {
+          return true;
+        }
+      }
+    }
+  } catch (e) {}
+  return false;
 }
 
 export function applySpeedToPlayer(speed, targetVideo) {
-  const rate = Number(speed);
-  if (!Number.isFinite(rate) || rate <= 0) return false;
-  let applied = false;
+  var rate = Number(speed);
+  if (!isFinite(rate) || rate <= 0) return false;
+  var applied = false;
+  applyingSpeedGuard = true;
   try {
-    const player =
-      (typeof document !== "undefined" &&
-        (document.getElementById("movie_player") ||
-          document.querySelector(".html5-video-player"))) ||
-      null;
-    if (player && typeof player.setPlaybackRate === "function") {
+    try {
+      var player =
+        (typeof document !== "undefined" &&
+          (document.getElementById("movie_player") ||
+            document.querySelector(".html5-video-player"))) ||
+        null;
+      if (player && typeof player.setPlaybackRate === "function") {
+        try {
+          player.setPlaybackRate(rate);
+          applied = true;
+        } catch (e) {}
+      }
+    } catch (e) {}
+
+    var videos = [];
+    if (targetVideo && !isInlinePreviewVideo(targetVideo)) videos.push(targetVideo);
+    if (typeof document !== "undefined" && typeof document.querySelectorAll === "function") {
       try {
-        player.setPlaybackRate(rate);
+        var list = document.querySelectorAll("video");
+        for (var i = 0; i < list.length; i++) {
+          var v = list[i];
+          if (v && videos.indexOf(v) === -1 && !isInlinePreviewVideo(v)) videos.push(v);
+        }
+      } catch (e) {}
+    }
+    for (var j = 0; j < videos.length; j++) {
+      try {
+        videos[j].defaultPlaybackRate = rate;
+        videos[j].playbackRate = rate;
         applied = true;
       } catch (e) {}
     }
-  } catch (e) {}
-
-  const videos = [];
-  if (targetVideo && !isPreviewVideoEl(targetVideo)) videos.push(targetVideo);
-  if (typeof document !== "undefined" && typeof document.querySelectorAll === "function") {
-    try {
-      const list = document.querySelectorAll("video");
-      for (let i = 0; i < list.length; i++) {
-        const v = list[i];
-        if (v && videos.indexOf(v) === -1 && !isPreviewVideoEl(v)) videos.push(v);
-      }
-    } catch (e) {}
-  }
-  for (let i = 0; i < videos.length; i++) {
-    try {
-      videos[i].defaultPlaybackRate = rate;
-      videos[i].playbackRate = rate;
-      applied = true;
-    } catch (e) {}
+  } finally {
+    applyingSpeedGuard = false;
   }
   return applied;
 }
 
 function applyConfiguredSpeed(video) {
-  if (video && isPreviewVideoEl(video)) return;
+  if (video && isInlinePreviewVideo(video)) return;
   if (!isSpeedControlAllowed()) {
     applySpeedToPlayer(1, video || null);
     return;
   }
   if (!video) return;
-  const configuredSpeed = Number(configRead("videoSpeed")) || 1;
+  var configuredSpeed = Number(configRead("videoSpeed")) || 1;
   if (
     configuredSpeed !== 1 &&
     typeof isWatchPageActive === "function" &&
@@ -89,19 +116,48 @@ function applyConfiguredSpeed(video) {
   applySpeedToPlayer(configuredSpeed, video);
 }
 
-function attachVideo(video = getCurrentVideo()) {
-  if (!video || video === boundVideo) return;
-
-  if (boundVideo) {
-    try {
-      boundVideo.removeEventListener("canplay", onCanPlay);
-      boundVideo.removeEventListener("playing", onCanPlay);
-    } catch (e) {}
+function onRateChange(evt) {
+  if (applyingSpeedGuard) return;
+  var video = (evt && evt.target) || boundVideo || getCurrentVideo();
+  if (!video || isInlinePreviewVideo(video)) return;
+  if (!isSpeedControlAllowed()) return;
+  if (isAdPlaybackActive()) return;
+  var configuredSpeed = Number(configRead("videoSpeed")) || 1;
+  if (configuredSpeed === 1) return;
+  if (
+    typeof isWatchPageActive === "function" &&
+    typeof window !== "undefined" &&
+    typeof document !== "undefined" &&
+    !isWatchPageActive(window, document)
+  ) {
+    return;
   }
-  boundVideo = video;
+  var actualRate = Number(video.playbackRate);
+  if (actualRate === 1 && Math.abs(actualRate - configuredSpeed) > 0.00001) {
+    applySpeedToPlayer(configuredSpeed, video);
+  }
+}
+
+function detachBoundVideo() {
+  if (!boundVideo) return;
+  try {
+    boundVideo.removeEventListener("canplay", onCanPlay);
+    boundVideo.removeEventListener("playing", onCanPlay);
+    boundVideo.removeEventListener("ratechange", onRateChange);
+  } catch (e) {}
+  boundVideo = null;
+}
+
+function attachVideo(video) {
+  var target = video !== undefined ? video : getCurrentVideo();
+  if (!target || target === boundVideo) return;
+
+  detachBoundVideo();
+  boundVideo = target;
   try {
     boundVideo.addEventListener("canplay", onCanPlay);
     boundVideo.addEventListener("playing", onCanPlay);
+    boundVideo.addEventListener("ratechange", onRateChange);
   } catch (e) {
     console.warn("[AxoTube:speedUI] Speed initialization failed:", e);
   }
@@ -109,7 +165,7 @@ function attachVideo(video = getCurrentVideo()) {
 }
 
 function onCanPlay() {
-  const current = getCurrentVideo();
+  var current = getCurrentVideo();
   if (current !== boundVideo) attachVideo();
   applyConfiguredSpeed(boundVideo);
 }
@@ -117,12 +173,12 @@ function onCanPlay() {
 function initKeyHandlers() {
   if (keyHandlersInitialized) return;
   keyHandlersInitialized = true;
-  const eventHandler = (evt) => {
+  var eventHandler = function (evt) {
     if (evt.keyCode == 406 || evt.keyCode == 191) {
       if (!isSpeedControlAllowed()) return false;
       if (evt.keyCode == 406) {
         if (evt.isTrusted === false) return false;
-        const blueOverride = configRead("remoteKeyBlue");
+        var blueOverride = configRead("remoteKeyBlue");
         if (blueOverride && blueOverride !== "none") return false;
       }
       if (typeof isTextInputActive === "function" && isTextInputActive(evt, document)) return false;
@@ -154,10 +210,10 @@ function initKeyHandlers() {
   }
 }
 
-let speedInitialized = false;
-let speedDomListener = null;
-let speedConfigListener = null;
-let unwatchSpeedVideo = null;
+var speedInitialized = false;
+var speedDomListener = null;
+var speedConfigListener = null;
+var unwatchSpeedVideo = null;
 
 function initSpeed() {
   initKeyHandlers();
@@ -176,11 +232,9 @@ export function initSpeedUI() {
     initSpeed();
   }
   if (configChangeEmitter && typeof configChangeEmitter.addEventListener === "function") {
-    speedConfigListener = (event) => {
-      if (
-        event.detail?.key === "videoSpeed" ||
-        event.detail?.key === "enableWebosExperimentalSpeed"
-      ) {
+    speedConfigListener = function (event) {
+      var key = event && event.detail && event.detail.key;
+      if (key === "videoSpeed" || key === "enableWebosExperimentalSpeed") {
         attachVideo();
         applyConfiguredSpeed(boundVideo);
       }
@@ -190,25 +244,25 @@ export function initSpeedUI() {
 }
 
 function speedSettings() {
-  const options = arguments[0];
-  const currentSpeed = configRead("videoSpeed");
-  let selectedIndex = 0;
-  const configuredIncrement = Number(configRead("speedSettingsIncrement"));
-  const requestedIncrement =
-    Number.isFinite(configuredIncrement) && configuredIncrement > 0 ? configuredIncrement : 0.25;
+  var options = arguments[0];
+  var currentSpeed = configRead("videoSpeed");
+  var selectedIndex = 0;
+  var configuredIncrement = Number(configRead("speedSettingsIncrement"));
+  var requestedIncrement =
+    isFinite(configuredIncrement) && configuredIncrement > 0 ? configuredIncrement : 0.25;
   // Rendering hundreds of buttons is expensive on older Tizen TVs. Keep the
   // setting precise in Web Config, but coarsen only the modal list when needed.
-  const increment = Math.max(requestedIncrement, MAX_SPEED / MAX_SPEED_OPTIONS);
-  const buttons = [];
+  var increment = Math.max(requestedIncrement, MAX_SPEED / MAX_SPEED_OPTIONS);
+  var buttons = [];
 
   for (
-    let speed = increment;
+    var speed = increment;
     speed <= MAX_SPEED && buttons.length < MAX_SPEED_OPTIONS;
     speed += increment
   ) {
-    const fixedSpeed = Math.round(speed * 100) / 100;
+    var fixedSpeed = Math.round(speed * 100) / 100;
     buttons.push(
-      buttonItem({ title: `${fixedSpeed}x` }, null, [
+      buttonItem({ title: fixedSpeed + "x" }, null, [
         { signalAction: { signal: "POPUP_BACK" } },
         {
           setClientSettingEndpoint: {
@@ -233,7 +287,7 @@ function speedSettings() {
 
   if (currentSpeed === 1.0001) selectedIndex = buttons.length;
   buttons.push(
-    buttonItem({ title: `Fix stuttering (1.0001x)` }, null, [
+    buttonItem({ title: "Fix stuttering (1.0001x)" }, null, [
       { signalAction: { signal: "POPUP_BACK" } },
       {
         setClientSettingEndpoint: {
@@ -254,7 +308,7 @@ function speedSettings() {
     ]),
   );
 
-  const openModal = () => {
+  var openModal = function () {
     try {
       showModal("Playback Speed", overlayPanelItemListRenderer(buttons, selectedIndex), "axo-speed");
     } catch (e) {
@@ -267,8 +321,8 @@ function speedSettings() {
     openModalTimer = null;
   }
 
-  const fromPlaybackSettings = !!(options && options.fromPlaybackSettings);
-  const overlayOpen =
+  var fromPlaybackSettings = !!(options && options.fromPlaybackSettings);
+  var overlayOpen =
     fromPlaybackSettings ||
     (typeof hasOpenOverlayInDom === "function" && hasOpenOverlayInDom(document));
 
@@ -281,7 +335,7 @@ function speedSettings() {
     try {
       dispatchNativeCommand({ signalAction: { signal: "POPUP_BACK" } });
     } catch (e) {}
-    openModalTimer = scheduleTimeout(() => {
+    openModalTimer = scheduleTimeout(function () {
       openModalTimer = null;
       openModal();
     }, 60);
@@ -294,6 +348,7 @@ function speedSettings() {
 export function destroySpeedUI() {
   speedInitialized = false;
   keyHandlersInitialized = false;
+  detachBoundVideo();
   if (speedDomListener && typeof document !== "undefined" && typeof document.removeEventListener === "function") {
     document.removeEventListener("DOMContentLoaded", speedDomListener);
     speedDomListener = null;

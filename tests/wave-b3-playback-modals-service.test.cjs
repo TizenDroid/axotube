@@ -38,9 +38,9 @@ test("CORE-02: returnDislike.js subscribes watchVideoId on first boot and suppor
   assert.ok(watchIdx < initGuardIdx, "watchVideoId must run BEFORE the if (initialized) early return");
 
   // 2026 Leanback selectors without requiring dead .ytLr* Closure classes
-  assert.match(src, /ytlr-player-actions-container\[idomkey="transport-controls"\]/);
+  assert.match(src, /ytlr-player-actions-container/);
   assert.match(src, /yt-button-container\[role="button"\]/);
-  assert.match(src, /\[idomkey="text"\]/);
+  assert.equal(src.indexOf("[idomkey"), -1);
   assert.match(src, /function isDislikeCandidate\(/);
 });
 
@@ -270,7 +270,7 @@ test("remainingTime.js finds 2026 ytlr-time-counter and legacy time-label select
   const modernEl = { tagName: "YTLR-TIME-COUNTER", textContent: "1:23 / 5:00" };
   const docModern = {
     querySelector(sel) {
-      if (sel === 'ytlr-time-counter[idomkey="time-counter"]') return modernEl;
+      if (sel === "ytlr-time-counter") return modernEl;
       return null;
     },
   };
@@ -280,11 +280,11 @@ test("remainingTime.js finds 2026 ytlr-time-counter and legacy time-label select
   const legacyElapsed = { tagName: "SPAN", textContent: "1:23", parentElement: legacyParent };
   const docLegacy = {
     querySelector(sel) {
-      if (sel === '[idomkey="time-label"] > [idomkey="elapsedTime"]') return legacyElapsed;
+      if (sel === ".ytp-time-current") return legacyElapsed;
       return null;
     },
   };
-  assert.equal(mod.findLabel(docLegacy), legacyParent);
+  assert.equal(mod.findLabel(docLegacy), legacyElapsed);
 });
 
 test("chapterStrip.js & chapters/overlay.js fix configRead/state bugs, remove Tizen 4 flex gap, and trap Up/Down", () => {

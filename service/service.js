@@ -129,7 +129,20 @@ app.use(httpRouter.cors({
 
 // Cast presence & DIAL/SSDP server (zero-dependency shared engine).
 function launchYouTubeApp(launchData) {
-  if (global.isAxoTubeStandalone) return;
+  if (global.isAxoTubeStandalone) {
+    var parsed = parseLaunchData(launchData);
+    var videoId = String((parsed && (parsed.v || parsed.videoId)) || "").trim();
+    var playlistId = String((parsed && (parsed.list || parsed.playlistId)) || "").trim();
+    if (videoId && commandQueue.length < MAX_COMMAND_QUEUE) {
+      var playCmd = { action: "play", videoId: videoId };
+      if (playlistId) playCmd.playlistId = playlistId;
+      commandQueue.push({
+        id: nextCommandId++,
+        command: playCmd
+      });
+    }
+    return;
+  }
   var tbPackageId = tizenGetPackageId();
   if (!tbPackageId) return;
   var control = buildYouTubeAppControl(launchData);

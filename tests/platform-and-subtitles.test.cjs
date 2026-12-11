@@ -551,7 +551,8 @@ test("pauseOnBlur handles nested popups/panels and compound close+open commands 
 
   // Two panels in DOM: first is closing (frHKed), second parent panel is still open
   const closingPanel = {
-    querySelector: () => ({ classList: { contains: (c) => c === "frHKed" } }),
+    getAttribute: (k) => (k === "aria-hidden" ? "true" : null),
+    querySelector: () => ({ getAttribute: (k) => (k === "aria-hidden" ? "true" : null), classList: { contains: () => false } }),
   };
   const openParentPanel = {
     querySelector: () => ({ classList: { contains: () => false } }),

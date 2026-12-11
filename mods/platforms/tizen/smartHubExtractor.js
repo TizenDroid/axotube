@@ -1,6 +1,7 @@
 // Samsung Smart Hub Preview suggestion extraction, filtering, payload builder, and actionData parser.
 // Strictly ES5 / Chromium 38-47 safe.
 import { getQueuedVideos } from "../../core/runtimeState.js";
+import { getLockupThumbnails, isLockupShort } from "../../shared/lockupHelper.js";
 
 export var MAX_PREVIEW_TILES = 12;
 
@@ -25,7 +26,14 @@ function readText(node) {
 
 function isAdNode(node) {
   if (!node || typeof node !== "object") return true;
-  if (node.isAd || node.adSlotRenderer || node.adInfoRenderer || node.promotedSparklesWebRenderer) {
+  if (
+    node.isAd ||
+    node.adSlotRenderer ||
+    node.adInfoRenderer ||
+    node.promotedSparklesWebRenderer ||
+    node.adBadgeViewModel ||
+    node.adDisclosureBannerViewModel
+  ) {
     return true;
   }
   if (typeof node.style === "string" && node.style.toUpperCase().indexOf("AD") !== -1) {
@@ -35,11 +43,48 @@ function isAdNode(node) {
   if (node.onSelectCommand && (node.onSelectCommand.adUrl || node.onSelectCommand.adEndpoint)) {
     return true;
   }
+  var lm = node.metadata && node.metadata.lockupMetadataViewModel;
+  if (lm && (lm.adBadgeViewModel || lm.adDisclosureBannerViewModel)) {
+    return true;
+  }
+  var lvOverlays =
+    node.contentImage &&
+    node.contentImage.thumbnailViewModel &&
+    node.contentImage.thumbnailViewModel.overlays;
+  if (Array.isArray(lvOverlays)) {
+    for (var o = 0; o < lvOverlays.length; o++) {
+      var ov = lvOverlays[o];
+      if (ov && (ov.adBadgeViewModel || ov.adDisclosureBannerViewModel)) {
+        return true;
+      }
+    }
+  }
+  var lvRows =
+    lm &&
+    lm.metadata &&
+    lm.metadata.contentMetadataViewModel &&
+    lm.metadata.contentMetadataViewModel.metadataRows;
+  if (Array.isArray(lvRows)) {
+    for (var r = 0; r < lvRows.length; r++) {
+      var row = lvRows[r];
+      if (!row || typeof row !== "object") continue;
+      if (row.adBadgeViewModel || row.adDisclosureBannerViewModel) return true;
+      if (Array.isArray(row.metadataParts)) {
+        for (var p = 0; p < row.metadataParts.length; p++) {
+          var part = row.metadataParts[p];
+          if (part && (part.adBadgeViewModel || part.adDisclosureBannerViewModel)) return true;
+        }
+      }
+    }
+  }
   var badges = node.badges || (node.metadata && node.metadata.tileMetadataRenderer && node.metadata.tileMetadataRenderer.badges);
   if (Array.isArray(badges)) {
     for (var i = 0; i < badges.length; i++) {
       var b = badges[i];
       if (!b) continue;
+      if (b.adBadgeViewModel || b.adDisclosureBannerViewModel) {
+        return true;
+      }
       if (b.metadataBadgeRenderer && b.metadataBadgeRenderer.style === "BADGE_STYLE_TYPE_AD") {
         return true;
       }
@@ -56,11 +101,15 @@ function isAdNode(node) {
 
 function isShortsNode(node) {
   if (!node || typeof node !== "object") return false;
+  if (isLockupShort(node)) return true;
   if (typeof node.style === "string" && node.style.toUpperCase().indexOf("SHORTS") !== -1) {
     return true;
   }
-  if (typeof node.contentType === "string" && node.contentType.toUpperCase().indexOf("SHORTS") !== -1) {
-    return true;
+  if (typeof node.contentType === "string") {
+    var upperType = node.contentType.toUpperCase();
+    if (upperType === "LOCKUP_CONTENT_TYPE_SHORT" || upperType.indexOf("SHORTS") !== -1) {
+      return true;
+    }
   }
   if (node.onSelectCommand && node.onSelectCommand.reelWatchEndpoint) {
     return true;
@@ -99,6 +148,7 @@ function extractSubtitleFromTileMeta(meta) {
 function extractThumbnailUrl(node) {
   if (!node || typeof node !== "object") return "";
   var list =
+    getLockupThumbnails(node) ||
     (node.header &&
       node.header.tileHeaderRenderer &&
       node.header.tileHeaderRenderer.thumbnail &&
@@ -312,7 +362,7 @@ function makePreviewTile(item, position) {
 function collectContinueWatching(deps) {
   var out = [];
   var seen = {};
-  var d = deps || resolveDeps();
+  var d = deps && typeof deps === "object" ? deps : {};
 
   // 1. Currently playing video
   var player = typeof d.getCurrentPlayer === "function" ? d.getCurrentPlayer() : null;
@@ -332,7 +382,7 @@ function collectContinueWatching(deps) {
   }
 
   // 2. Queued videos (Up Next)
-  var win = d.window;
+  var win = d.window || (typeof window !== "undefined" ? window : null);
   var qState = (win && win.queuedVideos) || (typeof getQueuedVideos === "function" ? getQueuedVideos() : null);
   var queued = qState && Array.isArray(qState.videos)
     ? qState.videos
@@ -340,9 +390,10 @@ function collectContinueWatching(deps) {
   if (queued) {
     for (var i = 0; i < queued.length && out.length < 4; i++) {
       var entry = queued[i];
-      var tile = entry && (entry.tileRenderer || entry);
+      var isLockup = !!(entry && entry.lockupViewModel);
+      var tile = entry && (entry.lockupViewModel || entry.tileRenderer || entry);
       if (!tile) continue;
-      var suggestion = extractVideoSuggestion(tile, "tileRenderer");
+      var suggestion = extractVideoSuggestion(tile, isLockup ? "lockupViewModel" : "tileRenderer");
       if (suggestion && !seen[suggestion.videoId]) {
         seen[suggestion.videoId] = true;
         out.push(suggestion);

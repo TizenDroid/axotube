@@ -358,7 +358,9 @@ test("2. DeArrow: ads/shelves.js does not double-process DeArrow, and async reso
     registerNodeVisitor: (key, fn) => { ctx.__visitor = fn; },
     subscribeDom: () => () => {},
   });
+  vm.runInContext(stripModuleSyntax(read("mods/shared/ytSelectors.js")), ctx);
   vm.runInContext(stripModuleSyntax(read("mods/shared/boundedCache.js")), ctx);
+  vm.runInContext(stripModuleSyntax(read("mods/shared/lockupHelper.js")), ctx);
   vm.runInContext(stripModuleSyntax(read("mods/features/deArrow.js")), ctx);
 
   ctx.initDeArrow();
@@ -474,6 +476,7 @@ test("4. Long-Press Menu: supports non-default video tile styles, watchEndpoint.
       },
     }),
   });
+  vm.runInContext(stripModuleSyntax(read("mods/shared/lockupHelper.js")), ctx);
   vm.runInContext(stripModuleSyntax(read("mods/features/longPressMenu.js")), ctx);
 
   // Non-default style + missing contentId (only watchEndpoint.videoId)
@@ -552,6 +555,7 @@ test("5. Queued Videos Shelf: restores selectedIndex for wrapped tileRenderer.co
       return capturedShelf;
     },
   });
+  vm.runInContext(stripModuleSyntax(read("mods/shared/lockupHelper.js")), ctx);
   vm.runInContext(stripModuleSyntax(read("mods/features/videoQueuing.js")), ctx);
   vm.runInContext(stripModuleSyntax(read("mods/features/queuedVideosShelf.js")), ctx);
 

@@ -457,6 +457,7 @@ function makeSmartHubEnv(overrides = {}) {
   }));
 
   loadEsmIntoContext("mods/shared/featureDeps.js", ctx);
+  loadEsmIntoContext("mods/shared/lockupHelper.js", ctx, []);
   loadEsmIntoContext("mods/platforms/tizen/smartHubExtractor.js", ctx, []);
   loadEsmIntoContext("mods/platforms/tizen/smartHubBridge.js", ctx, []);
   const mod = loadEsmIntoContext("mods/platforms/tizen/smartHubPreview.js", ctx, [

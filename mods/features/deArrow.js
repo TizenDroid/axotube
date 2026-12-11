@@ -1,6 +1,6 @@
 // DeArrow - community-approved video titles & thumbnails.
 //
-// Registered on the single-pass responsePipeline visitor for tileRenderer nodes.
+// Registered on the single-pass responsePipeline visitor for tileRenderer and lockupViewModel nodes.
 // Browse fetches only run when titles or thumbnails are enabled and shouldAllowDeArrow()
 // allows them (disabled in ultra performance mode). Peek fetches on-demand when invoked.
 // When sponsor.ajay.app resolves asynchronously after JSON.parse has returned,
@@ -13,21 +13,19 @@ import { createBoundedCache } from "../shared/boundedCache.js";
 import { registerNodeVisitor } from "../shared/responsePipeline.js";
 import { subscribeDom } from "../shared/domBus.js";
 import { shouldAllowDeArrow } from "../shared/performanceMode.js";
+import { queryAll, findTileTitleElement } from "../shared/ytSelectors.js";
+import {
+  unwrapCard,
+  getLockupVideoId,
+  getLockupTitle,
+  setLockupTitle,
+  getLockupThumbnails,
+} from "../shared/lockupHelper.js";
 
 export var MAX_DEARROW_CACHE_ENTRIES = 256;
 var deArrowCache = createBoundedCache(MAX_DEARROW_CACHE_ENTRIES);
 var originalByVideoId = createBoundedCache(MAX_DEARROW_CACHE_ENTRIES);
 
-var TILE_TITLE_SELECTORS = [
-  'ytlr-tile-metadata-renderer [idomkey="title"]',
-  '[idomkey="title"]',
-  ".ytLrTileMetadataRendererTitle",
-  ".ytLrTileHeaderRendererTitle",
-  "yt-formatted-string.title",
-  ".title",
-  "h3",
-  '[role="heading"]',
-];
 var THUMB_ID_RE = /\/vi(?:_webp)?\/([a-zA-Z0-9_-]{11})\//;
 var DEARROW_VID_RE = /[?&]videoID=([a-zA-Z0-9_-]{11})(?:&|$)/;
 var PENDING_DOM_TTL_MS = 5000;
@@ -163,17 +161,6 @@ function extractVideoIdFromTileElement(tile) {
   return null;
 }
 
-function findTileTitleElement(tile) {
-  if (!tile || typeof tile.querySelector !== "function") return null;
-  for (var i = 0; i < TILE_TITLE_SELECTORS.length; i++) {
-    try {
-      var el = tile.querySelector(TILE_TITLE_SELECTORS[i]);
-      if (el) return el;
-    } catch (e) {}
-  }
-  return null;
-}
-
 function patchSingleTileElement(tile, newTitle, newThumbUrl) {
   var touched = false;
   if (newTitle) {
@@ -246,12 +233,7 @@ export function patchLiveDomForVideo(videoId, data, titlesEnabled, thumbnailsEna
   var newThumbUrl = newThumbs && newThumbs[0] ? newThumbs[0].url : null;
   if (!newTitle && !newThumbUrl) return 0;
 
-  var tiles = [];
-  try {
-    tiles = doc.querySelectorAll("ytlr-tile-renderer") || [];
-  } catch (e) {
-    return 0;
-  }
+  var tiles = queryAll("tile", doc);
 
   var patchedCount = 0;
   for (var i = 0; i < tiles.length; i++) {
@@ -273,12 +255,7 @@ export function restoreLiveDomDeArrow(restoreTitles, restoreThumbnails, docOverr
   var doc = docOverride !== undefined ? docOverride : typeof document !== "undefined" ? document : null;
   if (!doc || typeof doc.querySelectorAll !== "function") return 0;
 
-  var tiles = [];
-  try {
-    tiles = doc.querySelectorAll("ytlr-tile-renderer") || [];
-  } catch (e) {
-    return 0;
-  }
+  var tiles = queryAll("tile", doc);
 
   var restoredCount = 0;
   for (var i = 0; i < tiles.length; i++) {
@@ -457,12 +434,7 @@ export function flushPendingDomPatches(docOverride) {
         : null;
   if (!doc || typeof doc.querySelectorAll !== "function") return 0;
 
-  var tiles = [];
-  try {
-    tiles = doc.querySelectorAll("ytlr-tile-renderer") || [];
-  } catch (e) {
-    return 0;
-  }
+  var tiles = queryAll("tile", doc);
 
   var patchedByVid = {};
   var totalPatched = 0;
@@ -528,31 +500,42 @@ function applyDeArrow(item, videoId, data, titlesEnabled, thumbnailsEnabled) {
   try {
     if (titlesEnabled && data.titles && data.titles.length > 0) {
       var title = deArrowTitleFor(data);
-      if (
-        title &&
-        item.tileRenderer &&
-        item.tileRenderer.metadata &&
-        item.tileRenderer.metadata.tileMetadataRenderer &&
-        item.tileRenderer.metadata.tileMetadataRenderer.title
-      ) {
-        var titleObj = item.tileRenderer.metadata.tileMetadataRenderer.title;
-        titleObj.simpleText = title;
-        if (Array.isArray(titleObj.runs)) {
-          titleObj.runs = [{ text: title }];
+      if (title) {
+        if (item.lockupViewModel) {
+          setLockupTitle(item.lockupViewModel, title);
+        } else if (
+          item.tileRenderer &&
+          item.tileRenderer.metadata &&
+          item.tileRenderer.metadata.tileMetadataRenderer &&
+          item.tileRenderer.metadata.tileMetadataRenderer.title
+        ) {
+          var titleObj = item.tileRenderer.metadata.tileMetadataRenderer.title;
+          titleObj.simpleText = title;
+          if (Array.isArray(titleObj.runs)) {
+            titleObj.runs = [{ text: title }];
+          }
         }
       }
     }
 
     if (thumbnailsEnabled) {
       var thumbnails = deArrowThumbnailsFor(videoId, data);
-      if (
-        thumbnails &&
-        item.tileRenderer &&
-        item.tileRenderer.header &&
-        item.tileRenderer.header.tileHeaderRenderer &&
-        item.tileRenderer.header.tileHeaderRenderer.thumbnail
-      ) {
-        item.tileRenderer.header.tileHeaderRenderer.thumbnail.thumbnails = thumbnails;
+      if (thumbnails) {
+        if (
+          item.lockupViewModel &&
+          item.lockupViewModel.contentImage &&
+          item.lockupViewModel.contentImage.thumbnailViewModel &&
+          item.lockupViewModel.contentImage.thumbnailViewModel.image
+        ) {
+          item.lockupViewModel.contentImage.thumbnailViewModel.image.sources = thumbnails;
+        } else if (
+          item.tileRenderer &&
+          item.tileRenderer.header &&
+          item.tileRenderer.header.tileHeaderRenderer &&
+          item.tileRenderer.header.tileHeaderRenderer.thumbnail
+        ) {
+          item.tileRenderer.header.tileHeaderRenderer.thumbnail.thumbnails = thumbnails;
+        }
       }
     }
   } catch (e) {
@@ -563,8 +546,13 @@ function applyDeArrow(item, videoId, data, titlesEnabled, thumbnailsEnabled) {
 var RE_VALID_VIDEO_ID = /^[A-Za-z0-9_-]{11}$/;
 
 function extractVideoIdFromItem(item) {
-  if (!item || !item.tileRenderer) return null;
-  var tile = item.tileRenderer;
+  var card = unwrapCard(item);
+  if (!card) return null;
+  if (card.type === "lockupViewModel") {
+    var lvVid = getLockupVideoId(card.node);
+    return typeof lvVid === "string" && RE_VALID_VIDEO_ID.test(lvVid) ? lvVid : null;
+  }
+  var tile = card.node;
   var candidate = tile.contentId;
   if (typeof candidate === "string" && RE_VALID_VIDEO_ID.test(candidate)) return candidate;
   if (tile.onSelectCommand && tile.onSelectCommand.watchEndpoint && tile.onSelectCommand.watchEndpoint.videoId) {
@@ -576,6 +564,15 @@ function extractVideoIdFromItem(item) {
 
 function recordOriginal(item, videoId) {
   if (originalByVideoId.get(videoId)) return;
+  if (item && item.lockupViewModel) {
+    var lvTitle = getLockupTitle(item.lockupViewModel) || null;
+    var lvThumbs = getLockupThumbnails(item.lockupViewModel);
+    originalByVideoId.set(videoId, {
+      title: lvTitle,
+      thumbnails: lvThumbs,
+    });
+    return;
+  }
   var tile = item.tileRenderer;
   var titleObj = tile && tile.metadata && tile.metadata.tileMetadataRenderer && tile.metadata.tileMetadataRenderer.title;
   var origTitle = null;
@@ -606,7 +603,7 @@ function recordOriginal(item, videoId) {
 }
 
 function processDeArrowItem(item, titlesEnabled, thumbnailsEnabled) {
-  if (!item || !item.tileRenderer) return;
+  if (!unwrapCard(item)) return;
   var videoId = extractVideoIdFromItem(item);
   if (!videoId) return;
 
@@ -702,16 +699,24 @@ export function initDeArrow() {
   if (deArrowVisitorRegistered || typeof registerNodeVisitor !== "function") return;
   deArrowVisitorRegistered = true;
   registerNodeVisitor(
-    "tileRenderer",
-    function deArrowVisitor(tileRenderer, ctx) {
+    ["tileRenderer", "lockupViewModel"],
+    function deArrowVisitor(node, ctx) {
       if (!canRunDeArrow()) return;
       var titlesEnabled = !!configRead("enableDeArrowTitles");
       var thumbnailsEnabled = !!configRead("enableDeArrowThumbnails");
       if (!titlesEnabled && !thumbnailsEnabled) return;
-      var item =
-        ctx && ctx.parent && ctx.parent.tileRenderer === tileRenderer
-          ? ctx.parent
-          : { tileRenderer: tileRenderer };
+      var key =
+        (ctx && ctx.key) ||
+        (node && (node.contentImage || (node.metadata && node.metadata.lockupMetadataViewModel))
+          ? "lockupViewModel"
+          : "tileRenderer");
+      var item;
+      if (ctx && ctx.parent && ctx.parent[key] === node) {
+        item = ctx.parent;
+      } else {
+        item = {};
+        item[key] = node;
+      }
       processDeArrowItem(item, titlesEnabled, thumbnailsEnabled);
     },
     {

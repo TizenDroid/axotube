@@ -1,12 +1,13 @@
 // Watched videos: 3-way visibility (off / dim / hide), DOM dimming observer,
 // and Separate "Watched / Rewatch" Home shelf.
-// Registered on the single-pass responsePipeline visitor for tileRenderer nodes.
+// Registered on the single-pass responsePipeline visitor for tileRenderer and lockupViewModel nodes.
 import { configRead, configWrite, configChangeEmitter } from "../config.js";
 import { subscribeDom } from "../shared/domBus.js";
 import { registerNodeVisitor, REMOVE_NODE } from "../shared/responsePipeline.js";
 import { isUltraPerformance } from "../shared/performanceMode.js";
 import { ShelfRenderer } from "../ui/ytUI.js";
 import { isAdItem } from "./ads/rules.js";
+import { unwrapCard, getLockupVideoId, getLockupWatchedPercent } from "../shared/lockupHelper.js";
 
 import { subscribeRoute } from "../shared/eventBus.js";
 import { scheduleTimeout } from "../shared/scheduler.js";
@@ -103,14 +104,15 @@ export function getTileWatchedPercent(tileRenderer) {
   if (!tileRenderer || typeof tileRenderer !== "object") return 0;
   var header = tileRenderer.header && tileRenderer.header.tileHeaderRenderer;
   var overlays = header && header.thumbnailOverlays;
-  if (!Array.isArray(overlays)) return 0;
-  for (var i = 0; i < overlays.length; i++) {
-    if (overlays[i] && overlays[i].thumbnailOverlayResumePlaybackRenderer) {
-      var pb = overlays[i].thumbnailOverlayResumePlaybackRenderer;
-      return typeof pb.percentDurationWatched === "number" ? pb.percentDurationWatched : 0;
+  if (Array.isArray(overlays)) {
+    for (var i = 0; i < overlays.length; i++) {
+      if (overlays[i] && overlays[i].thumbnailOverlayResumePlaybackRenderer) {
+        var pb = overlays[i].thumbnailOverlayResumePlaybackRenderer;
+        return typeof pb.percentDurationWatched === "number" ? pb.percentDurationWatched : 0;
+      }
     }
   }
-  return 0;
+  return getLockupWatchedPercent(tileRenderer);
 }
 
 export function shouldHideTileRenderer(tileRenderer, threshold) {
@@ -131,7 +133,7 @@ export function extractTileVideoId(tileRenderer) {
   if (cmd && cmd.watchEndpoint && typeof cmd.watchEndpoint.videoId === "string") {
     return cmd.watchEndpoint.videoId;
   }
-  return "";
+  return getLockupVideoId(tileRenderer);
 }
 
 function extractShelfTitleText(shelfRenderer) {
@@ -217,10 +219,10 @@ export function applySeparateWatchedShelf(shelves, response, opts) {
         existingRewatchShelf = sr;
         existingRewatchList = list;
         for (var e = 0; e < list.items.length; e++) {
-          var existingTile = list.items[e] && list.items[e].tileRenderer;
-          if (existingTile) {
-            markRewatchTile(existingTile);
-            var existingId = extractTileVideoId(existingTile);
+          var existingCard = unwrapCard(list.items[e]);
+          if (existingCard) {
+            markRewatchTile(existingCard.node);
+            var existingId = extractTileVideoId(existingCard.node);
             if (existingId) seenIds[existingId] = true;
           }
         }
@@ -242,14 +244,16 @@ export function applySeparateWatchedShelf(shelves, response, opts) {
     var removedFromShelf = 0;
     for (var j = 0; j < shelfList.items.length; j++) {
       var item = shelfList.items[j];
-      var tr = item && item.tileRenderer;
-      if (tr && !isAdItem(item) && shouldHideTileRenderer(tr, threshold)) {
-        var vid = extractTileVideoId(tr);
+      var card = unwrapCard(item);
+      if (card && !isAdItem(item) && shouldHideTileRenderer(card.node, threshold)) {
+        var vid = extractTileVideoId(card.node);
         var alreadySeen = vid ? !!seenIds[vid] : false;
         if (!alreadySeen && collected.length < MAX_REWATCH_ITEMS) {
           if (vid) seenIds[vid] = true;
-          var copy = Object.assign({}, item, { tileRenderer: Object.assign({}, tr) });
-          markRewatchTile(copy.tileRenderer);
+          var copiedNode = Object.assign({}, card.node);
+          markRewatchTile(copiedNode);
+          var copy = Object.assign({}, item);
+          copy[card.type] = copiedNode;
           collected.push(copy);
         }
         if (mode === "hide") {
@@ -291,8 +295,9 @@ export function hideVideo(items) {
   if (!ctx || ctx.mode !== "hide") return items;
 
   return items.filter(function (item) {
-    if (!item || !item.tileRenderer) return true;
-    return !shouldHideTileRenderer(item.tileRenderer, ctx.threshold);
+    var card = unwrapCard(item);
+    if (!card) return true;
+    return !shouldHideTileRenderer(card.node, ctx.threshold);
   });
 }
 
@@ -323,19 +328,15 @@ function parsePercentFromElement(el) {
 
 function getDomTileWatchedPercent(tileEl) {
   if (!tileEl || typeof tileEl.querySelector !== "function") return 0;
-  var overlay =
-    tileEl.querySelector("ytlr-thumbnail-overlay-resume-playback-renderer") ||
-    tileEl.querySelector('[idomkey="resume-playback"]');
+  var overlay = tileEl.querySelector(
+    "ytlr-thumbnail-overlay-resume-playback-renderer, yt-thumbnail-overlay-progress-bar-view-model",
+  );
   if (!overlay) return 0;
 
   var direct = parsePercentFromElement(overlay);
   if (direct > 0) return direct;
 
-  var bar =
-    overlay.querySelector('[idomkey="progress"]') ||
-    overlay.querySelector("#progress") ||
-    overlay.querySelector('[style*="width"]') ||
-    overlay.querySelector(".ytLrThumbnailOverlayResumePlaybackRendererProgress");
+  var bar = overlay.querySelector('[style*="width"]') || overlay.querySelector("#progress");
   if (bar) {
     var pct = parsePercentFromElement(bar);
     if (pct > 0) return pct;
@@ -350,7 +351,7 @@ export function scanWatchedTiles(rootEl) {
   var root = rootEl || (typeof document !== "undefined" ? document : null);
   if (!root || typeof root.querySelectorAll !== "function") return 0;
 
-  var tiles = root.querySelectorAll("ytlr-tile-renderer");
+  var tiles = root.querySelectorAll("ytlr-tile-renderer, yt-lockup-view-model");
   var marked = 0;
   for (var i = 0; i < tiles.length; i++) {
     var tile = tiles[i];
@@ -359,7 +360,10 @@ export function scanWatchedTiles(rootEl) {
     var hasClass = canCheck ? tile.classList.contains("axo-watched-tile") : false;
     if (!isDim) {
       if (!canCheck || hasClass) tile.classList.remove("axo-watched-tile");
-      if (tile.style && tile.style.filter) tile.style.filter = "";
+      if (tile.style) {
+        if (tile.style.filter) tile.style.filter = "";
+        if (tile.style.webkitFilter) tile.style.webkitFilter = "";
+      }
       continue;
     }
     var pct = getDomTileWatchedPercent(tile);
@@ -367,8 +371,9 @@ export function scanWatchedTiles(rootEl) {
     if (meetsThreshold) {
       if (!canCheck || !hasClass) tile.classList.add("axo-watched-tile");
       // In ultra mode, avoid expensive CSS filter: grayscale(...) on tiles.
-      if (ultra && tile.style && tile.style.filter) {
-        tile.style.filter = "";
+      if (ultra && tile.style) {
+        if (tile.style.filter) tile.style.filter = "";
+        if (tile.style.webkitFilter) tile.style.webkitFilter = "";
       }
       marked++;
     } else {
@@ -539,7 +544,7 @@ export function initHideWatchedVideosVisitor() {
   if (hideVisitorRegistered || typeof registerNodeVisitor !== "function") return;
   hideVisitorRegistered = true;
   registerNodeVisitor(
-    "tileRenderer",
+    ["tileRenderer", "lockupViewModel"],
     function hideWatchedVideosVisitor(tileRenderer) {
       var ctx = getHideContext();
       if (!ctx || ctx.mode !== "hide") return;

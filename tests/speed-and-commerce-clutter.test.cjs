@@ -89,7 +89,7 @@ test("SET_PLAYER_SPEED persists configWrite('videoSpeed') and calls applySpeedTo
   assert.ok(rcSrc.includes("applySpeedToPlayer(speed)"), "SET_PLAYER_SPEED invokes applySpeedToPlayer");
   assert.ok(speedSrc.includes("player.setPlaybackRate(rate)"), "calls YouTube player.setPlaybackRate");
   assert.ok(speedSrc.includes("defaultPlaybackRate = rate"), "sets defaultPlaybackRate on watch video");
-  assert.ok(speedSrc.includes("ytlr-inline-preview-player"), "skips inline preview video elements");
+  assert.ok((speedSrc.includes("isInlinePreviewVideo") || speedSrc.includes("ytlr-inline-preview-player")), "skips inline preview video elements");
 });
 
 test("commerceClutter single-pass visitor runs at priority 12 and filterYoutubeResponse does not call prunePlayerCommerceClutter", () => {

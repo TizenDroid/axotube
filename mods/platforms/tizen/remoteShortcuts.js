@@ -31,6 +31,7 @@ export var TIZEN_KEYCODE_TO_SETTING = {
 
 var initialized = false;
 var keydownListener = null;
+var fallbackKeydownListener = null;
 var unregisterKeys = null;
 var unregisterLegacyMediaKeys = null;
 var boundDoc = null;
@@ -63,7 +64,7 @@ function registerKeysOnDevice(win) {
       dev.registerKeyBatch(
         TIZEN_REMOTE_KEYS.slice(),
         function () {},
-        function () {},
+        function () {}
       );
       registeredKeys = TIZEN_REMOTE_KEYS.slice();
       mainRegistered = true;
@@ -99,7 +100,7 @@ function unregisterKeysOnDevice(win) {
       dev.unregisterKeyBatch(
         keysToRemove,
         function () {},
-        function () {},
+        function () {}
       );
       return;
     } catch (e) {}
@@ -155,11 +156,8 @@ export function initTizenRemoteShortcuts(deps) {
     if (!settingKey) return false;
     var actionId = readCfg(settingKey);
     if (!actionId || actionId === "none") return false;
-    if (typeof event.preventDefault === "function") event.preventDefault();
-    if (typeof event.stopImmediatePropagation === "function") event.stopImmediatePropagation();
-    if (typeof event.stopPropagation === "function") event.stopPropagation();
     dispatch(actionId);
-    return { handled: true };
+    return { handled: true, swallowKeyUp: true };
   };
 
   var legacyMediaHandler = function (event) {
@@ -181,7 +179,7 @@ export function initTizenRemoteShortcuts(deps) {
           if (p && typeof p.catch === "function") p.catch(function () {});
         } catch (e) {}
       }
-      return { handled: true };
+      return { handled: true, swallowKeyUp: true };
     }
     if (isPause) {
       if (!video.paused && typeof video.pause === "function") {
@@ -189,7 +187,7 @@ export function initTizenRemoteShortcuts(deps) {
           video.pause();
         } catch (e) {}
       }
-      return { handled: true };
+      return { handled: true, swallowKeyUp: true };
     }
     return false;
   };
@@ -216,7 +214,15 @@ export function initTizenRemoteShortcuts(deps) {
       handler: legacyMediaHandler,
     });
   } else {
-    doc.addEventListener("keydown", keydownListener, true);
+    fallbackKeydownListener = function (event) {
+      var res = keydownListener(event);
+      if (res && res.handled) {
+        if (typeof event.preventDefault === "function") event.preventDefault();
+        if (typeof event.stopImmediatePropagation === "function") event.stopImmediatePropagation();
+        if (typeof event.stopPropagation === "function") event.stopPropagation();
+      }
+    };
+    doc.addEventListener("keydown", fallbackKeydownListener, true);
   }
   return true;
 }
@@ -228,9 +234,9 @@ export function destroyTizenRemoteShortcuts() {
       unregisterKeys();
     } catch (e) {}
     unregisterKeys = null;
-  } else if (boundDoc && keydownListener && typeof boundDoc.removeEventListener === "function") {
+  } else if (boundDoc && fallbackKeydownListener && typeof boundDoc.removeEventListener === "function") {
     try {
-      boundDoc.removeEventListener("keydown", keydownListener, true);
+      boundDoc.removeEventListener("keydown", fallbackKeydownListener, true);
     } catch (e) {}
   }
   if (typeof unregisterLegacyMediaKeys === "function") {
@@ -241,6 +247,7 @@ export function destroyTizenRemoteShortcuts() {
   }
   unregisterKeysOnDevice(boundWin);
   keydownListener = null;
+  fallbackKeydownListener = null;
   boundDoc = null;
   boundWin = null;
   initialized = false;

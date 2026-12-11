@@ -300,7 +300,7 @@ export function showSafeModeBanner(options) {
     "position:fixed;top:16px;left:50%;transform:translateX(-50%);z-index:2147483646;" +
     "background:#2b1d0e;color:#f6c26b;border:2px solid #f6c26b;border-radius:10px;" +
     "padding:12px 18px;font-family:Roboto,Arial,sans-serif;font-size:18px;" +
-    "display:flex;align-items:center;gap:14px;box-shadow:0 8px 24px rgba(0,0,0,0.65);";
+    "display:flex;align-items:center;box-shadow:0 8px 24px rgba(0,0,0,0.65);";
 
   var label = document.createElement("span");
   label.textContent = "AxoTube Safe Mode active - non-essential features are paused.";
@@ -311,7 +311,7 @@ export function showSafeModeBanner(options) {
   btn.textContent = "Exit Safe Mode & Reload";
   btn.style.cssText =
     "background:#f6c26b;color:#0f0f0f;border:none;border-radius:6px;padding:8px 14px;" +
-    "font-size:16px;font-weight:600;cursor:pointer;";
+    "margin-left:14px;font-size:16px;font-weight:600;cursor:pointer;";
   btn.onclick = function () {
     clearSafeMode({ reload: true });
   };
@@ -331,7 +331,12 @@ function readConfiguredBootColor() {
     var raw = ls.getItem(CONFIG_STORAGE_KEY);
     if (!raw) return "";
     var parsed = JSON.parse(raw);
-    var values = parsed && typeof parsed.values === "object" && parsed.values ? parsed.values : parsed;
+    var values =
+      parsed && typeof parsed.data === "object" && parsed.data
+        ? parsed.data
+        : parsed && typeof parsed.values === "object" && parsed.values
+          ? parsed.values
+          : parsed;
     var color = values && typeof values.routeColor === "string" ? values.routeColor.trim() : "";
     if (/^#[0-9a-f]{6}$/i.test(color) && color.toLowerCase() !== "#0f0f0f") {
       return color;

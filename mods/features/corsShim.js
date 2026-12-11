@@ -15,10 +15,16 @@
 
 var SHIM_HOSTS = {
   "www.gstatic.com": true,
+  "fonts.gstatic.com": true,
   "yt3.ggpht.com": true,
   "clients1.google.com": true,
   "s.youtube.com": true,
+  "suggestqueries-clients6.youtube.com": true,
   "jnn-pa.googleapis.com": true,
+  "youtubetoken-pa.googleapis.com": true,
+  "oauthdelegation-pa.googleapis.com": true,
+  "youtubei-att.googleapis.com": true,
+  "youtubei.googleapis.com": true,
   "yt3.googleusercontent.com": true,
   "redirector.googlevideo.com": true,
   "www.youtube.com": true,
@@ -32,6 +38,8 @@ var COOKIE_SHIM_HOSTS = {
   "www.youtube.com": true,
   "youtube.com": true,
   "s.youtube.com": true,
+  "suggestqueries-clients6.youtube.com": true,
+  "youtubei-att.googleapis.com": true,
 };
 
 var cachedAnchorDoc = null;
@@ -52,6 +60,14 @@ function isCookieShimUrl(url) {
   var m = /^https?:\/\/([^\/?#:]+)/i.exec(String(url || ""));
   if (!m) return false;
   return !!COOKIE_SHIM_HOSTS[String(m[1] || "").toLowerCase()];
+}
+
+function extractBypassTarget(rewrittenUrl, fallback) {
+  var idx = String(rewrittenUrl || "").indexOf("/cors-bypass/");
+  if (idx !== -1) {
+    return String(rewrittenUrl).slice(idx + "/cors-bypass/".length);
+  }
+  return fallback;
 }
 
 function isShimHost(host) {
@@ -125,15 +141,29 @@ export function installCorsShim(win) {
   if (typeof OrigRequest === "function") {
     var ShimRequest = function (input, init) {
       var target = input;
-      if (typeof input === "string") {
+      var nextInit = init;
+      var isUrlLike =
+        typeof input === "string" ||
+        (!!input && typeof input === "object" && typeof input.href === "string");
+      if (isUrlLike) {
         try {
-          var rewrittenUrl = rewriteForProxy(win, input);
-          if (rewrittenUrl) target = rewrittenUrl;
+          var rawUrl = typeof input === "string" ? input : input.href;
+          var rewrittenUrl = rewriteForProxy(win, rawUrl);
+          if (rewrittenUrl) {
+            target = rewrittenUrl;
+            // Chromium 47 defaults Request credentials to "omit". Ensure proxied
+            // cookie-host requests carry the proxy session cookies.
+            if (isCookieShimUrl(extractBypassTarget(rewrittenUrl, rawUrl))) {
+              nextInit = withSameOriginCredentials(init);
+            }
+          }
         } catch (e) {
           // Fall back to the URL the page made.
         }
       }
-      return new OrigRequest(target, init);
+      return arguments.length > 1 || nextInit !== init
+        ? new OrigRequest(target, nextInit)
+        : new OrigRequest(target);
     };
     // Shares the prototype so instanceof and the Request methods keep working.
     ShimRequest.prototype = OrigRequest.prototype;
@@ -145,26 +175,36 @@ export function installCorsShim(win) {
     win.fetch = function (input, init) {
       try {
         var isRequest = !!input && typeof input === "object" && typeof input.url === "string";
-        var origUrl = isRequest ? input.url : input;
+        var isUrlObj =
+          !isRequest && !!input && typeof input === "object" && typeof input.href === "string";
+        var origUrl = isRequest ? input.url : isUrlObj ? input.href : input;
         var rewritten = rewriteForProxy(win, origUrl);
         if (rewritten) {
+          var innerUrl = extractBypassTarget(rewritten, origUrl);
           if (!isRequest) {
             input = rewritten;
             // Chromium 47 fetch() defaults to credentials: "omit". Ensure proxied
             // YouTube cookie-host requests carry the proxy session cookies.
-            if (isCookieShimUrl(origUrl)) {
+            if (isCookieShimUrl(innerUrl)) {
               init = withSameOriginCredentials(init);
             }
           } else if (input.method === "GET" || input.method === "HEAD") {
             // Rebuilds a GET or HEAD made outside the wrapped constructor. A
             // Request the page built through win.Request already has the proxied URL.
             // Dropping the credentials here dropped the watch-history reports' session.
-            input = new win.Request(rewritten, {
+            var rebuiltInit = {
               method: input.method,
               headers: input.headers,
-              credentials: isCookieShimUrl(origUrl) ? "same-origin" : "omit",
+              credentials: isCookieShimUrl(innerUrl) ? "same-origin" : "omit",
               mode: "cors",
-            });
+            };
+            if (input.signal !== undefined) rebuiltInit.signal = input.signal;
+            if (input.keepalive !== undefined) rebuiltInit.keepalive = input.keepalive;
+            if (input.cache !== undefined) rebuiltInit.cache = input.cache;
+            if (input.redirect !== undefined) rebuiltInit.redirect = input.redirect;
+            if (input.referrer !== undefined) rebuiltInit.referrer = input.referrer;
+            if (input.integrity !== undefined) rebuiltInit.integrity = input.integrity;
+            input = new win.Request(rewritten, rebuiltInit);
           }
         }
       } catch (e) {

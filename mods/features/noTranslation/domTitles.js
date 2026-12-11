@@ -2,25 +2,17 @@
 // Strictly ES5 / Chromium 38-47 safe.
 import { configRead } from "../../config.js";
 import { deArrowTitleFor, getDeArrowData } from "../deArrow.js";
+import { queryOne, findTileTitleElement } from "../../shared/ytSelectors.js";
 
 export var TILE_ORIG_TITLE_ATTR = "data-axo-orig-title";
 
 var TITLE_SELECTORS = [
-  'ytlr-video-title-tray [idomkey="title"]',
+  "ytlr-video-title-tray yt-core-attributed-string",
   "ytlr-video-title-tray yt-formatted-string",
   "ytlr-watch-metadata ytlr-video-title-tray",
-  'ytlr-video-metadata-renderer [idomkey="title"]',
-  'ytlr-watch-metadata [idomkey="title"]',
+  "ytlr-watch-metadata yt-core-attributed-string",
+  "ytlr-watch-metadata yt-formatted-string",
   "ytlr-video-title-renderer",
-];
-var TILE_TITLE_SELECTORS = [
-  'ytlr-tile-metadata-renderer [idomkey="title"]',
-  '[idomkey="title"]',
-  "ytlr-tile-metadata-renderer yt-formatted-string",
-  "yt-formatted-string.title",
-  ".title",
-  "h3",
-  '[role="heading"]',
 ];
 var APPLIED_ATTR = "data-axotube-notranslate-applied";
 var PREV_TEXT_ATTR = "data-axotube-notranslate-prev";
@@ -115,7 +107,14 @@ export function isAdOrShortsTile(tile) {
   }
   if (typeof tile.getAttribute === "function") {
     var contentType = String(tile.getAttribute("content-type") || "").toLowerCase();
-    if (contentType === "ad" || contentType === "shorts" || contentType === "reel") return true;
+    if (
+      contentType === "ad" ||
+      contentType === "shorts" ||
+      contentType === "reel" ||
+      contentType === "lockup_content_type_short"
+    ) {
+      return true;
+    }
     if (
       tile.getAttribute("data-ad") === "true" ||
       tile.getAttribute("is-ad") !== null ||
@@ -129,7 +128,7 @@ export function isAdOrShortsTile(tile) {
     try {
       if (
         tile.querySelector(
-          'ytlr-ad-badge-renderer, .ad-badge, [data-ad="true"], a[href*="/shorts/"], [overlay-style="SHORTS"]'
+          'ytlr-ad-badge-renderer, ytlr-ad-disclosure-banner-view-model, .ad-badge, [data-ad="true"], a[href*="/shorts/"], [overlay-style="SHORTS"]'
         )
       ) {
         return true;
@@ -180,17 +179,6 @@ export function extractTileVideoId(tile) {
   return null;
 }
 
-function findTileTitleElement(tile) {
-  if (!tile || typeof tile.querySelector !== "function") return null;
-  for (var i = 0; i < TILE_TITLE_SELECTORS.length; i++) {
-    try {
-      var el = tile.querySelector(TILE_TITLE_SELECTORS[i]);
-      if (el) return el;
-    } catch (e) {}
-  }
-  return null;
-}
-
 export function applyOriginalTitleToTile(tile, videoId, title, opts) {
   if (!tile || !videoId || !title) return false;
   var options = opts || {};
@@ -216,18 +204,31 @@ export function applyOriginalTitleToTile(tile, videoId, title, opts) {
   return true;
 }
 
+function isTileTag(tagName) {
+  if (!tagName) return false;
+  var lower = String(tagName).toLowerCase();
+  return lower === "ytlr-tile-renderer" || lower === "yt-lockup-view-model";
+}
+
+function findTileAncestor(node, stopRoot) {
+  if (!node) return null;
+  if (typeof node.closest === "function") {
+    try {
+      var found = node.closest("ytlr-tile-renderer, yt-lockup-view-model");
+      if (found) return found;
+    } catch (e) {}
+  }
+  for (var cur = node; cur && cur !== stopRoot; cur = cur.parentNode) {
+    if (isTileTag(cur.tagName)) return cur;
+  }
+  return null;
+}
+
 export function findFocusedTile(target, doc) {
   var node = target || (doc && doc.activeElement) || null;
   if (node) {
-    if (typeof node.closest === "function") {
-      var found = node.closest("ytlr-tile-renderer");
-      if (found) return found;
-    } else {
-      for (var cur = node; cur && cur !== doc; cur = cur.parentNode) {
-        var tag = cur.tagName ? String(cur.tagName).toLowerCase() : "";
-        if (tag === "ytlr-tile-renderer") return cur;
-      }
-    }
+    var fromNode = findTileAncestor(node, doc);
+    if (fromNode) return fromNode;
   }
   var scope = resolveScopedRoot(doc, [
     "ytlr-surface-page.zylon-focus",
@@ -235,16 +236,11 @@ export function findFocusedTile(target, doc) {
     "ytlr-browse-page.zylon-focus",
     "ytlr-search-page.zylon-focus",
   ]);
-  if (scope && typeof scope.querySelector === "function") {
-    var zylon = scope.querySelector("ytlr-tile-renderer.zylon-focus") || scope.querySelector(".zylon-focus");
-    if (zylon) {
-      var zTag = zylon.tagName ? String(zylon.tagName).toLowerCase() : "";
-      if (zTag === "ytlr-tile-renderer") return zylon;
-      if (typeof zylon.closest === "function") {
-        var parentTile = zylon.closest("ytlr-tile-renderer");
-        if (parentTile) return parentTile;
-      }
-    }
+  var zylon = queryOne("focusedTile", scope || doc);
+  if (zylon) {
+    if (isTileTag(zylon.tagName)) return zylon;
+    var parentTile = findTileAncestor(zylon, doc);
+    if (parentTile) return parentTile;
   }
   return null;
 }

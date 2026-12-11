@@ -701,19 +701,19 @@ test("theme.js resolves themePreset colors on boot and reacts immediately to dir
   );
 
   api.initTheme();
-  assert.ok(styleEl.textContent.indexOf("--axo-bg: #0f0f0f;") !== -1);
+  assert.ok(styleEl.textContent.match(/--axo-bg:\s*#0f0f0f;/));
 
   // Direct configWrite("themePreset", "navy") without touching routeColor
   configChangeEmitter.emit("themePreset", "navy");
-  assert.ok(styleEl.textContent.indexOf("--axo-bg: #0d1b2a;") !== -1, styleEl.textContent);
+  assert.ok(styleEl.textContent.match(/--axo-bg:\s*#0d1b2a;/), styleEl.textContent);
 
   // Direct routeColor change overrides preset
   configChangeEmitter.emit("routeColor", "#112233");
-  assert.ok(styleEl.textContent.indexOf("--axo-bg: #112233;") !== -1, styleEl.textContent);
+  assert.ok(styleEl.textContent.match(/--axo-bg:\s*#112233;/), styleEl.textContent);
 
   // Another direct themePreset change overrides again
   configChangeEmitter.emit("themePreset", "darkRed");
-  assert.ok(styleEl.textContent.indexOf("--axo-bg: #3b0505;") !== -1, styleEl.textContent);
+  assert.ok(styleEl.textContent.match(/--axo-bg:\s*#3b0505;/), styleEl.textContent);
 
   api.destroyTheme();
 });

@@ -15,9 +15,9 @@ import { extractVideoIdFromThumbnailUrl } from "../shared/hqThumbnails.js";
 import { prefetchSponsorBlock, prefetchReturnDislike } from "../chunks/watchLazy.js";
 
 import { scheduleTimeout } from "../shared/scheduler.js";
-export const FOCUS_DWELL_MS = 400;
+export var FOCUS_DWELL_MS = 400;
 
-const VIDEO_ID_RE = /^[a-zA-Z0-9_-]{11}$/;
+var VIDEO_ID_RE = /^[a-zA-Z0-9_-]{11}$/;
 
 function validVideoId(id) {
   return typeof id === "string" && VIDEO_ID_RE.test(id) ? id : null;
@@ -27,58 +27,58 @@ export function extractVideoIdFromTile(container) {
   if (!container) return null;
 
   if (typeof container.getAttribute === "function") {
-    const direct =
+    var direct =
       container.getAttribute("data-video-id") ||
       container.getAttribute("video-id") ||
       container.getAttribute("content-id");
-    const validDirect = validVideoId(direct);
+    var validDirect = validVideoId(direct);
     if (validDirect) return validDirect;
   }
 
-  const root = container.shadowRoot || container;
+  var root = container.shadowRoot || container;
 
   // Check <img> thumbnail URLs first.
-  const img = root.querySelector ? root.querySelector("img") : null;
+  var img = root.querySelector ? root.querySelector("img") : null;
   if (img && img.src) {
-    const fromImg = extractVideoIdFromThumbnailUrl(img.src);
+    var fromImg = extractVideoIdFromThumbnailUrl(img.src);
     if (fromImg) return fromImg;
   }
   if (!img && root !== container && container.querySelector) {
-    const lightImg = container.querySelector("img");
+    var lightImg = container.querySelector("img");
     if (lightImg && lightImg.src) {
-      const fromLight = extractVideoIdFromThumbnailUrl(lightImg.src);
+      var fromLight = extractVideoIdFromThumbnailUrl(lightImg.src);
       if (fromLight) return fromLight;
     }
   }
 
   // Check background-image styles on container or descendants.
   if (container.style && container.style.backgroundImage) {
-    const bgMatch = container.style.backgroundImage.match(/url\(['"]?(.*?)['"]?\)/);
+    var bgMatch = container.style.backgroundImage.match(/url\(['"]?(.*?)['"]?\)/);
     if (bgMatch && bgMatch[1]) {
-      const fromSelfBg = extractVideoIdFromThumbnailUrl(bgMatch[1]);
+      var fromSelfBg = extractVideoIdFromThumbnailUrl(bgMatch[1]);
       if (fromSelfBg) return fromSelfBg;
     }
   }
 
-  const bgNodes = root.querySelectorAll
+  var bgNodes = root.querySelectorAll
     ? root.querySelectorAll('[style*="background-image"]')
     : container.querySelectorAll
       ? container.querySelectorAll('[style*="background-image"]')
       : [];
-  for (let i = 0; i < bgNodes.length; i++) {
-    const style = bgNodes[i] && bgNodes[i].style;
+  for (var i = 0; i < bgNodes.length; i++) {
+    var style = bgNodes[i] && bgNodes[i].style;
     if (!style || !style.backgroundImage) continue;
-    const m = style.backgroundImage.match(/url\(['"]?(.*?)['"]?\)/);
+    var m = style.backgroundImage.match(/url\(['"]?(.*?)['"]?\)/);
     if (m && m[1]) {
-      const fromBg = extractVideoIdFromThumbnailUrl(m[1]);
+      var fromBg = extractVideoIdFromThumbnailUrl(m[1]);
       if (fromBg) return fromBg;
     }
   }
 
   // Fallback: watch link inside the tile.
-  const link = root.querySelector ? root.querySelector('a[href*="v="]') : null;
+  var link = root.querySelector ? root.querySelector('a[href*="v="]') : null;
   if (link && link.href) {
-    const hrefMatch = /[?&]v=([a-zA-Z0-9_-]{11})/.exec(link.href);
+    var hrefMatch = /[?&]v=([a-zA-Z0-9_-]{11})/.exec(link.href);
     if (hrefMatch) return hrefMatch[1];
   }
 
@@ -86,9 +86,9 @@ export function extractVideoIdFromTile(container) {
 }
 
 export function createFocusPrefetcher(deps) {
-  const d = deps || {};
-  const doc = d.document || (typeof document !== "undefined" ? document : null);
-  const isPrefetchBlocked = function () {
+  var d = deps || {};
+  var doc = d.document || (typeof document !== "undefined" ? document : null);
+  var isPrefetchBlocked = function () {
     if (typeof d.shouldAllowFocusPrefetch === "function") {
       return !d.shouldAllowFocusPrefetch();
     }
@@ -103,17 +103,17 @@ export function createFocusPrefetcher(deps) {
     }
     return false;
   };
-  const doSponsorBlock =
+  var doSponsorBlock =
     typeof d.prefetchSponsorBlock === "function" ? d.prefetchSponsorBlock : prefetchSponsorBlock;
-  const doReturnDislike =
+  var doReturnDislike =
     typeof d.prefetchReturnDislike === "function" ? d.prefetchReturnDislike : prefetchReturnDislike;
-  const dwellMs = typeof d.dwellMs === "number" && d.dwellMs >= 0 ? d.dwellMs : FOCUS_DWELL_MS;
+  var dwellMs = typeof d.dwellMs === "number" && d.dwellMs >= 0 ? d.dwellMs : FOCUS_DWELL_MS;
 
-  let dwellTimer = null;
-  let pendingTarget = null;
-  let lastPrefetchedId = null;
-  let observer = null;
-  let active = false;
+  var dwellTimer = null;
+  var pendingTarget = null;
+  var lastPrefetchedId = null;
+  var observer = null;
+  var active = false;
 
   function cancelPending() {
     if (dwellTimer !== null) {
@@ -134,7 +134,7 @@ export function createFocusPrefetcher(deps) {
     ) {
       return false;
     }
-    const zylon = typeof doc.querySelector === "function" ? doc.querySelector(".zylon-focus") : null;
+    var zylon = typeof doc.querySelector === "function" ? doc.querySelector(".zylon-focus") : null;
     if (zylon) {
       return zylon === target ||
         (typeof target.contains === "function" && target.contains(zylon)) ||
@@ -154,11 +154,11 @@ export function createFocusPrefetcher(deps) {
     pendingTarget = target;
     dwellTimer = scheduleTimeout(function () {
       dwellTimer = null;
-      const el = pendingTarget;
+      var el = pendingTarget;
       pendingTarget = null;
       if (!active || isPrefetchBlocked()) return;
       if (!isStillFocused(el)) return;
-      const videoId = extractVideoIdFromTile(el);
+      var videoId = extractVideoIdFromTile(el);
       if (!videoId || videoId === lastPrefetchedId) return;
       lastPrefetchedId = videoId;
       try {
@@ -175,18 +175,22 @@ export function createFocusPrefetcher(deps) {
       cancelPending();
       return;
     }
-    const target = event && event.target;
+    var target = event && event.target;
     if (!target) {
       cancelPending();
       return;
     }
-    let tile = null;
+    var tile = null;
     if (typeof target.closest === "function") {
-      tile = target.closest("ytlr-tile-renderer, .zylon-focus");
+      tile = target.closest("ytlr-tile-renderer, yt-lockup-view-model, .zylon-focus");
     } else {
-      for (let node = target; node && node !== doc; node = node.parentNode) {
-        const tag = node.tagName ? String(node.tagName).toLowerCase() : "";
-        if (tag === "ytlr-tile-renderer" || (node.classList && node.classList.contains("zylon-focus"))) {
+      for (var node = target; node && node !== doc; node = node.parentNode) {
+        var tag = node.tagName ? String(node.tagName).toLowerCase() : "";
+        if (
+          tag === "ytlr-tile-renderer" ||
+          tag === "yt-lockup-view-model" ||
+          (node.classList && node.classList.contains("zylon-focus"))
+        ) {
           tile = node;
           break;
         }
@@ -198,10 +202,10 @@ export function createFocusPrefetcher(deps) {
 
   function processMutations(mutations) {
     if (!active || isPrefetchBlocked()) return;
-    for (let i = 0; i < mutations.length; i++) {
-      const m = mutations[i];
+    for (var i = 0; i < mutations.length; i++) {
+      var m = mutations[i];
       if (m.type === "attributes" && m.attributeName === "class") {
-        const el = m.target;
+        var el = m.target;
         if (el && el.classList && el.classList.contains("zylon-focus")) {
           scheduleForTarget(el);
         }
@@ -216,7 +220,7 @@ export function createFocusPrefetcher(deps) {
       doc.addEventListener("focusin", onFocusIn, true);
     }
     if (typeof subscribeDom === "function") {
-      const container = (doc.getElementById && doc.getElementById("container")) || doc.body;
+      var container = (doc.getElementById && doc.getElementById("container")) || doc.body;
       if (container) {
         observer = subscribeDom(
           function (mutations) {
@@ -248,21 +252,21 @@ export function createFocusPrefetcher(deps) {
   }
 
   return {
-    start,
-    stop,
-    syncWithConfig,
-    scheduleForTarget,
-    cancelPending,
-    isActive() {
+    start: start,
+    stop: stop,
+    syncWithConfig: syncWithConfig,
+    scheduleForTarget: scheduleForTarget,
+    cancelPending: cancelPending,
+    isActive: function () {
       return active;
     },
   };
 }
 
-let activePrefetcher = null;
-let bootDelayTimer = null;
-let domReadyListener = null;
-let configChangeListener = null;
+var activePrefetcher = null;
+var bootDelayTimer = null;
+var domReadyListener = null;
+var configChangeListener = null;
 
 export function initFocusPrefetch() {
   if (activePrefetcher) {
@@ -272,7 +276,7 @@ export function initFocusPrefetch() {
   activePrefetcher = createFocusPrefetcher();
   if (configChangeEmitter && typeof configChangeEmitter.addEventListener === "function") {
     configChangeListener = function (event) {
-      const key = event && event.detail && event.detail.key;
+      var key = event && event.detail && event.detail.key;
       if (key === "enablePerformanceMode" || key === "performanceMode") {
         if (activePrefetcher) activePrefetcher.syncWithConfig();
       }
@@ -302,4 +306,4 @@ export function destroyFocusPrefetch() {
   }
 }
 
-export const destroy = destroyFocusPrefetch;
+export var destroy = destroyFocusPrefetch;

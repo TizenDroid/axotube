@@ -126,8 +126,8 @@ export function isOverlayOrControlsVisible() {
   }
   if (typeof document !== "undefined" && document) {
     var selector =
-      'ytlr-watch-default [idomkey="controls"]:not(.zylon-hidden):not([aria-hidden="true"]), ' +
-      'ytlr-player-actions-container[idomkey="transport-controls"]:not(.zylon-hidden):not([aria-hidden="true"]), ' +
+      'ytlr-watch-default ytlr-player-actions-container:not(.zylon-hidden):not([aria-hidden="true"]), ' +
+      'ytlr-player-actions-container:not(.zylon-hidden):not([aria-hidden="true"]), ' +
       ".html5-video-player:not(.ytp-autohide) .ytp-chrome-bottom";
     try {
       if (typeof document.querySelectorAll === "function") {

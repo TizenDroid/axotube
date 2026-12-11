@@ -33,6 +33,8 @@ import { showToast, buttonItem } from "./ui/ytUI.js";
 import checkForUpdates, { applyUpdate } from "./features/updater.js";
 import { dispatchNativeCommand, registerNativeResolverPatcher } from "./shared/nativeCommand.js";
 import { reportNonFatal } from "./shared/diagTelemetry.js";
+import { registerKeyHandler, KEY_PRIORITIES } from "./shared/keyDispatcher.js";
+import { seekTo } from "./shared/player/controller.js";
 
 const DEARROW_PREVIEW_ID = "axo-dearrow-thumb-preview";
 const DEARROW_PREVIEW_AUTO_DISMISS_MS = 6000;
@@ -44,13 +46,9 @@ export function dismissDeArrowThumbnailPreview() {
     clearTimeout(deArrowPreviewTimer);
     deArrowPreviewTimer = null;
   }
-  if (
-    deArrowPreviewKeyHandler &&
-    typeof window !== "undefined" &&
-    typeof window.removeEventListener === "function"
-  ) {
+  if (typeof deArrowPreviewKeyHandler === "function") {
     try {
-      window.removeEventListener("keydown", deArrowPreviewKeyHandler, true);
+      deArrowPreviewKeyHandler();
     } catch (e) {}
     deArrowPreviewKeyHandler = null;
   }
@@ -122,18 +120,30 @@ export function showDeArrowThumbnailPreview(thumbUrl, caption) {
   if (!host || typeof host.appendChild !== "function") return false;
   host.appendChild(overlay);
 
-  if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
-    deArrowPreviewKeyHandler = function (evt) {
-      if (!evt) return;
-      var code = evt.keyCode || evt.which || 0;
-      if (code === 27 || code === 8 || code === 461 || code === 10009 || code === 13) {
-        if (typeof evt.preventDefault === "function") evt.preventDefault();
-        if (typeof evt.stopImmediatePropagation === "function") evt.stopImmediatePropagation();
-        if (typeof evt.stopPropagation === "function") evt.stopPropagation();
-        dismissDeArrowThumbnailPreview();
-      }
+  var onPreviewKeyDown = function (evt) {
+    if (!evt) return false;
+    var code = evt.keyCode || evt.which || 0;
+    if (code === 27 || code === 8 || code === 461 || code === 10009 || code === 13) {
+      if (typeof evt.preventDefault === "function") evt.preventDefault();
+      if (typeof evt.stopImmediatePropagation === "function") evt.stopImmediatePropagation();
+      if (typeof evt.stopPropagation === "function") evt.stopPropagation();
+      dismissDeArrowThumbnailPreview();
+      return code === 13 ? { handled: true, swallowKeyUp: true } : { handled: true };
+    }
+    return false;
+  };
+  if (typeof registerKeyHandler === "function") {
+    deArrowPreviewKeyHandler = registerKeyHandler({
+      id: "deArrowThumbnailPreview",
+      priority: KEY_PRIORITIES ? KEY_PRIORITIES.MODAL : 10,
+      events: ["keydown"],
+      handler: onPreviewKeyDown,
+    });
+  } else if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+    window.addEventListener("keydown", onPreviewKeyDown, true);
+    deArrowPreviewKeyHandler = function () {
+      window.removeEventListener("keydown", onPreviewKeyDown, true);
     };
-    window.addEventListener("keydown", deArrowPreviewKeyHandler, true);
   }
 
   deArrowPreviewTimer = setTimeout(function () {
@@ -170,23 +180,6 @@ function getThreeDotActionId(item) {
 
 export default function resolveCommand(cmd, _) {
   return dispatchNativeCommand(cmd, _);
-}
-
-export function findFunction(funcName) {
-  if (!window._yttv) return;
-  try {
-    for (const key in window._yttv) {
-      if (
-        window._yttv[key] &&
-        window._yttv[key][funcName] &&
-        typeof window._yttv[key][funcName] === "function"
-      ) {
-        return window._yttv[key][funcName];
-      }
-    }
-  } catch (err) {
-    if (typeof reportNonFatal === "function") reportNonFatal("resolveCommand:findFunction", err);
-  }
 }
 
 export function patchResolveCommand() {
@@ -532,9 +525,8 @@ function customAction(action, parameters) {
       kE.keyCode = 27;
       kE.which = 27;
       document.dispatchEvent(kE);
-      const video = document.querySelector("video");
       const skipTime = Number(parameters?.time);
-      if (video && Number.isFinite(skipTime)) video.currentTime = skipTime;
+      if (Number.isFinite(skipTime)) seekTo(skipTime);
       break;
     }
     case "AXO_SETTINGS_SHOW":

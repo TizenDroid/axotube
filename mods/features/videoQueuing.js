@@ -8,6 +8,7 @@ import resolveCommand from "../resolveCommand.js";
 import { watchPlayer } from "../shared/playerLifecycle.js";
 import { getQueuedVideos } from "../core/runtimeState.js";
 import { scheduleTimeout } from "../shared/scheduler.js";
+import { getLockupVideoId, getLockupTapCommand } from "../shared/lockupHelper.js";
 
 function getQueue() {
   return typeof getQueuedVideos === "function"
@@ -27,6 +28,10 @@ export function getQueuedVideoId(entry) {
       return entry.tileRenderer.onSelectCommand.watchEndpoint.videoId;
     }
   }
+  if (entry.lockupViewModel && typeof entry.lockupViewModel === "object") {
+    var lvId = getLockupVideoId(entry.lockupViewModel);
+    if (lvId) return lvId;
+  }
   if (entry.contentId) return entry.contentId;
   if (entry.videoId) return entry.videoId;
   if (
@@ -36,6 +41,8 @@ export function getQueuedVideoId(entry) {
   ) {
     return entry.onSelectCommand.watchEndpoint.videoId;
   }
+  var directLvId = getLockupVideoId(entry);
+  if (directLvId) return directLvId;
   return null;
 }
 
@@ -44,9 +51,15 @@ function getQueueEndpoint(entry) {
   if (entry.tileRenderer && entry.tileRenderer.onSelectCommand) {
     return entry.tileRenderer.onSelectCommand;
   }
+  if (entry.lockupViewModel && typeof entry.lockupViewModel === "object") {
+    var lvTap = getLockupTapCommand(entry.lockupViewModel);
+    if (lvTap) return lvTap;
+  }
   if (entry.onSelectCommand) {
     return entry.onSelectCommand;
   }
+  var directTap = getLockupTapCommand(entry);
+  if (directTap) return directTap;
   return null;
 }
 

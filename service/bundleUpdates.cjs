@@ -23,6 +23,7 @@ var CDN = "https://cdn.jsdelivr.net/npm/";
 // Name of the published npm package. Change this to match the package you publish.
 var DEFAULT_PACKAGE = 'axotube';
 var FILES = ["userScript.js", "early.js"];
+var OPTIONAL_BUNDLES = ["userScript.modern.js", "userScript.legacy.js"];
 var CHUNK_NAMES = [
     "settings.js",
     "subtitles.js",
@@ -190,6 +191,32 @@ function createBundleUpdater(options) {
         });
     }
 
+    function downloadOptionalBundles(base) {
+        return Promise.all(
+            OPTIONAL_BUNDLES.map(function (name) {
+                return fetchText(base + name).then(
+                    function (text) {
+                        if (!looksValid(text)) {
+                            throw new Error("downloaded " + name + " failed validation");
+                        }
+                        return { name: name, text: text };
+                    },
+                    function (err) {
+                        // Older releases may not publish split modern/legacy bundles.
+                        if (isNotFoundError(err)) return null;
+                        throw err;
+                    }
+                );
+            })
+        ).then(function (results) {
+            var present = [];
+            for (var i = 0; i < results.length; i++) {
+                if (results[i]) present.push(results[i]);
+            }
+            return present;
+        });
+    }
+
     function download(remoteVersion) {
         var base = CDN + packageName + "@" + remoteVersion + "/dist/";
         var corePromise = Promise.all(
@@ -202,10 +229,10 @@ function createBundleUpdater(options) {
                 });
             })
         );
-        return Promise.all([corePromise, downloadChunks(base)]).then(function (pair) {
+        return Promise.all([corePromise, downloadOptionalBundles(base), downloadChunks(base)]).then(function (triple) {
             return {
-                parts: pair[0],
-                chunks: pair[1]
+                parts: triple[0].concat(triple[1]),
+                chunks: triple[2]
             };
         });
     }
@@ -353,5 +380,6 @@ module.exports = {
     CDN: CDN,
     DEFAULT_PACKAGE: DEFAULT_PACKAGE,
     FILES: FILES,
+    OPTIONAL_BUNDLES: OPTIONAL_BUNDLES,
     CHUNK_NAMES: CHUNK_NAMES
 };

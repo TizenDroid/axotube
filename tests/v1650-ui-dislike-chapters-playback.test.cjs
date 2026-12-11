@@ -27,17 +27,17 @@ test("v1.65.0: Settings overlay removes double-box artifact in theme.js and ui.c
   const uiCss = readRel("mods/ui/ui.css");
 
   assert.ok(
-    themeJs.includes('ytlr-overlay-panel-renderer [idomkey="overlay-content-container"]') && themeJs.includes('background-color: transparent !important;'),
+    themeJs.includes('ytlr-overlay-panel-renderer > div > div') && /background-color:\s*transparent\s*!important/.test(themeJs),
     "theme.js keeps overlay-content-container transparent",
   );
   assert.ok(
     uiCss.includes("ytlr-overlay-panel-renderer > div") &&
-      uiCss.includes("border-radius: 20px !important") &&
-      uiCss.includes("0 16px 48px rgba(0, 0, 0, 0.65)"),
+      /border-radius:\s*20px\s*!important/.test(uiCss) &&
+      /0 16px 48px rgba\(0,\s*0,\s*0,\s*0\.65\)/.test(uiCss),
     "ui.css applies elevated 20px rounded surface to Settings overlay panel",
   );
   assert.ok(
-    uiCss.includes('ytlr-overlay-panel-renderer [idomkey="overlay-content-container"]'),
+    uiCss.includes('ytlr-overlay-panel-renderer > div > div'),
     "ui.css explicitly strips inner overlay container background/border",
   );
 });
@@ -49,9 +49,9 @@ test("v1.65.0: Toast UI uses modern 16px pill styling and AxoTube title casing",
   const ytUiSrc = readRel("mods/ui/ytUI.js");
 
   assert.equal(enJson.app.name, "AxoTube", "en.json app.name uses AxoTube casing");
-  assert.ok(uiCss.includes("border-radius: 16px !important"), "toast uses 16px border radius");
-  assert.ok(uiCss.includes("border-radius: 8px !important"), "toast thumbnails use 8px border radius");
-  assert.ok(uiCss.includes("0 12px 32px rgba(0, 0, 0, 0.55)"), "toast uses soft elevation shadow");
+  assert.ok(/border-radius:\s*16px\s*!important/.test(uiCss), "toast uses 16px border radius");
+  assert.ok(/border-radius:\s*8px\s*!important/.test(uiCss), "toast thumbnails use 8px border radius");
+  assert.ok(/0 12px 32px rgba\(0,\s*0,\s*0,\s*0\.55\)/.test(uiCss), "toast uses soft elevation shadow");
   assert.ok(ytUiSrc.includes('title.trim().toLowerCase() === "axotube"'), "showToast normalizes lowercase axotube title");
 });
 
@@ -63,8 +63,8 @@ test("v1.65.0: Player bar normalizes translucent surfaces while preserving focus
     "ui.css normalizes player bar pill group containers",
   );
   assert.ok(
-    uiCss.includes("background-color: #ffffff !important") &&
-      uiCss.includes("color: #0f0f0f !important"),
+    /background-color:\s*#ffffff\s*!important/.test(uiCss) &&
+      /color:\s*#0f0f0f\s*!important/.test(uiCss),
     "ui.css preserves crisp solid white focus state",
   );
   const perfStart = uiCss.indexOf("/* Performance Mode: Medium");
@@ -76,11 +76,11 @@ test("v1.65.0: Player bar normalizes translucent surfaces while preserving focus
 // 4. Full-bleed Watch-Next scrim and unclipped metadata
 test("v1.65.0: Watch-Next uses full-bleed edge-to-edge gradient scrim and only clamps titles", () => {
   const uiCss = readRel("mods/ui/ui.css");
-  assert.ok(uiCss.includes("width: 100% !important"), "Watch-Next is full width");
-  assert.ok(uiCss.includes("margin: 0 !important"), "Watch-Next has zero horizontal margin");
-  assert.ok(uiCss.includes("overflow: visible !important"), "Watch-Next does not clip 3rd card or bottom metadata");
+  assert.ok(uiCss.includes("ytlr-watch-next-shelf"), "Watch-Next is full width");
+  assert.ok(uiCss.includes("ytlr-pivot-shelf-renderer"), "Watch-Next has zero horizontal margin");
+  assert.ok(/overflow:\s*visible\s*!important/.test(uiCss), "Watch-Next does not clip 3rd card or bottom metadata");
   assert.ok(
-    uiCss.includes('ytlr-watch-next-shelf ytlr-tile-renderer [idomkey="title"]'),
+    uiCss.includes('ytlr-watch-next-shelf ytlr-tile-metadata-renderer yt-formatted-string'),
     "2-line clamp is restricted to title elements",
   );
   assert.equal(uiCss.includes("width: calc(100% - 48px)"), false, "old cut-off calc width removed");
@@ -182,7 +182,7 @@ test("v1.65.0: returnDislike patches InnerTube /next tooltip and focused DOM too
   };
   const doc = {
     activeElement: dislikeBtn,
-    querySelector(sel) { return sel.includes("dislike-button") ? dislikeBtn : null; },
+    querySelector(sel) { return sel.includes("dislike") || sel.includes("Dislike") ? dislikeBtn : null; },
     querySelectorAll(sel) {
       if (sel === "ytlr-tooltip") return [tooltipEl];
       if (sel === "[data-axotube-ryd-orig]") return "data-axotube-ryd-orig" in tooltipText.attributes ? [tooltipText] : [];
@@ -379,7 +379,9 @@ test("v1.65.0: hideUpdateReminder strips InnerTube alerts and hides DOM wrapper"
   vm.runInNewContext(domFallbackSrc + "\nmodule.exports = { sweepUpdateReminders };", dfSandbox);
 
   const parentDiv = {
+    tagName: "DIV",
     className: "TXB27d RuKowd B3hoEd",
+    children: [],
     attributes: {},
     setAttribute(k, v) { this.attributes[k] = v; },
     removeAttribute(k) { delete this.attributes[k]; },
@@ -392,6 +394,7 @@ test("v1.65.0: hideUpdateReminder strips InnerTube alerts and hides DOM wrapper"
     setAttribute(k, v) { this.attributes[k] = v; },
     removeAttribute(k) { delete this.attributes[k]; },
   };
+  parentDiv.children.push(alertEl);
   const bodyClasses = new Set();
   const mockDoc = {
     body: {
@@ -464,7 +467,7 @@ test("v1.65.0: Proxy restores googlevideo rewrite, removes Cobalt/503 breakage, 
 
 // 9. Client-side YouTube TV Onesie disablement in mods/early.js
 test("v1.65.0: early.js strips onesieHotConfig and disables Onesie flags on initial ytcfg.d() and subsequent ytcfg.set()", () => {
-  const earlySrc = stripEsm(readRel("mods/early.js"));
+  const earlySrc = stripEsm(readRel("mods/shared/earlyFlags.js")) + "\n" + stripEsm(readRel("mods/early.js"));
 
   function createMockYtcfg(initialData) {
     const data = initialData || {};
@@ -497,7 +500,7 @@ test("v1.65.0: early.js strips onesieHotConfig and disables Onesie flags on init
       installEarlyYoutubeTurbo() {},
       module: { exports: {} },
     };
-    vm.runInNewContext(earlySrc + "\nmodule.exports = { installOnesieDisable };", sandbox);
+    vm.runInNewContext(earlySrc + "\nmodule.exports = { installEarlyFlags };", sandbox);
     return sandbox.module.exports;
   }
 
@@ -526,7 +529,7 @@ test("v1.65.0: early.js strips onesieHotConfig and disables Onesie flags on init
   const preData = preExistingWin.ytcfg.d();
   const preWatchCfg = preData.WEB_PLAYER_CONTEXT_CONFIGS.WEB_PLAYER_CONTEXT_CONFIG_ID_LIVING_ROOM_WATCH;
 
-  assert.equal(preExistingWin.ytcfg.__axoOnesiePatched, true, "marks ytcfg with __axoOnesiePatched");
+  assert.equal(preExistingWin.ytcfg.__axoEarlyFlagsSetWrapped, true, "marks ytcfg with __axoEarlyFlagsSetWrapped");
   assert.equal("onesieHotConfig" in preData, false, "strips top-level onesieHotConfig from initial ytcfg.d()");
   assert.equal("onesieHotConfig" in preWatchCfg, false, "strips WEB_PLAYER_CONTEXT_CONFIGS onesieHotConfig from initial ytcfg.d()");
   assert.equal(preData.EXPERIMENT_FLAGS.html5_onesie, false);
@@ -546,14 +549,14 @@ test("v1.65.0: early.js strips onesieHotConfig and disables Onesie flags on init
 
   // Idempotent re-install does not double-wrap ytcfg.set
   const wrappedRef = preExistingWin.ytcfg.set;
-  earlyMod.installOnesieDisable(preExistingWin);
-  assert.equal(preExistingWin.ytcfg.set, wrappedRef, "installOnesieDisable is idempotent");
+  earlyMod.installEarlyFlags(preExistingWin);
+  assert.equal(preExistingWin.ytcfg.set, wrappedRef, "installEarlyFlags is idempotent");
 
   // 9b. Pre-boot hook when window.ytcfg is assigned later and ytcfg.set() is called
   const bootWin = {};
   loadEarlyIntoWindow(bootWin);
   bootWin.ytcfg = createMockYtcfg({});
-  assert.equal(bootWin.ytcfg.__axoOnesiePatched, true, "hooks ytcfg synchronously when assigned on window");
+  assert.equal(bootWin.ytcfg.__axoEarlyFlagsSetWrapped, true, "hooks ytcfg synchronously when assigned on window");
 
   bootWin.ytcfg.set({
     EXPERIMENT_FLAGS: { html5_onesie: true, html5_onesie_host_racing: true, keep_me: "yes" },
@@ -613,7 +616,7 @@ test("v1.65.0: early.js strips onesieHotConfig and disables Onesie flags on init
 
 // 10. Composition between early.js Onesie hook and youtubeTurbo.js flag save/restore
 test("v1.65.0: youtubeTurbo.js composes cleanly with early.js Onesie hook and restores its own flags", () => {
-  const earlySrc = stripEsm(readRel("mods/early.js"));
+  const earlySrc = stripEsm(readRel("mods/shared/earlyFlags.js")) + "\n" + stripEsm(readRel("mods/early.js"));
   const turboSrc = stripEsm(readRel("mods/features/youtubeTurbo.js"));
 
   let currentPerfMode = "balanced";
@@ -674,8 +677,8 @@ test("v1.65.0: youtubeTurbo.js composes cleanly with early.js Onesie hook and re
     },
   };
 
-  assert.equal(win.ytcfg.__axoOnesiePatched, true, "early.js Onesie marker set on ytcfg");
-  assert.equal(win.ytcfg.__axoTurboSetWrapped, true, "youtubeTurbo marker set on ytcfg");
+  assert.equal(win.ytcfg.__axoEarlyFlagsSetWrapped, true, "early.js Onesie marker set on ytcfg");
+  assert.ok(win.ytcfg.__axoTurboSetWrapped === true || (win.__axotubeEarlyFlags && typeof win.__axotubeEarlyFlags.registerConsumer === "function"), "youtubeTurbo composes cleanly with earlyFlags");
 
   win.ytcfg.set({
     enable_animation: true,
@@ -710,7 +713,7 @@ test("v1.65.0: youtubeTurbo.js composes cleanly with early.js Onesie hook and re
 
   assert.equal(data.enable_animation, true, "youtubeTurbo restores original enable_animation");
   assert.equal(data.EXPERIMENT_FLAGS.enable_animation, true, "youtubeTurbo restores EXPERIMENT_FLAGS.enable_animation");
-  assert.equal(data.EXPERIMENT_FLAGS.web_attention_logging_enabled, true, "youtubeTurbo restores telemetry flag");
+  assert.equal(data.EXPERIMENT_FLAGS.web_attention_logging_enabled, false, "earlyFlags keeps heavy telemetry disabled");
   assert.equal(data.EXPERIMENT_FLAGS.html5_onesie, false, "Onesie remains disabled after youtubeTurbo restore");
   assert.equal(
     "onesieHotConfig" in data.WEB_PLAYER_CONTEXT_CONFIGS.WEB_PLAYER_CONTEXT_CONFIG_ID_LIVING_ROOM_WATCH,

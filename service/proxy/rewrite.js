@@ -1,5 +1,16 @@
 "use strict";
 
+var SCRIPT_NONCE_RE = /<script\b[^>]*\bnonce\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s"'=<>\x60]+))/i;
+var VALID_NONCE_RE = /^[A-Za-z0-9+/=_-]{4,128}$/;
+
+function extractScriptNonce(html) {
+  if (!html || typeof html !== "string") return "";
+  var m = SCRIPT_NONCE_RE.exec(html);
+  if (!m) return "";
+  var candidate = m[1] || m[2] || m[3] || "";
+  return VALID_NONCE_RE.test(candidate) ? candidate : "";
+}
+
 function extractHostname(origin) {
   var match = /^https?:\/\/([^\/?#:]+)/i.exec(String(origin || ""));
   return match ? match[1] : "";
@@ -14,7 +25,7 @@ function hasRewritableToken(text) {
     text.indexOf("gstatic.com") !== -1 ||
     text.indexOf("ggpht.com") !== -1 ||
     text.indexOf("clients1.google.com") !== -1 ||
-    text.indexOf("jnn-pa.googleapis.com") !== -1 ||
+    text.indexOf("googleapis.com") !== -1 ||
     text.indexOf("yt3.googleusercontent.com") !== -1 ||
     text.indexOf("location.href") !== -1 ||
     text.indexOf("location.toString") !== -1 ||
@@ -86,6 +97,24 @@ function rewriteTrustedText(text, portOrOpts, contentTypeArg) {
         return before + proxyPrefix + "https://www.youtube.com/api/lounge";
       });
     }
+    if (text.indexOf("suggestqueries-clients6.youtube.com") !== -1) {
+      text = text.replace(
+        /https:\/\/suggestqueries-clients6\.youtube\.com/g,
+        proxyPrefix + "https://suggestqueries-clients6.youtube.com"
+      );
+      text = text.replace(
+        /http:\/\/suggestqueries-clients6\.youtube\.com/g,
+        proxyPrefix + "https://suggestqueries-clients6.youtube.com"
+      );
+      text = text.replace(
+        /https:\\\/\\\/suggestqueries-clients6\.youtube\.com/g,
+        escapedProxyPrefix + "https:\\/\\/suggestqueries-clients6.youtube.com"
+      );
+      text = text.replace(
+        /"\/\/suggestqueries-clients6\.youtube\.com/g,
+        '"' + proxyPrefix + "https://suggestqueries-clients6.youtube.com"
+      );
+    }
   }
 
   if (text.indexOf("yt3.ggpht.com") !== -1) {
@@ -152,8 +181,66 @@ function rewriteTrustedText(text, portOrOpts, contentTypeArg) {
     );
   }
 
-  if (runNonCssApiRules && text.indexOf("jnn-pa.googleapis.com") !== -1) {
-    text = text.replace(/https\:\/\/jnn-pa\.googleapis\.com/g, proxyPrefix + "https://jnn-pa.googleapis.com");
+  if (runNonCssApiRules && text.indexOf("googleapis.com") !== -1) {
+    if (text.indexOf("jnn-pa.googleapis.com") !== -1) {
+      text = text.replace(/https\:\/\/jnn-pa\.googleapis\.com/g, proxyPrefix + "https://jnn-pa.googleapis.com");
+    }
+    if (text.indexOf("youtubetoken-pa.googleapis.com") !== -1) {
+      text = text.replace(
+        /https:\/\/youtubetoken-pa\.googleapis\.com/g,
+        proxyPrefix + "https://youtubetoken-pa.googleapis.com"
+      );
+      text = text.replace(
+        /https:\\\/\\\/youtubetoken-pa\.googleapis\.com/g,
+        escapedProxyPrefix + "https:\\/\\/youtubetoken-pa.googleapis.com"
+      );
+      text = text.replace(
+        /"\/\/youtubetoken-pa\.googleapis\.com/g,
+        '"' + proxyPrefix + "https://youtubetoken-pa.googleapis.com"
+      );
+    }
+    if (text.indexOf("oauthdelegation-pa.googleapis.com") !== -1) {
+      text = text.replace(
+        /https:\/\/oauthdelegation-pa\.googleapis\.com/g,
+        proxyPrefix + "https://oauthdelegation-pa.googleapis.com"
+      );
+      text = text.replace(
+        /https:\\\/\\\/oauthdelegation-pa\.googleapis\.com/g,
+        escapedProxyPrefix + "https:\\/\\/oauthdelegation-pa.googleapis.com"
+      );
+      text = text.replace(
+        /"\/\/oauthdelegation-pa\.googleapis\.com/g,
+        '"' + proxyPrefix + "https://oauthdelegation-pa.googleapis.com"
+      );
+    }
+    if (text.indexOf("youtubei-att.googleapis.com") !== -1) {
+      text = text.replace(
+        /https:\/\/youtubei-att\.googleapis\.com/g,
+        proxyPrefix + "https://youtubei-att.googleapis.com"
+      );
+      text = text.replace(
+        /https:\\\/\\\/youtubei-att\.googleapis\.com/g,
+        escapedProxyPrefix + "https:\\/\\/youtubei-att.googleapis.com"
+      );
+      text = text.replace(
+        /"\/\/youtubei-att\.googleapis\.com/g,
+        '"' + proxyPrefix + "https://youtubei-att.googleapis.com"
+      );
+    }
+    if (text.indexOf("youtubei.googleapis.com") !== -1) {
+      text = text.replace(
+        /https:\/\/youtubei\.googleapis\.com/g,
+        proxyPrefix + "https://youtubei.googleapis.com"
+      );
+      text = text.replace(
+        /https:\\\/\\\/youtubei\.googleapis\.com/g,
+        escapedProxyPrefix + "https:\\/\\/youtubei.googleapis.com"
+      );
+      text = text.replace(
+        /"\/\/youtubei\.googleapis\.com/g,
+        '"' + proxyPrefix + "https://youtubei.googleapis.com"
+      );
+    }
   }
 
   if (text.indexOf("yt3.googleusercontent.com") !== -1) {
@@ -163,11 +250,11 @@ function rewriteTrustedText(text, portOrOpts, contentTypeArg) {
 
   if (runJsRules && text.indexOf("location.href") !== -1) {
     text = text.replace(
-      /=window\.location\.href;/,
+      /=window\.location\.href;/g,
       '=window.location.href.replace("' + origin + '", "https://www.youtube.com");'
     );
     text = text.replace(
-      /=document\.location\.href/,
+      /=document\.location\.href/g,
       '=document.location.href.replace("' + origin + '", "https://www.youtube.com")'
     );
   }
@@ -193,23 +280,34 @@ function injectPageBundles(text, options) {
   var proxyOriginSnippet =
     'if(typeof location!=="undefined"&&location.origin){window.__axotubeProxyOrigin=location.origin;}';
 
+  var nonce = extractScriptNonce(text);
+  var nonceAttr = nonce ? ' nonce="' + nonce + '"' : "";
+
   var earlyTag =
-    "<script>" +
+    "<script" + nonceAttr + ">" +
     proxyOriginSnippet +
     serviceUrlSnippet +
     safeModeFlag +
     "</script>" +
-    '<script src="/axotube/early.js"></script>';
+    "<script" + nonceAttr + ' src="/axotube/early.js"></script>';
 
   var out = /<head(\s[^>]*)?>/i.test(text)
     ? text.replace(/<head(\s[^>]*)?>/i, function (m) { return m + earlyTag; })
     : earlyTag + text;
 
-  out += '<script src="/axotube/' + selectedBundle + '"></script>';
+  var bundleTag = "<script" + nonceAttr + ' src="/axotube/' + selectedBundle + '"></script>';
+  if (/<\/body>/i.test(out)) {
+    out = out.replace(/<\/body>/i, function (m) { return bundleTag + m; });
+  } else if (/<\/html>/i.test(out)) {
+    out = out.replace(/<\/html>/i, function (m) { return bundleTag + m; });
+  } else {
+    out += bundleTag;
+  }
   return out;
 }
 
 module.exports = {
+  extractScriptNonce: extractScriptNonce,
   rewriteTrustedText: rewriteTrustedText,
   injectPageBundles: injectPageBundles
 };

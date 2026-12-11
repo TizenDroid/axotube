@@ -100,9 +100,9 @@ test("player ad tracking (attestation, adBreakHeartbeatParams) is stripped, incl
     playerResponse: { attestation: { b: 2 }, adBreakHeartbeatParams: "y", videoDetails: {} },
   });
   const on = run({}, make());
-  assert.equal("attestation" in on, false);
+  assert.equal("attestation" in on, true);
   assert.equal("adBreakHeartbeatParams" in on, false);
-  assert.equal("attestation" in on.playerResponse, false);
+  assert.equal("attestation" in on.playerResponse, true);
   assert.equal("adBreakHeartbeatParams" in on.playerResponse, false);
   assert.ok(on.playerResponse.videoDetails, "other player fields kept");
 
@@ -129,7 +129,7 @@ test("bounded fallback finds an ad key at depth 8 and ignores depth 9", () => {
   node.playerAds = true; // depth 8: searched
   node.c = { playerAds: true }; // depth 9: beyond the limit
   const result = ctx.boundedAdSearch(root, { player: false });
-  assert.equal(node.playerAds, false);
+  assert.equal(node.playerAds.length, 0);
   assert.equal(node.c.playerAds, true);
   assert.equal(result.removed, 1);
 });
@@ -177,7 +177,7 @@ test("telemetry rules: ad tracking on by default, view stats blocks qoe/atr only
   assert.equal(ctx.shouldBlockRequestUrl("https://x/api/stats/playback", allOn), false);
   assert.equal(ctx.shouldBlockRequestUrl("https://x/api/stats/qoe", on), false);
   assert.equal(ctx.shouldBlockRequestUrl("https://x/api/stats/qoe", allOn), true);
-  assert.equal(ctx.shouldBlockRequestUrl("https://x/api/stats/atr", allOn), true);
+  assert.equal(ctx.shouldBlockRequestUrl("https://x/api/stats/atr", allOn), false);
   assert.equal(ctx.shouldBlockRequestUrl("https://x/youtubei/v1/log_event", { ads: true, viewStats: true }), false);
   assert.equal(ctx.shouldBlockRequestUrl("https://x/youtubei/v1/log_event", allOn), true);
   assert.equal(ctx.shouldBlockRequestUrl("https://x/pagead/x", { ads: false, viewStats: true }), false);
@@ -190,13 +190,13 @@ test("ad tracking and ad telemetry are decoupled from enableAdBlock via blockPla
   const { filters: filtersBlocked } = loadBundle({ ...BASE, enableAdBlock: false, blockPlayerAdTracking: true });
   const rBlocked = make();
   filtersBlocked[0](rBlocked, JSON.stringify(rBlocked) + "adSlot");
-  assert.ok(!("attestation" in rBlocked), "player tracking stripped when blockPlayerAdTracking is true even if enableAdBlock is false");
+  assert.ok(!("adBreakHeartbeatParams" in rBlocked) && ("attestation" in rBlocked), "player tracking stripped when blockPlayerAdTracking is true while preserving attestation");
 
   // Explicitly setting blockPlayerAdTracking: false preserves player tracking.
   const { filters: filtersAllowed } = loadBundle({ ...BASE, enableAdBlock: false, blockPlayerAdTracking: false });
   const rAllowed = make();
   filtersAllowed[0](rAllowed, JSON.stringify(rAllowed) + "adSlot");
-  assert.ok("attestation" in rAllowed, "player tracking kept when blockPlayerAdTracking is false");
+  assert.ok("adBreakHeartbeatParams" in rAllowed && "attestation" in rAllowed, "player tracking kept when blockPlayerAdTracking is false");
 
   const callsBlocked = [];
   function FakeXHR1() {}

@@ -4,6 +4,13 @@
 // Subscribes to PlayerController instead of attaching redundant <video> listeners.
 import { configRead, configChangeEmitter } from "../config.js";
 import { getCurrentPlayer, PlayerController } from "../shared/playerLifecycle.js";
+import {
+  getCurrentTime,
+  getDuration,
+  getPlaybackRate,
+  isAdPlaying,
+  isLive as isPlayerLive,
+} from "../shared/player/controller.js";
 import { isWatchPageActive } from "../shared/ytSelectors.js";
 import { subscribeDom, subscribeElement } from "../shared/domBus.js";
 
@@ -52,15 +59,10 @@ function hasVisibleText(el) {
 export function findLabel(docOverride) {
   const doc = docOverride || (typeof document !== "undefined" ? document : null);
   if (!doc || typeof doc.querySelector !== "function") return null;
-  const counter =
-    doc.querySelector('ytlr-time-counter[idomkey="time-counter"]') ||
-    doc.querySelector("ytlr-time-counter");
+  const counter = doc.querySelector("ytlr-time-counter");
   if (counter && hasVisibleText(counter)) return counter;
-  const elapsed =
-    doc.querySelector('[idomkey="time-label"] > [idomkey="elapsedTime"]') ||
-    doc.querySelector('[idomkey="time-label"] [idomkey="elapsedTime"]') ||
-    doc.querySelector('[idomkey="elapsedTime"]');
-  if (elapsed) return elapsed.parentElement || elapsed;
+  const elapsed = doc.querySelector(".ytp-time-current");
+  if (elapsed && hasVisibleText(elapsed)) return elapsed;
   return null;
 }
 
@@ -87,12 +89,10 @@ function findFirstTextNode(el) {
 function getElapsedTextNode() {
   if (!label) return null;
   if (typeof label.querySelector === "function") {
-    const legacy =
-      label.querySelector('[idomkey="elapsedTime"]') ||
-      label.querySelector('[idomkey="current-time"]');
-    if (legacy) {
-      const legacyText = findFirstTextNode(legacy);
-      if (legacyText) return legacyText;
+    const current = label.querySelector(".ytp-time-current");
+    if (current) {
+      const currentText = findFirstTextNode(current);
+      if (currentText) return currentText;
     }
   }
   return findFirstTextNode(label);
@@ -167,20 +167,6 @@ function setLabel(next) {
   }
 }
 
-function readPlayer(player, method, fallback) {
-  try {
-    const value = player && typeof player[method] === "function" ? player[method]() : fallback;
-    return value === undefined ? fallback : value;
-  } catch (err) {
-    return fallback;
-  }
-}
-
-function isLive(player) {
-  const data = readPlayer(player, "getVideoData", null);
-  return !!(data && data.isLive);
-}
-
 function render() {
   const enabled = !!configRead("enableRemainingTime");
   if (!enabled && !showing) {
@@ -194,21 +180,27 @@ function render() {
   if (!node) return;
 
   const player = getCurrentPlayer();
-  const active = enabled && !!player && isWatchPage() && !isLive(player);
+  const duration = Math.floor(getDuration({ player: player }));
+  const active =
+    enabled &&
+    !!player &&
+    isWatchPage() &&
+    duration > 0 &&
+    !isPlayerLive({ player: player }) &&
+    !isAdPlaying({ player: player });
 
   if (!active) {
     if (showing) {
       // Put the elapsed time back; YouTube does not render it while controls are hidden.
-      const elapsed = Math.floor(readPlayer(player, "getCurrentTime", 0));
+      const elapsed = Math.floor(getCurrentTime({ player: player }));
       writeTimeText(node, secondsToTime(elapsed));
     }
     showing = false;
     return;
   }
 
-  const duration = Math.floor(readPlayer(player, "getDuration", 0));
-  const elapsed = Math.floor(readPlayer(player, "getCurrentTime", 0));
-  const rate = readPlayer(player, "getPlaybackRate", 1) || 1;
+  const elapsed = Math.floor(getCurrentTime({ player: player }));
+  const rate = getPlaybackRate({ player: player }) || 1;
   const remaining = Math.round(Math.max(0, (duration - elapsed) / rate)); // speed-adjusted
   const text = "-" + secondsToTime(remaining);
 

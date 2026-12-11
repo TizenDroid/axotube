@@ -43,7 +43,13 @@ if (!works(function () { return Buffer.from("a").length === 1 && Buffer.isBuffer
 if (!works(function () { return Buffer.alloc(2).length === 2 && Buffer.alloc(2)[0] === 0; })) {
   define(Buffer, "alloc", function alloc(size, fill, encoding) {
     var out = new Buffer(size);
-    out.fill(fill === undefined ? 0 : fill, encoding);
+    if (fill === undefined) {
+      out.fill(0);
+    } else if (typeof fill === "string" && encoding) {
+      out.fill(new Buffer(fill, encoding));
+    } else {
+      out.fill(fill);
+    }
     return out;
   });
 }
@@ -57,10 +63,12 @@ function copyBytes(source, target) {
   for (var i = 0; i < source.length; i++) target[i] = source[i];
 }
 
-if (!works(function () { return [NaN].includes(NaN) && [1, 2].includes(2) && ![1].includes(3); })) {
+if (!works(function () { return [NaN].includes(NaN) && [1, 2].includes(2) && ![1].includes(3) && [1, 2, 3].includes(2, -2); })) {
   define(Array.prototype, "includes", function includes(search, fromIndex) {
     var len = this.length >>> 0;
-    var start = fromIndex >>> 0;
+    if (len === 0) return false;
+    var n = Number(fromIndex) || 0;
+    var start = n >= 0 ? Math.floor(n) : Math.max(len + Math.ceil(n), 0);
     for (var i = start; i < len; i++) {
       var item = this[i];
       if (item === search || (item !== item && search !== search)) return true;
@@ -74,6 +82,15 @@ if (!works(function () { return typeof Object.values === "function" && Object.va
     var keys = Object.keys(obj);
     var out = [];
     for (var i = 0; i < keys.length; i++) out.push(obj[keys[i]]);
+    return out;
+  });
+}
+
+if (!works(function () { return typeof Object.entries === "function" && Object.entries({ a: 1 })[0][0] === "a"; })) {
+  define(Object, "entries", function entries(obj) {
+    var keys = Object.keys(obj);
+    var out = [];
+    for (var i = 0; i < keys.length; i++) out.push([keys[i], obj[keys[i]]]);
     return out;
   });
 }
@@ -102,15 +119,32 @@ if (!works(function () { return "a".padEnd(3, "0") === "a00"; })) {
   });
 }
 
-if (!works(function () { return Array.from(new Set([1, 2])).length === 2; })) {
-  define(Array, "from", function from(source) {
+if (!works(function () { return Array.from(new Set([1, 2]), function (x) { return x * 2; })[1] === 4; })) {
+  define(Array, "from", function from(source, mapFn, thisArg) {
     var out = [];
+    var hasMap = typeof mapFn === "function";
+    if (source && typeof Symbol === "function" && Symbol.iterator && typeof source[Symbol.iterator] === "function") {
+      var iter = source[Symbol.iterator]();
+      var step;
+      var idx = 0;
+      while (!(step = iter.next()).done) {
+        out.push(hasMap ? mapFn.call(thisArg, step.value, idx) : step.value);
+        idx += 1;
+      }
+      return out;
+    }
     if (source && typeof source.forEach === "function" && !Array.isArray(source)) {
-      source.forEach(function (item) { out.push(item); });
+      var fIdx = 0;
+      source.forEach(function (item) {
+        out.push(hasMap ? mapFn.call(thisArg, item, fIdx) : item);
+        fIdx += 1;
+      });
       return out;
     }
     var len = source.length >>> 0;
-    for (var i = 0; i < len; i++) out.push(source[i]);
+    for (var i = 0; i < len; i++) {
+      out.push(hasMap ? mapFn.call(thisArg, source[i], i) : source[i]);
+    }
     return out;
   });
 }
@@ -131,6 +165,7 @@ if (typeof urlModule.URL !== "function") {
     var parsed = urlModule.parse(text);
     if (!parsed.protocol || !parsed.host) throw new TypeError("Invalid URL");
     this.href = parsed.href;
+    this.origin = parsed.protocol + "//" + parsed.host;
     this.protocol = parsed.protocol;
     this.host = parsed.host;
     this.hostname = parsed.hostname;

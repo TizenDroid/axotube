@@ -32,6 +32,45 @@ const OUT_DIR = process.env.AXOTUBE_OUT_DIR
 mkdirSync(OUT_DIR, { recursive: true });
 mkdirSync(path.join(OUT_DIR, "chunks"), { recursive: true });
 
+// Intercepts ../settings-manifest.json for mods/ bundles (leaving
+// manifestSettings.generated.js untouched for the lazy settings chunk) and emits
+// only the runtime config fields read by mods/config.js and shared/configPolicy.js.
+const SETTINGS_MANIFEST_PATH = path.resolve(process.cwd(), "../settings-manifest.json").replace(/\\/g, "/");
+const SLIM_MANIFEST_FIELDS = ["default", "min", "max", "enum", "migratesFrom"];
+
+function slimSettingsManifestPlugin() {
+  return {
+    name: "axotube-slim-settings-manifest",
+    load(id) {
+      if (!id) return null;
+      const normalized = id.replace(/\\/g, "/");
+      if (normalized !== SETTINGS_MANIFEST_PATH) return null;
+      const raw = JSON.parse(readFileSync(SETTINGS_MANIFEST_PATH, "utf8"));
+      const slimSettings = {};
+      const settings = raw.settings || {};
+      const keys = Object.keys(settings);
+      for (let i = 0; i < keys.length; i++) {
+        const k = keys[i];
+        const src = settings[k];
+        const entry = {};
+        for (let j = 0; j < SLIM_MANIFEST_FIELDS.length; j++) {
+          const field = SLIM_MANIFEST_FIELDS[j];
+          if (src && src[field] !== undefined) {
+            entry[field] = src[field];
+          }
+        }
+        slimSettings[k] = entry;
+      }
+      const slim = {
+        schemaVersion: raw.schemaVersion,
+        storageKey: raw.storageKey,
+        settings: slimSettings,
+      };
+      return JSON.stringify(slim);
+    },
+  };
+}
+
 // Compile-time platform tree-shaking plugin: when targeting a single platform
 // ("tizen", "android", or "webos"), replace imports of the other two platform
 // entrypoints with an empty virtual module so Rollup completely drops them
@@ -162,6 +201,9 @@ function runtimeBridgePlugin(chunkName) {
       'export function getActiveScopeRoot(){var r=rt();var fn=r.getActiveScopeRoot||(r.ytSelectors&&r.ytSelectors.getActiveScopeRoot);return typeof fn==="function"?fn.apply(null,arguments):null;}',
       'export function getFocusedLeaf(){var r=rt();var fn=r.getFocusedLeaf||(r.ytSelectors&&r.ytSelectors.getFocusedLeaf);return typeof fn==="function"?fn.apply(null,arguments):null;}',
       'export function isPlayerControlsVisible(){var r=rt();var fn=r.isPlayerControlsVisible||(r.ytSelectors&&r.ytSelectors.isPlayerControlsVisible);return typeof fn==="function"?fn.apply(null,arguments):false;}',
+      'export function getPageType(){var r=rt();var fn=r.getPageType||(r.ytSelectors&&r.ytSelectors.getPageType);return typeof fn==="function"?fn.apply(null,arguments):"unknown";}',
+      'export function findTileTitleElement(){var r=rt();var fn=r.findTileTitleElement||(r.ytSelectors&&r.ytSelectors.findTileTitleElement);return typeof fn==="function"?fn.apply(null,arguments):null;}',
+      'export function isVirtualListWrapper(){var r=rt();var fn=r.isVirtualListWrapper||(r.ytSelectors&&r.ytSelectors.isVirtualListWrapper);return typeof fn==="function"?fn.apply(null,arguments):false;}',
     ].join("\n"),
     "/mods/platforms/index.js": [
       'function rt(){return(typeof window!=="undefined"&&window.__AXOTUBE_RUNTIME__)||{};}',
@@ -186,6 +228,28 @@ function runtimeBridgePlugin(chunkName) {
       'export function onWatchLeave(){var r=rt();return typeof r.onWatchLeave==="function"?r.onWatchLeave.apply(null,arguments):function(){};}',
       'export function onVideoChange(){var r=rt();return typeof r.onVideoChange==="function"?r.onVideoChange.apply(null,arguments):function(){};}',
       'export function seekPlayerVideo(){var r=rt();return typeof r.seekPlayerVideo==="function"?r.seekPlayerVideo.apply(null,arguments):false;}',
+      'export function getPlayerCurrentTime(){var r=rt();return typeof r.getPlayerCurrentTime==="function"?r.getPlayerCurrentTime.apply(null,arguments):0;}',
+      'export function getPlayerDuration(){var r=rt();return typeof r.getPlayerDuration==="function"?r.getPlayerDuration.apply(null,arguments):0;}',
+      'export function isPlayerAdPlaying(){var r=rt();return typeof r.isPlayerAdPlaying==="function"?r.isPlayerAdPlaying.apply(null,arguments):false;}',
+      'export function isPlayerErrorState(){var r=rt();return typeof r.isPlayerErrorState==="function"?r.isPlayerErrorState.apply(null,arguments):false;}',
+    ].join("\n"),
+    "/mods/shared/player/controller.js": [
+      'function pc(){var r=(typeof window!=="undefined"&&window.__AXOTUBE_RUNTIME__)||{};return r.playerController||{};}',
+      'export function getPlayer(){var c=pc();return typeof c.getPlayer==="function"?c.getPlayer.apply(null,arguments):null;}',
+      'export function getVideo(){var c=pc();return typeof c.getVideo==="function"?c.getVideo.apply(null,arguments):null;}',
+      'export function getVideoId(){var c=pc();return typeof c.getVideoId==="function"?c.getVideoId.apply(null,arguments):"";}',
+      'export function getCurrentTime(){var c=pc();return typeof c.getCurrentTime==="function"?c.getCurrentTime.apply(null,arguments):0;}',
+      'export function getDuration(){var c=pc();return typeof c.getDuration==="function"?c.getDuration.apply(null,arguments):0;}',
+      'export function getPlaybackRate(){var c=pc();return typeof c.getPlaybackRate==="function"?c.getPlaybackRate.apply(null,arguments):1;}',
+      'export function getPlayerState(){var c=pc();return typeof c.getPlayerState==="function"?c.getPlayerState.apply(null,arguments):null;}',
+      'export function getPlayerStateObject(){var c=pc();return typeof c.getPlayerStateObject==="function"?c.getPlayerStateObject.apply(null,arguments):null;}',
+      'export function isAdPlaying(){var c=pc();return typeof c.isAdPlaying==="function"?c.isAdPlaying.apply(null,arguments):false;}',
+      'export function isLive(){var c=pc();return typeof c.isLive==="function"?c.isLive.apply(null,arguments):false;}',
+      'export function isErrorState(){var c=pc();return typeof c.isErrorState==="function"?c.isErrorState.apply(null,arguments):false;}',
+      'export function seekTo(){var c=pc();return typeof c.seekTo==="function"?c.seekTo.apply(null,arguments):false;}',
+      'export function seekBy(){var c=pc();return typeof c.seekBy==="function"?c.seekBy.apply(null,arguments):false;}',
+      'export function getAvailableQualityData(){var c=pc();return typeof c.getAvailableQualityData==="function"?c.getAvailableQualityData.apply(null,arguments):[];}',
+      'export function setQualityRange(){var c=pc();return typeof c.setQualityRange==="function"?c.setQualityRange.apply(null,arguments):false;}',
     ].join("\n"),
     "/mods/shared/responsePipeline.js": [
       'function rt(){return(typeof window!=="undefined"&&window.__AXOTUBE_RUNTIME__)||{};}',
@@ -347,6 +411,7 @@ const makePreReplacePlugin = () =>
 
 const makeBasePlugins = (prePlugins = []) => [
   ...prePlugins,
+  slimSettingsManifestPlugin(),
   platformTreeShakePlugin(AXOTUBE_PLATFORM),
   makePreReplacePlugin(),
   json(),

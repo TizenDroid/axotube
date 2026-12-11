@@ -1,4 +1,5 @@
 "use strict";
+require("./node4-compat.js");
 
 // axotube standalone content proxy (127.0.0.1:8081). Built into the standalone
 // bundle together with service.js by service/rollup.config.mjs.
@@ -43,6 +44,9 @@ var diagnosticsRoutes = require("./routes/diagnostics.js");
 var GZIP_MIN_BYTES = 1024;
 var REWRITE_CACHE_MAX_ENTRIES = 24;
 var REWRITE_CACHE_MAX_BYTES = 12 * 1024 * 1024;
+var NOOP_SW_JS =
+  "self.addEventListener('install',function(){self.skipWaiting();});" +
+  "self.addEventListener('activate',function(e){e.waitUntil(self.registration.unregister());});";
 
 var PASSTHROUGH_SKIP_HEADERS = {
   "transfer-encoding": true,
@@ -61,6 +65,27 @@ var REWRITE_SKIP_HEADERS = {
   "content-encoding": true,
   "content-length": true
 };
+
+function stripQueryString(reqUrl) {
+  var raw = String(reqUrl || "");
+  var qIdx = raw.indexOf("?");
+  return qIdx !== -1 ? raw.substring(0, qIdx) : raw;
+}
+
+function isHtmlShellPath(reqUrl) {
+  var pathname = stripQueryString(reqUrl);
+  return (
+    pathname === "/tv" ||
+    pathname === "/tv/" ||
+    pathname === "/tv/splash" ||
+    pathname === "/tv/splash/"
+  );
+}
+
+function isServiceWorkerPath(reqUrl) {
+  var pathname = stripQueryString(reqUrl);
+  return pathname === "/tv/sw.js" || pathname === "/sw.js";
+}
 
 function createRewriteCache(maxEntries, maxBytes) {
   var entryLimit = typeof maxEntries === "number" && maxEntries > 0 ? maxEntries : REWRITE_CACHE_MAX_ENTRIES;
@@ -368,6 +393,12 @@ function bundleText(name) {
 // Starts YouTube under the debugger when the TV allows it (service/cdp/launcher.js).
 var launcher = require("./cdp/launcher.js").mountRoutes(app, bundleText);
 function bundlesChanged() {
+  if (typeof bundleServe.clearGzipCache === "function") {
+    bundleServe.clearGzipCache();
+  }
+  if (typeof bundleServe.clearExistsCache === "function") {
+    bundleServe.clearExistsCache();
+  }
   try {
     launcher.refreshScripts();
   } catch (err) {
@@ -465,8 +496,7 @@ app.use(function (req, res, next) {
   if (
     firstBundleCheckDone ||
     localBundlesReady ||
-    req.url.indexOf("/tv") !== 0 ||
-    req.url.indexOf("/tv_config") !== -1
+    !isHtmlShellPath(req.url)
   ) {
     return next();
   }
@@ -545,7 +575,7 @@ app.all("*", function (req, res) {
   var parsedTarget;
 
   if (isCorsBypass) {
-    parsedTarget = authHeaders.parseCorsTarget(req.url.substring("/cors-bypass/".length));
+    parsedTarget = authHeaders.parseCorsTarget(req.url.substring("/cors-bypass/".length), reqOrigin);
     if (!parsedTarget) return res.status(403).send("Blocked CORS proxy target");
   } else {
     parsedTarget = URL.parse("https://www.youtube.com" + req.url);
@@ -598,6 +628,24 @@ app.all("*", function (req, res) {
 
       logSuspiciousMedia(req, targetUrl, response);
       var contentType = response.headers.get("content-type") || "";
+      var lowerCt = String(contentType || "").toLowerCase();
+      var isSwReq = !isCorsBypass && isServiceWorkerPath(req.url);
+
+      if (isSwReq && (response.status !== 200 || lowerCt.indexOf("javascript") === -1)) {
+        if (response.body) {
+          try {
+            if (typeof response.body.resume === "function") response.body.resume();
+            if (typeof response.body.destroy === "function") response.body.destroy();
+          } catch (e) {}
+        }
+        res.status(200);
+        res.setHeader("Content-Type", "application/javascript; charset=utf-8");
+        res.setHeader("Cache-Control", "no-cache");
+        authHeaders.applyCors(req, res);
+        sendBufferResponse(res, toBuffer(NOOP_SW_JS), false);
+        return;
+      }
+
       var needsRewrite = shouldRewriteResponse(contentType, response.status, req.method, targetUrl);
       var skipHeaders = needsRewrite ? REWRITE_SKIP_HEADERS : PASSTHROUGH_SKIP_HEADERS;
 
@@ -621,7 +669,7 @@ app.all("*", function (req, res) {
               key,
               isCorsBypass
                 ? authHeaders.rewriteCorsRedirect(location, targetUrl, reqOrigin)
-                : location.replace("https://www.youtube.com/", reqOrigin + "/")
+                : authHeaders.rewriteNonCorsRedirect(location, targetUrl, reqOrigin)
             );
           }
           return;
@@ -629,7 +677,10 @@ app.all("*", function (req, res) {
         var value = response.headers.get(key);
         if (value !== null) res.setHeader(key, value);
       });
-      authHeaders.applyCors(req, res);
+      if (isSwReq) {
+        res.setHeader("Content-Type", "application/javascript; charset=utf-8");
+      }
+      authHeaders.applyCors(req, res, response.headers.get("access-control-expose-headers"));
 
       if (!needsRewrite) {
         if (response.body) {
@@ -682,7 +733,7 @@ app.all("*", function (req, res) {
 
       return readDecompressedText(response).then(function (text) {
         if (clientAborted || res.finished) return;
-        if (!isCorsBypass && req.url.indexOf("/tv") === 0 && req.url.indexOf("/tv_config") === -1 && String(contentType || "").toLowerCase().indexOf("text/html") !== -1) {
+        if (!isCorsBypass && response.status === 200 && lowerCt.indexOf("text/html") !== -1 && isHtmlShellPath(req.url)) {
           var selectedBundle = bundleServe.selectUserScriptBundle(req.headers["user-agent"], bundleUpdater);
           text = rewrite.injectPageBundles(text, {
             port: PORT,
@@ -810,6 +861,8 @@ module.exports = {
   stop: stop,
   close: stop,
   shouldRewriteResponse: shouldRewriteResponse,
+  isHtmlShellPath: isHtmlShellPath,
+  isServiceWorkerPath: isServiceWorkerPath,
   createRewriteCache: createRewriteCache,
   rewriteCache: rewriteCache,
   isCacheableStaticAsset: isCacheableStaticAsset,
@@ -820,7 +873,9 @@ module.exports = {
   isAllowedCorsTarget: authHeaders.isAllowedCorsTarget,
   isPrivateHostname: authHeaders.isPrivateHostname,
   rewriteCorsRedirect: authHeaders.rewriteCorsRedirect,
+  rewriteNonCorsRedirect: authHeaders.rewriteNonCorsRedirect,
   rewriteTrustedText: rewrite.rewriteTrustedText,
+  extractScriptNonce: rewrite.extractScriptNonce,
   injectPageBundles: rewrite.injectPageBundles,
   selectUserScriptBundle: function (ua) {
     return bundleServe.selectUserScriptBundle(ua, bundleUpdater);

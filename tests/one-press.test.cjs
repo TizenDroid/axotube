@@ -1,4 +1,4 @@
-const { blank, BLANK_IMPORT, BLANK_EXPORT, BLANK_EXPORT_LIST } = require("./support/module-source.cjs");
+const { blank, BLANK_IMPORT, BLANK_EXPORT, BLANK_EXPORT_LIST, loadPlayerController } = require("./support/module-source.cjs");
 // One-press remote mode, run as the real module in a vm context with a fake
 // clock. Each press sends keydown then keyup, the way a remote does.
 const test = require("node:test");
@@ -45,6 +45,7 @@ function build({ controlsShown = false, playing = true, duration = 600, start = 
     clearInterval: (id) => timers.delete(id),
   });
   ctx.window = win;
+  loadPlayerController(ctx);
   const schedSrc = fs.readFileSync(path.join(ROOT, "mods/shared/scheduler.js"), "utf8")
     .replace(BLANK_IMPORT, blank).replace(BLANK_EXPORT, blank).replace(BLANK_EXPORT_LIST, blank);
   vm.runInContext(schedSrc, ctx, { filename: "scheduler.js" });

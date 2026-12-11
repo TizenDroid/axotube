@@ -47,8 +47,10 @@ test("an open panel (inner overlay not closing) means open", () => {
   assert.equal(engagementPanelOpen(panel("xwpPM RAE3Re UCPDVb zylon-focus")), true);
 });
 
-test("a closing panel (inner overlay has frHKed) means closed", () => {
-  assert.equal(engagementPanelOpen(panel("frHKed xwpPM RAE3Re UCPDVb zylon-focus")), false);
+test("a closing/hidden panel (aria-hidden=true) means closed", () => {
+  const p = panel("xwpPM RAE3Re");
+  p.getAttribute = (k) => (k === "aria-hidden" ? "true" : null);
+  assert.equal(engagementPanelOpen(p), false);
 });
 
 test("a root with no inner overlay is treated as open", () => {

@@ -10,10 +10,16 @@ var CORS_HEADERS = httpUtils.CORS_HEADERS;
 
 var EXACT_CORS_HOSTS = {
   "www.gstatic.com": true,
+  "fonts.gstatic.com": true,
   "yt3.ggpht.com": true,
   "clients1.google.com": true,
   "s.youtube.com": true,
+  "suggestqueries-clients6.youtube.com": true,
   "jnn-pa.googleapis.com": true,
+  "youtubetoken-pa.googleapis.com": true,
+  "oauthdelegation-pa.googleapis.com": true,
+  "youtubei-att.googleapis.com": true,
+  "youtubei.googleapis.com": true,
   "yt3.googleusercontent.com": true,
   "redirector.googlevideo.com": true,
   "www.youtube.com": true,
@@ -63,11 +69,24 @@ function buildHostMap(list, fallback) {
   return map;
 }
 
-var DEFAULT_COOKIE_HOSTS = ["www.youtube.com", "youtube.com", "s.youtube.com"];
+var DEFAULT_COOKIE_HOSTS = [
+  "www.youtube.com",
+  "youtube.com",
+  "s.youtube.com",
+  "suggestqueries-clients6.youtube.com",
+  "youtubei-att.googleapis.com"
+];
+var DEFAULT_BEARER_AUTH_HOSTS = [
+  "youtubetoken-pa.googleapis.com",
+  "oauthdelegation-pa.googleapis.com",
+  "youtubei.googleapis.com",
+  "youtubei-att.googleapis.com"
+];
 // Hosts that get the page's login cookies and account Authorization/x-goog-authuser
 // headers on cors-bypass and watch-history requests (sourced from shared/host-protocol.json).
 var COOKIE_CORS_HOSTS = buildHostMap(hostProtocol && hostProtocol.cookieCorsHosts, DEFAULT_COOKIE_HOSTS);
 var ACCOUNT_CORS_HOSTS = buildHostMap(hostProtocol && hostProtocol.cookieCorsHosts, DEFAULT_COOKIE_HOSTS);
+var BEARER_AUTH_CORS_HOSTS = buildHostMap(hostProtocol && hostProtocol.bearerAuthCorsHosts, DEFAULT_BEARER_AUTH_HOSTS);
 var FORWARDED_HEADERS = Array.isArray(hostProtocol && hostProtocol.forwardedHeaders)
   ? hostProtocol.forwardedHeaders.slice()
   : ["x-goog-authuser", "cookie", "authorization"];
@@ -95,16 +114,34 @@ function isAllowedCorsTarget(parsed) {
   return hostname === "googlevideo.com" || hostname.slice(-16) === ".googlevideo.com";
 }
 
+function escapeRegExp(str) {
+  return String(str).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
 // A target that already went through this proxy comes back as a prefix in front of
 // the real URL: "http://localhost:8081/cors-bypass/...", or the malformed
-// "http//localhost:8081/cors-bypass/..." that a page can build. Keep only what
-// follows the last such prefix, so the request goes to the real host.
-function parseCorsTarget(rawTarget) {
+// "http//localhost:8081/cors-bypass/..." that a page can build, or a custom LAN /
+// reverse-proxy reqOrigin. Keep only what follows the last such prefix, so the
+// request goes to the real host.
+function parseCorsTarget(rawTarget, reqOrigin) {
   var decoded = String(rawTarget || "");
   try {
     decoded = decodeURIComponent(decoded);
   } catch (e) {}
-  var SELF_CORS_PREFIX = /^(?:https?:\/\/)?(?:https?:?\/\/)?(?:localhost|127\.0\.0\.1)(?::\d+)?\/cors-bypass\//i;
+  var hostPattern = "localhost|127\\.0\\.0\\.1";
+  if (typeof reqOrigin === "string" && reqOrigin) {
+    var mOrigin = /^https?:\/\/(\[[^\]]+\]|[^\/?#:]+)(?::\d+)?/i.exec(reqOrigin.trim());
+    if (mOrigin && mOrigin[1]) {
+      var customHost = mOrigin[1].toLowerCase();
+      if (customHost !== "localhost" && customHost !== "127.0.0.1") {
+        hostPattern += "|" + escapeRegExp(customHost);
+      }
+    }
+  }
+  var SELF_CORS_PREFIX = new RegExp(
+    "^(?:https?:\\/\\/)?(?:https?:?\\/\\/)?(?:" + hostPattern + ")(?::\\d+)?\\/cors-bypass\\/",
+    "i"
+  );
   function unwrapSelfCorsPrefix(target) {
     var s = String(target || "");
     var m = SELF_CORS_PREFIX.exec(s);
@@ -124,22 +161,46 @@ function parseCorsTarget(rawTarget) {
   return isAllowedCorsTarget(parsed) ? parsed : null;
 }
 
+function normalizeOriginPrefix(portOrOrigin) {
+  if (typeof portOrOrigin === "string" && /^https?:\/\//i.test(portOrOrigin)) {
+    return portOrOrigin.replace(/\/+$/, "");
+  }
+  var targetPort = portOrOrigin || 8081;
+  return "http://localhost:" + targetPort;
+}
+
 // Keeps a cors-bypass redirect on the proxy when its target is an allowed host.
 function rewriteCorsRedirect(location, fromUrl, portOrOrigin) {
-  var originPrefix;
-  if (typeof portOrOrigin === "string" && /^https?:\/\//i.test(portOrOrigin)) {
-    originPrefix = portOrOrigin.replace(/\/+$/, "");
-  } else {
-    var targetPort = portOrOrigin || 8081;
-    originPrefix = "http://localhost:" + targetPort;
-  }
+  var originPrefix = normalizeOriginPrefix(portOrOrigin);
   var absolute;
   try {
     absolute = URL.resolve(fromUrl, location);
   } catch (e) {
     return location;
   }
-  return parseCorsTarget(absolute) ? originPrefix + "/cors-bypass/" + absolute : location;
+  return parseCorsTarget(absolute, originPrefix) ? originPrefix + "/cors-bypass/" + absolute : location;
+}
+
+// Normalizes non-CORS Location redirects by resolving relative/absolute URLs against
+// targetUrl: www.youtube.com/youtube.com rewrites origin to reqOrigin; allowed CORS
+// hosts wrap in reqOrigin + "/cors-bypass/" + resolved; all others pass through.
+function rewriteNonCorsRedirect(location, fromUrl, portOrOrigin) {
+  var originPrefix = normalizeOriginPrefix(portOrOrigin);
+  var absolute;
+  try {
+    absolute = URL.resolve(fromUrl, location);
+  } catch (e) {
+    return location;
+  }
+  var parsed = URL.parse(absolute);
+  var host = String((parsed && parsed.hostname) || "").toLowerCase();
+  if (host === "www.youtube.com" || host === "youtube.com") {
+    return originPrefix + (parsed.path || "/") + (parsed.hash || "");
+  }
+  if (parseCorsTarget(absolute, originPrefix)) {
+    return originPrefix + "/cors-bypass/" + absolute;
+  }
+  return location;
 }
 
 function corsOriginFor(origin) {
@@ -149,11 +210,58 @@ function corsOriginFor(origin) {
   return null;
 }
 
-function applyCors(req, res) {
+var DEFAULT_EXPOSE_HEADERS = [
+  "Content-Length",
+  "Content-Range",
+  "Accept-Ranges",
+  "Content-Type",
+  "X-Head-Time-Millis",
+  "X-Head-Seqnum",
+  "X-Walltime-Ms",
+  "X-Segment-Lmt",
+  "X-Bandwidth-Est",
+  "X-Bandwidth-Est3",
+  "X-Response-Itag",
+  "X-Restrict-Formats-Hint"
+];
+
+function mergeExposeHeaders(existingHeader, extraHeader) {
+  var merged = [];
+  var seen = {};
+  function addItems(items) {
+    for (var i = 0; i < items.length; i++) {
+      var name = String(items[i] || "").trim();
+      if (!name) continue;
+      var lower = name.toLowerCase();
+      if (!seen[lower]) {
+        seen[lower] = true;
+        merged.push(name);
+      }
+    }
+  }
+  function addHeaderValue(val) {
+    if (Array.isArray(val)) {
+      for (var j = 0; j < val.length; j++) {
+        addItems(String(val[j] || "").split(","));
+      }
+    } else if (typeof val === "string" && val) {
+      addItems(val.split(","));
+    }
+  }
+  addItems(DEFAULT_EXPOSE_HEADERS);
+  addHeaderValue(existingHeader);
+  addHeaderValue(extraHeader);
+  return merged.join(", ");
+}
+
+function applyCors(req, res, upstreamExposeHeaders) {
   var origin = corsOriginFor(req && typeof req.get === "function" ? req.get("Origin") : "");
+  var existingExpose = res && typeof res.getHeader === "function"
+    ? res.getHeader("Access-Control-Expose-Headers")
+    : "";
   applyCorsHeaders(res, {
     origin: origin || "*",
-    exposeHeaders: "Content-Length, Content-Range, Accept-Ranges, Content-Type",
+    exposeHeaders: mergeExposeHeaders(existingExpose, upstreamExposeHeaders),
     credentials: !!origin,
     varyOrigin: !!origin
   });
@@ -204,6 +312,7 @@ function createAuthHeaderTracker() {
     var headers = {};
     var host = String((parsedTarget && parsedTarget.hostname) || "").toLowerCase();
     var sendCookies = !isCorsBypass || !!COOKIE_CORS_HOSTS[host];
+    var sendBearerAuth = !isCorsBypass || !!BEARER_AUTH_CORS_HOSTS[host];
     var blocked = isCorsBypass
       ? (sendCookies ? CORS_COOKIE_BLOCKED_HEADERS : CORS_NO_COOKIE_BLOCKED_HEADERS)
       : BASE_BLOCKED_HEADERS;
@@ -213,7 +322,9 @@ function createAuthHeaderTracker() {
     for (var i = 0; i < keys.length; i++) {
       var key = keys[i];
       var lower = key.toLowerCase();
-      if (blocked[lower]) continue;
+      if (blocked[lower]) {
+        if (!(lower === "authorization" && sendBearerAuth)) continue;
+      }
       headers[lower] = reqHeaders[key];
     }
 
@@ -235,6 +346,7 @@ function createAuthHeaderTracker() {
       }
     }
     headers.origin = "https://www.youtube.com";
+    if (headers["x-origin"]) headers["x-origin"] = "https://www.youtube.com";
     if (headers.referer) headers.referer = "https://www.youtube.com/tv";
     headers["accept-encoding"] = "gzip, deflate";
     return headers;
@@ -273,6 +385,7 @@ module.exports = {
   EXACT_CORS_HOSTS: EXACT_CORS_HOSTS,
   COOKIE_CORS_HOSTS: COOKIE_CORS_HOSTS,
   ACCOUNT_CORS_HOSTS: ACCOUNT_CORS_HOSTS,
+  BEARER_AUTH_CORS_HOSTS: BEARER_AUTH_CORS_HOSTS,
   FORWARDED_HEADERS: FORWARDED_HEADERS,
   BASE_BLOCKED_HEADERS: BASE_BLOCKED_HEADERS,
   CORS_COOKIE_BLOCKED_HEADERS: CORS_COOKIE_BLOCKED_HEADERS,
@@ -281,6 +394,9 @@ module.exports = {
   isAllowedCorsTarget: isAllowedCorsTarget,
   parseCorsTarget: parseCorsTarget,
   rewriteCorsRedirect: rewriteCorsRedirect,
+  rewriteNonCorsRedirect: rewriteNonCorsRedirect,
+  DEFAULT_EXPOSE_HEADERS: DEFAULT_EXPOSE_HEADERS,
+  mergeExposeHeaders: mergeExposeHeaders,
   corsOriginFor: corsOriginFor,
   applyCors: applyCors,
   createCorsMiddleware: createCorsMiddleware,

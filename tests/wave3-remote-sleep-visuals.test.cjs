@@ -77,6 +77,8 @@ function loadWithKeyDispatcher(featureFiles, extraSandbox, exportList) {
     fs.readFileSync(path.join(ROOT, "mods", "shared", "ytSelectors.js"), "utf8"),
   );
   const dispatcherSrc = stripEsm(
+    fs.readFileSync(path.join(ROOT, "mods", "shared", "player", "controller.js"), "utf8"),
+  ) + "\n" + stripEsm(
     fs.readFileSync(path.join(ROOT, "mods", "shared", "keyDispatcher.js"), "utf8"),
   );
   const featureSrcs = featureFiles.map((f) =>
@@ -761,7 +763,7 @@ test("Feature 5: Reduced Thumbnail Brightness toggles body.axo-dim-thumbnails an
   const uiCss = fs.readFileSync(path.join(ROOT, "mods", "ui", "ui.css"), "utf8");
   assert.match(uiCss, /body\.axo-dim-thumbnails\s+ytlr-thumbnail-details\s+img/);
   assert.match(uiCss, /body\.axo-dim-thumbnails\s+ytlr-tile-renderer\s+img/);
-  assert.match(uiCss, /body\.axo-dim-thumbnails\s+\.ytlr-thumbnail-details-image/);
+  assert.match(uiCss, /body\.axo-dim-thumbnails\s+ytlr-thumbnail-details/);
   assert.match(uiCss, /filter:\s*brightness\(0\.75\)/);
   assert.match(uiCss, /filter:\s*brightness\(0\.9\d*\)/);
 

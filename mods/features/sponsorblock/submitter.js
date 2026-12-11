@@ -11,6 +11,7 @@ import {
   onVideoChange,
 } from "../../shared/playerLifecycle.js";
 import { isWatchPageActive, hasOpenOverlayInDom, isTextInputActive } from "../../shared/ytSelectors.js";
+import { getCurrentTime } from "../../shared/player/controller.js";
 import { showToast } from "../../ui/ytUI.js";
 import { t } from "../../translations/t.js";
 import {
@@ -114,11 +115,12 @@ export function markSegmentStart(opts) {
   if (!isOnWatch(o)) return { ok: false, error: "not_watch" };
   var video = typeof o.getCurrentVideo === "function" ? o.getCurrentVideo() : getCurrentVideo();
   var vid = resolveVideoId(o);
-  if (!video || !isFinite(video.currentTime) || !vid) {
+  var startSec = video ? getCurrentTime({ video: video }) : NaN;
+  if (!video || !isFinite(startSec) || !vid) {
     return { ok: false, error: "no_video" };
   }
   markedVideoId = vid;
-  markedStartTime = video.currentTime;
+  markedStartTime = startSec;
   markedEndTime = null;
   showSubmitHud(markedStartTime, o);
   return { ok: true, videoId: vid, startTime: markedStartTime };
@@ -137,10 +139,10 @@ export function markSegmentEnd(opts) {
   }
   var video = typeof o.getCurrentVideo === "function" ? o.getCurrentVideo() : getCurrentVideo();
   var vid = resolveVideoId(o);
-  if (!video || !isFinite(video.currentTime) || !vid || vid !== markedVideoId) {
+  var end = video ? getCurrentTime({ video: video }) : NaN;
+  if (!video || !isFinite(end) || !vid || vid !== markedVideoId) {
     return { ok: false, error: "no_video" };
   }
-  var end = video.currentTime;
   if (!(end > markedStartTime)) {
     if (typeof toastFn === "function") {
       toastFn("SponsorBlock", t("sponsorblock.endAfterStart", "End time must be after Start"));

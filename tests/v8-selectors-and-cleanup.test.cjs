@@ -80,7 +80,7 @@ test("ytSelectors.js is ES5-safe and exports complete YT_SELECTORS registry", ()
   for (const key of requiredArrayKeys) {
     assert.ok(Array.isArray(s[key]) && s[key].length > 0, `YT_SELECTORS.${key} must be a non-empty array`);
   }
-  assert.equal(s.overlayClosingClass, "frHKed");
+  assert.equal("overlayClosingClass" in s, false);
 });
 
 test("ytSelectors queryOne and queryAll resolve fallback chains and deduplicate matches", () => {
@@ -116,9 +116,9 @@ test("ytSelectors hasOpenOverlayInDom distinguishes open, closing (frHKed), hidd
     children: { "ytlr-animated-overlay": makeEl({ classes: ["ytLrAnimatedOverlay"] }) },
   });
   const closingNestedPanel = makeEl({
-    children: { "ytlr-animated-overlay": makeEl({ classes: ["frHKed"] }) },
+    children: { "ytlr-animated-overlay": makeEl({ attrs: { "aria-hidden": "true" } }) },
   });
-  const closingSelf = makeEl({ classes: ["frHKed"] });
+  const closingSelf = makeEl({ attrs: { "aria-hidden": "true" } });
   const displayNone = makeEl({ style: { display: "none" } });
   const visHidden = makeEl({ style: { visibility: "hidden" } });
   const ariaHidden = makeEl({ attrs: { "aria-hidden": "true" } });

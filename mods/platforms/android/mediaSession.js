@@ -12,6 +12,7 @@ import {
   getCurrentVideo,
   PlayerController,
 } from "../../shared/playerLifecycle.js";
+import { getCurrentTime, getDuration, seekTo } from "../../shared/player/controller.js";
 
 var initialized = false;
 var boundWin = null;
@@ -102,9 +103,10 @@ export function initAndroidMediaSession(deps) {
       else if (video.paused) state = "paused";
       else state = "playing";
     }
-    var posMs = video && isFinite(video.currentTime) ? Math.floor(video.currentTime * 1000) : 0;
-    var durMs =
-      video && isFinite(video.duration) && video.duration > 0 ? Math.floor(video.duration * 1000) : 0;
+    var curSec = getCurrentTime({ video: video, player: player });
+    var durSec = getDuration({ video: video, player: player });
+    var posMs = isFinite(curSec) && curSec >= 0 ? Math.floor(curSec * 1000) : 0;
+    var durMs = isFinite(durSec) && durSec > 0 ? Math.floor(durSec * 1000) : 0;
     sendUpdate(meta.title, meta.channel, state, posMs, durMs, win);
     if (sendPlaybackState) {
       try {
@@ -282,12 +284,11 @@ export function initAndroidMediaSession(deps) {
       }
       if (action === "seekTo") {
         var posMs = Number(arg);
-        if (video && isFinite(posMs) && posMs >= 0) {
-          try {
-            video.currentTime = posMs / 1000;
+        if ((video || player) && isFinite(posMs) && posMs >= 0) {
+          if (seekTo(posMs / 1000, { video: video, player: player })) {
             syncMediaFn();
             return true;
-          } catch (e) {}
+          }
         }
         return false;
       }

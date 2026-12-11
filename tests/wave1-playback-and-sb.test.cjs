@@ -181,7 +181,7 @@ test("Feature 2: SponsorBlock overlay preserves native chapter nodes and enforce
 
   const doc = {
     createElement: (tag) => makeEl(tag),
-    querySelector: (sel) => (sel.includes("progress-bar") ? barContainer : null),
+    querySelector: (sel) => (sel.includes("progress-bar") || sel.includes("ytlr-multi-markers-player-bar-renderer") ? barContainer : null),
     getElementById: (id) => barContainer.children.find((c) => c.id === id) || null,
   };
 
@@ -215,7 +215,7 @@ test("Feature 2: SponsorBlock overlay preserves native chapter nodes and enforce
   // Verify ui.css has proper z-index layering & pointer-events: none
   const uiCss = read("mods/ui/ui.css");
   assert.match(uiCss, /#axotube-sponsorblock-bar-overlay[\s\S]*pointer-events:\s*none\s*!important/);
-  assert.match(uiCss, /\[idomkey\^="chapter-"\][\s\S]*z-index:\s*3\s*!important/);
+  assert.match(uiCss, /ytlr-multi-markers-player-bar-renderer[\s\S]*z-index:\s*3\s*!important/);
   assert.match(uiCss, /ytlr-playhead[\s\S]*z-index:\s*4\s*!important/);
 });
 

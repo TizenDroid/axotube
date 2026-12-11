@@ -13,7 +13,8 @@ import { getQueuedVideos } from "../core/runtimeState.js";
 //    end-screen recommendations.
 // ES5 / Chromium 38-47 safe.
 import { configRead } from "../config.js";
-import { PlayerController, getCurrentVideo, getPlayerVideoId, getCurrentPlayer, seekPlayerVideo } from "../shared/playerLifecycle.js";
+import { PlayerController, getCurrentVideo, getPlayerVideoId, getCurrentPlayer } from "../shared/playerLifecycle.js";
+import { getCurrentTime, seekTo } from "../shared/player/controller.js";
 import { isWatchPageActive, isInlinePreviewVideo } from "../shared/ytSelectors.js";
 import { getLoopMode } from "../chunks/watchLazy.js";
 import { createDepResolver } from "../shared/featureDeps.js";
@@ -110,7 +111,8 @@ export function checkStartFromZero(evt, depsOverride) {
   var videoId = resolveVideoId(evt, d);
   if (!videoId || videoId === lastResetVideoId) return false;
 
-  var cur = video.currentTime;
+  var p = (evt && evt.player) || (d.getCurrentPlayer ? d.getCurrentPlayer() : undefined);
+  var cur = getCurrentTime({ video: video, player: p });
   if (typeof cur !== "number" || !isFinite(cur)) return false;
 
   var now = typeof d.now === "function" ? d.now() : Date.now();
@@ -136,10 +138,7 @@ export function checkStartFromZero(evt, depsOverride) {
     if (wasEarlyPlayback && !jumpedResume) {
       return false;
     }
-    var p = (evt && evt.player) || (d.getCurrentPlayer ? d.getCurrentPlayer() : null);
-    if (typeof seekPlayerVideo === "function") return seekPlayerVideo(video, 0, p);
-    if (p && typeof p.seekTo === "function") { try { p.seekTo(0, true); return true; } catch (e) {} }
-    try { video.currentTime = 0; return true; } catch (e) { return false; }
+    return seekTo(0, { video: video, player: p, clampToDuration: false });
   }
 
   pendingLastTime = cur;

@@ -44,7 +44,7 @@ test("watch-history endpoints (/api/stats/watchtime, /api/stats/playback, /ptrac
     }
   }
   assert.deepEqual(AD_TELEMETRY_PATHS, ["/pagead/", "/eligibility_check", "/api/stats/ads"]);
-  assert.deepEqual(VIEW_STATS_PATHS, ["/api/stats/qoe", "/api/stats/atr"]);
+  assert.deepEqual(VIEW_STATS_PATHS, ["/api/stats/qoe"]);
   assert.deepEqual(EVENT_LOG_PATHS, ["/youtubei/v1/log_event"]);
 });
 
@@ -53,7 +53,7 @@ test("non-history telemetry endpoints remain blocked according to their flags", 
   assert.equal(shouldBlockRequestUrl("https://www.youtube.com/pagead/interaction", allOn), true);
   assert.equal(shouldBlockRequestUrl("https://www.youtube.com/eligibility_check", allOn), true);
   assert.equal(shouldBlockRequestUrl("https://www.youtube.com/api/stats/qoe?ver=2", allOn), true);
-  assert.equal(shouldBlockRequestUrl("https://www.youtube.com/api/stats/atr?ver=2", allOn), true);
+  assert.equal(shouldBlockRequestUrl("https://www.youtube.com/api/stats/atr?ver=2", allOn), false);
   assert.equal(shouldBlockRequestUrl("https://www.youtube.com/youtubei/v1/log_event", allOn), true);
 
   assert.equal(shouldBlockRequestUrl("https://www.youtube.com/api/stats/qoe?ver=2", { ads: true, viewStats: false, eventLogging: true }), false);

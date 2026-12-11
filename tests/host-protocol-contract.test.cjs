@@ -33,7 +33,7 @@ test("shared/host-protocol.json declares canonical ports, hosts, headers, and en
   assert.equal(protocol.protocolVersion, 1);
   assert.equal(protocol.ports.control, 8090);
   assert.equal(protocol.ports.proxy, 8081);
-  assert.deepEqual(protocol.cookieCorsHosts, ["www.youtube.com", "youtube.com", "s.youtube.com"]);
+  assert.deepEqual(protocol.cookieCorsHosts, ["www.youtube.com", "youtube.com", "s.youtube.com", "suggestqueries-clients6.youtube.com", "youtubei-att.googleapis.com"]);
   for (const h of ["x-goog-authuser", "cookie", "authorization"]) {
     assert.ok(protocol.forwardedHeaders.includes(h), `missing forwarded header ${h}`);
   }
