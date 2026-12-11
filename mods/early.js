@@ -11,19 +11,42 @@ import { installCorsShim } from "./features/corsShim.js";
 import { installEarlyFlags } from "./shared/earlyFlags.js";
 import { installEarlyYoutubeTurbo } from "./features/youtubeTurbo.js";
 
+var WATCHDOG_STORAGE_KEY = "axotube:boot:watchdog";
+var SAFE_MODE_SEARCH_RE = /(?:^|[?&])axotube_safe_mode=(?:1|true)(?:&|$)/i;
+
+function isWatchdogSafeModeStored(win) {
+  var storages = [];
+  try {
+    if (win && win.sessionStorage) storages.push(win.sessionStorage);
+    else if (typeof sessionStorage !== "undefined" && sessionStorage) storages.push(sessionStorage);
+  } catch (e) {}
+  try {
+    var ls = (win && win.localStorage) || (typeof localStorage !== "undefined" ? localStorage : null);
+    if (ls && storages.indexOf(ls) === -1) storages.push(ls);
+  } catch (e2) {}
+
+  for (var i = 0; i < storages.length; i++) {
+    try {
+      var raw = storages[i].getItem(WATCHDOG_STORAGE_KEY);
+      if (!raw) continue;
+      var parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === "object" && parsed.safeMode === true) {
+        return true;
+      }
+    } catch (e3) {}
+  }
+  return false;
+}
+
 function isSafeModeActive() {
   try {
-    if (typeof window !== "undefined" && window) {
-      if (window.__AXOTUBE_SAFE_MODE__ === true) return true;
-      var loc = window.location || (typeof location !== "undefined" ? location : null);
-      if (loc && typeof loc.search === "string" && /(?:^|[?&])axotube_safe_mode=1(?:&|$)/.test(loc.search)) {
-        return true;
-      }
-    } else if (typeof location !== "undefined" && location && typeof location.search === "string") {
-      if (/(?:^|[?&])axotube_safe_mode=1(?:&|$)/.test(location.search)) {
-        return true;
-      }
+    var win = typeof window !== "undefined" && window ? window : null;
+    if (win && win.__AXOTUBE_SAFE_MODE__ === true) return true;
+    var loc = (win && win.location) || (typeof location !== "undefined" ? location : null);
+    if (loc && typeof loc.search === "string" && SAFE_MODE_SEARCH_RE.test(loc.search)) {
+      return true;
     }
+    if (isWatchdogSafeModeStored(win)) return true;
   } catch (e) {}
   return false;
 }

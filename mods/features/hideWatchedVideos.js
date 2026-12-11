@@ -136,17 +136,54 @@ export function extractTileVideoId(tileRenderer) {
   return getLockupVideoId(tileRenderer);
 }
 
+function unwrapShelf(shelf) {
+  if (!shelf || typeof shelf !== "object") return null;
+  return (
+    shelf.shelfRenderer ||
+    shelf.clusterShelfRenderer ||
+    shelf.clusterShelfViewModel ||
+    null
+  );
+}
+
+function resolveShelfItemsContainer(sr) {
+  if (!sr || typeof sr !== "object") return null;
+  var list =
+    sr.content &&
+    (sr.content.horizontalListRenderer ||
+      sr.content.gridRenderer ||
+      sr.content.shelfListViewModel);
+  if (list && Array.isArray(list.items)) {
+    return { container: list, prop: "items" };
+  }
+  if (Array.isArray(sr.items)) {
+    return { container: sr, prop: "items" };
+  }
+  if (Array.isArray(sr.contents)) {
+    return { container: sr, prop: "contents" };
+  }
+  return null;
+}
+
 function extractShelfTitleText(shelfRenderer) {
   if (!shelfRenderer || typeof shelfRenderer !== "object") return "";
   var title =
     (shelfRenderer.headerRenderer &&
       shelfRenderer.headerRenderer.shelfHeaderRenderer &&
       shelfRenderer.headerRenderer.shelfHeaderRenderer.title) ||
+    (shelfRenderer.headerRenderer &&
+      shelfRenderer.headerRenderer.tvHeaderRenderer &&
+      shelfRenderer.headerRenderer.tvHeaderRenderer.title) ||
     (shelfRenderer.shelfHeaderRenderer && shelfRenderer.shelfHeaderRenderer.title) ||
+    (shelfRenderer.header &&
+      shelfRenderer.header.shelfHeaderViewModel &&
+      shelfRenderer.header.shelfHeaderViewModel.title) ||
+    (shelfRenderer.header && shelfRenderer.header.title) ||
     shelfRenderer.title;
   if (!title) return "";
   if (typeof title === "string") return title;
   if (typeof title.simpleText === "string") return title.simpleText;
+  if (typeof title.content === "string") return title.content;
   if (Array.isArray(title.runs)) {
     var out = "";
     for (var i = 0; i < title.runs.length; i++) {
@@ -204,22 +241,23 @@ export function applySeparateWatchedShelf(shelves, response, opts) {
   var threshold = typeof rawThreshold === "number" && isFinite(rawThreshold) ? rawThreshold : 80;
 
   var existingRewatchShelf = null;
-  var existingRewatchList = null;
+  var existingRewatchRef = null;
   var seenIds = {};
   var collected = [];
 
   // First check if a Watched / Rewatch / Continue Watching shelf already exists.
   for (var s = 0; s < shelves.length; s++) {
-    var sr = shelves[s] && shelves[s].shelfRenderer;
+    var sr = unwrapShelf(shelves[s]);
     if (!sr) continue;
     var titleText = extractShelfTitleText(sr).trim();
     if (REWATCH_TITLE_RE.test(titleText)) {
-      var list = sr.content && (sr.content.horizontalListRenderer || sr.content.gridRenderer);
-      if (list && Array.isArray(list.items)) {
+      var rewatchRef = resolveShelfItemsContainer(sr);
+      if (rewatchRef) {
+        var rewatchItems = rewatchRef.container[rewatchRef.prop];
         existingRewatchShelf = sr;
-        existingRewatchList = list;
-        for (var e = 0; e < list.items.length; e++) {
-          var existingCard = unwrapCard(list.items[e]);
+        existingRewatchRef = rewatchRef;
+        for (var e = 0; e < rewatchItems.length; e++) {
+          var existingCard = unwrapCard(rewatchItems[e]);
           if (existingCard) {
             markRewatchTile(existingCard.node);
             var existingId = extractTileVideoId(existingCard.node);
@@ -233,17 +271,17 @@ export function applySeparateWatchedShelf(shelves, response, opts) {
 
   // Scan all other Home shelves for watched tiles.
   for (var i = shelves.length - 1; i >= 0; i--) {
-    var shelf = shelves[i];
-    if (!shelf || !shelf.shelfRenderer) continue;
-    if (shelf.shelfRenderer === existingRewatchShelf) continue;
-    var sr2 = shelf.shelfRenderer;
-    var shelfList = sr2.content && (sr2.content.horizontalListRenderer || sr2.content.gridRenderer);
-    if (!shelfList || !Array.isArray(shelfList.items) || shelfList.items.length === 0) continue;
+    var sr2 = unwrapShelf(shelves[i]);
+    if (!sr2 || sr2 === existingRewatchShelf) continue;
+    var shelfRef = resolveShelfItemsContainer(sr2);
+    if (!shelfRef) continue;
+    var shelfItems = shelfRef.container[shelfRef.prop];
+    if (shelfItems.length === 0) continue;
 
     var kept = [];
     var removedFromShelf = 0;
-    for (var j = 0; j < shelfList.items.length; j++) {
-      var item = shelfList.items[j];
+    for (var j = 0; j < shelfItems.length; j++) {
+      var item = shelfItems[j];
       var card = unwrapCard(item);
       if (card && !isAdItem(item) && shouldHideTileRenderer(card.node, threshold)) {
         var vid = extractTileVideoId(card.node);
@@ -265,7 +303,7 @@ export function applySeparateWatchedShelf(shelves, response, opts) {
     }
 
     if (mode === "hide" && removedFromShelf > 0) {
-      shelfList.items = kept;
+      shelfRef.container[shelfRef.prop] = kept;
       if (kept.length === 0) {
         shelves.splice(i, 1);
       }
@@ -274,11 +312,12 @@ export function applySeparateWatchedShelf(shelves, response, opts) {
 
   if (collected.length === 0) return false;
 
-  if (existingRewatchList) {
-    var available = MAX_REWATCH_ITEMS - existingRewatchList.items.length;
+  if (existingRewatchRef) {
+    var existingItems = existingRewatchRef.container[existingRewatchRef.prop];
+    var available = MAX_REWATCH_ITEMS - existingItems.length;
     if (available > 0) {
       for (var c = 0; c < collected.length && c < available; c++) {
-        existingRewatchList.items.push(collected[c]);
+        existingItems.push(collected[c]);
       }
     }
     return true;
