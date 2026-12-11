@@ -326,6 +326,17 @@ function createAuthHeaderTracker() {
       if (blocked[lower]) {
         if (!(lower === "authorization" && sendBearerAuth)) continue;
       }
+      // A cors-bypass stats report may carry the page's own SIP hash, which is the freshest
+      // credential the player has. Anything else on that path is a spoof attempt: drop it so
+      // the remembered header below is used instead.
+      if (
+        lower === "authorization" &&
+        isCorsBypass &&
+        isAccountStats &&
+        !/^SAPISIDHASH\s/.test(String(reqHeaders[key]))
+      ) {
+        continue;
+      }
       headers[lower] = reqHeaders[key];
     }
 

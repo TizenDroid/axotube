@@ -655,7 +655,8 @@ app.all("*", function (req, res) {
         var lower = key.toLowerCase();
         if (skipHeaders[lower]) return;
         if (lower === "set-cookie") {
-          if (isCorsBypass) return;
+          var corsHost = String((parsedTarget && parsedTarget.hostname) || "").toLowerCase();
+          if (isCorsBypass && !(authHeaders.COOKIE_CORS_HOSTS && authHeaders.COOKIE_CORS_HOSTS[corsHost])) return;
           var cookies = rawHeaders[key];
           if (Array.isArray(cookies)) {
             res.setHeader("Set-Cookie", authHeaders.rewriteSetCookieHeader(cookies));
