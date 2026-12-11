@@ -43,7 +43,12 @@ test("Wave 2: MutationObserver count across mods/ (excluding domBus.js and bootL
 
   for (const file of files) {
     const rel = path.relative(ROOT, file).replace(/\\/g, "/");
-    if (rel === "mods/shared/domBus.js" || rel === "mods/ui/bootLoader.js") continue;
+    if (
+      rel === "mods/shared/domBus.js" ||
+      rel === "mods/ui/bootLoader.js" ||
+      // Chrome 47 lacks MutationObserver; this file installs the polyfill itself.
+      rel === "mods/shared/legacyPolyfills.js"
+    ) continue;
     const src = fs.readFileSync(file, "utf8")
       .replace(/\/\*[\s\S]*?\*\//g, "")
       .replace(/\/\/.*$/gm, "");
