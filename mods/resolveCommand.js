@@ -366,7 +366,7 @@ function patchNativeResolverInstance(instance) {
 
         if (!loopOnBar) {
           pushThreeDotItem(
-            buttonItem({ title: getLoopButtonLabel(t) }, { icon: "REPEAT" }, [
+            buttonItem({ title: getLoopButtonLabel(t) }, { icon: "REFRESH" }, [
               { customAction: { action: "AXO_CYCLE_LOOP" } },
               { signalAction: { signal: "POPUP_BACK" } },
             ]),

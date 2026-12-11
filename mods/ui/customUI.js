@@ -339,7 +339,7 @@ function applyPatches() {
                       buttonRenderer: ButtonRenderer(
                         false,
                         getLoopButtonLabel(t),
-                        "REPEAT",
+                        "REFRESH",
                         {
                           customAction: { action: "AXO_CYCLE_LOOP" },
                         },

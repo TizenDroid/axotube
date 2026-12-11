@@ -386,6 +386,7 @@ test("the bar segments use only edge offsets that Chromium 56 supports (no inset
   assert.ok(css.indexOf("background:") !== -1, css);
   assert.equal(css.indexOf("inset"), -1, css);
   assert.match(css, /position: absolute; top: 0; right: 0; bottom: 0; left: 0;/);
+  assert.match(css, /ytlr-progress-bar > div:first-child::after/);
 });
 
 test("a decoder settle back before a skipped segment does not skip it again", async () => {

@@ -38,18 +38,69 @@ function getDoc(docOverride) {
   return docOverride || (typeof document !== "undefined" ? document : null);
 }
 
+function isVisualTrackCandidate(el, parentRect) {
+  if (!el || typeof el.getBoundingClientRect !== "function") return false;
+  const tag = el.tagName ? String(el.tagName).toUpperCase() : "";
+  if (tag !== "DIV" && tag !== "YTLR-MULTI-MARKERS-PLAYER-BAR-RENDERER") return false;
+  if (typeof el.querySelector === "function" && el.querySelector("span")) return false;
+  try {
+    const r = el.getBoundingClientRect();
+    // When controls are hidden, both parent and track have 0x0 rects; still pick the non-span div track.
+    if (parentRect && parentRect.height === 0 && r.height === 0) {
+      return true;
+    }
+    if (!r || !(r.height > 0 && r.height <= 24)) return false;
+    if (parentRect && parentRect.width > 0 && r.width < parentRect.width * 0.5) return false;
+    return r.width > 0;
+  } catch (e) {
+    return false;
+  }
+}
+
 export function findProgressBarContainer(docOverride) {
   const doc = getDoc(docOverride);
   if (!doc) return null;
+  let root = null;
   if (typeof queryOne === "function") {
-    return queryOne("progressBar", doc);
+    root = queryOne("progressBar", doc);
+  } else if (typeof doc.querySelector === "function") {
+    for (let i = 0; i < BAR_CONTAINER_SELECTORS.length; i++) {
+      const el = doc.querySelector(BAR_CONTAINER_SELECTORS[i]);
+      if (el) {
+        root = el;
+        break;
+      }
+    }
   }
-  if (typeof doc.querySelector !== "function") return null;
-  for (let i = 0; i < BAR_CONTAINER_SELECTORS.length; i++) {
-    const el = doc.querySelector(BAR_CONTAINER_SELECTORS[i]);
-    if (el) return el;
+  if (!root) return null;
+
+  // On 2026 Leanback, ytlr-progress-bar is a tall (~65px) wrapper containing both
+  // timestamps and a thin (4-12px) visual track child div. Mount inside the track
+  // so SponsorBlock segments never leak vertically onto timestamps or buttons.
+  const rootTag = root.tagName ? String(root.tagName).toUpperCase() : "";
+  if (rootTag === "YTLR-PROGRESS-BAR" && root.children && root.children.length) {
+    let parentRect = null;
+    if (typeof root.getBoundingClientRect === "function") {
+      try {
+        parentRect = root.getBoundingClientRect();
+      } catch (e) {}
+    }
+    if (typeof root.querySelector === "function") {
+      try {
+        const markers = root.querySelector("ytlr-multi-markers-player-bar-renderer");
+        if (markers && isVisualTrackCandidate(markers, parentRect)) {
+          return markers;
+        }
+      } catch (e) {}
+    }
+    for (let c = 0; c < root.children.length; c++) {
+      const child = root.children[c];
+      if (isVisualTrackCandidate(child, parentRect)) {
+        return child;
+      }
+    }
   }
-  return null;
+  return root;
 }
 
 export function clearSponsorBlockOverlay(docOverride) {
@@ -106,8 +157,9 @@ export function renderSponsorBlockOverlay(segments, duration, docOverride) {
     overlay.style.bottom = "0";
     overlay.style.left = "0";
     overlay.style.pointerEvents = "none";
-    overlay.style.zIndex = "1";
+    overlay.style.zIndex = "3";
     overlay.style.overflow = "hidden";
+    overlay.style.borderRadius = "inherit";
     if (container.style && (!container.style.position || container.style.position === "static")) {
       container.style.position = "relative";
     }
@@ -118,7 +170,7 @@ export function renderSponsorBlockOverlay(segments, duration, docOverride) {
   // When chapter segments are present inside the progress bar container,
   // align the SponsorBlock bar cleanly along the bottom strip beneath chapter ticks.
   overlay.style.pointerEvents = "none";
-  overlay.style.zIndex = "1";
+  overlay.style.zIndex = "3";
   if (hasChapters) {
     overlay.style.top = "auto";
     overlay.style.height = "40%";

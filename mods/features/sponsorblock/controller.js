@@ -41,14 +41,14 @@ var BAR_REFRESH_MS = 1000;
 // VacuumTube does it. The rules live in a <style> element in <head>, so a bar
 // that leanback re-renders keeps them.
 var STYLE_ID = "axotube-sponsorblock-segments";
-var SLIDER_SELECTOR = "ytlr-progress-bar > div";
+var SLIDER_SELECTOR = "ytlr-progress-bar > div:first-child";
 var CHAPTER_PIECE_SELECTOR = "ytlr-multi-markers-player-bar-renderer > div > div";
 var CHAPTER_SELECTOR = "ytlr-multi-markers-player-bar-renderer > div > div";
 var BAR_BASE_RULE =
   SLIDER_SELECTOR +
   "::after, " +
   CHAPTER_SELECTOR +
-  "::after { content: ''; position: absolute; top: 0; right: 0; bottom: 0; left: 0; pointer-events: none; z-index: 1; opacity: 0.7; }";
+  "::after { content: ''; position: absolute; top: 0; right: 0; bottom: 0; left: 0; pointer-events: none; z-index: 3; opacity: 0.75; }";
 
 function isOnWatchPage() {
   var win = typeof window !== "undefined" ? window : null;

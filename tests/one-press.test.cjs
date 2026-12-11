@@ -189,3 +189,26 @@ test("a stray keyup with no handled keydown passes through", () => {
   const up = r.fire("keyup", 37);
   assert.equal(up.stopped, false);
 });
+
+test("target inside player actions container yields arrows and OK to leanback even if controlsVisible is false", () => {
+  const r = build({ controlsShown: false, start: 100 });
+  const btn = {
+    tagName: "YT-BUTTON-CONTAINER",
+    __shown: true,
+    parentNode: {
+      tagName: "YTLR-PLAYER-ACTIONS-CONTAINER",
+      __shown: true,
+      parentNode: null,
+      classList: { contains: () => false },
+      getAttribute: () => null,
+    },
+    classList: { contains: () => false },
+    getAttribute: () => null,
+  };
+  const evRight = r.fire("keydown", 39, btn);
+  assert.equal(r.video.currentTime, 100);
+  assert.equal(evRight.stopped, false);
+  const evOk = r.fire("keydown", 13, btn);
+  assert.equal(r.video.paused, false);
+  assert.equal(evOk.stopped, false);
+});

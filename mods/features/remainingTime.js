@@ -63,6 +63,14 @@ export function findLabel(docOverride) {
   if (counter && hasVisibleText(counter)) return counter;
   const elapsed = doc.querySelector(".ytp-time-current");
   if (elapsed && hasVisibleText(elapsed)) return elapsed;
+  if (typeof doc.querySelectorAll === "function") {
+    const spans = doc.querySelectorAll("ytlr-progress-bar span");
+    for (let i = 0; spans && i < spans.length; i++) {
+      const sp = spans[i];
+      const txt = sp && typeof sp.textContent === "string" ? sp.textContent.trim() : "";
+      if (/^-?\d+:\d{2}(?::\d{2})?$/.test(txt)) return sp;
+    }
+  }
   return null;
 }
 

@@ -324,6 +324,22 @@ function focusIsOutsidePlayer() {
   return true;
 }
 
+function isInsidePlayerControls(el) {
+  if (!el) return false;
+  var node = el;
+  var depth = 0;
+  var doc = typeof document !== "undefined" ? document : null;
+  while (node && node !== doc && depth < 16) {
+    var tag = node.tagName ? String(node.tagName).toUpperCase() : "";
+    if (tag === "YTLR-PLAYER-ACTIONS-CONTAINER" || tag === "YTLR-PROGRESS-BAR") {
+      return !isHiddenByAncestor(node);
+    }
+    node = node.parentNode;
+    depth += 1;
+  }
+  return false;
+}
+
 function canExecutePlayerAction(target) {
   if (!isWatching()) return false;
   if (isInsideInlinePreview(target)) return false;
@@ -331,6 +347,13 @@ function canExecutePlayerAction(target) {
   if (isInsideInlinePreview(activeEl)) return false;
   var video = getCurrentVideo();
   if (video && isInsideInlinePreview(video)) return false;
+  if (
+    isInsidePlayerControls(target) ||
+    isInsidePlayerControls(activeEl) ||
+    isInsidePlayerControls(resolveLeafFocus())
+  ) {
+    return false;
+  }
   if (focusIsOnTile(target) || focusIsOutsidePlayer() || controlsVisible()) return false;
   return true;
 }
