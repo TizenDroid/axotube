@@ -1,9 +1,13 @@
 import resolve from "@rollup/plugin-node-resolve";
 import commonjs from "@rollup/plugin-commonjs";
-import babel from "@rollup/plugin-babel";
 import json from "@rollup/plugin-json";
-import terser from "@rollup/plugin-terser";
+import { transform as swcTransform } from "@swc/core";
 import MagicString from "magic-string";
+import path from "path";
+import { fileURLToPath } from "url";
+
+const SERVICE_DIR = path.dirname(fileURLToPath(import.meta.url));
+const ROOT_DIR = path.resolve(SERVICE_DIR, "..");
 
 // Three bundles come from one source tree:
 //   ../dist/service.js                       Tizen module (control server, 8090)
@@ -11,6 +15,19 @@ import MagicString from "magic-string";
 //                                            plus the same control server)
 //   ../webos/dist-service/index.js           webOS companion service
 // All are built here, so they cannot drift apart.
+
+const NO_MINIFY =
+  process.env.AXOTUBE_NO_MINIFY === "1" || process.env.AXOTUBE_NO_MINIFY === "true";
+
+function parseSourcemapEnv() {
+  const raw = String(process.env.AXOTUBE_SOURCEMAP || "").toLowerCase().trim();
+  if (raw === "false" || raw === "0" || raw === "none" || raw === "off") return false;
+  if (raw === "inline") return "inline";
+  if (raw === "true" || raw === "1" || raw === "external") return true;
+  return false;
+}
+
+const SOURCEMAP_MODE = parseSourcemapEnv();
 
 function rewriteRendered(code, pattern, replacement) {
   const edits = new MagicString(code);
@@ -32,69 +49,127 @@ function rewriteRendered(code, pattern, replacement) {
 }
 
 function sharedPlugins() {
-  return [
-    resolve(),
-    json(),
-    commonjs(),
-    babel({
-      babelHelpers: "bundled",
-      presets: ["@babel/preset-env"],
-    }),
-  ];
+  return [resolve(), json(), commonjs()];
 }
 
-// Babel wraps native superclasses (Error, Map, ...) with a helper that calls Reflect.construct
-// unconditionally. Reflect is missing on Node 4 (the TV), so the call is guarded: with no
-// Reflect, the native constructor is applied and the instance is re-parented onto the
-// subclass prototype, which keeps instanceof and the subclass methods working.
+// Strict ES5 compiler + minifier for Node 4.4.3 (Tizen TV) powered by Rust SWC.
+function swcNode4Es5({ minify, sourcemap }) {
+  return {
+    name: minify ? "axotube-swc-minify" : "axotube-swc-es5",
+    async renderChunk(code, chunk) {
+      const result = await swcTransform(code, {
+        filename: chunk.fileName || "service.js",
+        sourceMaps: Boolean(sourcemap),
+        minify: Boolean(minify),
+        isModule: false,
+        jsc: {
+          parser: {
+            syntax: "ecmascript",
+          },
+          target: "es5",
+          externalHelpers: false,
+          loose: false,
+          minify: minify
+            ? {
+                compress: {
+                  ecma: 5,
+                  passes: 1,
+                },
+                mangle: {
+                  reserved: ["tizen"],
+                },
+                format: {
+                  asciiOnly: false,
+                  ecma: 5,
+                },
+              }
+            : undefined,
+        },
+      });
+      return {
+        code: result.code,
+        map: result.map ? JSON.parse(result.map) : null,
+      };
+    },
+  };
+}
+
+// Guard any Reflect.construct(...) helper emitted for native superclasses (Error, Map, ...).
+// Reflect is missing on Node 4 (the TV), so the call falls back safely.
 function guardNativeSuperConstruct() {
   const pattern = /Reflect\.construct\(([\w$.]+),arguments,this\.constructor\)/g;
   return {
     name: "guard-native-super-construct",
     renderChunk(code) {
-      return rewriteRendered(code, pattern, (match, target) =>
-          '(typeof Reflect!=="undefined"&&Reflect.construct?Reflect.construct(' + target + ',arguments,this.constructor):function(){var r=' + target + '.apply(this,arguments);return r&&typeof r==="object"?(Object.setPrototypeOf(r,Object.getPrototypeOf(this)),r):this}.apply(this,arguments))'
+      return rewriteRendered(
+        code,
+        pattern,
+        (match, target) =>
+          '(typeof Reflect!=="undefined"&&Reflect.construct?Reflect.construct(' +
+          target +
+          ',arguments,this.constructor):function(){var r=' +
+          target +
+          '.apply(this,arguments);return r&&typeof r==="object"?(Object.setPrototypeOf(r,Object.getPrototypeOf(this)),r):this}.apply(this,arguments))',
       );
     },
   };
-}
-
-function minify() {
-  return terser({
-    ecma: 5,
-    mangle: { reserved: ["tizen"] },
-    compress: { passes: 1 },
-  });
 }
 
 const onwarn = (warning) => {
   if (warning.code !== "CIRCULAR_DEPENDENCY") console.warn(warning.message);
 };
 
+function makePlugins() {
+  return [
+    ...sharedPlugins(),
+    swcNode4Es5({ minify: !NO_MINIFY, sourcemap: SOURCEMAP_MODE }),
+    guardNativeSuperConstruct(),
+  ];
+}
+
 const bundles = {
   service: {
-    input: "service.js",
-    output: { file: "../dist/service.js", format: "cjs" },
+    _axotubeTarget: "service:service",
+    input: path.join(SERVICE_DIR, "service.js"),
+    output: { file: path.join(ROOT_DIR, "dist", "service.js"), format: "cjs", sourcemap: SOURCEMAP_MODE },
     onwarn,
-    plugins: [...sharedPlugins(), minify(), guardNativeSuperConstruct()],
+    plugins: makePlugins(),
   },
   standalone: {
-    // The core: the whole standalone service. index.js is the loader that starts it.
-    input: "standalone.js",
-    output: { file: "../standalone/service/dist/core.js", format: "cjs" },
+    _axotubeTarget: "service:standalone",
+    input: path.join(SERVICE_DIR, "standalone.js"),
+    output: {
+      file: path.join(ROOT_DIR, "standalone", "service", "dist", "core.js"),
+      format: "cjs",
+      sourcemap: SOURCEMAP_MODE,
+    },
     onwarn,
-    plugins: [...sharedPlugins(), minify(), guardNativeSuperConstruct()],
+    plugins: makePlugins(),
   },
   webos: {
-    input: "../webos/service/index.js",
+    _axotubeTarget: "service:webos",
+    input: path.join(ROOT_DIR, "webos", "service", "index.js"),
     external: ["webos-service"],
-    output: { file: "../webos/dist-service/index.js", format: "cjs" },
+    output: {
+      file: path.join(ROOT_DIR, "webos", "dist-service", "index.js"),
+      format: "cjs",
+      sourcemap: SOURCEMAP_MODE,
+    },
     onwarn,
-    plugins: [...sharedPlugins(), minify(), guardNativeSuperConstruct()],
+    plugins: makePlugins(),
   },
 };
 
-const target = process.env.AXOTUBE_SERVICE_TARGET;
-export default target && bundles[target]
-  ? [bundles[target]]
-  : [bundles.service, bundles.standalone, bundles.webos];
+const rawTarget = String(process.env.AXOTUBE_SERVICE_TARGET || "").trim();
+let selected;
+if (rawTarget) {
+  selected = rawTarget
+    .split(",")
+    .map((s) => s.trim().toLowerCase())
+    .filter((k) => Boolean(bundles[k]))
+    .map((k) => bundles[k]);
+} else {
+  selected = [bundles.service, bundles.standalone, bundles.webos];
+}
+
+export default selected;

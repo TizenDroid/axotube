@@ -97,7 +97,9 @@ Requires Node.js 18+ (CI uses Node 24) and Python 3 (for unsigned `.wgt` and `.i
 
 ```sh
 npm ci --prefix mods && npm ci --prefix service
-npm run build                    # Browser scripts & background service
+npm run build                    # Full parallel production build (strict ES5 + ES2020)
+npm run build:dev                # Fast dev build (esbuild, debug logs, inline sourcemaps)
+npm run build:watch              # Incremental watch mode (supports -- --only=modern,chunk:watch)
 npm run build:standalone         # Samsung WGT bundle
 npm run build:webos              # LG webOS Homebrew app
 npm run package:ipk              # LG webOS .ipk + Homebrew manifest
@@ -105,6 +107,8 @@ python3 scripts/package-wgt-unsigned.py --output release/axotube.wgt
 npm run package:wgt              # Signed WGT (Tizen Studio)
 npm test                         # Full test suite
 ```
+
+See [docs/build-system.md](docs/build-system.md) for all targeted build and debugging flags (`--only`, `--dev`, `--watch`, `--no-minify`, `--sourcemap`, `--debug`, `--analyze`).
 
 ## Project layout
 

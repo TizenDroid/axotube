@@ -11,17 +11,18 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const SERVICE = path.join(ROOT, "service");
 process.chdir(SERVICE);
+process.env.AXOTUBE_NO_MINIFY = "1";
+process.env.AXOTUBE_SOURCEMAP = "external";
+
 // rollup is a dependency of service/, so it is resolved from there.
 const { rollup } = createRequire(path.join(SERVICE, "package.json"))("rollup");
 
 const configs = (await import(pathToFileURL(path.join(SERVICE, "rollup.config.mjs")).href)).default;
 const config = configs.find((c) => String(c.output.file).endsWith("core.js"));
 if (!config) throw new Error("no core.js entry in service/rollup.config.mjs");
-const plugins = config.plugins.filter((p) => !(p && p.name === "terser"));
-if (plugins.length !== config.plugins.length - 1) throw new Error("expected exactly one terser plugin");
 
 const outDir = fs.mkdtempSync(path.join(os.tmpdir(), "axotube-cov-"));
-const bundle = await rollup({ input: config.input, plugins, onwarn: config.onwarn });
+const bundle = await rollup({ input: config.input, plugins: config.plugins, onwarn: config.onwarn });
 await bundle.write({
   file: path.join(outDir, "core.js"),
   format: "cjs",

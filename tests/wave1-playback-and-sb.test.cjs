@@ -194,7 +194,7 @@ test("Feature 2: SponsorBlock overlay preserves native chapter nodes and enforce
   assert.ok(overlay, "overlay created");
   assert.equal(overlay.id, OVERLAY_ID);
   assert.equal(overlay.style.pointerEvents, "none");
-  assert.equal(overlay.style.zIndex, "1");
+  assert.equal(overlay.style.zIndex, "3");
   assert.equal(overlay.getAttribute("data-has-chapters"), "true");
   assert.equal(overlay.style.top, "auto");
   assert.equal(overlay.style.height, "40%");

@@ -1,18 +1,20 @@
 import { string } from "rollup-plugin-string";
-import terser from "@rollup/plugin-terser";
-import getBabelOutputPlugin from "@rollup/plugin-babel";
 import { nodeResolve } from "@rollup/plugin-node-resolve";
 import commonjs from "@rollup/plugin-commonjs";
 import json from "@rollup/plugin-json";
 import replace from "@rollup/plugin-replace";
+import { transform as swcTransform } from "@swc/core";
+import { transform as esbuildTransform } from "esbuild";
 import { readFileSync, copyFileSync, linkSync, unlinkSync, mkdirSync } from "fs";
 import path from "path";
+import { fileURLToPath } from "url";
+
+const MODS_DIR = path.dirname(fileURLToPath(import.meta.url));
+const ROOT_DIR = path.resolve(MODS_DIR, "..");
 
 // Read the version from the root package.json so it's baked into the bundle
-// at build time (shown in the welcome toast). mods/package.json has its own
-// version, so we explicitly read the project root one. The build runs from
-// the mods/ directory, so the root package.json is one level up.
-const rootPackage = JSON.parse(readFileSync(`${process.cwd()}/../package.json`, "utf8"));
+// at build time (shown in the welcome toast).
+const rootPackage = JSON.parse(readFileSync(path.join(ROOT_DIR, "package.json"), "utf8"));
 const AXOTUBE_VERSION = String(rootPackage.version);
 
 const VALID_PLATFORMS = ["all", "tizen", "android", "webos"];
@@ -26,8 +28,24 @@ const AXOTUBE_PLATFORM = rawPlatform;
 const OUT_DIR = process.env.AXOTUBE_OUT_DIR
   ? path.resolve(process.cwd(), process.env.AXOTUBE_OUT_DIR)
   : AXOTUBE_PLATFORM === "all"
-    ? path.resolve(process.cwd(), "../dist")
-    : path.resolve(process.cwd(), `../dist/platforms/${AXOTUBE_PLATFORM}`);
+    ? path.join(ROOT_DIR, "dist")
+    : path.join(ROOT_DIR, "dist", "platforms", AXOTUBE_PLATFORM);
+
+const IS_DEV = process.env.AXOTUBE_DEV === "1" || process.env.AXOTUBE_DEV === "true";
+const IS_DEBUG =
+  IS_DEV || process.env.AXOTUBE_DEBUG === "1" || process.env.AXOTUBE_DEBUG === "true";
+const NO_MINIFY =
+  IS_DEV || process.env.AXOTUBE_NO_MINIFY === "1" || process.env.AXOTUBE_NO_MINIFY === "true";
+
+function parseSourcemapEnv() {
+  const raw = String(process.env.AXOTUBE_SOURCEMAP || "").toLowerCase().trim();
+  if (raw === "false" || raw === "0" || raw === "none" || raw === "off") return false;
+  if (raw === "inline") return "inline";
+  if (raw === "true" || raw === "1" || raw === "external") return true;
+  return IS_DEV ? "inline" : false;
+}
+
+const SOURCEMAP_MODE = parseSourcemapEnv();
 
 mkdirSync(OUT_DIR, { recursive: true });
 mkdirSync(path.join(OUT_DIR, "chunks"), { recursive: true });
@@ -35,7 +53,7 @@ mkdirSync(path.join(OUT_DIR, "chunks"), { recursive: true });
 // Intercepts ../settings-manifest.json for mods/ bundles (leaving
 // manifestSettings.generated.js untouched for the lazy settings chunk) and emits
 // only the runtime config fields read by mods/config.js and shared/configPolicy.js.
-const SETTINGS_MANIFEST_PATH = path.resolve(process.cwd(), "../settings-manifest.json").replace(/\\/g, "/");
+const SETTINGS_MANIFEST_PATH = path.join(ROOT_DIR, "settings-manifest.json").replace(/\\/g, "/");
 const SLIM_MANIFEST_FIELDS = ["default", "min", "max", "enum", "migratesFrom"];
 
 function slimSettingsManifestPlugin() {
@@ -73,9 +91,7 @@ function slimSettingsManifestPlugin() {
 
 // Compile-time platform tree-shaking plugin: when targeting a single platform
 // ("tizen", "android", or "webos"), replace imports of the other two platform
-// entrypoints with an empty virtual module so Rollup completely drops them
-// (including all of their transitive dependencies like Luna, MagicRemote,
-// Tizen powerAndTuning, AndroidBridge/MediaSession, etc.).
+// entrypoints with an empty virtual module so Rollup completely drops them.
 function platformTreeShakePlugin(targetPlatform) {
   const excluded = [];
   if (targetPlatform !== "all") {
@@ -401,11 +417,76 @@ function runtimeBridgePlugin(chunkName) {
   };
 }
 
+// Strict ES5 output compiler + minifier powered by Rust SWC.
+// Replaces both @rollup/plugin-babel and @rollup/plugin-terser for Tizen 4 / Chromium 38-47.
+function swcEs5Plugin({ minify, sourcemap }) {
+  return {
+    name: "axotube-swc-es5",
+    async renderChunk(code, chunk) {
+      const result = await swcTransform(code, {
+        filename: chunk.fileName || "bundle.js",
+        sourceMaps: Boolean(sourcemap),
+        minify: Boolean(minify),
+        isModule: false,
+        jsc: {
+          parser: {
+            syntax: "ecmascript",
+          },
+          target: "es5",
+          externalHelpers: false,
+          loose: false,
+          minify: minify
+            ? {
+                compress: {
+                  ecma: 5,
+                  passes: 2,
+                },
+                mangle: {
+                  reserved: ["h5vcc", "_yttv", "localStorage"],
+                },
+                format: {
+                  asciiOnly: false,
+                  ecma: 5,
+                },
+              }
+            : undefined,
+        },
+      });
+      return {
+        code: result.code,
+        map: result.map ? JSON.parse(result.map) : null,
+      };
+    },
+  };
+}
+
+// Fast modern ES2020 / dev output compiler + minifier powered by esbuild.
+function esbuildModernPlugin({ minify, sourcemap }) {
+  return {
+    name: "axotube-esbuild-modern",
+    async renderChunk(code, chunk) {
+      const result = await esbuildTransform(code, {
+        sourcefile: chunk.fileName || "bundle.js",
+        loader: "js",
+        target: "es2020",
+        minify: Boolean(minify),
+        sourcemap: Boolean(sourcemap),
+      });
+      return {
+        code: result.code,
+        map: result.map ? JSON.parse(result.map) : null,
+      };
+    },
+  };
+}
+
 const makePreReplacePlugin = () =>
   replace({
     preventAssignment: true,
     values: {
       __AXOTUBE_PLATFORM__: JSON.stringify(AXOTUBE_PLATFORM),
+      __AXOTUBE_DEV__: JSON.stringify(IS_DEV),
+      __AXOTUBE_DEBUG__: JSON.stringify(IS_DEBUG),
     },
   });
 
@@ -438,81 +519,15 @@ const makePostReplacePlugin = () =>
 
 const makeLegacyPlugins = (extraPlugins = [], prePlugins = []) => [
   ...makeBasePlugins(prePlugins),
-  getBabelOutputPlugin({
-    babelHelpers: "bundled",
-    presets: [
-      [
-        "@babel/preset-env",
-        {
-          // Target Tizen 4 (N5470) / Chromium 47. forceAllTransforms
-          // is required: Chrome 47 already supports arrow functions, so
-          // without it Babel left them (and other ES2015 syntax) in the
-          // bundle. The ES5 check in tests/es5-output.test.cjs enforces this.
-          forceAllTransforms: true,
-          targets: {
-            browsers: ["Chrome 47"],
-          },
-          modules: false,
-          include: [
-            "@babel/plugin-transform-async-to-generator",
-            "@babel/plugin-transform-class-properties",
-            "@babel/plugin-transform-for-of",
-            "@babel/plugin-transform-object-rest-spread",
-          ],
-        },
-      ],
-    ],
-    plugins: [
-      "@babel/plugin-transform-optional-chaining",
-      "@babel/plugin-transform-nullish-coalescing-operator",
-      "@babel/plugin-transform-logical-assignment-operators",
-      "@babel/plugin-transform-numeric-separator",
-    ],
-  }),
-  terser({
-    ecma: 5, // Output ES5 for maximum Tizen 4 compatibility
-    mangle: {
-      reserved: ["h5vcc", "_yttv", "localStorage"],
-    },
-    compress: {
-      passes: 2,
-    },
-  }),
   makePostReplacePlugin(),
+  swcEs5Plugin({ minify: !NO_MINIFY, sourcemap: SOURCEMAP_MODE }),
   ...extraPlugins,
 ];
 
 const makeModernPlugins = () => [
   ...makeBasePlugins(),
-  getBabelOutputPlugin({
-    babelHelpers: "bundled",
-    presets: [
-      [
-        "@babel/preset-env",
-        {
-          // Target ES2020 (Chromium 88+): keep ES2015-ES2020 syntax native,
-          // only downlevel ES2022+ features like #private fields so acorn ecmaVersion: 2020 passes.
-          targets: {
-            browsers: ["Chrome 80"],
-          },
-          modules: false,
-        },
-      ],
-    ],
-    plugins: [
-      "@babel/plugin-transform-class-properties",
-    ],
-  }),
-  terser({
-    ecma: 2020, // Modern ES2020 output for Chromium 88+
-    mangle: {
-      reserved: ["h5vcc", "_yttv", "localStorage"],
-    },
-    compress: {
-      passes: 2,
-    },
-  }),
   makePostReplacePlugin(),
+  esbuildModernPlugin({ minify: !NO_MINIFY, sourcemap: SOURCEMAP_MODE }),
 ];
 
 function linkLegacyToCompat() {
@@ -535,42 +550,63 @@ function linkLegacyToCompat() {
 
 function makeChunkConfig(chunkName, inputFile) {
   return {
-    input: inputFile,
+    _axotubeTarget: `chunk:${chunkName}`,
+    input: path.join(MODS_DIR, inputFile),
     output: {
       file: path.join(OUT_DIR, "chunks", `${chunkName}.js`),
       format: "iife",
+      sourcemap: SOURCEMAP_MODE,
     },
-    plugins: makeLegacyPlugins([], [runtimeBridgePlugin(chunkName)]),
+    // In --dev mode, use esbuild for instant chunk rebuilds; in production, strict ES5 via SWC.
+    plugins: IS_DEV
+      ? [
+          ...makeBasePlugins([runtimeBridgePlugin(chunkName)]),
+          makePostReplacePlugin(),
+          esbuildModernPlugin({ minify: false, sourcemap: SOURCEMAP_MODE }),
+        ]
+      : makeLegacyPlugins([], [runtimeBridgePlugin(chunkName)]),
   };
 }
 
-// Dual-target bundles + strict-ES5 on-demand chunks:
-//   - userScript.legacy.js (ES5 + polyfills, Chromium 38-87)
-//   - userScript.js        (byte-identical copy of legacy for backward compatibility)
-//   - userScript.modern.js (ES2020, zero legacy polyfills, Chromium 88+)
-//   - early.js             (ES5, injected at the start of <head>)
-//   - chunks/{settings,subtitles,modals,audio-mode}.js (strict ES5, shared by legacy & modern)
-export default [
+const ALL_CONFIGS = [
   {
-    input: "entry.legacy.js",
-    output: { file: path.join(OUT_DIR, "userScript.legacy.js"), format: "iife" },
+    _axotubeTarget: "legacy",
+    input: path.join(MODS_DIR, "entry.legacy.js"),
+    output: {
+      file: path.join(OUT_DIR, "userScript.legacy.js"),
+      format: "iife",
+      sourcemap: SOURCEMAP_MODE,
+    },
     plugins: makeLegacyPlugins([linkLegacyToCompat()]),
   },
   {
-    input: "entry.modern.js",
-    output: { file: path.join(OUT_DIR, "userScript.modern.js"), format: "iife" },
+    _axotubeTarget: "modern",
+    input: path.join(MODS_DIR, "entry.modern.js"),
+    output: {
+      file: path.join(OUT_DIR, "userScript.modern.js"),
+      format: "iife",
+      sourcemap: SOURCEMAP_MODE,
+    },
     plugins: makeModernPlugins(),
   },
   {
-    input: "early.js",
+    _axotubeTarget: "early",
+    input: path.join(MODS_DIR, "early.js"),
     output: {
       file:
         AXOTUBE_PLATFORM === "all" && !process.env.AXOTUBE_OUT_DIR
-          ? "../dist/early.js"
+          ? path.join(ROOT_DIR, "dist", "early.js")
           : path.join(OUT_DIR, "early.js"),
       format: "iife",
+      sourcemap: SOURCEMAP_MODE,
     },
-    plugins: makeLegacyPlugins(),
+    plugins: IS_DEV
+      ? [
+          ...makeBasePlugins(),
+          makePostReplacePlugin(),
+          esbuildModernPlugin({ minify: false, sourcemap: SOURCEMAP_MODE }),
+        ]
+      : makeLegacyPlugins(),
   },
   makeChunkConfig("settings", "chunks/settings.entry.js"),
   makeChunkConfig("subtitles", "chunks/subtitles.entry.js"),
@@ -579,3 +615,28 @@ export default [
   makeChunkConfig("watch", "chunks/watch.entry.js"),
   makeChunkConfig("no-translation", "chunks/noTranslation.entry.js"),
 ];
+
+function filterConfigs(configs) {
+  const onlyRaw = String(process.env.AXOTUBE_ONLY || "").trim();
+  if (!onlyRaw) return configs;
+  const wanted = new Set(
+    onlyRaw
+      .split(",")
+      .map((s) => s.trim().toLowerCase())
+      .filter(Boolean),
+  );
+  return configs.filter((cfg) => {
+    const t = cfg._axotubeTarget;
+    if (wanted.has(t)) return true;
+    if (t.startsWith("chunk:") && wanted.has("chunks")) return true;
+    return false;
+  });
+}
+
+// Dual-target hybrid bundles + strict-ES5 on-demand chunks:
+//   - userScript.legacy.js (SWC strict ES5 + polyfills, Chromium 38-87)
+//   - userScript.js        (byte-identical copy of legacy for backward compatibility)
+//   - userScript.modern.js (esbuild ES2020, zero legacy polyfills, Chromium 88+)
+//   - early.js             (SWC strict ES5 in prod, esbuild in --dev)
+//   - chunks/*.js          (SWC strict ES5 in prod, esbuild in --dev)
+export default filterConfigs(ALL_CONFIGS);
