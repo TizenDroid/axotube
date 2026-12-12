@@ -90,6 +90,63 @@ if (!fs.existsSync(appinfoPath)) {
   fail("Missing webos/appinfo.json");
 }
 
+// Two test files run this script concurrently (node --test runs files in parallel), and the
+// build deletes webos/dist and refills it. Without a lock one run reads the dist the other is
+// rewriting, which shows up as "webOS dist missing webOSUserScripts/userScript.js" during
+// packaging. Serialise the destructive section across processes; a lock older than 10 minutes
+// is from a crashed run and is replaced.
+const BUILD_LOCK = path.join(WEBOS_SRC, ".build.lock");
+
+function sleepSync(ms) {
+  try {
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+  } catch (err) {
+    const until = Date.now() + ms;
+    while (Date.now() < until) {
+      // Busy wait on runtimes without Atomics.
+    }
+  }
+}
+
+function acquireBuildLock() {
+  const deadline = Date.now() + 180000;
+  for (;;) {
+    try {
+      const fd = fs.openSync(BUILD_LOCK, "wx");
+      fs.writeSync(fd, String(process.pid));
+      return fd;
+    } catch (err) {
+      if (err.code !== "EEXIST") throw err;
+      try {
+        if (Date.now() - fs.statSync(BUILD_LOCK).mtimeMs > 600000) {
+          fs.rmSync(BUILD_LOCK, { force: true });
+          continue;
+        }
+      } catch (statErr) {
+        if (statErr.code === "ENOENT") continue;
+      }
+      if (Date.now() > deadline) {
+        fail("Timed out waiting for another build-webos.js run to finish");
+      }
+      sleepSync(150);
+    }
+  }
+}
+
+const buildLockFd = acquireBuildLock();
+process.on("exit", function () {
+  try {
+    fs.closeSync(buildLockFd);
+  } catch (err) {
+    // already closed
+  }
+  try {
+    fs.rmSync(BUILD_LOCK, { force: true });
+  } catch (err) {
+    // best effort
+  }
+});
+
 fs.rmSync(WEBOS_DIST, { recursive: true, force: true });
 fs.mkdirSync(path.join(WEBOS_DIST, "webOSUserScripts"), { recursive: true });
 
