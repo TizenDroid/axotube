@@ -35,7 +35,6 @@ var configListener = null;
 var refreshTimerCancel = null;
 var inFlightHeatmapFetches = {};
 var emptyHeatmapVideos = {};
-  emptyHeatmapOrder = [];
 var emptyHeatmapOrder = [];
 var MAX_EMPTY_HEATMAP_CACHE = 100;
 

@@ -18,6 +18,13 @@ var VIDEO_ID_RE = /^[A-Za-z0-9_-]{11}$/;
 var VP9_CODEC_RE = /\bvp0?9(?:\.\d{2})?\b/i;
 
 var initialized = false;
+// Compile-time platform gate: the Android Watch Next bridge does not exist on Tizen
+// or webOS, so both fallbacks below are dropped from those bundles entirely
+// (enforced by tests/v7-features.test.cjs).
+var CAN_USE_ANDROID_BRIDGE =
+  typeof __AXOTUBE_PLATFORM__ === "undefined" ||
+  __AXOTUBE_PLATFORM__ === "all" ||
+  __AXOTUBE_PLATFORM__ === "android";
 var activeDeps = null;
 var vp9FixActive = false;
 var watchNextTimer = null;
@@ -247,7 +254,7 @@ export function reportWatchNextProgress(state, depsOverride) {
         bridge.removeWatchNext(videoId);
         removed = true;
       } catch (e) {}
-    } else if (typeof bridge.publishWatchNext === "function") {
+    } else if (CAN_USE_ANDROID_BRIDGE && typeof bridge.publishWatchNext === "function") {
       try {
         bridge.publishWatchNext(JSON.stringify({ videoId: videoId, completed: true }));
         removed = true;
@@ -285,7 +292,7 @@ export function reportWatchNextProgress(state, depsOverride) {
       bridge.updateWatchNext(videoId, title, channel, posterArtUri, positionMs, durationMs);
       dispatched = true;
     } catch (e) {}
-  } else if (typeof bridge.publishWatchNext === "function") {
+  } else if (CAN_USE_ANDROID_BRIDGE && typeof bridge.publishWatchNext === "function") {
     try {
       bridge.publishWatchNext(
         JSON.stringify({
