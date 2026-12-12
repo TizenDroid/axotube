@@ -5,7 +5,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
-const esprima = require(path.join(__dirname, "..", "mods", "node_modules", "esprima"));
+const acorn = require(path.join(__dirname, "..", "mods", "node_modules", "acorn"));
 const { blank, BLANK_IMPORT, BLANK_EXPORT, BLANK_EXPORT_LIST } = require("./support/module-source.cjs");
 const chrome47 = require("./support/chrome47.cjs");
 
@@ -513,9 +513,9 @@ test("Phone Web Config companion SponsorBlock submission UI exists, is strict ES
   assert.ok(!actionsSrc.includes("\u2014"), "actions.js has no em-dashes");
   assert.ok(!builtConfigJs.includes("\u2014"), "built service/web/config.js has no em-dashes");
 
-  // Strict ES5 parse check via esprima (ES5 mode rejects let/const/arrows/classes/templates)
+  // Strict ES5 parse check via acorn (ES5 mode rejects let/const/arrows/classes/templates)
   assert.doesNotThrow(() => {
-    esprima.parseScript(builtConfigJs);
+    acorn.parse(builtConfigJs, { ecmaVersion: 5 });
   }, "service/web/config.js parses cleanly");
   assert.equal(/\b(let|const|class)\b|=>|`/.test(actionsSrc), false, "actions.js uses strict ES5 syntax");
   assert.equal(/\b(let|const|class)\b|=>|`/.test(renderSrc), false, "render.js uses strict ES5 syntax");

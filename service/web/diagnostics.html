@@ -160,7 +160,7 @@
 
     var serviceText = s.version || "?";
     if (su.state === "ready" && su.latest) {
-      serviceText += " (update " + su.latest + " ready — restart)";
+      serviceText += " (update " + su.latest + " ready - restart)";
     } else if (su.state === "rejected" && su.latest) {
       serviceText += " (update " + su.latest + " rejected)";
     } else if (su.state === "error") {
@@ -184,7 +184,7 @@
 
     var updateText = su.state || "idle";
     if (su.state === "ready" && su.latest) {
-      updateText = "update " + su.latest + " ready — restart";
+      updateText = "update " + su.latest + " ready - restart";
     } else if (su.state === "rejected" && su.latest) {
       updateText = "update " + su.latest + " rejected";
     } else if (su.state === "error") {

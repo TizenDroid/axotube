@@ -8,6 +8,7 @@ import { fileURLToPath } from "url";
 
 const SERVICE_DIR = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = path.resolve(SERVICE_DIR, "..");
+const OUT_DIR = process.env.AXOTUBE_OUT_DIR ? path.resolve(process.env.AXOTUBE_OUT_DIR) : null;
 
 // Three bundles come from one source tree:
 //   ../dist/service.js                       Tizen module (control server, 8090)
@@ -131,7 +132,11 @@ const bundles = {
   service: {
     _axotubeTarget: "service:service",
     input: path.join(SERVICE_DIR, "service.js"),
-    output: { file: path.join(ROOT_DIR, "dist", "service.js"), format: "cjs", sourcemap: SOURCEMAP_MODE },
+    output: {
+      file: OUT_DIR ? path.join(OUT_DIR, "service.js") : path.join(ROOT_DIR, "dist", "service.js"),
+      format: "cjs",
+      sourcemap: SOURCEMAP_MODE,
+    },
     onwarn,
     plugins: makePlugins(),
   },
@@ -139,7 +144,7 @@ const bundles = {
     _axotubeTarget: "service:standalone",
     input: path.join(SERVICE_DIR, "standalone.js"),
     output: {
-      file: path.join(ROOT_DIR, "standalone", "service", "dist", "core.js"),
+      file: OUT_DIR ? path.join(OUT_DIR, "core.js") : path.join(ROOT_DIR, "standalone", "service", "dist", "core.js"),
       format: "cjs",
       sourcemap: SOURCEMAP_MODE,
     },
@@ -151,7 +156,7 @@ const bundles = {
     input: path.join(ROOT_DIR, "webos", "service", "index.js"),
     external: ["webos-service"],
     output: {
-      file: path.join(ROOT_DIR, "webos", "dist-service", "index.js"),
+      file: OUT_DIR ? path.join(OUT_DIR, "webos-service.js") : path.join(ROOT_DIR, "webos", "dist-service", "index.js"),
       format: "cjs",
       sourcemap: SOURCEMAP_MODE,
     },

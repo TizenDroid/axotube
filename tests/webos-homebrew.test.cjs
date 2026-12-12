@@ -283,10 +283,15 @@ test("mods/features/userAgentSpoofing.js handles webOS without reloads and prese
 });
 
 test("end-to-end scripts/build-webos.js + scripts/package-ipk.py produces valid .ipk and manifest", () => {
-  execFileSync(process.execPath, [path.join(ROOT, "scripts", "build-webos.js")], {
-    cwd: ROOT,
-    stdio: "pipe",
-  });
+  const hasStagedWebos =
+    fs.existsSync(path.join(ROOT, "webos", "dist", "appinfo.json")) &&
+    fs.existsSync(path.join(ROOT, "webos", "dist-service", "index.js"));
+  if (!hasStagedWebos) {
+    execFileSync(process.execPath, [path.join(ROOT, "scripts", "build-webos.js")], {
+      cwd: ROOT,
+      stdio: "pipe",
+    });
+  }
 
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "axotube-webos-test-"));
   const ipkPath = path.join(tmpDir, "axotube-test.ipk");

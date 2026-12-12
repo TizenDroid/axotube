@@ -381,23 +381,29 @@ test("WebSocket handles split TCP chunks across 64-bit header, interleaved PING-
 
   const port = await listen(server);
   let clientPongSeen = null;
+  let clientRef = null;
   const msg = await new Promise((resolve, reject) => {
-    const client = ws.connect({ host: "127.0.0.1", port: port, path: "/" }, {
+    clientRef = ws.connect({ host: "127.0.0.1", port: port, path: "/" }, {
       onOpen() {
-        client.ping("keepalive");
+        clientRef.ping("keepalive");
       },
       onPong(buf) {
         clientPongSeen = buf.toString("utf8");
       },
       onMessage(text) {
-        setTimeout(() => {
-          client.close();
-          resolve(text);
-        }, 40);
+        resolve(text);
       },
       onClose() {},
       onError: reject,
     });
+  }).finally(() => {
+    // The client only closes itself once a message arrives, so a failed run used to leave the
+    // socket open and the test worker alive (a hang on slower TCP stacks). Always close it.
+    try {
+      if (clientRef) clientRef.close();
+    } catch (err) {
+      // already closed
+    }
   });
 
   await server.killAll();

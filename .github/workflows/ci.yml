@@ -73,6 +73,9 @@ jobs:
       - name: Assemble CDN bundle package
         run: node scripts/make-bundle-package.js
 
+      - name: Run static lint invariants
+        run: npm run lint
+
       - name: Run regression tests (against the fresh build)
         env:
           AXOTUBE_SKIP_PLAYWRIGHT: '1'

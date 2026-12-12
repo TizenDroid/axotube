@@ -168,22 +168,29 @@ test("build.mjs --dev --only=modern,chunk:watch emits fast ES2020 bundles with i
 });
 
 test("build.mjs --only=service:standalone --analyze reports gzip + top modules and keeps ES5 + maxHeaderSize", () => {
-  const out = execFileSync(
-    process.execPath,
-    [
-      path.join(ROOT, "scripts", "build.mjs"),
-      "--only=service:standalone",
-      "--analyze",
-    ],
-    { cwd: ROOT, encoding: "utf8" },
-  );
-  assert.match(out, /service:standalone/);
-  assert.match(out, /gzip \d+\.\d+ KB/);
-  assert.match(out, /settings-manifest\.json/);
+  const tmpOut = fs.mkdtempSync(path.join(os.tmpdir(), "axotube-hybrid-svc-"));
+  try {
+    const out = execFileSync(
+      process.execPath,
+      [
+        path.join(ROOT, "scripts", "build.mjs"),
+        "--only=service:standalone",
+        "--analyze",
+        "--out-dir",
+        tmpOut,
+      ],
+      { cwd: ROOT, encoding: "utf8" },
+    );
+    assert.match(out, /service:standalone/);
+    assert.match(out, /gzip \d+\.\d+ KB/);
+    assert.match(out, /settings-manifest\.json/);
 
-  const coreCode = fs.readFileSync(path.join(ROOT, "standalone", "service", "dist", "core.js"), "utf8");
-  assert.doesNotThrow(() => acorn.parse(coreCode, { ecmaVersion: 5 }), "core.js must be strict ES5");
-  assert.ok(coreCode.includes("maxHeaderSize:5242880"), "core.js must preserve maxHeaderSize:5242880");
+    const coreCode = fs.readFileSync(path.join(tmpOut, "core.js"), "utf8");
+    assert.doesNotThrow(() => acorn.parse(coreCode, { ecmaVersion: 5 }), "core.js must be strict ES5");
+    assert.ok(coreCode.includes("maxHeaderSize:5242880"), "core.js must preserve maxHeaderSize:5242880");
+  } finally {
+    fs.rmSync(tmpOut, { recursive: true, force: true });
+  }
 });
 
 test("hybrid build pipeline files contain zero em-dashes (U+2014)", () => {

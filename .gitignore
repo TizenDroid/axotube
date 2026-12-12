@@ -2,6 +2,7 @@ packets/
 node_modules/
 *.wgt
 *.ipk
+*.mp4
 .sign
 package-lock.json
 .history

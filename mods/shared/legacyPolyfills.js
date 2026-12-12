@@ -677,6 +677,208 @@ var POLYFILL_SPECS = [
       defineHidden(win, 'ResizeObserver', createResizeObserverPolyfill(win));
       return true;
     }
+  },
+  {
+    name: 'fetch',
+    hasNative: function (root) {
+      return typeof root.fetch === 'function';
+    },
+    install: function (root) {
+      if (typeof root.fetch !== 'function') {
+        var XHR = root.XMLHttpRequest || (typeof XMLHttpRequest === 'function' ? XMLHttpRequest : null);
+        if (typeof XHR !== 'function' || typeof Promise !== 'function') return false;
+
+        function stringToArrayBuffer(str) {
+          if (typeof TextEncoder === 'function') {
+            var encoded = new TextEncoder().encode(str);
+            return encoded.buffer.slice(encoded.byteOffset, encoded.byteOffset + encoded.byteLength);
+          }
+          var utf8 = [];
+          for (var i = 0; i < str.length; i++) {
+            var code = str.charCodeAt(i);
+            if (code < 0x80) {
+              utf8.push(code);
+            } else if (code < 0x800) {
+              utf8.push(0xc0 | (code >> 6), 0x80 | (code & 0x3f));
+            } else if (code >= 0xd800 && code <= 0xdbff && i + 1 < str.length) {
+              var next = str.charCodeAt(i + 1);
+              if (next >= 0xdc00 && next <= 0xdfff) {
+                i += 1;
+                var cp = 0x10000 + (((code - 0xd800) << 10) | (next - 0xdc00));
+                utf8.push(
+                  0xf0 | (cp >> 18),
+                  0x80 | ((cp >> 12) & 0x3f),
+                  0x80 | ((cp >> 6) & 0x3f),
+                  0x80 | (cp & 0x3f)
+                );
+                continue;
+              }
+              utf8.push(0xe0 | (code >> 12), 0x80 | ((code >> 6) & 0x3f), 0x80 | (code & 0x3f));
+            } else {
+              utf8.push(0xe0 | (code >> 12), 0x80 | ((code >> 6) & 0x3f), 0x80 | (code & 0x3f));
+            }
+          }
+          var out = new Uint8Array(utf8.length);
+          for (var j = 0; j < utf8.length; j++) out[j] = utf8[j];
+          return out.buffer;
+        }
+
+        function parseResponseHeaders(xhr) {
+          var map = {};
+          if (typeof xhr.getAllResponseHeaders === 'function') {
+            var raw = xhr.getAllResponseHeaders() || '';
+            var lines = raw.replace(/\r?\n[\t ]+/g, ' ').split(/\r?\n/);
+            for (var i = 0; i < lines.length; i++) {
+              var line = lines[i];
+              var idx = line.indexOf(':');
+              if (idx <= 0) continue;
+              var key = line.slice(0, idx).replace(/^\s+|\s+$/g, '').toLowerCase();
+              var val = line.slice(idx + 1).replace(/^\s+|\s+$/g, '');
+              map[key] = Object.prototype.hasOwnProperty.call(map, key) ? (map[key] + ', ' + val) : val;
+            }
+          }
+          return {
+            get: function (name) {
+              if (name === null || name === undefined) return null;
+              var lc = String(name).toLowerCase();
+              if (Object.prototype.hasOwnProperty.call(map, lc)) return map[lc];
+              if (typeof xhr.getResponseHeader === 'function') {
+                var direct = xhr.getResponseHeader(String(name));
+                if (direct !== null && direct !== undefined) return direct;
+                var lowerDirect = xhr.getResponseHeader(lc);
+                if (lowerDirect !== null && lowerDirect !== undefined) return lowerDirect;
+              }
+              return null;
+            }
+          };
+        }
+
+        function buildResponse(status, statusText, responseUrl, headersObj, bodyText, rawBuffer) {
+          return {
+            ok: status >= 200 && status < 300,
+            status: status,
+            statusText: statusText,
+            url: responseUrl,
+            headers: headersObj,
+            text: function () { return Promise.resolve(bodyText); },
+            json: function () {
+              try { return Promise.resolve(JSON.parse(bodyText)); } catch (e) { return Promise.reject(e); }
+            },
+            arrayBuffer: function () {
+              try {
+                if (rawBuffer && typeof ArrayBuffer === 'function' && rawBuffer instanceof ArrayBuffer) {
+                  return Promise.resolve(typeof rawBuffer.slice === 'function' ? rawBuffer.slice(0) : rawBuffer);
+                }
+                return Promise.resolve(stringToArrayBuffer(bodyText));
+              } catch (e) {
+                return Promise.reject(e);
+              }
+            },
+            clone: function () {
+              return buildResponse(status, statusText, responseUrl, headersObj, bodyText, rawBuffer);
+            }
+          };
+        }
+
+        function applyRequestHeaders(xhr, hdrs) {
+          if (!hdrs || typeof hdrs !== 'object') return;
+          if (Array.isArray(hdrs)) {
+            for (var a = 0; a < hdrs.length; a++) {
+              if (Array.isArray(hdrs[a]) && hdrs[a].length >= 2) {
+                xhr.setRequestHeader(String(hdrs[a][0]), String(hdrs[a][1]));
+              }
+            }
+          } else if (typeof hdrs.forEach === 'function') {
+            hdrs.forEach(function (v, k) { xhr.setRequestHeader(k, v); });
+          } else {
+            var keys = Object.keys(hdrs);
+            for (var i = 0; i < keys.length; i++) xhr.setRequestHeader(keys[i], hdrs[keys[i]]);
+          }
+        }
+
+        defineHidden(root, 'fetch', function fetchPolyfill(input, init) {
+          init = init || {};
+          var isReqObj = input !== null && typeof input === 'object';
+          var url = typeof input === 'string'
+            ? input
+            : (isReqObj && input.url !== undefined ? String(input.url) : String(input));
+          var method = (init.method || (isReqObj && input.method) || 'GET').toUpperCase();
+          var credentials = init.credentials !== undefined ? init.credentials : (isReqObj ? input.credentials : undefined);
+          var hdrs = init.headers !== undefined ? init.headers : (isReqObj ? input.headers : undefined);
+          var reqBody = init.body !== undefined ? init.body : (isReqObj && input.body !== undefined ? input.body : null);
+          var signal = init.signal || (isReqObj && input.signal) || null;
+
+          function getAbortErr() {
+            if (signal && signal.reason !== undefined) return signal.reason;
+            return createDomError(root, 'The operation was aborted.', 'AbortError');
+          }
+
+          if (signal && signal.aborted) {
+            return Promise.reject(getAbortErr());
+          }
+
+          return new Promise(function (resolve, reject) {
+            var xhr = new XHR();
+            var settled = false;
+
+            function cleanup() {
+              if (signal && typeof signal.removeEventListener === 'function') {
+                try { signal.removeEventListener('abort', onSignalAbort); } catch (_e) {}
+              }
+            }
+
+            function finishResolve(val) {
+              if (settled) return;
+              settled = true;
+              cleanup();
+              resolve(val);
+            }
+
+            function finishReject(err) {
+              if (settled) return;
+              settled = true;
+              cleanup();
+              reject(err);
+            }
+
+            function onSignalAbort() {
+              try {
+                if (typeof xhr.abort === 'function') xhr.abort();
+              } catch (_e) {}
+              finishReject(getAbortErr());
+            }
+
+            if (signal && typeof signal.addEventListener === 'function') {
+              try { signal.addEventListener('abort', onSignalAbort, { once: true }); } catch (_e2) {}
+            }
+
+            xhr.open(method, url, true);
+            if (credentials === 'include') xhr.withCredentials = true;
+            applyRequestHeaders(xhr, hdrs);
+
+            xhr.onload = function () {
+              var body = typeof xhr.responseText === 'string' ? xhr.responseText : '';
+              var rawBuf = (typeof ArrayBuffer === 'function' && xhr.response instanceof ArrayBuffer) ? xhr.response : null;
+              var status = xhr.status === 1223 ? 204 : xhr.status;
+              var headersObj = parseResponseHeaders(xhr);
+              finishResolve(buildResponse(status, xhr.statusText || '', xhr.responseURL || url, headersObj, body, rawBuf));
+            };
+            xhr.onerror = xhr.ontimeout = function () {
+              finishReject(new TypeError('Network request failed'));
+            };
+            xhr.onabort = function () {
+              finishReject(getAbortErr());
+            };
+            try {
+              xhr.send(reqBody);
+            } catch (sendErr) {
+              finishReject(sendErr);
+            }
+          });
+        });
+      }
+      return true;
+    }
   }
 ];
 

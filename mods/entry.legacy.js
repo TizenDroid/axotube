@@ -3,6 +3,5 @@
  * Loads browser/ES polyfills before booting the main AxoTube userScript.
  */
 import "./polyfills.js";
-import "whatwg-fetch";
 import "./domrect-polyfill";
 import "./userScript.js";

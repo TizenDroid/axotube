@@ -6,6 +6,7 @@
 //   - standalone/service/package.json ("version": "...")
 //   - webos/appinfo.json ("version": "...")
 //   - webos/service/package.json ("version": "...")
+//   - mods/package-lock.json (packages[".."].version and/or packages["node_modules/axotube"].version)
 //
 // Pass `--check` to verify all files match package.json without modifying them
 // (exits non-zero on any mismatch).
@@ -65,6 +66,28 @@ function checkVersion(rootDir) {
     }
   }
 
+  const modsLockRel = "mods/package-lock.json";
+  const modsLockPath = path.join(root, modsLockRel);
+  if (fs.existsSync(modsLockPath)) {
+    const lockData = JSON.parse(fs.readFileSync(modsLockPath, "utf8"));
+    const pkgs = lockData && lockData.packages;
+    if (pkgs && pkgs[".."] && typeof pkgs[".."].version === "string" && pkgs[".."].version !== expected) {
+      mismatches.push({ file: `${modsLockRel} (packages[".."].version)`, found: pkgs[".."].version, expected });
+    }
+    if (
+      pkgs &&
+      pkgs["node_modules/axotube"] &&
+      typeof pkgs["node_modules/axotube"].version === "string" &&
+      pkgs["node_modules/axotube"].version !== expected
+    ) {
+      mismatches.push({
+        file: `${modsLockRel} (packages["node_modules/axotube"].version)`,
+        found: pkgs["node_modules/axotube"].version,
+        expected,
+      });
+    }
+  }
+
   return { expected, ok: mismatches.length === 0, mismatches };
 }
 
@@ -90,6 +113,33 @@ function syncVersion(rootDir) {
     if (parsed.version !== expected) {
       fs.writeFileSync(full, replaceJsonVersion(orig, expected), "utf8");
       updated.push(rel);
+    }
+  }
+
+  const modsLockRel = "mods/package-lock.json";
+  const modsLockPath = path.join(root, modsLockRel);
+  if (fs.existsSync(modsLockPath)) {
+    const lockOrig = fs.readFileSync(modsLockPath, "utf8");
+    const lockParsed = JSON.parse(lockOrig);
+    const pkgs = lockParsed && lockParsed.packages;
+    let changed = false;
+    if (pkgs && pkgs[".."] && typeof pkgs[".."].version === "string" && pkgs[".."].version !== expected) {
+      pkgs[".."].version = expected;
+      changed = true;
+    }
+    if (
+      pkgs &&
+      pkgs["node_modules/axotube"] &&
+      typeof pkgs["node_modules/axotube"].version === "string" &&
+      pkgs["node_modules/axotube"].version !== expected
+    ) {
+      pkgs["node_modules/axotube"].version = expected;
+      changed = true;
+    }
+    if (changed) {
+      const trailingNewline = lockOrig.endsWith("\n") ? "\n" : "";
+      fs.writeFileSync(modsLockPath, JSON.stringify(lockParsed, null, 2) + trailingNewline, "utf8");
+      updated.push(modsLockRel);
     }
   }
 

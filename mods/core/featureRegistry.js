@@ -2,10 +2,10 @@ import { getSafeMode, setBootMetrics } from "./runtimeState.js";
 // Staged Feature Registry & Lifecycle manager (Chromium 38-47 ES5 safe).
 //
 // Execution stages in strict order:
-//   1. "pre-boot" — UA spoofing, platform init, low-memory, resolution/codec hooks
-//   2. "boot"     — core UI, adblock, theme, settings, cast, clock
-//   3. "player"   — SponsorBlock, RYD, autoSubtitles, pauseOnBlur, playback hooks
-//   4. "idle"     — non-critical features deferred via requestIdleCallback / setTimeout(150)
+//   1. "pre-boot" - UA spoofing, platform init, low-memory, resolution/codec hooks
+//   2. "boot"     - core UI, adblock, theme, settings, cast, clock
+//   3. "player"   - SponsorBlock, RYD, autoSubtitles, pauseOnBlur, playback hooks
+//   4. "idle"     - non-critical features deferred via requestIdleCallback / setTimeout(150)
 
 var STAGES = ["pre-boot", "boot", "player", "idle"];
 var IDLE_FALLBACK_MS = 150;
