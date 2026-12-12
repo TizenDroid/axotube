@@ -5,6 +5,7 @@ node_modules/
 *.mp4
 .sign
 package-lock.json
+!/package-lock.json
 .history
 .npmrc
 standalone/userscript/
