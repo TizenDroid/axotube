@@ -297,11 +297,29 @@ export function openChapterStrip(opts) {
     overlay.setAttribute("aria-modal", "true");
     overlay.setAttribute("data-video-id", stripVideoId);
   }
+  var bottomOffset = "0";
+  var progressBarEl =
+    typeof doc.querySelector === "function" ? doc.querySelector("ytlr-progress-bar") : null;
+  if (progressBarEl && typeof progressBarEl.getBoundingClientRect === "function") {
+    try {
+      var pbRect = progressBarEl.getBoundingClientRect();
+      var vpH = win && typeof win.innerHeight === "number" ? win.innerHeight : 0;
+      if (pbRect && pbRect.height > 0 && vpH > 0 && pbRect.top > 0 && pbRect.top < vpH) {
+        var aboveBar = Math.max(0, Math.round(vpH - pbRect.top) + 12);
+        if (aboveBar > 0 && aboveBar < vpH * 0.5) {
+          bottomOffset = aboveBar + "px";
+          if (typeof overlay.setAttribute === "function") {
+            overlay.setAttribute("data-anchor", "ytlr-progress-bar");
+          }
+        }
+      }
+    } catch (e) {}
+  }
   applyStyles(overlay, {
     position: "fixed",
     left: "0",
     right: "0",
-    bottom: "0",
+    bottom: bottomOffset,
     zIndex: "999999",
     padding: "24px 40px 32px 40px",
     backgroundColor: "rgba(12, 12, 12, 0.92)",

@@ -280,6 +280,8 @@ var SETTING_ICON = {
   enablePauseOnBlur: "EYE_OFF",
   enableAutoResumeOnMenuClose: "REDO",
   enableAutoUnstall: "IMPROVE_YOUTUBE",
+  sabrFallbackMode: "IMPROVE_YOUTUBE",
+  enableLongSessionRefresh: "REPLAY",
   enablePatchingVideoPlayer: "EQUALIZER",
   enableSpeedControlsButton: "SLOW_MOTION_VIDEO",
   enablePreviousNextButtons: "SKIP_NEXT",
@@ -296,6 +298,11 @@ var SETTING_ICON = {
   sleepTimerExitApp: "EXIT_APP",
   // Ads & SponsorBlock
   enableAdBlock: "HEALTH_AND_SAFETY",
+  enableSsaiRecovery: "FAST_FORWARD",
+  enableCleanNetworkMachine: "HEALTH_AND_SAFETY",
+  sponsorBlockUndoWindowMs: "TIMER",
+  enableSponsorBlockExclusiveAccess: "SPONSORSHIP_STAR",
+  enableSponsorBlockChapter: "PLAYLISTS",
   enablePaidPromotionOverlay: "INFO",
   enableSponsorBlock: "SPONSORSHIP_STAR",
   enableSponsorBlockBar: "EQUALIZER",
@@ -396,7 +403,33 @@ var SETTING_ICON = {
   enableExperimentalResolution: "VIDEO_QUALITY_4K",
   experimentalMaxResolution: "VIDEO_QUALITY",
   enableDebugLogs: "BUG_REPORT",
-  showWelcomeToast: "NOTIFICATIONS"
+  showWelcomeToast: "NOTIFICATIONS",
+  // Batch 3A, 3B, 4A, 4B
+  enableMostReplayedHeatmap: "EQUALIZER",
+  enableJumpToPeak: "FAST_FORWARD",
+  preferSponsorBlockHighlight: "SPARKLE",
+  hidePremiumJumpAheadPrompt: "VISIBILITY_OFF",
+  enableQwertyKeyboard: "SEARCH",
+  enableSystemKeyboard: "GAMEPAD",
+  enableContinueWatchingShelf: "WATCH_HISTORY",
+  enableFidelityMode: "SPARKLE",
+  enableDwellPrefetch: "OFFLINE_DOWNLOAD",
+  enableThumbnailOverSpinner: "VIDEO_QUALITY",
+  enableSessionMemoryGuard: "CLEAR_COOKIES",
+  enableKeylessOriginalTitles: "TRANSLATE",
+  youtubeDataApiKey: "LOCK",
+  enableWebosNoReloadSpeed: "SPEED_RUN",
+  enableDohFallback: "PRIVACY_PUBLIC",
+  dohTimeoutMs: "TIMER",
+  enableLegacyTlsProxy: "LOCK",
+  enableFcastReceiver: "CAST_ICON",
+  fcastPort: "SETTINGS",
+  fcastLanOnlyMedia: "LOCK",
+  enableAndroidVp9RedTintFix: "VIDEO_QUALITY",
+  enableAmbientBiasLighting: "AUTO_AWESOME",
+  ambientBiasIntensity: "SPARKLE",
+  enableAndroidWatchNext: "WATCH_HISTORY",
+  enableAndroidVoiceSearch: "SEARCH"
 };
 var CUSTOM_CONTROLS = {
   segmentMode: 1,
@@ -404,7 +437,8 @@ var CUSTOM_CONTROLS = {
   tags: 1,
   json: 1,
   themeColor: 1,
-  url: 1
+  url: 1,
+  text: 1
 };
 var SPECIAL_RENDER = {
   previewLengthSeconds: [null, "TIMER", null, null, 5],

@@ -443,7 +443,7 @@
       "min": 0.05,
       "max": 5,
       "step": 0.05,
-      "unit": "\u00d7",
+      "unit": "×",
       "searchAliases": [
         "speed",
         "rate",
@@ -654,12 +654,16 @@
       "options": {
         "auto": "Automatic",
         "samsung": "Samsung TV",
-        "android": "Android"
+        "android": "Android",
+        "ps4": "PlayStation 4 (12.00)",
+        "rotate": "Auto-rotate TV pool"
       },
       "enum": [
         "auto",
         "samsung",
-        "android"
+        "android",
+        "ps4",
+        "rotate"
       ],
       "requiresCapability": "supportsUserAgentOverride",
       "searchAliases": [
@@ -667,7 +671,11 @@
         "device",
         "samsung",
         "android",
-        "profile"
+        "profile",
+        "ps4",
+        "playstation",
+        "rotate",
+        "pool"
       ],
       "platforms": [
         "tizen"
@@ -1425,7 +1433,7 @@
       "min": 0.01,
       "max": 1,
       "step": 0.01,
-      "unit": "\u00d7",
+      "unit": "×",
       "searchAliases": [
         "increment",
         "step size"
@@ -3066,13 +3074,18 @@
     "youtubeDataApiKey": {
       "type": "string",
       "default": "",
-      "section": "system",
-      "group": "Experimental",
-      "order": 99,
+      "section": "subtitles",
+      "group": "Original Language",
+      "order": 16,
       "label": "YouTube Data API key",
-      "description": "Optional key for loading original video titles and descriptions.",
-      "control": "hidden",
-      "hiddenReason": "Optional advanced API key configured via Web Config or storage, not shown in TV menu."
+      "description": "Optional YouTube Data API v3 key for fetching full original descriptions alongside titles.",
+      "control": "text",
+      "searchAliases": [
+        "api key",
+        "youtube data",
+        "original titles",
+        "descriptions"
+      ]
     },
     "enableExactUploadDate": {
       "type": "boolean",
@@ -3432,6 +3445,649 @@
         "stretch",
         "21:9",
         "player button"
+      ]
+    },
+    "enableCleanNetworkMachine": {
+      "type": "boolean",
+      "default": false,
+      "section": "ads",
+      "group": "Ads",
+      "order": 3,
+      "label": "Clean network machine",
+      "description": "Disable YouTube's ad network machine via config flags and skip /player network hooks to avoid bot checks.",
+      "control": "switch",
+      "searchAliases": [
+        "network machine",
+        "clean",
+        "bot check",
+        "attestation",
+        "player hook",
+        "ads"
+      ]
+    },
+    "enableSsaiRecovery": {
+      "type": "boolean",
+      "default": true,
+      "section": "ads",
+      "group": "Ads",
+      "order": 2,
+      "label": "Server-side ad recovery",
+      "description": "Detect and safely skip or fast-forward through server-stitched (USDAI/SSAI) ads with stall recovery.",
+      "control": "switch",
+      "searchAliases": [
+        "ssai",
+        "usdai",
+        "ssap",
+        "server side",
+        "stitched",
+        "ads",
+        "skip"
+      ]
+    },
+    "sabrFallbackMode": {
+      "type": "enum",
+      "enum": [
+        "auto",
+        "off",
+        "progressive360p",
+        "guestHandoff"
+      ],
+      "default": "auto",
+      "section": "playback",
+      "group": "Video Behavior",
+      "order": 13,
+      "label": "SABR stall fallback",
+      "description": "Fallback mode after repeated silent SABR freezes or attestation errors (auto, progressive 360p, or guest handoff).",
+      "control": "select",
+      "options": {
+        "auto": "Auto",
+        "off": "Off",
+        "progressive360p": "Progressive 360p",
+        "guestHandoff": "Guest handoff"
+      },
+      "searchAliases": [
+        "sabr",
+        "stall",
+        "freeze",
+        "fallback",
+        "360p",
+        "attestation",
+        "457"
+      ]
+    },
+    "enableLongSessionRefresh": {
+      "type": "boolean",
+      "default": true,
+      "section": "playback",
+      "group": "Video Behavior",
+      "order": 14,
+      "label": "6-hour stream refresh",
+      "description": "Seamlessly refresh long playback sessions after ~5.5 hours before stream signatures expire.",
+      "control": "switch",
+      "searchAliases": [
+        "6 hour",
+        "long session",
+        "refresh",
+        "expire",
+        "signature",
+        "stream"
+      ]
+    },
+    "sponsorBlockCategoryModes": {
+      "type": "string",
+      "default": "{}",
+      "section": "ads",
+      "group": "SponsorBlock",
+      "order": 91,
+      "label": "Category modes (JSON)",
+      "description": "Per-category SponsorBlock mode overrides (skip, manual, mute, overlay, or off) as a JSON object.",
+      "control": "json",
+      "advanced": true,
+      "dependencies": [
+        "enableSponsorBlock"
+      ],
+      "dependsOn": [
+        "enableSponsorBlock"
+      ],
+      "searchAliases": [
+        "sponsorblock",
+        "category",
+        "modes",
+        "json",
+        "mute",
+        "overlay"
+      ]
+    },
+    "sponsorBlockMuteCategories": {
+      "type": "array",
+      "default": [],
+      "section": "ads",
+      "group": "SponsorBlock",
+      "order": 92,
+      "label": "Mute-only categories",
+      "description": "Categories that mute audio during the segment instead of skipping.",
+      "control": "tags",
+      "suggestions": [
+        "sponsor",
+        "intro",
+        "outro",
+        "interaction",
+        "selfpromo",
+        "preview",
+        "filler",
+        "music_offtopic"
+      ],
+      "dependencies": [
+        "enableSponsorBlock"
+      ],
+      "dependsOn": [
+        "enableSponsorBlock"
+      ],
+      "searchAliases": [
+        "sponsorblock",
+        "mute",
+        "audio",
+        "categories",
+        "silent"
+      ]
+    },
+    "sponsorBlockUndoWindowMs": {
+      "type": "number",
+      "default": 5000,
+      "section": "ads",
+      "group": "SponsorBlock",
+      "order": 14,
+      "label": "Skip notice duration",
+      "description": "How long the skip notice and Undo/Reskip window stay on screen.",
+      "control": "range",
+      "min": 1000,
+      "max": 30000,
+      "step": 500,
+      "unit": "ms",
+      "dependencies": [
+        "enableSponsorBlock"
+      ],
+      "dependsOn": [
+        "enableSponsorBlock"
+      ],
+      "searchAliases": [
+        "sponsorblock",
+        "undo",
+        "reskip",
+        "notice",
+        "duration",
+        "window",
+        "toast"
+      ]
+    },
+    "enableSponsorBlockExclusiveAccess": {
+      "type": "boolean",
+      "default": false,
+      "section": "ads",
+      "group": "SponsorBlock",
+      "order": 17,
+      "label": "Exclusive access",
+      "description": "Mark videos flagged as exclusive access by SponsorBlock.",
+      "control": "switch",
+      "dependencies": [
+        "enableSponsorBlock"
+      ],
+      "dependsOn": [
+        "enableSponsorBlock"
+      ],
+      "searchAliases": [
+        "sponsorblock",
+        "exclusive",
+        "access",
+        "paid",
+        "early"
+      ]
+    },
+    "enableSponsorBlockChapter": {
+      "type": "boolean",
+      "default": false,
+      "section": "ads",
+      "group": "SponsorBlock",
+      "order": 18,
+      "label": "Community chapters",
+      "description": "Show community-submitted SponsorBlock chapter markers on the progress bar.",
+      "control": "switch",
+      "dependencies": [
+        "enableSponsorBlock"
+      ],
+      "dependsOn": [
+        "enableSponsorBlock"
+      ],
+      "searchAliases": [
+        "sponsorblock",
+        "chapter",
+        "chapters",
+        "community",
+        "markers"
+      ]
+    },
+    "enableMostReplayedHeatmap": {
+      "type": "boolean",
+      "default": true,
+      "section": "playback",
+      "group": "Video Behavior",
+      "order": 20,
+      "label": "Most Replayed graph",
+      "description": "Show a translucent Most Replayed heatmap curve above the progress bar.",
+      "control": "switch",
+      "searchAliases": [
+        "heatmap",
+        "most replayed",
+        "graph",
+        "peak",
+        "scrub"
+      ]
+    },
+    "enableJumpToPeak": {
+      "type": "boolean",
+      "default": true,
+      "section": "playback",
+      "group": "Video Behavior",
+      "order": 21,
+      "label": "Jump to Peak button",
+      "description": "Allow jumping directly to the Most Replayed peak in a video.",
+      "control": "switch",
+      "searchAliases": [
+        "jump",
+        "peak",
+        "most replayed",
+        "skip ahead"
+      ]
+    },
+    "preferSponsorBlockHighlight": {
+      "type": "boolean",
+      "default": true,
+      "section": "playback",
+      "group": "Video Behavior",
+      "order": 22,
+      "label": "Prefer SB highlight",
+      "description": "When both SponsorBlock Highlight and Most Replayed peaks exist, jump to the SponsorBlock Highlight first.",
+      "control": "switch",
+      "searchAliases": [
+        "sponsorblock",
+        "highlight",
+        "peak",
+        "jump ahead"
+      ]
+    },
+    "hidePremiumJumpAheadPrompt": {
+      "type": "boolean",
+      "default": true,
+      "section": "playback",
+      "group": "Video Behavior",
+      "order": 23,
+      "label": "Hide Jump Ahead ad",
+      "description": "Hide YouTube's Premium Jump Ahead upsell prompt while keeping AxoTube's own jump controls.",
+      "control": "switch",
+      "searchAliases": [
+        "jump ahead",
+        "premium",
+        "upsell",
+        "prompt"
+      ]
+    },
+    "enableQwertyKeyboard": {
+      "type": "boolean",
+      "default": false,
+      "section": "remote",
+      "group": "Keyboard",
+      "order": 20,
+      "label": "QWERTY search board",
+      "description": "Show a compact D-pad QWERTY keyboard overlay on the Search screen.",
+      "control": "switch",
+      "searchAliases": [
+        "qwerty",
+        "keyboard",
+        "search",
+        "typing"
+      ]
+    },
+    "enableSystemKeyboard": {
+      "type": "boolean",
+      "default": true,
+      "section": "remote",
+      "group": "Keyboard",
+      "order": 21,
+      "label": "Hardware keyboard",
+      "description": "Route physical USB or Bluetooth keyboard typing directly into the Search box.",
+      "control": "switch",
+      "searchAliases": [
+        "keyboard",
+        "usb",
+        "bluetooth",
+        "system keyboard",
+        "search"
+      ]
+    },
+    "enableContinueWatchingShelf": {
+      "type": "boolean",
+      "default": true,
+      "section": "browse",
+      "group": "Home Feed",
+      "order": 20,
+      "label": "Continue Watching",
+      "description": "Show a local Continue Watching shelf on Home for unfinished videos between 5% and 92%.",
+      "control": "switch",
+      "searchAliases": [
+        "continue watching",
+        "resume",
+        "shelf",
+        "history",
+        "home"
+      ]
+    },
+    "enableFidelityMode": {
+      "type": "boolean",
+      "default": false,
+      "section": "system",
+      "group": "Speed & Memory",
+      "order": 20,
+      "label": "Fidelity mode",
+      "description": "Enable optional visual polish and focus prefetching on faster TVs. Off by default.",
+      "control": "switch",
+      "searchAliases": [
+        "fidelity",
+        "polish",
+        "prefetch",
+        "visual"
+      ]
+    },
+    "enableDwellPrefetch": {
+      "type": "boolean",
+      "default": true,
+      "section": "system",
+      "group": "Speed & Memory",
+      "order": 21,
+      "label": "Focus dwell prefetch",
+      "description": "Pre-warm thumbnails and metadata after pausing focus on a tile when Fidelity Mode is on.",
+      "control": "switch",
+      "searchAliases": [
+        "dwell",
+        "prefetch",
+        "fidelity",
+        "thumbnail",
+        "focus"
+      ]
+    },
+    "enableThumbnailOverSpinner": {
+      "type": "boolean",
+      "default": true,
+      "section": "system",
+      "group": "Speed & Memory",
+      "order": 22,
+      "label": "Thumbnail load cover",
+      "description": "Show the video thumbnail instead of a black spinner while playback buffers in Fidelity Mode.",
+      "control": "switch",
+      "searchAliases": [
+        "thumbnail",
+        "spinner",
+        "loading",
+        "fidelity",
+        "cover"
+      ]
+    },
+    "enableSessionMemoryGuard": {
+      "type": "boolean",
+      "default": true,
+      "section": "system",
+      "group": "Speed & Memory",
+      "order": 23,
+      "label": "Session memory guard",
+      "description": "Trim off-screen shelves and prune caches during long sessions to prevent TV out-of-memory crashes.",
+      "control": "switch",
+      "searchAliases": [
+        "memory",
+        "guard",
+        "oom",
+        "stability",
+        "trim",
+        "session"
+      ]
+    },
+    "enableKeylessOriginalTitles": {
+      "type": "boolean",
+      "default": false,
+      "section": "subtitles",
+      "group": "Original Language",
+      "order": 15,
+      "label": "Keyless orig. titles",
+      "description": "Restore original untranslated video titles via keyless oEmbed and InnerTube lookup.",
+      "control": "switch",
+      "searchAliases": [
+        "original titles",
+        "untranslated",
+        "oembed",
+        "keyless",
+        "translation"
+      ]
+    },
+    "enableWebosNoReloadSpeed": {
+      "type": "boolean",
+      "default": true,
+      "section": "system",
+      "group": "TV Extras",
+      "order": 30,
+      "label": "No-reload TV speed",
+      "description": "Change playback speed on LG webOS without reloading the video stream using MSE timestamp retiming.",
+      "control": "switch",
+      "platforms": [
+        "webos"
+      ],
+      "searchAliases": [
+        "webos",
+        "speed",
+        "no reload",
+        "mse",
+        "wsola"
+      ]
+    },
+    "enableDohFallback": {
+      "type": "boolean",
+      "default": true,
+      "section": "system",
+      "group": "Network",
+      "order": 40,
+      "label": "DNS-over-HTTPS",
+      "description": "Fall back to DNS-over-HTTPS when the TV's system DNS fails to resolve YouTube hosts.",
+      "control": "switch",
+      "searchAliases": [
+        "doh",
+        "dns",
+        "https",
+        "network",
+        "fallback"
+      ]
+    },
+    "dohTimeoutMs": {
+      "type": "number",
+      "default": 3000,
+      "section": "system",
+      "group": "Network",
+      "order": 41,
+      "label": "DoH timeout",
+      "description": "Maximum time in milliseconds to wait for a DNS-over-HTTPS response before falling back.",
+      "control": "range",
+      "min": 500,
+      "max": 10000,
+      "step": 500,
+      "unit": "ms",
+      "searchAliases": [
+        "doh",
+        "dns",
+        "timeout",
+        "network"
+      ]
+    },
+    "enableLegacyTlsProxy": {
+      "type": "boolean",
+      "default": false,
+      "section": "system",
+      "group": "Network",
+      "order": 42,
+      "label": "Legacy TLS proxy",
+      "description": "Enable compatibility TLS options for older TVs with expired root certificates on allowlisted YouTube hosts.",
+      "control": "switch",
+      "searchAliases": [
+        "tls",
+        "ssl",
+        "certificate",
+        "legacy",
+        "network",
+        "proxy"
+      ]
+    },
+    "enableFcastReceiver": {
+      "type": "boolean",
+      "default": false,
+      "section": "account",
+      "group": "Casting",
+      "order": 20,
+      "label": "FCast receiver",
+      "description": "Enable the opt-in open-source FCast v4 TCP casting receiver on your local network.",
+      "control": "switch",
+      "searchAliases": [
+        "fcast",
+        "cast",
+        "receiver",
+        "tcp",
+        "lan"
+      ]
+    },
+    "fcastPort": {
+      "type": "number",
+      "default": 46899,
+      "section": "account",
+      "group": "Casting",
+      "order": 21,
+      "label": "FCast TCP port",
+      "description": "TCP port for the FCast casting receiver (default 46899).",
+      "control": "range",
+      "min": 1024,
+      "max": 65535,
+      "step": 1,
+      "searchAliases": [
+        "fcast",
+        "port",
+        "tcp",
+        "cast"
+      ]
+    },
+    "fcastLanOnlyMedia": {
+      "type": "boolean",
+      "default": false,
+      "section": "account",
+      "group": "Casting",
+      "order": 22,
+      "label": "FCast LAN media only",
+      "description": "Restrict FCast playback URLs strictly to local network addresses.",
+      "control": "switch",
+      "searchAliases": [
+        "fcast",
+        "lan",
+        "local",
+        "security",
+        "cast"
+      ]
+    },
+    "enableAndroidVp9RedTintFix": {
+      "type": "boolean",
+      "default": false,
+      "section": "system",
+      "group": "TV Extras",
+      "order": 35,
+      "label": "VP9 red-tint fix",
+      "description": "Mitigate hardware VP9 red/pink tint on affected Android TV devices by preferring H.264/AV1 when available.",
+      "control": "switch",
+      "platforms": [
+        "android"
+      ],
+      "searchAliases": [
+        "android",
+        "vp9",
+        "red tint",
+        "color",
+        "codec"
+      ]
+    },
+    "enableAmbientBiasLighting": {
+      "type": "boolean",
+      "default": false,
+      "section": "appearance",
+      "group": "Theme & Colors",
+      "order": 20,
+      "label": "Ambient bias glow",
+      "description": "Render a subtle video-reactive ambient glow around the player.",
+      "control": "switch",
+      "searchAliases": [
+        "ambient",
+        "bias",
+        "lighting",
+        "glow",
+        "ambilight"
+      ]
+    },
+    "ambientBiasIntensity": {
+      "type": "number",
+      "default": 0.45,
+      "section": "appearance",
+      "group": "Theme & Colors",
+      "order": 21,
+      "label": "Ambient glow level",
+      "description": "Brightness intensity of the ambient bias-lighting glow (0.1 to 1.0).",
+      "control": "range",
+      "min": 0.1,
+      "max": 1,
+      "step": 0.05,
+      "searchAliases": [
+        "ambient",
+        "bias",
+        "intensity",
+        "glow",
+        "brightness"
+      ]
+    },
+    "enableAndroidWatchNext": {
+      "type": "boolean",
+      "default": true,
+      "section": "system",
+      "group": "TV Extras",
+      "order": 36,
+      "label": "Android Watch Next",
+      "description": "Sync unfinished videos to the Android TV home screen Watch Next row.",
+      "control": "switch",
+      "platforms": [
+        "android"
+      ],
+      "searchAliases": [
+        "android",
+        "watch next",
+        "continue watching",
+        "launcher"
+      ]
+    },
+    "enableAndroidVoiceSearch": {
+      "type": "boolean",
+      "default": true,
+      "section": "system",
+      "group": "TV Extras",
+      "order": 37,
+      "label": "Android voice search",
+      "description": "Route Android TV Assistant and microphone remote voice queries directly into AxoTube search.",
+      "control": "switch",
+      "platforms": [
+        "android"
+      ],
+      "searchAliases": [
+        "android",
+        "voice",
+        "search",
+        "assistant",
+        "microphone"
       ]
     }
   },

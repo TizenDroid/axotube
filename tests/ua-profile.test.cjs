@@ -11,7 +11,7 @@ const schema = JSON.parse(read("config-schema.json"));
 
 test("schema defines userAgentProfile with auto as the default", () => {
   assert.equal(schema.defaults.userAgentProfile, "auto");
-  assert.deepEqual(schema.enums.userAgentProfile, ["auto", "samsung", "android"]);
+  assert.deepEqual(schema.enums.userAgentProfile, ["auto", "samsung", "android", "ps4", "rotate"]);
 });
 
 test("shared validation accepts only the three profiles", () => {

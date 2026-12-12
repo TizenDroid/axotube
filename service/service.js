@@ -2,14 +2,25 @@
 
 require("./node4-compat.js");
 
-var dialServerLib = require("./dialServer.js");
+var certGuard = null;
+try { certGuard = require("./shared/certGuard.cjs"); } catch (e) {}
+var dialServerLib = null;
+var dialServerInstance = null;
+var fcastReceiverLib = null;
+var fcastReceiverInstance = null;
 var httpRouter = require("./httpRouter.js");
 var fs = require("fs");
 var os = require("os");
 var crypto = require("crypto");
 var pkg = require("../package.json");
 
-var webConfigPage = require("./webConfigPage.js").webConfigPage;
+var cachedWebConfigPage = null;
+function getWebConfigPage() {
+  if (cachedWebConfigPage === null) {
+    cachedWebConfigPage = require("./webConfigPage.js").webConfigPage;
+  }
+  return cachedWebConfigPage;
+}
 var launchSettings = require("./launchSettings.js");
 var diagnostics = require("./diagnostics.js");
 var authRoutes = require("./routes/auth.js");
@@ -183,26 +194,38 @@ var deviceUuid = (function () {
 
 var modelName = tizenGetCapability("http://tizen.org/system/model_name");
 
-function parseLaunchData(launchData) {
-  return dialServerLib.parseFormBody(launchData);
+function getDialServerLib() {
+  if (!dialServerLib) {
+    dialServerLib = require("./dialServer.js");
+  }
+  return dialServerLib;
 }
 
-var dialServer = dialServerLib.createDialServer({
-  friendlyName: modelName ? "axotube (" + modelName + ")" : "axotube",
-  manufacturer: "Reis Can",
-  modelName: "AxoTube",
-  uuid: deviceUuid,
-  getHttpPort: function () { return PORT; },
-  onLaunch: function (rawBody, parsedData) {
-    console.log("Got request to launch YouTube with launch data: " + rawBody);
-    if (parsedData && typeof parsedData.yumi !== "undefined") return;
-    launchYouTubeApp(rawBody);
-  },
-  onEvent: function (level, message) {
-    if (level === "warn" || level === "error") console.warn("[AxoTube:dial] " + message);
-    else console.log("[AxoTube:dial] " + message);
+function getDialServer() {
+  if (!dialServerInstance) {
+    dialServerInstance = getDialServerLib().createDialServer({
+      friendlyName: modelName ? "axotube (" + modelName + ")" : "axotube",
+      manufacturer: "Reis Can",
+      modelName: "AxoTube",
+      uuid: deviceUuid,
+      getHttpPort: function () { return PORT; },
+      onLaunch: function (rawBody, parsedData) {
+        console.log("Got request to launch YouTube with launch data: " + rawBody);
+        if (parsedData && typeof parsedData.yumi !== "undefined") return;
+        launchYouTubeApp(rawBody);
+      },
+      onEvent: function (level, message) {
+        if (level === "warn" || level === "error") console.warn("[AxoTube:dial] " + message);
+        else console.log("[AxoTube:dial] " + message);
+      }
+    });
   }
-});
+  return dialServerInstance;
+}
+
+function parseLaunchData(launchData) {
+  return getDialServerLib().parseFormBody(launchData);
+}
 
 var applyCorsHeaders = require("./shared/httpUtils.cjs").applyCorsHeaders;
 
@@ -256,10 +279,17 @@ var dialHelpers = {
 };
 
 // Mount DIAL HTTP endpoints before JSON body parser so form-encoded DIAL POSTs read raw bodies cleanly.
+function isDialPath(p) {
+  var pathStr = String(p || "/");
+  return pathStr === "/ssdp/device-desc.xml" || pathStr.indexOf("/dial/") === 0 || pathStr === "/dial";
+}
+
 app.use(function (req, res, next) {
-  var handled = dialServer.handleHttpRequest(
+  var pathStr = req.path || "/";
+  if (!isDialPath(pathStr)) return next();
+  var handled = getDialServer().handleHttpRequest(
     String(req.method || "GET").toUpperCase(),
-    req.path || "/",
+    pathStr,
     req,
     res,
     dialHelpers
@@ -275,7 +305,7 @@ app.get("/favicon.ico", function (req, res) {
 });
 
 app.get("/", function (req, res) {
-  res.type("html").send(webConfigPage);
+  res.type("html").send(getWebConfigPage());
 });
 
 var auth = authRoutes.mountAuthRoutes(app, {
@@ -301,7 +331,7 @@ app.post("/api/launch", function (req, res) {
   res.json({ ok: true, debugger: value });
 });
 
-diagnosticsRoutes.mountControlDiagnosticsRoutes(app, { diagnostics: diagnostics });
+diagnosticsRoutes.mountControlDiagnosticsRoutes(app, { diagnostics: diagnostics, storeDir: STORE_DIR });
 configRoutes.mountConfigRoutes(app, configStore);
 previewRoutes.mountPreviewRoutes(app, previewStore, auth.requireApiAuth);
 qrRoutes.mountQrRoutes(app);
@@ -430,8 +460,8 @@ var appContextTimer = setInterval(function () {
           break;
         }
       }
-      if (!running && typeof dialServer.getYouTubeApp === "function") {
-        var ytApp = dialServer.getYouTubeApp();
+      if (!running && dialServerInstance && typeof dialServerInstance.getYouTubeApp === "function") {
+        var ytApp = dialServerInstance.getYouTubeApp();
         if (ytApp) {
           ytApp.state = "stopped";
           ytApp.pid = null;
@@ -451,11 +481,13 @@ var WAKE_TICK_MS = 10000;
 var WAKE_GAP_MS = 30000;
 var dialStarted = false;
 var castRestartTimer = null;
+var bootInitTimer = null;
 var lastCastRestartAt = 0;
 
 function restartCastDiscovery(reason) {
   if (!dialStarted) return { restarted: false, reason: "discovery-not-running" };
   if (castRestartTimer) return { restarted: false, reason: "in-progress" };
+  var dialServer = getDialServer();
   if (reason === "focus" && typeof dialServer.isSsdpBound === "function" && dialServer.isSsdpBound()) {
     if (Date.now() - lastCastRestartAt < CAST_RESTART_MIN_INTERVAL_MS) {
       return { restarted: false, reason: "already-healthy" };
@@ -474,14 +506,14 @@ function restartCastDiscovery(reason) {
   lastCastRestartAt = Date.now();
   console.log("[AxoTube:service] restarting cast discovery (" + reason + ")");
   try {
-    dialServer.stopSsdp();
+    if (dialServerInstance) dialServerInstance.stopSsdp();
   } catch (err) {
     console.warn("[AxoTube:service] cast discovery stop failed:", err.message);
   }
   castRestartTimer = setTimeout(function () {
     castRestartTimer = null;
     try {
-      dialServer.startSsdp();
+      getDialServer().startSsdp();
     } catch (err) {
       console.warn("[AxoTube:service] cast discovery start failed:", err.message);
     }
@@ -523,8 +555,25 @@ var wakeTimer = setInterval(function () {
 if (wakeTimer && typeof wakeTimer.unref === "function") wakeTimer.unref();
 
 var dialListener = app.listen(PORT, function () {
-  dialStarted = true;
-  dialServer.startSsdp();
+  var runDeferredBoot = function () {
+    if (serviceStopped) return;
+    if (certGuard && typeof certGuard.isClockValid === "function" && !certGuard.isClockValid()) {
+      diagnostics.record("warn", "system clock appears invalid (pre-2024): " + certGuard.getClockDiagnostics().iso);
+    }
+    dialStarted = true;
+    try {
+      getDialServer().startSsdp();
+    } catch (err) {
+      console.warn("[AxoTube:service] deferred SSDP start failed:", err && err.message ? err.message : err);
+    }
+    syncFcastReceiver();
+  };
+  if (typeof setTimeout === "function") {
+    bootInitTimer = setTimeout(function () { bootInitTimer = null; runDeferredBoot(); }, 0);
+    if (bootInitTimer && typeof bootInitTimer.unref === "function") bootInitTimer.unref();
+  } else {
+    runDeferredBoot();
+  }
 });
 
 dialListener.on("error", function (err) {
@@ -540,7 +589,57 @@ if (global.isAxoTubeStandalone) {
   queueToast("AxoTube service is running");
 }
 
+function syncFcastReceiver() {
+  var cfg = configStore && typeof configStore.getConfig === "function" ? configStore.getConfig() : {};
+  var enabled = !!(cfg && cfg.enableFcastReceiver === true);
+  if (!enabled) {
+    if (fcastReceiverInstance && typeof fcastReceiverInstance.stop === "function") {
+      try {
+        fcastReceiverInstance.stop();
+      } catch (e) {}
+      fcastReceiverInstance = null;
+    }
+    return false;
+  }
+  if (fcastReceiverInstance) return true;
+  try {
+    if (!fcastReceiverLib) {
+      fcastReceiverLib = require("./fcastReceiver.js");
+    }
+    var rawPort = Number(cfg.fcastPort);
+    var fcastPort = isFinite(rawPort) && rawPort >= 1024 && rawPort <= 65535 ? Math.floor(rawPort) : fcastReceiverLib.DEFAULT_FCAST_PORT;
+    var lanOnlyMedia = !!(cfg && cfg.fcastLanOnlyMedia === true);
+    fcastReceiverInstance = fcastReceiverLib.createFcastReceiver({
+      port: fcastPort,
+      lanOnlyMedia: lanOnlyMedia,
+      onCommand: function (cmd) {
+        if (!cmd || typeof cmd !== "object") return;
+        if (commandQueue.length >= MAX_COMMAND_QUEUE) return;
+        commandQueue.push({
+          id: nextCommandId++,
+          command: cmd
+        });
+      },
+      onEvent: function (level, message) {
+        diagnostics.record(level === "error" ? "error" : level === "warn" ? "warn" : "info", "[fcast] " + message);
+      }
+    });
+    if (fcastReceiverInstance && typeof fcastReceiverInstance.start === "function") {
+      fcastReceiverInstance.start();
+    }
+    return true;
+  } catch (err) {
+    console.warn("[AxoTube:service] FCast receiver start failed:", err && err.message ? err.message : err);
+    fcastReceiverInstance = null;
+    return false;
+  }
+}
+
 function clearServiceTimers() {
+  if (bootInitTimer !== null) {
+    clearTimeout(bootInitTimer);
+    bootInitTimer = null;
+  }
   if (appContextTimer !== null) {
     clearInterval(appContextTimer);
     appContextTimer = null;
@@ -570,11 +669,18 @@ function stop(callback) {
       process.removeListener("exit", onExit);
     } catch (e) {}
   }
-  if (dialStarted) {
-    dialStarted = false;
+  dialStarted = false;
+  try {
+    var ds = dialServerInstance || getDialServer();
+    if (ds && typeof ds.stopSsdp === "function") {
+      ds.stopSsdp();
+    }
+  } catch (e) {}
+  if (fcastReceiverInstance && typeof fcastReceiverInstance.stop === "function") {
     try {
-      dialServer.stopSsdp();
+      fcastReceiverInstance.stop();
     } catch (e) {}
+    fcastReceiverInstance = null;
   }
   if (dialListener && typeof dialListener.close === "function") {
     try {
@@ -617,6 +723,7 @@ module.exports = {
   safeTokenEqual: authRoutes.safeTokenEqual,
   normalizeCommand: normalizeCommand,
   parseLaunchData: parseLaunchData,
-  restartCastDiscovery: restartCastDiscovery
+  restartCastDiscovery: restartCastDiscovery,
+  syncFcastReceiver: syncFcastReceiver
 };
 }

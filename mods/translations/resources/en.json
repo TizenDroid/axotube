@@ -167,7 +167,9 @@
         "title": "TV identity",
         "subtitle": "How AxoTube identifies your TV to YouTube. Applies after reload.",
         "samsung": "Samsung TV (default)",
-        "android": "Android phone (experimental)"
+        "android": "Android phone (experimental)",
+        "ps4": "PlayStation 4 (12.00 fallback)",
+        "rotate": "Auto-rotate TV pool"
       },
       "launch": {
         "title": "Launch mode",
@@ -373,7 +375,9 @@
       "preview": "recap or preview",
       "filler": "tangents",
       "music_offtopic": "non-music part",
-      "poi_highlight": "highlight"
+      "poi_highlight": "highlight",
+      "exclusive_access": "exclusive access",
+      "chapter": "chapter"
     },
     "toasts": {
       "skipping": "Skipping {{segment}}",
@@ -386,7 +390,8 @@
       "upvoted": "Upvoted last skipped segment",
       "downvoted": "Downvoted last skipped segment",
       "noSkipToVote": "No recent SponsorBlock skip to vote on",
-      "voteFailed": "Could not submit SponsorBlock vote"
+      "voteFailed": "Could not submit SponsorBlock vote",
+      "reskipped": "Reskipped {{segment}}"
     },
     "submitTitle": "Submit Segment",
     "submitInvalid": "Invalid segment times or category",
@@ -518,7 +523,8 @@
     "left": "left",
     "endOfVideo": "End of current video",
     "endedTitle": "Sleep Timer Ended",
-    "wakeHint": "Playback paused · Press any key to wake"
+    "wakeHint": "Playback paused · Press any key to wake",
+    "hudEndOfVideo": "Sleep: End of video"
   },
   "chapters": {
     "title": "Chapters",

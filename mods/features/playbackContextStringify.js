@@ -3,19 +3,27 @@
 export function installPlaybackStringifyFix() {
   const origStringify = JSON.stringify;
   JSON.stringify = function (value, replacer, space) {
-    const playbackContext = value?.playbackContext?.contentPlaybackContext;
-    if (playbackContext && !playbackContext.isInlinePlaybackNoAd) {
-      const hadOwnValue = Object.prototype.hasOwnProperty.call(playbackContext, "isInlinePlaybackNoAd");
-      const previousValue = playbackContext.isInlinePlaybackNoAd;
-      try {
-        playbackContext.isInlinePlaybackNoAd = true;
-        return origStringify.apply(this, arguments);
-      } finally {
-        if (hadOwnValue) playbackContext.isInlinePlaybackNoAd = previousValue;
-        else delete playbackContext.isInlinePlaybackNoAd;
+    try {
+      const playbackContext = value && value.playbackContext && value.playbackContext.contentPlaybackContext;
+      if (playbackContext && !playbackContext.isInlinePlaybackNoAd) {
+        const hadOwnValue = Object.prototype.hasOwnProperty.call(playbackContext, "isInlinePlaybackNoAd");
+        const previousValue = playbackContext.isInlinePlaybackNoAd;
+        try {
+          playbackContext.isInlinePlaybackNoAd = true;
+          return origStringify.apply(this, arguments);
+        } finally {
+          try {
+            if (hadOwnValue) playbackContext.isInlinePlaybackNoAd = previousValue;
+            else delete playbackContext.isInlinePlaybackNoAd;
+          } catch (_restoreErr) {}
+        }
       }
+    } catch (_err) {
+      return origStringify.apply(this, arguments);
     }
     return origStringify.apply(this, arguments);
   };
-  window.JSON.stringify = JSON.stringify;
+  try {
+    window.JSON.stringify = JSON.stringify;
+  } catch (_assignErr) {}
 }

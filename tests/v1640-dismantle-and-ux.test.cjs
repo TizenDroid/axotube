@@ -218,7 +218,11 @@ test("v1.64.0: zero floating slop badges and no redundant Service connected toas
   assert.equal(chapterOverlaySrc.includes("Press OK for Chapters"), false);
 
   const sbHudSrc = readRel("mods/features/sponsorblock/hud.js");
-  assert.equal(sbHudSrc.includes('createElement("div")'), false);
+  // Batch 2B adds transient auto-hiding Undo/Reskip notice and Mute-Only pill;
+  // permanent full-sponsor floating slop badge must remain dismantled (return null).
+  const fullBadgeMatch = sbHudSrc.match(/export\s+function\s+mountFullSponsorBadge\s*\([^)]*\)\s*\{([\s\S]*?)\}/);
+  assert.ok(fullBadgeMatch, "mountFullSponsorBadge must exist");
+  assert.equal(fullBadgeMatch[1].includes("createElement"), false, "mountFullSponsorBadge must never create DOM elements");
 
   const webConfigSrc = readRel("mods/features/webConfig.js");
   assert.equal(webConfigSrc.includes("toasts.serviceConnected"), false);

@@ -151,7 +151,40 @@
     "enableAndroidBackgroundAudio": false,
     "enableLoopButton": false,
     "enableChaptersButton": false,
-    "enableCinemaZoomButton": false
+    "enableCinemaZoomButton": false,
+    "enableCleanNetworkMachine": false,
+    "enableSsaiRecovery": true,
+    "sabrFallbackMode": "auto",
+    "enableLongSessionRefresh": true,
+    "sponsorBlockCategoryModes": "{}",
+    "sponsorBlockMuteCategories": [],
+    "sponsorBlockUndoWindowMs": 5000,
+    "enableSponsorBlockExclusiveAccess": false,
+    "enableSponsorBlockChapter": false,
+    "enableMostReplayedHeatmap": true,
+    "enableJumpToPeak": true,
+    "preferSponsorBlockHighlight": true,
+    "hidePremiumJumpAheadPrompt": true,
+    "enableQwertyKeyboard": false,
+    "enableSystemKeyboard": true,
+    "enableContinueWatchingShelf": true,
+    "enableFidelityMode": false,
+    "enableDwellPrefetch": true,
+    "enableThumbnailOverSpinner": true,
+    "enableSessionMemoryGuard": true,
+    "enableKeylessOriginalTitles": false,
+    "enableWebosNoReloadSpeed": true,
+    "enableDohFallback": true,
+    "dohTimeoutMs": 3000,
+    "enableLegacyTlsProxy": false,
+    "enableFcastReceiver": false,
+    "fcastPort": 46899,
+    "fcastLanOnlyMedia": false,
+    "enableAndroidVp9RedTintFix": false,
+    "enableAmbientBiasLighting": false,
+    "ambientBiasIntensity": 0.45,
+    "enableAndroidWatchNext": true,
+    "enableAndroidVoiceSearch": true
   },
   "ranges": {
     "videoSpeed": [
@@ -185,6 +218,22 @@
     "autoFrameRatePauseVideoFor": [
       0,
       10000
+    ],
+    "sponsorBlockUndoWindowMs": [
+      1000,
+      30000
+    ],
+    "dohTimeoutMs": [
+      500,
+      10000
+    ],
+    "fcastPort": [
+      1024,
+      65535
+    ],
+    "ambientBiasIntensity": [
+      0.1,
+      1
     ]
   },
   "enums": {
@@ -222,7 +271,9 @@
     "userAgentProfile": [
       "auto",
       "samsung",
-      "android"
+      "android",
+      "ps4",
+      "rotate"
     ],
     "hqThumbnailQuality": [
       "max",
@@ -472,6 +523,12 @@
     "settingsMode": [
       "simple",
       "advanced"
+    ],
+    "sabrFallbackMode": [
+      "auto",
+      "off",
+      "progressive360p",
+      "guestHandoff"
     ]
   },
   "themePresetColors": {

@@ -1,29 +1,33 @@
 /**
- * SponsorBlock progress-bar segment overlay renderer.
+ * SponsorBlock progress-bar segment overlay renderer (v6 parity).
  *
  * Renders color-coded segment markers on YouTube TV's progress bar container
- * (Chrome 38-47 safe: explicit top/left/right/bottom, no CSS `inset` or flex gap).
- * Cleans up cleanly when disabled, unloaded, or when segments/duration are empty.
+ * (Chrome 38-47 safe: explicit top/left/right/bottom, no CSS `inset`, `gap`,
+ * `clamp()`, or `backdrop-filter`).
+ * Supports chaptered progress bars, mute-only hatched/bordered segments,
+ * and poi_highlight pin markers.
  * Integrates with PlayerController via bindSponsorBlockBar / destroySponsorBlockBar.
  */
 import { PlayerController } from "../shared/playerLifecycle.js";
 import { YT_SELECTORS, queryOne } from "../shared/ytSelectors.js";
 
-export const OVERLAY_ID = "axotube-sponsorblock-bar-overlay";
+export var OVERLAY_ID = "axotube-sponsorblock-bar-overlay";
 
-export const SEGMENT_COLORS = {
+export var SEGMENT_COLORS = {
   sponsor: "#00d400",
   intro: "#00ffff",
   outro: "#0202ed",
   interaction: "#cc00ff",
   selfpromo: "#ffff00",
   preview: "#008fd6",
+  filler: "#7300ff",
   music_offtopic: "#ff9900",
-  filler: "#7300FF",
-  poi_highlight: "#9b044c",
+  poi_highlight: "#ff1684",
+  exclusive_access: "#008a5c",
+  chapter: "#ffd700",
 };
 
-export const BAR_CONTAINER_SELECTORS =
+export var BAR_CONTAINER_SELECTORS =
   typeof YT_SELECTORS !== "undefined" && YT_SELECTORS && YT_SELECTORS.progressBar
     ? YT_SELECTORS.progressBar
     : [
@@ -32,7 +36,7 @@ export const BAR_CONTAINER_SELECTORS =
         ".ytp-progress-bar",
       ];
 
-let barUnsubs = [];
+var barUnsubs = [];
 
 function getDoc(docOverride) {
   return docOverride || (typeof document !== "undefined" ? document : null);
@@ -40,11 +44,11 @@ function getDoc(docOverride) {
 
 function isVisualTrackCandidate(el, parentRect) {
   if (!el || typeof el.getBoundingClientRect !== "function") return false;
-  const tag = el.tagName ? String(el.tagName).toUpperCase() : "";
+  var tag = el.tagName ? String(el.tagName).toUpperCase() : "";
   if (tag !== "DIV" && tag !== "YTLR-MULTI-MARKERS-PLAYER-BAR-RENDERER") return false;
   if (typeof el.querySelector === "function" && el.querySelector("span")) return false;
   try {
-    const r = el.getBoundingClientRect();
+    var r = el.getBoundingClientRect();
     // When controls are hidden, both parent and track have 0x0 rects; still pick the non-span div track.
     if (parentRect && parentRect.height === 0 && r.height === 0) {
       return true;
@@ -58,14 +62,14 @@ function isVisualTrackCandidate(el, parentRect) {
 }
 
 export function findProgressBarContainer(docOverride) {
-  const doc = getDoc(docOverride);
+  var doc = getDoc(docOverride);
   if (!doc) return null;
-  let root = null;
+  var root = null;
   if (typeof queryOne === "function") {
     root = queryOne("progressBar", doc);
   } else if (typeof doc.querySelector === "function") {
-    for (let i = 0; i < BAR_CONTAINER_SELECTORS.length; i++) {
-      const el = doc.querySelector(BAR_CONTAINER_SELECTORS[i]);
+    for (var i = 0; i < BAR_CONTAINER_SELECTORS.length; i++) {
+      var el = doc.querySelector(BAR_CONTAINER_SELECTORS[i]);
       if (el) {
         root = el;
         break;
@@ -75,11 +79,12 @@ export function findProgressBarContainer(docOverride) {
   if (!root) return null;
 
   // On 2026 Leanback, ytlr-progress-bar is a tall (~65px) wrapper containing both
-  // timestamps and a thin (4-12px) visual track child div. Mount inside the track
-  // so SponsorBlock segments never leak vertically onto timestamps or buttons.
-  const rootTag = root.tagName ? String(root.tagName).toUpperCase() : "";
+  // timestamps and a thin (4-12px) visual track child div (e.g. div.dySudf.MheVmd)
+  // or ytlr-multi-markers-player-bar-renderer for chaptered videos. Mount inside
+  // the track so SponsorBlock segments never leak vertically onto timestamps or buttons.
+  var rootTag = root.tagName ? String(root.tagName).toUpperCase() : "";
   if (rootTag === "YTLR-PROGRESS-BAR" && root.children && root.children.length) {
-    let parentRect = null;
+    var parentRect = null;
     if (typeof root.getBoundingClientRect === "function") {
       try {
         parentRect = root.getBoundingClientRect();
@@ -87,26 +92,93 @@ export function findProgressBarContainer(docOverride) {
     }
     if (typeof root.querySelector === "function") {
       try {
-        const markers = root.querySelector("ytlr-multi-markers-player-bar-renderer");
+        var leanbackTrack = root.querySelector("div.dySudf.MheVmd");
+        if (leanbackTrack && isVisualTrackCandidate(leanbackTrack, parentRect)) {
+          return leanbackTrack;
+        }
+      } catch (e) {}
+      try {
+        var markers = root.querySelector("ytlr-multi-markers-player-bar-renderer");
         if (markers && isVisualTrackCandidate(markers, parentRect)) {
           return markers;
         }
       } catch (e) {}
     }
-    for (let c = 0; c < root.children.length; c++) {
-      const child = root.children[c];
+    for (var c = 0; c < root.children.length; c++) {
+      var child = root.children[c];
       if (isVisualTrackCandidate(child, parentRect)) {
         return child;
+      }
+      if (child && child.children && child.children.length) {
+        for (var g = 0; g < child.children.length; g++) {
+          var grandChild = child.children[g];
+          if (isVisualTrackCandidate(grandChild, parentRect)) {
+            return grandChild;
+          }
+        }
       }
     }
   }
   return root;
 }
 
+// Detects horizontal inset bounds of chapter pieces inside a chaptered progress bar
+// so segments align precisely to the chapter track span.
+function computeChapterTrackInsets(container, doc) {
+  if (!container || typeof container.getBoundingClientRect !== "function") return null;
+  var cRect;
+  try {
+    cRect = container.getBoundingClientRect();
+  } catch (e) {
+    return null;
+  }
+  if (!cRect || !(cRect.width > 0)) return null;
+
+  var pieces = null;
+  if (typeof container.querySelectorAll === "function") {
+    try {
+      pieces = container.querySelectorAll('[idomkey^="chapter-"]');
+      if (!pieces || pieces.length === 0) {
+        pieces = container.querySelectorAll("ytlr-multi-markers-player-bar-renderer > div > div");
+      }
+    } catch (e) {}
+  }
+  if ((!pieces || pieces.length === 0) && doc && typeof doc.querySelectorAll === "function") {
+    try {
+      pieces = doc.querySelectorAll("ytlr-multi-markers-player-bar-renderer > div > div");
+    } catch (e) {}
+  }
+  if (!pieces || pieces.length === 0) return null;
+
+  var minLeft = Infinity;
+  var maxRight = -Infinity;
+  var validCount = 0;
+  for (var i = 0; i < pieces.length; i++) {
+    var p = pieces[i];
+    if (!p || typeof p.getBoundingClientRect !== "function") continue;
+    try {
+      var r = p.getBoundingClientRect();
+      if (!r || !(r.width > 0)) continue;
+      if (r.left < minLeft) minLeft = r.left;
+      if (r.right > maxRight) maxRight = r.right;
+      validCount++;
+    } catch (e) {}
+  }
+  if (validCount === 0 || !isFinite(minLeft) || !isFinite(maxRight) || maxRight <= minLeft) {
+    return null;
+  }
+  var leftOffset = Math.max(0, minLeft - cRect.left);
+  var rightOffset = Math.max(0, cRect.right - maxRight);
+  return {
+    leftPx: leftOffset,
+    rightPx: rightOffset,
+  };
+}
+
 export function clearSponsorBlockOverlay(docOverride) {
-  const doc = getDoc(docOverride);
+  var doc = getDoc(docOverride);
   if (!doc || typeof doc.getElementById !== "function") return;
-  const existing = doc.getElementById(OVERLAY_ID);
+  var existing = doc.getElementById(OVERLAY_ID);
   if (existing && existing.parentNode) {
     existing.parentNode.removeChild(existing);
   }
@@ -117,7 +189,7 @@ export function clearSponsorBlockOverlay(docOverride) {
  * bar container. Returns the overlay element, or null if cleared/unavailable.
  */
 export function renderSponsorBlockOverlay(segments, duration, docOverride) {
-  const doc = getDoc(docOverride);
+  var doc = getDoc(docOverride);
   if (
     !doc ||
     !Array.isArray(segments) ||
@@ -130,12 +202,12 @@ export function renderSponsorBlockOverlay(segments, duration, docOverride) {
     return null;
   }
 
-  const container = findProgressBarContainer(doc);
+  var container = findProgressBarContainer(doc);
   if (!container || typeof doc.createElement !== "function") {
     return null;
   }
 
-  let overlay = typeof doc.getElementById === "function" ? doc.getElementById(OVERLAY_ID) : null;
+  var overlay = typeof doc.getElementById === "function" ? doc.getElementById(OVERLAY_ID) : null;
   if (overlay && overlay.parentNode !== container) {
     if (overlay.parentNode) overlay.parentNode.removeChild(overlay);
     overlay = null;
@@ -174,12 +246,17 @@ export function renderSponsorBlockOverlay(segments, duration, docOverride) {
   if (hasChapters) {
     overlay.style.top = "auto";
     overlay.style.height = "40%";
+    var trackInsets = computeChapterTrackInsets(container, doc);
+    overlay.style.left = trackInsets ? trackInsets.leftPx + "px" : "0";
+    overlay.style.right = trackInsets ? trackInsets.rightPx + "px" : "0";
     if (typeof overlay.setAttribute === "function") {
       overlay.setAttribute("data-has-chapters", "true");
     }
   } else {
     overlay.style.top = "0";
     overlay.style.height = "";
+    overlay.style.left = "0";
+    overlay.style.right = "0";
     if (typeof overlay.removeAttribute === "function") {
       overlay.removeAttribute("data-has-chapters");
     }
@@ -191,18 +268,20 @@ export function renderSponsorBlockOverlay(segments, duration, docOverride) {
   }
 
   // Draw shorter segments on top of longer ones.
-  const sorted = segments.slice().sort((a, b) => {
-    const aLen = (a.end || 0) - (a.start || 0);
-    const bLen = (b.end || 0) - (b.start || 0);
-    return bLen - aLen;
+  var sorted = segments.slice().sort(function (a, b) {
+    var aStart = typeof a.start === "number" ? a.start : a.segment ? a.segment[0] : 0;
+    var aEnd = typeof a.end === "number" ? a.end : a.segment ? a.segment[1] : 0;
+    var bStart = typeof b.start === "number" ? b.start : b.segment ? b.segment[0] : 0;
+    var bEnd = typeof b.end === "number" ? b.end : b.segment ? b.segment[1] : 0;
+    return bEnd - bStart - (aEnd - aStart);
   });
 
-  let rendered = 0;
-  for (let i = 0; i < sorted.length; i++) {
-    const seg = sorted[i];
+  var rendered = 0;
+  for (var i = 0; i < sorted.length; i++) {
+    var seg = sorted[i];
     if (!seg || typeof seg.category !== "string") continue;
-    const start = typeof seg.start === "number" ? seg.start : seg.segment && seg.segment[0];
-    const end = typeof seg.end === "number" ? seg.end : seg.segment && seg.segment[1];
+    var start = typeof seg.start === "number" ? seg.start : seg.segment && seg.segment[0];
+    var end = typeof seg.end === "number" ? seg.end : seg.segment && seg.segment[1];
     if (
       typeof start !== "number" ||
       typeof end !== "number" ||
@@ -213,26 +292,45 @@ export function renderSponsorBlockOverlay(segments, duration, docOverride) {
     }
     if (start < 0 || end < start) continue;
 
-    const isHighlight = seg.category === "poi_highlight";
-    const clampedStart = Math.max(0, Math.min(duration, start));
-    const clampedEnd = Math.max(clampedStart, Math.min(duration, end));
-    const leftPct = Math.max(0, Math.min(100, (clampedStart / duration) * 100));
-    const widthPct = Math.max(0, Math.min(100 - leftPct, ((clampedEnd - clampedStart) / duration) * 100));
+    var isHighlight = seg.category === "poi_highlight";
+    var isMute = !isHighlight && (seg.mode === "mute" || seg.actionType === "mute");
+    var clampedStart = Math.max(0, Math.min(duration, start));
+    var clampedEnd = Math.max(clampedStart, Math.min(duration, end));
+    var leftPct = Math.max(0, Math.min(100, (clampedStart / duration) * 100));
+    var widthPct = Math.max(0, Math.min(100 - leftPct, ((clampedEnd - clampedStart) / duration) * 100));
     if (!isHighlight && widthPct <= 0) continue;
 
-    const mark = doc.createElement("div");
-    mark.className = isHighlight ? "axotube-sb-segment axotube-sb-highlight" : "axotube-sb-segment";
+    var mark = doc.createElement("div");
+    var cls = "axotube-sb-segment";
+    if (isHighlight) cls += " axotube-sb-highlight";
+    if (isMute) cls += " axotube-sb-mute";
+    mark.className = cls;
     if (typeof mark.setAttribute === "function") {
       mark.setAttribute("data-category", seg.category);
+      if (isHighlight) mark.setAttribute("data-marker", "pin");
+      if (isMute) mark.setAttribute("data-mode", "mute");
+      else if (seg.mode) mark.setAttribute("data-mode", String(seg.mode));
     }
     mark.style.position = "absolute";
     mark.style.top = "0";
     mark.style.bottom = "0";
     mark.style.left = leftPct + "%";
     mark.style.width = isHighlight ? "3px" : widthPct + "%";
-    if (isHighlight) mark.style.minWidth = "3px";
+    if (isHighlight) {
+      mark.style.minWidth = "3px";
+      mark.style.borderRadius = "2px";
+      mark.style.boxShadow = "0 0 4px rgba(255, 22, 132, 0.85)";
+      mark.style.zIndex = "4";
+    }
     mark.style.backgroundColor = SEGMENT_COLORS[seg.category] || "#00d400";
-    mark.style.opacity = isHighlight ? "0.95" : "0.75";
+    if (isMute) {
+      mark.style.backgroundImage =
+        "repeating-linear-gradient(45deg, transparent, transparent 3px, rgba(0, 0, 0, 0.45) 3px, rgba(0, 0, 0, 0.45) 6px)";
+      mark.style.borderTop = "1px solid rgba(255, 255, 255, 0.75)";
+      mark.style.borderBottom = "1px solid rgba(255, 255, 255, 0.75)";
+      mark.style.boxSizing = "border-box";
+    }
+    mark.style.opacity = isHighlight ? "1" : isMute ? "0.85" : "0.75";
     mark.style.pointerEvents = "none";
     overlay.appendChild(mark);
     rendered++;
@@ -252,14 +350,14 @@ export function renderSponsorBlockOverlay(segments, duration, docOverride) {
  */
 export function bindSponsorBlockBar(getSegmentsFn, docOverride, controllerOverride) {
   destroySponsorBlockBar(docOverride);
-  const ctrl =
+  var ctrl =
     controllerOverride ||
     (typeof PlayerController !== "undefined" && PlayerController ? PlayerController : null);
   if (!ctrl || typeof ctrl.on !== "function") return destroySponsorBlockBar;
 
-  const rerender = function (evt) {
-    const segs = typeof getSegmentsFn === "function" ? getSegmentsFn(evt) : null;
-    const dur =
+  var rerender = function (evt) {
+    var segs = typeof getSegmentsFn === "function" ? getSegmentsFn(evt) : null;
+    var dur =
       evt && typeof evt.duration === "number" && isFinite(evt.duration) && evt.duration > 0
         ? evt.duration
         : ctrl.getState && ctrl.getState().duration;
@@ -286,7 +384,7 @@ export function bindSponsorBlockBar(getSegmentsFn, docOverride, controllerOverri
 }
 
 export function destroySponsorBlockBar(docOverride) {
-  for (let i = 0; i < barUnsubs.length; i++) {
+  for (var i = 0; i < barUnsubs.length; i++) {
     try {
       barUnsubs[i]();
     } catch (e) {}
@@ -295,4 +393,4 @@ export function destroySponsorBlockBar(docOverride) {
   clearSponsorBlockOverlay(docOverride);
 }
 
-export const destroy = destroySponsorBlockBar;
+export var destroy = destroySponsorBlockBar;

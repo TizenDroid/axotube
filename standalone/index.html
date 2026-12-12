@@ -180,13 +180,87 @@
             return out.join("&");
         }
 
-        // The proxy's pages are on 127.0.0.1 (the service listens there only). The
-        // page itself is opened as localhost, the address YouTube's links expect.
+        // Try 127.0.0.1 first (fastest on Tizen 3-8 & desktop); automatically fall back
+        // to the TV's LAN IP with the per-session proxy token when loopback is blocked (Tizen 9/10).
         var PROXY_URL = "http://localhost:8081";
         var HEALTH_URL = "http://127.0.0.1:8081/axotube/health";
         var LAUNCH_NEXT_URL = "http://127.0.0.1:8081/axotube/launch/next";
         var DIAGNOSTICS_URL = "http://127.0.0.1:8081/axotube/diagnostics";
+        var activeProxyOrigin = PROXY_URL;
+        var activeHealthBase = "http://127.0.0.1:8081";
+        var activeProxyToken = "";
+        var detectedLanIp = "";
+        var watchdogTimer = null;
+
+        function resolveTizenLanIp(callback) {
+            if (detectedLanIp) {
+                callback(detectedLanIp);
+                return;
+            }
+            if (!window.tizen || !tizen.systeminfo || typeof tizen.systeminfo.getPropertyValue !== "function") {
+                callback("");
+                return;
+            }
+            var triedEthernet = false;
+            function tryProp(propName) {
+                try {
+                    tizen.systeminfo.getPropertyValue(
+                        propName,
+                        function (info) {
+                            var ip = info && typeof info.ipAddress === "string" ? info.ipAddress.trim() : "";
+                            if (ip && ip !== "0.0.0.0" && ip.indexOf("127.") !== 0) {
+                                detectedLanIp = ip;
+                                callback(ip);
+                                return;
+                            }
+                            if (!triedEthernet) {
+                                triedEthernet = true;
+                                tryProp("ETHERNET_NETWORK");
+                            } else {
+                                callback("");
+                            }
+                        },
+                        function () {
+                            if (!triedEthernet) {
+                                triedEthernet = true;
+                                tryProp("ETHERNET_NETWORK");
+                            } else {
+                                callback("");
+                            }
+                        }
+                    );
+                } catch (e) {
+                    if (!triedEthernet) {
+                        triedEthernet = true;
+                        tryProp("ETHERNET_NETWORK");
+                    } else {
+                        callback("");
+                    }
+                }
+            }
+            tryProp("WIFI_NETWORK");
+        }
+
+        function buildProxyPath(pathAndQuery) {
+            if (activeProxyToken && activeProxyOrigin !== PROXY_URL) {
+                return activeProxyOrigin + "/s/" + encodeURIComponent(activeProxyToken) + pathAndQuery;
+            }
+            return activeProxyOrigin + pathAndQuery;
+        }
+
+        function buildHealthHeaders(useHandshake) {
+            var h = {};
+            if (activeProxyToken) h["X-AxoTube-Proxy-Token"] = activeProxyToken;
+            if (useHandshake) h["X-AxoTube-Handshake"] = "1";
+            return h;
+        }
         var DIAL_URL = "http%3A%2F%2Flocalhost%3A8090%2Fdial%2Fapps%2FYouTube";
+        function getActiveDialUrl() {
+            if (activeProxyOrigin !== PROXY_URL && detectedLanIp) {
+                return encodeURIComponent("http://" + detectedLanIp + ":8090/dial/apps/YouTube");
+            }
+            return DIAL_URL;
+        }
         var HEALTH_REQUEST_TIMEOUT_MS = 2000;
         var LAUNCH_RETRY_LIMIT = 3;
         var LAUNCH_MAX_POLLS = 200; // covers the debugger path (SDB 20 s, attach 15 s); the proxy path answers at once
@@ -295,10 +369,43 @@
             }
         }
 
+        function tryLanFallbackHealth(onResult) {
+            resolveTizenLanIp(function (lanIp) {
+                if (!lanIp) {
+                    onResult(null);
+                    return;
+                }
+                var lanBase = "http://" + lanIp + ":8081";
+                fetchWithDeadline(
+                    lanBase + "/axotube/health",
+                    { cache: "no-store", headers: buildHealthHeaders(true) },
+                    HEALTH_REQUEST_TIMEOUT_MS
+                )
+                    .then(function (r) {
+                        if (!r.ok) return null;
+                        return r.json().catch(function () { return null; });
+                    })
+                    .then(function (health) {
+                        if (health && health.ok) {
+                            activeHealthBase = lanBase;
+                            activeProxyOrigin = lanBase;
+                            if (typeof health.token === "string" && health.token) {
+                                activeProxyToken = health.token;
+                            }
+                            onResult(health);
+                        } else {
+                            onResult(null);
+                        }
+                    })
+                    .catch(function () {
+                        onResult(null);
+                    });
+            });
+        }
+
         function openYouTube() {
             var args = sanitizeCastArgs(getCastArgs());
             var deepLinkHash = getSmartHubDeepLinkHash() || pendingDeepLinkHash;
-            var target = PROXY_URL + "/tv?additionalDataUrl=" + DIAL_URL + (args ? "&" + args : "") + deepLinkHash;
             healthAttempts += 1;
             if (healthAttempts > MAX_HEALTH_ATTEMPTS) {
                 showRetry("Service did not respond.");
@@ -309,20 +416,50 @@
                     ? "Starting axotube service… (" + healthAttempts + ")"
                     : "Service is slow to start. Still waiting… (" + healthAttempts + ")"
             );
-            fetchWithDeadline(HEALTH_URL, { cache: "no-store" }, HEALTH_REQUEST_TIMEOUT_MS)
+            var primaryUrl = activeHealthBase + "/axotube/health";
+            fetchWithDeadline(primaryUrl, { cache: "no-store", headers: buildHealthHeaders(activeHealthBase !== "http://127.0.0.1:8081") }, HEALTH_REQUEST_TIMEOUT_MS)
                 .then(function (r) {
                     if (!r.ok) return null;
                     return r.json().catch(function () { return {}; });
                 })
                 .then(function (health) {
-                    if (!health) {
-                        setTimeout(openYouTube, healthDelayMs());
+                    if (health && health.ok) {
+                        if (typeof health.token === "string" && health.token) {
+                            activeProxyToken = health.token;
+                        }
+                        var target = buildProxyPath("/tv?additionalDataUrl=" + getActiveDialUrl() + (args ? "&" + args : "") + deepLinkHash);
+                        setStatus("Service running. Opening YouTube…");
+                        checkVersions(health.version, function () { handOff(target); });
                         return;
                     }
-                    setStatus("Service running. Opening YouTube…");
-                    checkVersions(health.version, function () { handOff(target); });
+                    // If loopback failed after initial attempts, probe TV LAN IP (Tizen 9/10 loopback block).
+                    if (activeHealthBase === "http://127.0.0.1:8081" && healthAttempts >= 2) {
+                        tryLanFallbackHealth(function (lanHealth) {
+                            if (lanHealth && lanHealth.ok) {
+                                var lanTarget = buildProxyPath("/tv?additionalDataUrl=" + getActiveDialUrl() + (args ? "&" + args : "") + deepLinkHash);
+                                setStatus("Service running (LAN). Opening YouTube…");
+                                checkVersions(lanHealth.version, function () { handOff(lanTarget); });
+                            } else {
+                                setTimeout(openYouTube, healthDelayMs());
+                            }
+                        });
+                        return;
+                    }
+                    setTimeout(openYouTube, healthDelayMs());
                 })
                 .catch(function () {
+                    if (activeHealthBase === "http://127.0.0.1:8081" && healthAttempts >= 2) {
+                        tryLanFallbackHealth(function (lanHealth) {
+                            if (lanHealth && lanHealth.ok) {
+                                var lanTarget = buildProxyPath("/tv?additionalDataUrl=" + getActiveDialUrl() + (args ? "&" + args : "") + deepLinkHash);
+                                setStatus("Service running (LAN). Opening YouTube…");
+                                checkVersions(lanHealth.version, function () { handOff(lanTarget); });
+                            } else {
+                                setTimeout(openYouTube, healthDelayMs());
+                            }
+                        });
+                        return;
+                    }
                     setTimeout(openYouTube, healthDelayMs());
                 });
         }
@@ -339,7 +476,7 @@
                 location.href = fallbackUrl;
                 return;
             }
-            fetchWithDeadline(LAUNCH_NEXT_URL + "?args=" + encodeURIComponent(args), { cache: "no-store" }, HEALTH_REQUEST_TIMEOUT_MS)
+            fetchWithDeadline(activeHealthBase + "/axotube/launch/next?args=" + encodeURIComponent(args), { cache: "no-store", headers: buildHealthHeaders(false) }, HEALTH_REQUEST_TIMEOUT_MS)
                 .then(function (r) { return r.json(); })
                 .then(function (state) {
                     if (state.action === "exit") {
@@ -374,49 +511,90 @@
             }
         }
 
+        function startServiceWatchdog() {
+            if (watchdogTimer) return;
+            watchdogTimer = setInterval(function () {
+                if (retryReady && healthAttempts > MAX_HEALTH_ATTEMPTS) {
+                    retry();
+                }
+            }, 15000);
+        }
+
+        function onServiceLaunched(pkgId) {
+            setStatus("Service launched. Waiting for it to respond…");
+            startServiceWatchdog();
+            try {
+                tizen.application.launchAppControl(
+                    new tizen.ApplicationControl(
+                        "http://tizen.org/appcontrol/operation/pick",
+                        null, "image/jpeg", null,
+                        [new tizen.ApplicationControlData("caller", ["ForegroundApp"])]
+                    ),
+                    pkgId + ".PreviewService",
+                    function () {},
+                    function () {}
+                );
+            } catch (e) {}
+            openYouTube();
+        }
+
+        function onServiceLaunchFailed(e) {
+            launchFailures += 1;
+            var reason = e && e.message ? e.message : e;
+            if (launchFailures < LAUNCH_RETRY_LIMIT) {
+                setStatus("Service launch failed (" + reason + "). Retrying…");
+                setTimeout(launchService, 2000);
+            } else {
+                showRetry("Service launch failed (" + reason + ").");
+            }
+        }
+
         function launchService() {
             setStatus("Launching axotube service…");
             try {
                 var pkgId = tizen.application.getCurrentApplication().appInfo.packageId;
                 var serviceId = pkgId + ".StandaloneService";
-                tizen.application.launchAppControl(
-                    new tizen.ApplicationControl("http://tizen.org/appcontrol/operation/service"),
-                    serviceId,
-                    function () {
-                        setStatus("Service launched. Waiting for it to respond…");
-                try {
-                    tizen.application.launchAppControl(
-                        new tizen.ApplicationControl(
-                            "http://tizen.org/appcontrol/operation/pick",
-                            null, "image/jpeg", null,
-                            [new tizen.ApplicationControlData("caller", ["ForegroundApp"])]
-                        ),
-                        pkgId + ".PreviewService",
-                        function () {},
-                        function () {}
-                    );
-                } catch (e) {}
-                        openYouTube();
-                    },
-                    function (e) {
-                        launchFailures += 1;
-                        var reason = e && e.message ? e.message : e;
-                        if (launchFailures < LAUNCH_RETRY_LIMIT) {
-                            setStatus("Service launch failed (" + reason + "). Retrying…");
-                            setTimeout(launchService, 2000);
-                        } else {
-                            showRetry("Service launch failed (" + reason + ").");
+                var fallbackToLaunch = function (controlErr) {
+                    if (tizen.application && typeof tizen.application.launch === "function") {
+                        try {
+                            tizen.application.launch(
+                                serviceId,
+                                function () { onServiceLaunched(pkgId); },
+                                function (launchErr) { onServiceLaunchFailed(launchErr || controlErr); }
+                            );
+                            return;
+                        } catch (launchThrow) {
+                            onServiceLaunchFailed(launchThrow || controlErr);
+                            return;
                         }
                     }
-                );
+                    onServiceLaunchFailed(controlErr);
+                };
+
+                try {
+                    tizen.application.launchAppControl(
+                        new tizen.ApplicationControl("http://tizen.org/appcontrol/operation/service"),
+                        serviceId,
+                        function () { onServiceLaunched(pkgId); },
+                        fallbackToLaunch
+                    );
+                } catch (controlThrow) {
+                    fallbackToLaunch(controlThrow);
+                }
             } catch (e) {
                 showRetry("Launch Service failed: " + e.message + ".");
             }
         }
 
+        document.addEventListener("visibilitychange", function () {
+            if (!document.hidden && retryReady) {
+                retry();
+            }
+        });
+
         document.addEventListener("keydown", function (e) {
             if (e.keyCode === KEY_RED || e.key === "ColorF0Red") {
-                location.href = DIAGNOSTICS_URL + "?wgt=" + encodeURIComponent(wgtVersion());
+                location.href = buildProxyPath("/axotube/diagnostics?wgt=" + encodeURIComponent(wgtVersion()));
             } else if ((e.keyCode === KEY_ENTER || e.key === "Enter") && retryReady) {
                 retry();
             }

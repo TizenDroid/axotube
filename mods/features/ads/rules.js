@@ -1,6 +1,6 @@
 /**
- * Recognition rules for ad, banner, promo and optional-shelf content. Pure
- * functions: no config reads and no side effects.
+ * Recognition rules for ad, banner, promo, survey, QR, end-screen and optional-shelf
+ * content. Pure functions: no config reads and no side effects.
  */
 export const SHORTS_SHELF_TYPE = "TVHTML5_SHELF_RENDERER_TYPE_SHORTS";
 
@@ -9,6 +9,7 @@ export const SHORTS_SHELF_TYPE = "TVHTML5_SHELF_RENDERER_TYPE_SHORTS";
 // keys the filters test for.
 var AD_TEXT_MARKERS = [
   "adSlot",
+  "adPlacement",
   "adPlacements",
   "playerAds",
   "ssdaiAdsConfig",
@@ -25,10 +26,28 @@ var AD_TEXT_MARKERS = [
   "adDisclosureBannerViewModel",
   "BADGE_STYLE_TYPE_AD",
   "sparkles",
+  "promotedSparkles",
   "promotedVideo",
   "compactPromoted",
   "adInfo",
   "adDetails",
+  "adActionInterstitial",
+  "inVideoQrCode",
+  "qrCodeRenderer",
+  "qrCodeOverlay",
+  "singleQuestionSurvey",
+  "multiQuestionSurvey",
+  "inlineSurvey",
+  "surveyTrigger",
+  "checkboxSurvey",
+  "brandLiftSurvey",
+  "endscreen",
+  "Endscreen",
+  "paidContentOverlay",
+  "merchandiseShelf",
+  "productListRenderer",
+  "shoppingOverlay",
+  "productsInVideo",
   "videoDisplayFullButtonedAd",
   "pageTopAdLayoutRenderer",
   "sequenceItemInPlayerAdLayoutRenderer",
@@ -61,16 +80,42 @@ export const KNOWN_TOP_LEVEL_KEYS = [
   "adBreakHeartbeatParams",
   "adBreakParams",
   "playerResponse",
+  "frameworkUpdates",
+];
+
+export const SURVEY_RENDERER_KEYS = [
+  "singleQuestionSurveyRenderer",
+  "multiQuestionSurveyRenderer",
+  "inlineSurveyRenderer",
+  "surveyTriggerRenderer",
+  "checkboxSurveyRenderer",
+  "brandLiftSurveyRenderer",
+];
+
+export const ENDSCREEN_RENDERER_KEYS = [
+  "endscreen",
+  "endscreenRenderer",
+  "endscreenElementRenderer",
+  "playerOverlayEndscreenRenderer",
+];
+
+export const PAID_PROMO_KEYS = [
+  "paidContentOverlay",
+  "paidContentOverlayRenderer",
 ];
 
 export const AD_ITEM_KEYS = [
   "adSlotRenderer",
+  "adPlacementRenderer",
+  "adActionInterstitialRenderer",
   "tvMastheadRenderer",
   "tvMastheadAutoplayVideoRenderer",
   "inFeedAdLayoutRenderer",
   "displayAdRenderer",
   "promotedVideoRenderer",
   "promotedSparklesWebRenderer",
+  "promotedSparklesTextSearchRenderer",
+  "promotedSparklesTextHomeRenderer",
   "compactPromotedItemRenderer",
   "compactPromotedVideoRenderer",
   "videoDisplayFullButtonedAdRenderer",
@@ -84,6 +129,14 @@ export const AD_ITEM_KEYS = [
   "videoInterstitialCenteredLayoutViewModel",
   "mealbarPromoRenderer",
   "genericPromoRenderer",
+  "inVideoQrCodeRenderer",
+  "inVideoQrCodeOverlayRenderer",
+  "singleQuestionSurveyRenderer",
+  "multiQuestionSurveyRenderer",
+  "inlineSurveyRenderer",
+  "surveyTriggerRenderer",
+  "checkboxSurveyRenderer",
+  "brandLiftSurveyRenderer",
 ];
 
 var TILE_AD_META_KEYS = [
@@ -123,6 +176,46 @@ export function dropItemsWithKey(list, key) {
   return list.filter(function (el) {
     return !(el && el[key]);
   });
+}
+
+export function isSurveyKey(key) {
+  if (typeof key !== "string" || !key) return false;
+  for (var i = 0; i < SURVEY_RENDERER_KEYS.length; i++) {
+    if (SURVEY_RENDERER_KEYS[i] === key) return true;
+  }
+  return false;
+}
+
+export function isEndscreenKey(key) {
+  if (typeof key !== "string" || !key) return false;
+  if (
+    key === "endscreen" ||
+    key === "endscreenRenderer" ||
+    key === "endscreenElementRenderer"
+  ) {
+    return true;
+  }
+  return key.indexOf("playerOverlayEndscreen") === 0;
+}
+
+export function isPaidPromoKey(key) {
+  return key === "paidContentOverlay" || key === "paidContentOverlayRenderer";
+}
+
+export function isDynamicAdOrQrKey(key) {
+  if (typeof key !== "string" || !key) return false;
+  if (key.indexOf("inVideoQrCode") === 0) return true;
+  if (key.indexOf("promotedSparkles") === 0) return true;
+  if (key.indexOf("productsInVideo") === 0) return true;
+  return false;
+}
+
+export function isSurveyItem(item) {
+  if (!item || typeof item !== "object") return false;
+  for (var i = 0; i < SURVEY_RENDERER_KEYS.length; i++) {
+    if (item[SURVEY_RENDERER_KEYS[i]]) return true;
+  }
+  return false;
 }
 
 function hasAdBadgeOrMeta(node, depth) {
@@ -166,6 +259,9 @@ export function isAdItem(item) {
   if (!item || typeof item !== "object") return false;
   for (var i = 0; i < AD_ITEM_KEYS.length; i++) {
     if (item[AD_ITEM_KEYS[i]]) return true;
+  }
+  for (var key in item) {
+    if (hasOwn(item, key) && isDynamicAdOrQrKey(key)) return true;
   }
   if (item.tileRenderer && hasAdBadgeOrMeta(item.tileRenderer, 0)) {
     return true;
@@ -212,7 +308,13 @@ export function isAdShelf(shelve) {
     shelve.sequenceItemInPlayerAdLayoutRenderer ||
     shelve.playerBytesSequenceItemAdLayoutRenderer ||
     shelve.videoInterstitialButtonedCenteredLayoutRenderer ||
-    shelve.videoInterstitialCenteredLayoutViewModel
+    shelve.videoInterstitialCenteredLayoutViewModel ||
+    shelve.adActionInterstitialRenderer ||
+    shelve.adPlacementRenderer ||
+    shelve.merchandiseShelfRenderer ||
+    shelve.productListRenderer ||
+    shelve.productShelfRenderer ||
+    isSurveyItem(shelve)
   ) {
     return true;
   }

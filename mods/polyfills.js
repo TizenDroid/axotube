@@ -168,7 +168,18 @@ function defineHidden(target, name, value) {
   if (NativeEventTarget && NativeEventTarget.prototype) {
     EventTargetFacade.prototype = NativeEventTarget.prototype;
   }
-  window.EventTarget = EventTargetFacade;
+  try {
+    window.EventTarget = EventTargetFacade;
+  } catch (_assignErr) {
+    try {
+      Object.defineProperty(window, 'EventTarget', {
+        value: EventTargetFacade,
+        writable: true,
+        configurable: true,
+        enumerable: false
+      });
+    } catch (_defErr) {}
+  }
 }());
 
 // -----------------------------------------------------------------------------

@@ -1,6 +1,8 @@
 // SponsorBlock playback controller & progress-bar segment stylesheet renderer.
-// Owns SponsorBlockHandler lifecycle (loading, segment matching, seek retries,
-// settle window, undo exemption, and chapter-aware CSS progress-bar rendering).
+// Owns SponsorBlockHandler lifecycle (loading, v6 per-category modes, mute-only mode,
+// segment matching, seek retries, settle window, Undo/Reskip lifecycle, outro end-of-video
+// notification, and chapter-aware CSS progress-bar rendering).
+// ES5 / Chromium 38-47 safe. Zero em-dashes.
 import { configRead } from "../../config.js";
 import { getCurrentVideo } from "../../shared/playerLifecycle.js";
 import {
@@ -25,14 +27,28 @@ import {
   SEEK_STUCK_MS,
   SETTLE_MS,
   DURATION_TOLERANCE_S,
+  categoryName,
+  getUndoWindowMs,
   findDueSegmentIndex,
+  findActiveMuteSegment,
+  isNearMuteBoundary,
   computeJumpTarget,
   rearmSegments,
   isNearNextSegment,
   createLastSkippedRecord,
+  createLastUndoneRecord,
   isWithinUndoWallWindow,
 } from "./skipper.js";
-import { showSkipToast, showUndoToast, syncFullSponsorBadge, unmountFullSponsorBadge } from "./hud.js";
+import {
+  showSkipToast,
+  showUndoToast,
+  showReskipToast,
+  hideSkipNotice,
+  showMutePill,
+  hideMutePill,
+  syncFullSponsorBadge,
+  unmountFullSponsorBadge,
+} from "./hud.js";
 
 // While playing, the bar is checked from timeupdate at most this often (no timers).
 var BAR_REFRESH_MS = 1000;
@@ -92,6 +108,9 @@ function layersFor(items, from, to) {
 }
 
 function getChapters(duration) {
+  if (typeof document === "undefined" || !document || typeof document.querySelectorAll !== "function") {
+    return null;
+  }
   var pieces = document.querySelectorAll(CHAPTER_PIECE_SELECTOR);
   if (!pieces || pieces.length === 0 || !(duration > 0)) return null;
 
@@ -142,23 +161,42 @@ function chapterKey(chapters) {
   return key;
 }
 
+function emitOutroEndEvent(detail) {
+  try {
+    var doc = typeof document !== "undefined" ? document : null;
+    if (doc && typeof doc.dispatchEvent === "function") {
+      var evt =
+        typeof CustomEvent === "function"
+          ? new CustomEvent("axotube:sb:outroEnd", { detail: detail })
+          : { type: "axotube:sb:outroEnd", detail: detail };
+      doc.dispatchEvent(evt);
+    }
+  } catch (e) {}
+}
+
 export class SponsorBlockHandler {
   constructor(videoID) {
     this.videoID = videoID;
     this.destroyed = false;
     this.segments = [];
     this.active = [];
+    this.muteSegments = [];
     this.drawn = [];
     this.drawnKey = "";
     this.barKey = null;
     this.barCss = "";
     this.hasFullSponsor = false;
+    this.hasExclusiveAccess = false;
+    // Active mute-only state: { segment, prevMuted, video } | null
+    this.activeMute = null;
     // key -> true once a segment has been skipped (or played through) in this pass.
     this.done = {};
     // uuid/key -> true once a segment was explicitly undone by the user in this video session.
     this.exemptUuids = {};
     // Structured record of the last skipped segment for Undo Skip & HUD.
     this.lastSkippedSegment = null;
+    // Structured record of the last undone segment for one-press Reskip.
+    this.lastUndoneSegment = null;
     // Preserved after undo so TV Voting can still vote on the last skipped segment.
     this.lastVotableSegment = null;
     // Legacy alias kept for compatibility.
@@ -237,7 +275,11 @@ export class SponsorBlockHandler {
     if (this.destroyed) return;
     this.segments = segments;
     this.videoDuration = this.resolveVideoDuration(segments && segments.videoDuration);
-    this.hasFullSponsor = !!segments.hasFullSponsor;
+    this.hasFullSponsor = !!(segments && segments.hasFullSponsor);
+    this.hasExclusiveAccess = !!(segments && segments.hasExclusiveAccess);
+    if (typeof window !== "undefined" && window) {
+      window.__axotubeSponsorBlockHighlight = segments && segments.highlight ? segments.highlight : null;
+    }
     this.refresh();
     this.tick();
   }
@@ -246,22 +288,99 @@ export class SponsorBlockHandler {
     var manual = configRead("sponsorBlockManualSkips");
     var list = Array.isArray(manual) ? manual : [];
     var active = [];
+    var muteSegments = [];
     var drawn = [];
     for (var i = 0; i < this.segments.length; i++) {
       var seg = this.segments[i];
-      seg.mode = modeOf(seg.category, list);
-      if (seg.mode === "skip" || seg.mode === "show") active.push(seg);
-      if (seg.mode !== "off") drawn.push(seg);
+      var resolved = modeOf(seg.category, list);
+      if (resolved === "skip" && seg.actionType === "mute") {
+        resolved = "mute";
+      }
+      seg.mode = resolved;
+      if (seg.mode === "skip" || seg.mode === "manual" || seg.mode === "show") {
+        active.push(seg);
+      } else if (seg.mode === "mute") {
+        muteSegments.push(seg);
+      }
+      if (seg.mode !== "off") {
+        drawn.push(seg);
+      }
     }
     this.active = active;
+    this.muteSegments = muteSegments;
     this.drawn = drawn;
     this.drawnKey = drawn
       .map(function (seg) {
-        return seg.key + ":" + seg.start + ":" + seg.end + ":" + seg.category;
+        return seg.key + ":" + seg.start + ":" + seg.end + ":" + seg.category + ":" + seg.mode;
       })
       .join(",");
+    if (this.activeMute) {
+      if (!this.video || this.muteSegments.length === 0) {
+        this.restoreMuteState();
+      } else {
+        this.syncMuteState(getCurrentTime({ video: this.video }) || 0);
+      }
+    }
     this.redrawBar();
     syncFullSponsorBadge(this.hasFullSponsor);
+  }
+
+  syncMuteState(time) {
+    var video = this.video;
+    if (this.destroyed || !video) {
+      this.restoreMuteState();
+      return;
+    }
+    var seg = typeof findActiveMuteSegment === "function" ? findActiveMuteSegment(this.muteSegments, time) : null;
+    if (seg) {
+      if (!this.activeMute) {
+        this.activeMute = {
+          segment: seg,
+          prevMuted: !!video.muted,
+          video: video,
+          userOverrode: false,
+        };
+        try {
+          video.muted = true;
+        } catch (e) {}
+      } else if (this.activeMute.segment !== seg) {
+        this.activeMute.segment = seg;
+        this.activeMute.userOverrode = false;
+        try {
+          video.muted = true;
+        } catch (e) {}
+      } else if (!video.muted) {
+        this.activeMute.userOverrode = true;
+        if (typeof hideMutePill === "function") {
+          hideMutePill();
+        }
+        return;
+      }
+      if (this.activeMute.userOverrode) {
+        return;
+      }
+      var rem = Math.max(0, Math.ceil(seg.end - time));
+      if (typeof showMutePill === "function") {
+        showMutePill(typeof categoryName === "function" ? categoryName(seg.category) : seg.category, rem);
+      }
+    } else if (this.activeMute) {
+      this.restoreMuteState();
+    }
+  }
+
+  restoreMuteState() {
+    if (this.activeMute) {
+      var state = this.activeMute;
+      this.activeMute = null;
+      if (state.video && !state.userOverrode) {
+        try {
+          state.video.muted = state.prevMuted;
+        } catch (e) {}
+      }
+    }
+    if (typeof hideMutePill === "function") {
+      hideMutePill();
+    }
   }
 
   attach(video) {
@@ -289,6 +408,7 @@ export class SponsorBlockHandler {
   }
 
   detach() {
+    this.restoreMuteState();
     if (this.video && this.listeners) {
       for (var i = 0; i < this.listeners.length; i++) {
         this.video.removeEventListener(this.listeners[i][0], this.listeners[i][1]);
@@ -306,11 +426,16 @@ export class SponsorBlockHandler {
     var video = this.video;
     if (this.destroyed || !video) return;
     if (!isOnWatchPage()) {
+      this.restoreMuteState();
       unmountFullSponsorBadge();
       return;
     }
     this.refreshBar();
-    if (video.paused || isAdPlaying()) return;
+    if (isAdPlaying()) {
+      this.restoreMuteState();
+      return;
+    }
+    if (video.paused) return;
     if (video.seeking && Date.now() - this.seekIssuedAt < SEEK_STUCK_MS) return;
     var time = getCurrentTime({ video: video });
     if (!(time >= 0)) return;
@@ -332,13 +457,18 @@ export class SponsorBlockHandler {
     if (time < this.lastT - REARM_MARGIN_S && !this.settling(time)) this.rearm(time);
     this.lastT = time;
 
+    // Sync mute-only segments (never skips; restores prior mute state immediately on exit).
+    this.syncMuteState(time);
+
     var index = findDueSegmentIndex(this.active, this.done, this.exemptUuids, time);
     if (index !== -1) this.skipAt(index, time);
 
+    var curTime = getCurrentTime({ video: this.video });
     if (
       this.video &&
       this.frameId === null &&
-      isNearNextSegment(this.active, this.done, this.exemptUuids, getCurrentTime({ video: this.video }))
+      (isNearNextSegment(this.active, this.done, this.exemptUuids, curTime) ||
+        (typeof isNearMuteBoundary === "function" && isNearMuteBoundary(this.muteSegments, curTime)))
     ) {
       this.frameId = requestAnimationFrame(this.frame);
     }
@@ -359,6 +489,9 @@ export class SponsorBlockHandler {
       uuids: jump.uuids,
       uuid: jump.uuid,
       category: jump.category,
+      clampedToEnd: !!jump.clampedToEnd,
+      hasOutro: !!jump.hasOutro,
+      duration: duration,
     });
   }
 
@@ -385,13 +518,29 @@ export class SponsorBlockHandler {
   }
 
   landed(seek) {
-    if (seek.kind !== "skip") return;
+    if (seek.kind !== "skip" && seek.kind !== "reskip") return;
     var rec = createLastSkippedRecord(this.videoID, seek, Date.now());
     this.lastSkippedSegment = rec;
     this.lastVotableSegment = rec;
+    this.lastUndoneSegment = null;
     this.lastSkip = { from: seek.from, to: seek.to, names: seek.names };
     this.settle = { from: seek.from, to: seek.to, until: Date.now() + SETTLE_MS };
-    showSkipToast(seek.names, true);
+    var windowMs = typeof getUndoWindowMs === "function" ? getUndoWindowMs(configRead) : 5000;
+    if (seek.kind === "reskip") {
+      if (typeof showReskipToast === "function") {
+        showReskipToast(seek.names, { durationSec: rec.durationSec, windowMs: windowMs });
+      }
+    } else {
+      showSkipToast(seek.names, true, { durationSec: rec.durationSec, windowMs: windowMs });
+    }
+    if (seek.clampedToEnd && seek.hasOutro) {
+      emitOutroEndEvent({
+        videoID: this.videoID,
+        category: seek.category,
+        endTime: seek.to,
+        duration: seek.duration || this.videoDuration,
+      });
+    }
   }
 
   seekTo(target) {
@@ -422,9 +571,11 @@ export class SponsorBlockHandler {
       this.rearm(time);
       this.lastSkip = null;
       this.lastSkippedSegment = null;
+      this.lastUndoneSegment = null;
       this.settle = null;
     }
     this.lastT = time;
+    this.syncMuteState(time);
     this.redrawBar();
     this.tick();
   }
@@ -439,14 +590,16 @@ export class SponsorBlockHandler {
     rearmSegments(this.active, this.done, this.exemptUuids, time);
   }
 
-  // Undoes the last skip, seeks back to startTime, and exempts its UUID(s) for this video session.
+  // Undoes the last skip, seeks back to startTime, exempts its UUID(s) for this video session,
+  // and stores lastUndoneSegment so the user can Reskip with one press.
   tryUndoLastSkip(opts) {
     if (configRead("enableSponsorBlockUndoSkip") === false) return false;
     var rec = this.lastSkippedSegment;
     if (this.destroyed || !this.video || !rec) return false;
     var fromLeftKey = !!(opts && opts.fromLeftKey);
+    var windowMs = typeof getUndoWindowMs === "function" ? getUndoWindowMs(configRead) : 5000;
     if (fromLeftKey) {
-      if (!isWithinUndoWallWindow(rec, Date.now())) return false;
+      if (!isWithinUndoWallWindow(rec, Date.now(), windowMs)) return false;
     } else {
       var since = getCurrentTime({ video: this.video }) - rec.endTime;
       if (since < 0 || since > UNDO_WINDOW_S) return false;
@@ -466,11 +619,38 @@ export class SponsorBlockHandler {
       }
     }
 
+    this.lastUndoneSegment = typeof createLastUndoneRecord === "function" ? createLastUndoneRecord(rec, Date.now()) : { uuid: rec.uuid, videoId: rec.videoId, startTime: rec.startTime, endTime: rec.endTime, durationSec: rec.durationSec || 0, category: rec.category, undoneAt: Date.now(), names: rec.names || [], keys: rec.keys || [], uuids: rec.uuids || [] };
     this.lastSkippedSegment = null;
     this.lastSkip = null;
     this.settle = null;
     this.startSeek({ kind: "undo", to: rec.startTime, from: rec.startTime, names: [] });
-    showUndoToast(rec.names);
+    showUndoToast(rec.names, { canReskip: true, durationSec: rec.durationSec, windowMs: windowMs });
+    return true;
+  }
+
+  // Reskips the most recently undone segment back to its endTime.
+  reskipLastSegment() {
+    var rec = this.lastUndoneSegment;
+    if (this.destroyed || !this.video || !rec) return false;
+    if (rec.videoId && this.videoID && rec.videoId !== this.videoID) return false;
+
+    this.lastUndoneSegment = null;
+    if (Array.isArray(rec.keys)) {
+      for (var i = 0; i < rec.keys.length; i++) {
+        this.done[rec.keys[i]] = true;
+      }
+    }
+    this.settle = null;
+    this.startSeek({
+      kind: "reskip",
+      to: rec.endTime,
+      from: rec.startTime,
+      names: rec.names || [],
+      keys: rec.keys || [],
+      uuids: rec.uuids || [],
+      uuid: rec.uuid || "",
+      category: rec.category || "sponsor",
+    });
     return true;
   }
 
@@ -498,7 +678,7 @@ export class SponsorBlockHandler {
       var items = [];
       for (var i = 0; i < this.drawn.length; i++) {
         var seg = this.drawn[i];
-        items.push({ start: seg.start, end: seg.end, color: colorOf(seg.category) });
+        items.push({ start: seg.start, end: seg.end, color: colorOf(seg.category), mode: seg.mode });
       }
       this.barKey = key;
       this.barCss = buildSegmentCss(items, duration, chapters);
@@ -522,6 +702,8 @@ export class SponsorBlockHandler {
   destroy() {
     if (this.destroyed) return;
     this.destroyed = true;
+    this.restoreMuteState();
+    if (typeof hideSkipNotice === "function") hideSkipNotice();
     var request = this.request;
     this.request = null;
     if (request) request.abort();
@@ -531,11 +713,17 @@ export class SponsorBlockHandler {
     unmountFullSponsorBadge();
     this.done = {};
     this.exemptUuids = {};
+    this.muteSegments = [];
     this.lastSkippedSegment = null;
+    this.lastUndoneSegment = null;
     this.lastVotableSegment = null;
     this.lastSkip = null;
     this.pending = null;
     this.settle = null;
     this.hasFullSponsor = false;
+    this.hasExclusiveAccess = false;
+    if (typeof window !== "undefined" && window) {
+      window.__axotubeSponsorBlockHighlight = null;
+    }
   }
 }

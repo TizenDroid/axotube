@@ -1,8 +1,9 @@
 /**
  * Lightweight cold-boot CSS + bounded DOM sweep for rare ytInitialData races
- * where a Sponsored first tile renders before response interception attaches.
- * Respects `enableAdBlock` and stays Chrome 38-47 safe (no :has(), no infinite timers,
- * never detached requestAnimationFrame).
+ * where a Sponsored first tile or DOM-only QR/product/survey overlay renders
+ * before response interception attaches.
+ * Respects `enableAdBlock`, stays strictly scoped away from Multiview containers,
+ * and stays Chrome 38-47 safe (no :has(), no infinite timers, never detached rAF).
  */
 import { configRead, configChangeEmitter } from "../../config.js";
 import { subscribeDom, subscribeBodyClass } from "../../shared/domBus.js";
@@ -15,6 +16,7 @@ export const HIDDEN_TILE_ATTR = "data-axotube-ad-hidden";
 
 export const AD_DOM_CSS =
   "ytlr-ad-slot-renderer, " +
+  "ytlr-ad-action-interstitial-renderer, " +
   "ytlr-promoted-sparkles-web-renderer, " +
   "ytlr-in-feed-ad-layout-renderer, " +
   "ytlr-promo-shelf-renderer, " +
@@ -22,6 +24,17 @@ export const AD_DOM_CSS =
   "ytlr-ad-hover-text-button-renderer, " +
   "ytlr-ad-disclosure-banner-view-model, " +
   "ytlr-ad-overlay-renderer, " +
+  "ytlr-single-question-survey-renderer, " +
+  "ytlr-multi-question-survey-renderer, " +
+  "ytlr-inline-survey-renderer, " +
+  "ytlr-survey-trigger-renderer, " +
+  "ytlr-shopping-overlay-renderer, " +
+  "ytlr-shopping-shelf-renderer, " +
+  "ytlr-product-list-renderer, " +
+  "ytlr-merchandise-shelf-renderer, " +
+  "ytlr-products-in-video-overlay-renderer, " +
+  "ytlr-in-video-qr-code-renderer, " +
+  '[class*="ytlr-shopping-"], ' +
   "[" + HIDDEN_TILE_ATTR + '="1"] ' +
   "{ display: none !important; }";
 
@@ -32,6 +45,10 @@ var AD_BADGE_SELECTOR =
   "ytlr-ad-hover-text-button-renderer, " +
   "ytlr-ad-disclosure-banner-view-model, " +
   "ytlr-ad-overlay-renderer, " +
+  "ytlr-single-question-survey-renderer, " +
+  "ytlr-multi-question-survey-renderer, " +
+  "ytlr-inline-survey-renderer, " +
+  "ytlr-survey-trigger-renderer, " +
   '[class^="ad-badge"], ' +
   '[class*=" ad-badge"], ' +
   "[data-ad-badge], " +
@@ -45,13 +62,22 @@ var PRODUCT_QR_OVERLAY_SELECTOR =
   "ytlr-player-actions-container ytlr-timely-action-renderer, " +
   "ytlr-player-overlay ytlr-timely-action-renderer, " +
   "ytlr-timely-actions-overlay-renderer ytlr-timely-action-renderer, " +
-  ".html5-video-player ytlr-timely-action-renderer";
+  ".html5-video-player ytlr-timely-action-renderer, " +
+  "ytlr-watch-default ytlr-qr-code-overlay-renderer, " +
+  "ytlr-watch-default ytlr-in-video-qr-code-renderer, " +
+  "ytlr-watch-default ytlr-shopping-overlay-renderer, " +
+  "ytlr-watch-default ytlr-products-in-video-overlay-renderer, " +
+  "ytlr-watch-default ytlr-single-question-survey-renderer, " +
+  "ytlr-watch-default ytlr-multi-question-survey-renderer, " +
+  "ytlr-watch-default ytlr-inline-survey-renderer";
 var QR_INNER_SELECTOR =
-  "ytlr-qr-code-renderer, ytlr-qr-code-overlay-renderer, ytlr-shopping-overlay-renderer, " +
-  "ytlr-products-in-video-overlay-renderer, ytlr-product-overlay-renderer, " +
-  '[class*="QrCode"], [class*="qr-code"], [class*="Shopping"], [class*="Product"]';
+  "ytlr-qr-code-renderer, ytlr-qr-code-overlay-renderer, ytlr-in-video-qr-code-renderer, " +
+  "ytlr-shopping-overlay-renderer, ytlr-shopping-shelf-renderer, ytlr-product-list-renderer, " +
+  "ytlr-merchandise-shelf-renderer, ytlr-products-in-video-overlay-renderer, ytlr-product-overlay-renderer, " +
+  "ytlr-single-question-survey-renderer, ytlr-multi-question-survey-renderer, ytlr-inline-survey-renderer, " +
+  '[class*="QrCode"], [class*="qr-code"], [class*="Shopping"], [class*="ytlr-shopping-"], [class*="Product"]';
 var PROTECTED_OVERLAY_RE = /skip sponsor|skip intro|skip outro|skip segment|skip interaction|skip selfpromo|skip preview|skip filler|skip highlight|jump to highlight|sponsorblock|sign in|link with tv|link tv|tv code|pair device|activate/i;
-var COMMERCE_OVERLAY_TEXT_RE = /view products|featured products|tagged products|see products|shop products|shop now|shop this|buy now|scan qr|scan to shop|scan to buy|scan with|scan code|scan the qr|products in this video|visit advertiser/i;
+var COMMERCE_OVERLAY_TEXT_RE = /view products|featured products|tagged products|see products|shop products|shop now|shop this|buy now|scan qr|scan to shop|scan to buy|scan with|scan code|scan the qr|products in this video|visit advertiser|take survey|skip survey|answer survey/i;
 var MAX_TILES_PER_SWEEP = 200;
 var SWEEP_DELAYS_MS = [0, 500, 1500, 3000];
 var ADBLOCK_BODY_CLASS = "axo-adblock-enabled";
@@ -68,6 +94,24 @@ var pendingFrame = null;
 
 function getDoc(docOverride) {
   return docOverride || (typeof document !== "undefined" ? document : null);
+}
+
+// Strict Multiview containment guard so ad DOM sweeps never touch Multiview UI.
+export function isInsideMultiview(el) {
+  var cur = el;
+  var depth = 0;
+  while (cur && depth < 12) {
+    var tag = String(cur.tagName || "").toLowerCase();
+    if (tag.indexOf("multiview") !== -1) return true;
+    var cls = typeof cur.className === "string" ? cur.className.toLowerCase() : "";
+    if (cls.indexOf("multiview") !== -1) return true;
+    if (typeof cur.getAttribute === "function" && cur.getAttribute("data-multiview") !== null) {
+      return true;
+    }
+    cur = cur.parentElement || cur.parentNode;
+    depth++;
+  }
+  return false;
 }
 
 function cancelPendingFrame() {
@@ -141,6 +185,7 @@ function unhideAdTiles(docOverride) {
 
 function inspectTile(tile) {
   if (!tile || typeof tile.querySelector !== "function") return false;
+  if (isInsideMultiview(tile)) return false;
   if (
     typeof tile.getAttribute === "function" &&
     tile.getAttribute(HIDDEN_TILE_ATTR) === "1"
@@ -157,15 +202,26 @@ function inspectTile(tile) {
 }
 
 /**
- * Bounded DOM sweep: marks any rendered tile containing an ad-badge element so
- * the fallback stylesheet hides it. Returns the number of newly hidden tiles.
+ * Bounded DOM sweep: marks any rendered tile containing an ad-badge element or
+ * DOM-only QR/product/survey overlay so the fallback stylesheet hides it.
+ * Never touches Multiview containers or protected sign-in/SponsorBlock overlays.
  */
 function inspectProductQrOverlay(el) {
   if (!el || typeof el.querySelector !== "function") return false;
+  if (isInsideMultiview(el)) return false;
   if (typeof el.getAttribute === "function" && el.getAttribute(HIDDEN_TILE_ATTR) === "1") return false;
   var txt = String(el.textContent || "");
   if (PROTECTED_OVERLAY_RE.test(txt)) return false;
-  if (el.querySelector(QR_INNER_SELECTOR) || COMMERCE_OVERLAY_TEXT_RE.test(txt)) {
+  var tag = String(el.tagName || "").toLowerCase();
+  var isDirectOverlayTag =
+    tag === "ytlr-qr-code-overlay-renderer" ||
+    tag === "ytlr-in-video-qr-code-renderer" ||
+    tag === "ytlr-shopping-overlay-renderer" ||
+    tag === "ytlr-products-in-video-overlay-renderer" ||
+    tag === "ytlr-single-question-survey-renderer" ||
+    tag === "ytlr-multi-question-survey-renderer" ||
+    tag === "ytlr-inline-survey-renderer";
+  if (isDirectOverlayTag || el.querySelector(QR_INNER_SELECTOR) || COMMERCE_OVERLAY_TEXT_RE.test(txt)) {
     if (typeof el.setAttribute === "function") {
       el.setAttribute(HIDDEN_TILE_ATTR, "1");
     }

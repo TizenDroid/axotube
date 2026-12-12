@@ -743,7 +743,7 @@ test("MainActivity.java and AndroidManifest.xml pass static verification for And
   assert.match(java, /import android\.media\.MediaCodecList;/);
   assert.match(java, /import android\.media\.session\.MediaSession;/);
   assert.match(java, /import android\.webkit\.JavascriptInterface;/);
-  assert.match(java, /addJavascriptInterface\(new AndroidBridge\(\),\s*"AndroidBridge"\)/);
+  assert.match(java, /addJavascriptInterface\((?:new AndroidBridge\(\)|bridge),\s*"AndroidBridge"\)/);
   assert.match(java, /@JavascriptInterface[\s\S]*?setPreferredRefreshRate\(/);
   assert.match(java, /@JavascriptInterface[\s\S]*?updateMediaSession\(/);
   assert.match(java, /@JavascriptInterface[\s\S]*?enterPictureInPicture\(/);

@@ -107,6 +107,56 @@ function withSameOriginCredentials(init) {
 }
 
 // Returns the proxied URL for a request that needs it, or null to leave it as is.
+
+function extractQueryParam(urlStr, paramName) {
+  var s = String(urlStr || "");
+  var qIdx = s.indexOf("?");
+  if (qIdx === -1) return "";
+  var query = s.slice(qIdx + 1);
+  var hashIdx = query.indexOf("#");
+  if (hashIdx !== -1) query = query.slice(0, hashIdx);
+  var parts = query.split("&");
+  var prefix = paramName + "=";
+  for (var i = 0; i < parts.length; i++) {
+    if (parts[i].indexOf(prefix) === 0) {
+      return parts[i].slice(prefix.length);
+    }
+  }
+  return "";
+}
+
+export function capturePoTokenFromUrl(win, rawUrl) {
+  if (!win || !rawUrl) return "";
+  var s = String(rawUrl);
+  if (s.indexOf("pot=") === -1) return "";
+  var pot = extractQueryParam(s, "pot");
+  if (pot && pot.length >= 16) {
+    try {
+      win.__axotubeLastPoToken = pot;
+    } catch (e) {}
+    return pot;
+  }
+  return "";
+}
+
+export function attachPoTokenIfMissing(win, rawUrl) {
+  if (!win || !rawUrl) return rawUrl;
+  var s = String(rawUrl);
+  capturePoTokenFromUrl(win, s);
+  if (s.indexOf("/api/timedtext") === -1) return rawUrl;
+  if (extractQueryParam(s, "pot")) return rawUrl;
+  var savedPot = "";
+  try {
+    savedPot = typeof win.__axotubeLastPoToken === "string" ? win.__axotubeLastPoToken : "";
+  } catch (e) {}
+  if (!savedPot) return rawUrl;
+  var hashIdx = s.indexOf("#");
+  var base = hashIdx !== -1 ? s.slice(0, hashIdx) : s;
+  var hash = hashIdx !== -1 ? s.slice(hashIdx) : "";
+  var sep = base.indexOf("?") !== -1 ? "&" : "?";
+  return base + sep + "pot=" + savedPot + hash;
+}
+
 export function rewriteForProxy(win, raw) {
   var loc = win && win.location;
   if (!isProxyPage(win, loc)) return null;
@@ -147,7 +197,9 @@ export function installCorsShim(win) {
         (!!input && typeof input === "object" && typeof input.href === "string");
       if (isUrlLike) {
         try {
-          var rawUrl = typeof input === "string" ? input : input.href;
+          var origRawUrl = typeof input === "string" ? input : input.href;
+          var rawUrl = attachPoTokenIfMissing(win, origRawUrl);
+          if (rawUrl !== origRawUrl) target = rawUrl;
           var rewrittenUrl = rewriteForProxy(win, rawUrl);
           if (rewrittenUrl) {
             target = rewrittenUrl;
@@ -178,6 +230,8 @@ export function installCorsShim(win) {
         var isUrlObj =
           !isRequest && !!input && typeof input === "object" && typeof input.href === "string";
         var origUrl = isRequest ? input.url : isUrlObj ? input.href : input;
+        var potUrl = attachPoTokenIfMissing(win, origUrl);
+        if (!isRequest && potUrl !== origUrl) { origUrl = potUrl; input = potUrl; }
         var rewritten = rewriteForProxy(win, origUrl);
         if (rewritten) {
           var innerUrl = extractBypassTarget(rewritten, origUrl);
@@ -220,6 +274,8 @@ export function installCorsShim(win) {
     XHR.prototype.open = function (method, url) {
       var args = Array.prototype.slice.call(arguments);
       try {
+        var potUrl = attachPoTokenIfMissing(win, url);
+        if (potUrl && potUrl !== url) { url = potUrl; args[1] = potUrl; }
         var rewritten = rewriteForProxy(win, url);
         if (rewritten) args[1] = rewritten;
       } catch (e) {

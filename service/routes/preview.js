@@ -1,5 +1,7 @@
 "use strict";
 
+var nonTizenLogged = false;
+
 var fs = require("fs");
 var path = require("path");
 var os = require("os");
@@ -120,7 +122,10 @@ function launchPreviewService() {
     !tizen.application ||
     typeof tizen.application.launchAppControl !== "function"
   ) {
-    recordPreviewLog("info", "tizen.application.launchAppControl unavailable (non-Tizen host)");
+    if (!nonTizenLogged) {
+      nonTizenLogged = true;
+      recordPreviewLog("info", "tizen.application.launchAppControl unavailable (non-Tizen host)");
+    }
     return false;
   }
   var pkgId = getTizenPackageId() || "axotubeapp";

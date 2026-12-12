@@ -4,6 +4,7 @@ import android.app.Activity;
 import android.app.PictureInPictureParams;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.ActivityInfo;
 import android.content.res.Configuration;
 import android.graphics.Color;
 import android.media.MediaCodecInfo;
@@ -72,7 +73,12 @@ public final class MainActivity extends Activity {
     private WebView webview;
     private final ExecutorService channelExecutor = Executors.newSingleThreadExecutor();
     private static final Pattern DEEP_LINK_VIDEO_ID = Pattern.compile("^[A-Za-z0-9_-]{11}$");
+    private static final int REQUEST_VOICE_SEARCH = 4102;
     private volatile String pendingDeepLinkHash;
+    private volatile String pendingVoiceQuery;
+    private volatile boolean vp9RedTintFixEnabled = false;
+    private volatile boolean watchNextEnabled = true;
+    private volatile boolean voiceSearchEnabled = true;
 
     @Override public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -81,6 +87,7 @@ public final class MainActivity extends Activity {
         initMediaSession();
         BackgroundAudioService.setNoisyListener(() -> dispatchMediaActionToJs("pause", "null"));
         handleDeepLinkIntent(getIntent());
+        handleVoiceSearchIntent(getIntent());
         startControlServer();
         try {
             BundleStore bundles = new BundleStore(this);
@@ -167,15 +174,31 @@ public final class MainActivity extends Activity {
     static String extractDeepLinkHash(Intent intent) {
         if (intent == null) return null;
         Uri data = intent.getData();
-        if (data == null || !"axotube".equalsIgnoreCase(data.getScheme())) return null;
-        String host = data.getHost();
-        if ("watch".equalsIgnoreCase(host)) {
-            String videoId = data.getQueryParameter("v");
-            if (videoId != null && DEEP_LINK_VIDEO_ID.matcher(videoId).matches()) {
-                return "#/watch?v=" + videoId;
+        if (data == null) return null;
+        String scheme = data.getScheme();
+        if ("axotube".equalsIgnoreCase(scheme)) {
+            String host = data.getHost();
+            if ("watch".equalsIgnoreCase(host)) {
+                String videoId = data.getQueryParameter("v");
+                if (videoId != null && DEEP_LINK_VIDEO_ID.matcher(videoId).matches()) {
+                    return "#/watch?v=" + videoId;
+                }
+            } else if ("home".equalsIgnoreCase(host)) {
+                return "#/";
             }
-        } else if ("home".equalsIgnoreCase(host)) {
-            return "#/";
+            return null;
+        }
+        if (("https".equalsIgnoreCase(scheme) || "http".equalsIgnoreCase(scheme))
+                && "www.youtube.com".equalsIgnoreCase(data.getHost())) {
+            String fragment = data.getFragment();
+            if (fragment != null && fragment.startsWith("/watch?v=")) {
+                String videoId = fragment.substring("/watch?v=".length());
+                int amp = videoId.indexOf('&');
+                if (amp >= 0) videoId = videoId.substring(0, amp);
+                if (DEEP_LINK_VIDEO_ID.matcher(videoId).matches()) {
+                    return "#/watch?v=" + videoId;
+                }
+            }
         }
         return null;
     }
@@ -192,10 +215,61 @@ public final class MainActivity extends Activity {
         }
     }
 
+    private void handleVoiceSearchIntent(Intent intent) {
+        if (!voiceSearchEnabled) return;
+        final String query = VoiceSearchBridge.extractVoiceQuery(intent);
+        if (query == null) return;
+        pendingVoiceQuery = query;
+        if (webview != null && !destroyed) {
+            runOnUiThread(() -> {
+                if (webview == null || destroyed) return;
+                if (VoiceSearchBridge.dispatchToWebView(webview, query)) {
+                    pendingVoiceQuery = null;
+                }
+            });
+        }
+    }
+
+    private void applyVp9RedTintMitigation(final boolean enabled) {
+        vp9RedTintFixEnabled = enabled;
+        runOnUiThread(() -> {
+            if (destroyed) return;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && enabled) {
+                try {
+                    getWindow().setColorMode(ActivityInfo.COLOR_MODE_DEFAULT);
+                } catch (Exception e) {
+                    Log.w(TAG, "Failed to apply sRGB color mode for VP9 red-tint mitigation", e);
+                }
+            }
+            if (webview != null) {
+                if (enabled) {
+                    try {
+                        webview.setLayerType(View.LAYER_TYPE_HARDWARE, null);
+                    } catch (Exception e) {
+                        Log.w(TAG, "Failed to configure WebView layer for VP9 red-tint mitigation", e);
+                    }
+                }
+                String js = "window.__AXOTUBE_ANDROID_VP9_RED_TINT_FIX__="
+                        + (enabled ? "true" : "false") + ";";
+                try {
+                    webview.evaluateJavascript(js, null);
+                } catch (Exception ignored) { }
+            }
+        });
+    }
+
     @Override protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
         handleDeepLinkIntent(intent);
+        handleVoiceSearchIntent(intent);
+    }
+
+    @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQUEST_VOICE_SEARCH && resultCode == RESULT_OK && data != null) {
+            handleVoiceSearchIntent(data);
+        }
     }
 
     private void initMediaSession() {
@@ -469,16 +543,112 @@ public final class MainActivity extends Activity {
 
         @JavascriptInterface
         public void publishWatchNext(final String json) {
-            if (destroyed || json == null || json.isEmpty()) return;
+            if (destroyed || !watchNextEnabled || json == null || json.isEmpty()) return;
             final Context appCtx = getApplicationContext();
             try {
                 channelExecutor.execute(() -> {
                     if (destroyed) return;
-                    SmartChannelPublisher.publishWatchNext(appCtx, json);
+                    WatchNextPublisher.updateWatchNextJson(appCtx, json);
                 });
             } catch (Exception e) {
                 Log.w(TAG, "Failed to schedule publishWatchNext", e);
             }
+        }
+
+        @JavascriptInterface
+        public boolean updateWatchNext(
+                final String videoId,
+                final String title,
+                final String channel,
+                final String posterArtUri,
+                final long positionMs,
+                final long durationMs) {
+            if (destroyed || !watchNextEnabled || !WatchNextPublisher.isValidVideoId(videoId)) {
+                return false;
+            }
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return false;
+            final Context appCtx = getApplicationContext();
+            try {
+                channelExecutor.execute(() -> {
+                    if (destroyed) return;
+                    WatchNextPublisher.updateWatchNext(
+                            appCtx, videoId, title, channel, posterArtUri, positionMs, durationMs);
+                });
+                return true;
+            } catch (Exception e) {
+                Log.w(TAG, "Failed to schedule updateWatchNext", e);
+                return false;
+            }
+        }
+
+        @JavascriptInterface
+        public boolean removeWatchNext(final String videoId) {
+            if (destroyed || !WatchNextPublisher.isValidVideoId(videoId)) return false;
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return false;
+            final Context appCtx = getApplicationContext();
+            try {
+                channelExecutor.execute(() -> {
+                    if (destroyed) return;
+                    WatchNextPublisher.removeWatchNext(appCtx, videoId);
+                });
+                return true;
+            } catch (Exception e) {
+                Log.w(TAG, "Failed to schedule removeWatchNext", e);
+                return false;
+            }
+        }
+
+        @JavascriptInterface
+        public boolean isWatchNextEnabled() {
+            return watchNextEnabled;
+        }
+
+        @JavascriptInterface
+        public void setWatchNextEnabled(final boolean enabled) {
+            watchNextEnabled = enabled;
+        }
+
+        @JavascriptInterface
+        public boolean isVp9RedTintFixEnabled() {
+            return vp9RedTintFixEnabled;
+        }
+
+        @JavascriptInterface
+        public void setVp9RedTintFixEnabled(final boolean enabled) {
+            applyVp9RedTintMitigation(enabled);
+        }
+
+        @JavascriptInterface
+        public boolean isVoiceSearchEnabled() {
+            return voiceSearchEnabled;
+        }
+
+        @JavascriptInterface
+        public void setVoiceSearchEnabled(final boolean enabled) {
+            voiceSearchEnabled = enabled;
+        }
+
+        @JavascriptInterface
+        public String consumePendingVoiceQuery() {
+            String q = pendingVoiceQuery;
+            pendingVoiceQuery = null;
+            return q != null ? q : "";
+        }
+
+        @JavascriptInterface
+        public boolean startVoiceSearch() {
+            if (destroyed || !voiceSearchEnabled) return false;
+            runOnUiThread(() -> {
+                if (destroyed) return;
+                try {
+                    startActivityForResult(
+                            VoiceSearchBridge.createRecognizerIntent("Search YouTube"),
+                            REQUEST_VOICE_SEARCH);
+                } catch (Exception e) {
+                    Log.w(TAG, "Voice search recognizer unavailable", e);
+                }
+            });
+            return true;
         }
 
         @JavascriptInterface
@@ -548,6 +718,7 @@ public final class MainActivity extends Activity {
         try {
             Map<String, Object> schema = castMap(Json.parse(readAsset("bundles/config-schema.json")));
             store = new ConfigStore(new File(getFilesDir(), "axotube-config-store.json"), schema);
+            syncUpgradeFlagsFromStore();
             String page = readAsset("bundles/webConfigPage.html");
             control = new ControlServer("0.0.0.0", ControlServer.DEFAULT_PORT, store, page);
             control.setOnConfigSaved(() -> applyUserAgentFromSave());
@@ -606,6 +777,18 @@ public final class MainActivity extends Activity {
         }
     }
 
+    private boolean readBooleanConfig(String key, boolean defaultValue) {
+        if (store == null) return defaultValue;
+        Object value = store.config().get(key);
+        return value instanceof Boolean ? ((Boolean) value).booleanValue() : defaultValue;
+    }
+
+    private void syncUpgradeFlagsFromStore() {
+        vp9RedTintFixEnabled = readBooleanConfig("enableAndroidVp9RedTintFix", false);
+        watchNextEnabled = readBooleanConfig("enableAndroidWatchNext", true);
+        voiceSearchEnabled = readBooleanConfig("enableAndroidVoiceSearch", true);
+    }
+
     /** The saved user agent profile, or "auto" when the config store is unavailable. */
     private String currentUserAgentProfile() {
         if (store == null) return "auto";
@@ -659,6 +842,8 @@ public final class MainActivity extends Activity {
         runOnUiThread(() -> {
             try {
                 applyUserAgent();
+                syncUpgradeFlagsFromStore();
+                applyVp9RedTintMitigation(vp9RedTintFixEnabled);
             } finally {
                 done.countDown();
             }
@@ -703,8 +888,25 @@ public final class MainActivity extends Activity {
         webview.setBackgroundColor(Color.rgb(15, 15, 15));
         webview.setFocusable(true);
         webview.setFocusableInTouchMode(true);
-        webview.addJavascriptInterface(new AndroidBridge(), "AndroidBridge");
+        AndroidBridge bridge = new AndroidBridge();
+        webview.addJavascriptInterface(bridge, "AndroidBridge");
+        webview.addJavascriptInterface(bridge, "AxoTubeAndroid");
+        applyVp9RedTintMitigation(vp9RedTintFixEnabled);
         webview.setWebViewClient(new WebViewClient() {
+            @Override public void onPageFinished(WebView view, String url) {
+                super.onPageFinished(view, url);
+                if (destroyed || view == null) return;
+                String flagJs = "window.__AXOTUBE_ANDROID_VP9_RED_TINT_FIX__="
+                        + (vp9RedTintFixEnabled ? "true" : "false") + ";";
+                view.evaluateJavascript(flagJs, null);
+                String pending = pendingVoiceQuery;
+                if (voiceSearchEnabled && pending != null && !pending.isEmpty()) {
+                    if (VoiceSearchBridge.dispatchToWebView(view, pending)) {
+                        pendingVoiceQuery = null;
+                    }
+                }
+            }
+
             @Override public void onReceivedError(WebView view, int errorCode,
                     String description, String failingUrl) {
                 Log.w(TAG, "WebView error " + errorCode + ": " + description + " at " + failingUrl);

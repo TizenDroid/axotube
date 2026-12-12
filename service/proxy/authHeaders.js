@@ -32,7 +32,9 @@ var BASE_BLOCKED_HEADERS = {
   "proxy-connection": true,
   "content-length": true,
   "transfer-encoding": true,
-  "accept-encoding": true
+  "accept-encoding": true,
+  "x-axotube-proxy-token": true,
+  "x-axotube-handshake": true
 };
 
 var CORS_COOKIE_BLOCKED_HEADERS = {
@@ -44,7 +46,9 @@ var CORS_COOKIE_BLOCKED_HEADERS = {
   "accept-encoding": true,
   authorization: true,
   "proxy-authorization": true,
-  "x-axotube-token": true
+  "x-axotube-token": true,
+  "x-axotube-proxy-token": true,
+  "x-axotube-handshake": true
 };
 
 var CORS_NO_COOKIE_BLOCKED_HEADERS = {
@@ -57,7 +61,9 @@ var CORS_NO_COOKIE_BLOCKED_HEADERS = {
   cookie: true,
   authorization: true,
   "proxy-authorization": true,
-  "x-axotube-token": true
+  "x-axotube-token": true,
+  "x-axotube-proxy-token": true,
+  "x-axotube-handshake": true
 };
 
 function buildHostMap(list, fallback) {
@@ -213,6 +219,8 @@ function corsOriginFor(origin) {
   var o = String(origin || "");
   if (/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(o)) return o;
   if (o === "https://www.youtube.com") return o;
+  var lanMatch = /^http:\/\/([0-9.]+)(?::\d+)?$/i.exec(o);
+  if (lanMatch && lanMatch[1] && isPrivateHostname(lanMatch[1])) return o;
   return null;
 }
 
@@ -350,9 +358,13 @@ function createAuthHeaderTracker() {
     }
 
     if (sendCookies && reqHeaders.cookie) {
-      headers.cookie = reqHeaders.cookie
+      var cleanedCookie = reqHeaders.cookie
+        .replace(/(?:^|;\s*)axotube_proxy_token=[^;]*/g, "")
+        .replace(/^;\s*/, "")
         .replace(/__LocalSecure-/g, "__Secure-")
         .replace(/__LocalHost-/g, "__Host-");
+      if (cleanedCookie) headers.cookie = cleanedCookie;
+      else delete headers.cookie;
     }
 
     headers.host = parsedTarget.host;
@@ -401,7 +413,88 @@ function rewriteSetCookieHeader(cookies) {
   });
 }
 
+
+var TV_UA_PROFILES = {
+  samsung: "Mozilla/5.0 (SMART-TV; LINUX; Tizen 4.0) AppleWebKit/537.3 (KHTML, like Gecko) SamsungBrowser/2.1 TV Safari/537.3",
+  auto: "Mozilla/5.0 (SMART-TV; LINUX; Tizen 7.0) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 TV Safari/537.36",
+  android: "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36",
+  ps4: "Mozilla/5.0 (PlayStation; PlayStation 4/12.00) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15"
+};
+
+var TV_UA_ROTATION_POOL = [
+  { id: "samsung", ua: TV_UA_PROFILES.samsung },
+  { id: "auto", ua: TV_UA_PROFILES.auto },
+  { id: "ps4", ua: TV_UA_PROFILES.ps4 }
+];
+
+function isUnsupportedDeviceResponse(status, bodyText) {
+  var text = String(bodyText || "");
+  if (status === 400 || status === 403 || status === 410 || status === 426) {
+    if (/UNSUPPORTED_BROWSER|unsupported[ _-]?device|browser is no longer supported/i.test(text)) {
+      return true;
+    }
+  }
+  if (!text) return false;
+  return (
+    /your browser is no longer supported/i.test(text) ||
+    /this version of youtube is no longer supported/i.test(text) ||
+    /youtube is no longer available on this device/i.test(text) ||
+    /please update your browser/i.test(text) ||
+    /"reason"\s*:\s*"UNSUPPORTED_BROWSER"/i.test(text)
+  );
+}
+
+function createUaRotator(initialPool) {
+  var pool = Array.isArray(initialPool) && initialPool.length > 0 ? initialPool.slice() : TV_UA_ROTATION_POOL.slice();
+  var index = 0;
+  var rotations = 0;
+
+  function currentEntry() {
+    return pool[index % pool.length];
+  }
+
+  function getUserAgent(profile) {
+    var p = String(profile || "auto").toLowerCase();
+    if (p === "rotate") {
+      return currentEntry().ua;
+    }
+    if (Object.prototype.hasOwnProperty.call(TV_UA_PROFILES, p)) {
+      return TV_UA_PROFILES[p];
+    }
+    return TV_UA_PROFILES.auto;
+  }
+
+  function rotateNext() {
+    index = (index + 1) % pool.length;
+    rotations += 1;
+    return currentEntry();
+  }
+
+  function status() {
+    var cur = currentEntry();
+    return {
+      index: index,
+      id: cur.id,
+      ua: cur.ua,
+      rotations: rotations,
+      poolSize: pool.length
+    };
+  }
+
+  return {
+    getUserAgent: getUserAgent,
+    rotateNext: rotateNext,
+    currentEntry: currentEntry,
+    status: status
+  };
+}
+
 module.exports = {
+  TV_UA_PROFILES: TV_UA_PROFILES,
+  TV_UA_ROTATION_POOL: TV_UA_ROTATION_POOL,
+  isUnsupportedDeviceResponse: isUnsupportedDeviceResponse,
+  createUaRotator: createUaRotator,
+
   EXACT_CORS_HOSTS: EXACT_CORS_HOSTS,
   COOKIE_CORS_HOSTS: COOKIE_CORS_HOSTS,
   ACCOUNT_CORS_HOSTS: ACCOUNT_CORS_HOSTS,

@@ -26,8 +26,10 @@ var RESUME_DELAY_MS = 120;
 var KEY_RESUME_DELAY_MS = 150;
 
 var pausedByAxoTube = false;
+var pausedForVisibility = false;
 var pausedVideoId = null;
 var resumeTimer = null;
+var stalledCheckTimer = null;
 var overlayTransitionUntil = 0;
 var initialized = false;
 var onConfigChange = null;
@@ -123,7 +125,15 @@ function isDomOverlayOpen() {
   return false;
 }
 
+function cancelStalledCheck() {
+  if (stalledCheckTimer !== null) {
+    if (typeof stalledCheckTimer === "function") stalledCheckTimer();
+    stalledCheckTimer = null;
+  }
+}
+
 function cancelResumeCheck() {
+  cancelStalledCheck();
   if (resumeTimer !== null) {
     if (typeof resumeTimer === "function") resumeTimer();
     resumeTimer = null;
@@ -133,7 +143,36 @@ function cancelResumeCheck() {
 function clearAutoPauseState() {
   cancelResumeCheck();
   pausedByAxoTube = false;
+  pausedForVisibility = false;
   pausedVideoId = null;
+}
+
+function scheduleVisibilityUnstickCheck() {
+  cancelStalledCheck();
+  var videoBefore = getCurrentVideo();
+  var timeBefore = videoBefore && typeof videoBefore.currentTime === "number" ? videoBefore.currentTime : -1;
+  stalledCheckTimer = scheduleTimeout(function () {
+    stalledCheckTimer = null;
+    if (typeof document !== "undefined" && document && document.hidden) return;
+    if (!isWatchActive()) return;
+    var video = getCurrentVideo();
+    if (!video || video.ended) return;
+    var stuckPaused = !!video.paused;
+    var stuckFrame = timeBefore >= 0 && typeof video.currentTime === "number" && Math.abs(video.currentTime - timeBefore) < 0.05;
+    if (stuckPaused || stuckFrame) {
+      try {
+        if (stuckFrame && typeof video.currentTime === "number" && isFinite(video.currentTime) && video.readyState >= 2) {
+          video.currentTime = video.currentTime;
+        }
+      } catch (e) {}
+      if (typeof video.play === "function") {
+        try {
+          var p = video.play();
+          if (p && typeof p.catch === "function") p.catch(function () {});
+        } catch (e2) {}
+      }
+    }
+  }, 500);
 }
 
 function markPausedByAxoTube() {
@@ -175,7 +214,7 @@ export function markOverlayTransition(durationMs) {
   overlayTransitionUntil = Date.now() + ms;
 }
 
-function scheduleAutoResume(delayMs) {
+function scheduleAutoResume(delayMs, runUnstick) {
   if (!configRead("enableAutoResumeOnMenuClose") || !pausedByAxoTube) return;
   if (isOverlayTransitionActive()) return;
   cancelResumeCheck();
@@ -197,6 +236,7 @@ function scheduleAutoResume(delayMs) {
     pausedByAxoTube = false;
     pausedVideoId = null;
     resumePlayback();
+    if (runUnstick) scheduleVisibilityUnstickCheck();
   }, typeof delayMs === "number" ? delayMs : RESUME_DELAY_MS);
 }
 
@@ -226,7 +266,7 @@ export function pauseForOpenedOverlay(cmd) {
 }
 
 export function getPauseOnBlurState() {
-  return { pausedByAxoTube: pausedByAxoTube, pausedVideoId: pausedVideoId };
+  return { pausedByAxoTube: pausedByAxoTube, pausedForVisibility: pausedForVisibility, pausedVideoId: pausedVideoId };
 }
 
 export function initPauseOnBlur() {
@@ -297,11 +337,42 @@ export function initPauseOnBlur() {
 
   var visibilityHandler = function (event) {
     if (typeof document !== "undefined" && document && document.hidden) {
-      if (!configRead("enablePauseOnBlur")) return;
-      if (event && typeof event.stopImmediatePropagation === "function") {
+      var pauseOnBlurOn = !!configRead("enablePauseOnBlur");
+      if (pauseOnBlurOn && event && typeof event.stopImmediatePropagation === "function") {
         event.stopImmediatePropagation();
       }
-      markPausedByAxoTube();
+      // Tizen 5 Home-button freeze guard: cleanly pause active <video> on hidden
+      // so the hardware decoder does not lock up when returning to foreground.
+      if (pauseOnBlurOn) {
+        if (markPausedByAxoTube()) {
+          pausedForVisibility = true;
+        }
+      } else if (isWatchActive() && pausePlayback()) {
+        cancelResumeCheck();
+        pausedForVisibility = true;
+        pausedVideoId = activeVideoId();
+      }
+    } else if (pausedForVisibility) {
+      var wasVisibilityOnly = !pausedByAxoTube;
+      var shouldResume = wasVisibilityOnly || !!configRead("enableAutoResumeOnMenuClose");
+      pausedForVisibility = false;
+      if (shouldResume) {
+        if (wasVisibilityOnly) {
+          var expectedId = pausedVideoId;
+          pausedVideoId = null;
+          resumeTimer = scheduleTimeout(function () {
+            resumeTimer = null;
+            if (typeof document !== "undefined" && document && document.hidden) return;
+            if (!isWatchActive() || isDomOverlayOpen()) return;
+            var curId = activeVideoId();
+            if (expectedId && curId && curId !== expectedId) return;
+            resumePlayback();
+            scheduleVisibilityUnstickCheck();
+          }, RESUME_DELAY_MS);
+        } else {
+          scheduleAutoResume(RESUME_DELAY_MS, true);
+        }
+      }
     } else if (pausedByAxoTube && configRead("enableAutoResumeOnMenuClose")) {
       scheduleAutoResume(RESUME_DELAY_MS);
     }

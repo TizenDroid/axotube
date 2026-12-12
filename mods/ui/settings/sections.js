@@ -208,7 +208,9 @@ export function buildSettingsTree() {
     launchToOnStartup: 1,
     disabledSidebarContents: 1,
     hideWatchedVideosPages: 1,
-    sponsorBlockManualSkips: 1
+    sponsorBlockManualSkips: 1,
+    sponsorBlockCategoryModes: 1,
+    sponsorBlockMuteCategories: 1
   };
   var segs = getSegmentTypes();
   for (var _i2 = 0; _i2 < segs.length; _i2++) placed[segs[_i2].key] = 1;
@@ -258,7 +260,7 @@ export function buildSettingsTree() {
     }
   }
   var speedSub = sec("settings.submenus.speed", "SPEED_RUN", picks(["videoSpeed", "speedSettingsIncrement"]));
-  var videoBehaviorSub = sec("settings.submenus.videoBehavior", "REPLAY", picks(["enableStartFromZero", "enableGoHomeOnVideoEnd", "enableReturnDislike", "enableExactUploadDate", "enableChapterStrip", "enablePauseOnBlur", "enableAutoResumeOnMenuClose", "enableAutoUnstall"]));
+  var videoBehaviorSub = sec("settings.submenus.videoBehavior", "REPLAY", picks(["enableStartFromZero", "enableGoHomeOnVideoEnd", "enableReturnDislike", "enableExactUploadDate", "enableChapterStrip", "enablePauseOnBlur", "enableAutoResumeOnMenuClose", "enableAutoUnstall", "sabrFallbackMode", "enableLongSessionRefresh", "enableMostReplayedHeatmap", "enableJumpToPeak", "preferSponsorBlockHighlight", "hidePremiumJumpAheadPrompt"]));
   var playerButtonsSub = sec("settings.submenus.playerButtons", "EQUALIZER", picks(["enablePatchingVideoPlayer", "enableSpeedControlsButton", "enableLoopButton", "enableChaptersButton", "enableCinemaZoomButton", "enablePreviousNextButtons", "enableMPButton", "enableSwapMPWithPIP", "enableSuperThanksButton", "enableRemainingTime"]));
   var liveStreamsSub = sec("settings.submenus.liveStreams", "LIVE", picks(["enableCompactLiveChat", "hideLiveSuperChats", "hideLivePolls"]));
   var oledScreenOffSub = sec("settings.submenus.oledScreenOff", "HEADSET", picks(["enableAudioOnlyMode", "audioModeShowClock", "audioModeDropVideoQuality"]));
@@ -272,9 +274,9 @@ export function buildSettingsTree() {
       icon: e.icon,
       segment: e.type
     };
-  })) : null].concat(_toConsumableArray(picks(["enableSponsorBlockBar", "enableSponsorBlockToasts", "enableSponsorBlockUndoSkip", "enableSponsorBlockFullBadge", "enableSponsorBlockHighlight", "enableSponsorBlockSubmit"]))));
+  })) : null].concat(_toConsumableArray(picks(["enableSponsorBlockBar", "enableSponsorBlockToasts", "enableSponsorBlockUndoSkip", "sponsorBlockUndoWindowMs", "enableSponsorBlockFullBadge", "enableSponsorBlockHighlight", "enableSponsorBlockExclusiveAccess", "enableSponsorBlockChapter", "enableSponsorBlockSubmit"]))));
   var aiClutterSub = sec("settings.submenus.aiClutter", "SLASH_CIRCLE_LEFT", picks(["hideAskAiButton", "hideAiDisclosedVideos", "enableHideEndScreenCards"]));
-  var adsSection = sec("settings.sections.ads", "HEALTH_AND_SAFETY", [].concat(_toConsumableArray(picks(["enableAdBlock", "enablePaidPromotionOverlay"])), [sponsorBlockSub, aiClutterSub], _toConsumableArray(renderSection("ads")), [resetSectionRow("ads")]));
+  var adsSection = sec("settings.sections.ads", "HEALTH_AND_SAFETY", [].concat(_toConsumableArray(picks(["enableAdBlock", "enableSsaiRecovery", "enableCleanNetworkMachine", "enablePaidPromotionOverlay"])), [sponsorBlockSub, aiClutterSub], _toConsumableArray(renderSection("ads")), [resetSectionRow("ads")]));
 
   // 3. Home & Browsing
   var watchedPagesNode = isDependencyMet(manifestSetting("hideWatchedVideosPages")) ? arrSub("settings.browsing.hideWatched.pages", "hideWatchedVideosPages", tables.watchedPages, "BOOKMARK") : null;
@@ -285,22 +287,22 @@ export function buildSettingsTree() {
   var homeFeedSub = sec("settings.submenus.homeFeed", "HOME", [sec("settings.home.startup", "HOME", tables.startupPages), {
     name: t("settings.home.refreshFeed"),
     icon: "REPLAY", action: "AXO_REFRESH_FEED"
-  }].concat(_toConsumableArray(picks(["reloadHomeOnStartup", "removeLiveVideos", "removeTopLiveGames", "removeMostRelevant", "hideUpdateReminder"]))));
+  }].concat(_toConsumableArray(picks(["reloadHomeOnStartup", "removeLiveVideos", "removeTopLiveGames", "removeMostRelevant", "hideUpdateReminder", "enableContinueWatchingShelf"]))));
   var sidebarSub = sec("settings.submenus.sidebar", "TAB_LIBRARY", [].concat(_toConsumableArray(picks(["sortSubscriptionsByAlphabet", "disableChannelsOnSidebar"])), [arrSub("settings.home.sidebarItems", "disabledSidebarContents", tables.sidebarItems, "TAB_MORE")]));
   var browseSection = sec("settings.sections.browse", "EXPLORE", [pick("enableShorts"), watchedSub, deArrowSub, hoverPreviewsSub, thumbnailsSub, homeFeedSub, sidebarSub].concat(_toConsumableArray(renderSection("browse")), [resetSectionRow("browse")]));
 
   // 4. Subtitles & Language
-  var subtitlesSection = sec("settings.sections.subtitles", "CLOSED_CAPTION", [sec("settings.submenus.autoSubtitles", "CAPTIONS", picks(["enableAutoSubtitles", "autoSubtitleLanguage", "autoSubtitleAllowAuto", "autoSubtitleForceEnglishAuto"])), sec("settings.submenus.originalLanguage", "TRANSLATE", picks(["enableNoTranslationAudio", "enableNoTranslationTitles"])), sec("settings.submenus.translateMenu", "LANGUAGE", picks(["enableShowUserLanguage", "enableShowOtherLanguages"]))].concat(_toConsumableArray(renderSection("subtitles")), [resetSectionRow("subtitles")]));
+  var subtitlesSection = sec("settings.sections.subtitles", "CLOSED_CAPTION", [sec("settings.submenus.autoSubtitles", "CAPTIONS", picks(["enableAutoSubtitles", "autoSubtitleLanguage", "autoSubtitleAllowAuto", "autoSubtitleForceEnglishAuto"])), sec("settings.submenus.originalLanguage", "TRANSLATE", picks(["enableNoTranslationAudio", "enableNoTranslationTitles", "enableKeylessOriginalTitles"])), sec("settings.submenus.translateMenu", "LANGUAGE", picks(["enableShowUserLanguage", "enableShowOtherLanguages"]))].concat(_toConsumableArray(renderSection("subtitles")), [resetSectionRow("subtitles")]));
 
   // 5. Remote & Controls
   var remoteButtonItems = picks(["remoteKeyRed", "remoteKeyGreen", "remoteKeyYellow", "remoteKeyBlue", "remoteKeyInfo", "remoteKeyChannelUp", "remoteKeyChannelDown"]);
   var magicRemoteItems = picks(["webosWheelAction", "enableWebosPointerAutoHide"]);
-  var remoteSection = sec("settings.sections.remote", "SETTINGS_REMOTE", [].concat(_toConsumableArray(picks(["enableOnePressMode", "enableLongPress", "numberKeyMode"])), [remoteButtonItems.some(Boolean) ? sec("settings.submenus.remoteButtons", "GAMEPAD", remoteButtonItems) : null, magicRemoteItems.some(Boolean) ? sec("settings.submenus.lgMagicRemote", "SETTINGS_REMOTE", magicRemoteItems) : null], _toConsumableArray(renderSection("remote")), [resetSectionRow("remote")]));
+  var remoteSection = sec("settings.sections.remote", "SETTINGS_REMOTE", [].concat(_toConsumableArray(picks(["enableOnePressMode", "enableLongPress", "numberKeyMode", "enableQwertyKeyboard", "enableSystemKeyboard"])), [remoteButtonItems.some(Boolean) ? sec("settings.submenus.remoteButtons", "GAMEPAD", remoteButtonItems) : null, magicRemoteItems.some(Boolean) ? sec("settings.submenus.lgMagicRemote", "SETTINGS_REMOTE", magicRemoteItems) : null], _toConsumableArray(renderSection("remote")), [resetSectionRow("remote")]));
 
   // 6. Look & Comfort
   var themeColorsSub = sec("settings.submenus.themeColors", "LENS_BLUE", [pick("themePreset"), sec("settings.appearance.theme.background", "LENS_BLACK", [pick("useCustomBackground")].concat(_toConsumableArray(manifestEnum("themePreset").map(function (n) {
     return radio((function (k) { return t(k); })("settings.appearance.colors." + n), "routeColor", presetColors[n]);
-  })))), pick("textTheme")]);
+  })))), pick("textTheme")].concat(_toConsumableArray(picks(["enableAmbientBiasLighting", "ambientBiasIntensity"]))));
   var clockSub = sec("settings.submenus.onScreenClock", "SCHEDULE", picks(["clockMode", "clockOnlyWhenPaused", "clockFormat", "clockPosition", "clockShowSeconds"]));
   var dimmingSub = sec("settings.submenus.idleDimming", "VISIBILITY_OFF", picks(["enableScreenDimming", "dimmingTimeout", "dimmingOpacity"]));
   var sidePanelSub = sec("settings.submenus.sidePanel", "SCREEN_SWITCH", picks(["enablePanelShrink", "panelShrinkPercent"]));
@@ -311,10 +313,10 @@ export function buildSettingsTree() {
   var accountSection = sec("settings.sections.account", "SWITCH_ACCOUNTS", [whosWatchingSub, pick("enableSigninReminder"), !caps.hasControlServer ? null : {
     name: t("settings.system.restartCast"),
     icon: "CAST_ICON", action: "AXO_CAST_RESTART"
-  }].concat(_toConsumableArray(renderSection("account")), [resetSectionRow("account")]));
+  }].concat(_toConsumableArray(picks(["enableFcastReceiver", "fcastPort", "fcastLanOnlyMedia"])), _toConsumableArray(renderSection("account")), [resetSectionRow("account")]));
 
   // 8. TV & System
-  var speedMemorySub = sec("settings.submenus.speedMemory", "SPARK", picks(["performanceMode", "enablePerformanceMode", "enableLowMemoryMode", "enableReducedMotion", "enableFixedUI", "prefetchContinuations", "stripTrackingParams", "blockViewStatsTelemetry", "blockEventLogging"]));
+  var speedMemorySub = sec("settings.submenus.speedMemory", "SPARK", picks(["performanceMode", "enablePerformanceMode", "enableLowMemoryMode", "enableReducedMotion", "enableFixedUI", "prefetchContinuations", "stripTrackingParams", "blockViewStatsTelemetry", "blockEventLogging", "enableSessionMemoryGuard", "enableFidelityMode", "enableDwellPrefetch", "enableThumbnailOverSpinner", "enableDohFallback", "dohTimeoutMs", "enableLegacyTlsProxy"]));
   var updaterRow = pick("enableUpdater");
   var updatesSub = !caps.hasNativeUpdater ? null : submenu(t("settings.system.updates.title"), "SYSTEM_UPDATE", [{
     name: t("settings.system.updates.checkNow"),
@@ -323,10 +325,10 @@ export function buildSettingsTree() {
     version: AXOTUBE_VERSION
   })));
   var userAgentEntry = manifestSetting("userAgentProfile");
-  var userAgentSub = isSettingAllowed(userAgentEntry, caps) ? sec("settings.advanced.userAgent", "LANGUAGE", [radio(t("settings.advanced.userAgent.samsung"), "userAgentProfile", "samsung", ["auto"]), radio(t("settings.advanced.userAgent.android"), "userAgentProfile", "android")]) : null;
+  var userAgentSub = isSettingAllowed(userAgentEntry, caps) ? sec("settings.advanced.userAgent", "LANGUAGE", [radio(t("settings.advanced.userAgent.samsung"), "userAgentProfile", "samsung", ["auto"]), radio(t("settings.advanced.userAgent.android"), "userAgentProfile", "android"), radio(t("settings.advanced.userAgent.ps4"), "userAgentProfile", "ps4"), radio(t("settings.advanced.userAgent.rotate"), "userAgentProfile", "rotate")]) : null;
   var isWebosRuntime = typeof isWebOS === "function" && isWebOS();
   var launchSub = caps.supportsUserAgentOverride === false || isWebosRuntime ? null : !caps.hasControlServer ? null : submenu(t("settings.advanced.launch.title"), "CAST_MOBILE", [launchChoice(t("settings.advanced.launch.proxy"), "TV", false), launchChoice(t("settings.advanced.launch.debugger"), "SETTINGS_REMOTE", true)], heading(t("settings.advanced.launch.title"), t("settings.advanced.launch.subtitle")), refreshStatus);
-  var tvExtrasItems = [pick("enableTizenSmartHubPreview"), pick("enableTizenScreenWake"), userAgentSub, launchSub, pick("enableWebosNativeToasts"), pick("enableWebosExperimentalSpeed"), pick("enableWebosHardwareScreenOff"), pick("enableAndroidHomeChannel"), pick("enableAndroidSystemPip"), pick("enableAndroidBackgroundAudio"), pick("autoFrameRate"), pick("autoFrameRatePauseVideoFor")];
+  var tvExtrasItems = [pick("enableTizenSmartHubPreview"), pick("enableTizenScreenWake"), userAgentSub, launchSub, pick("enableWebosNativeToasts"), pick("enableWebosExperimentalSpeed"), pick("enableWebosHardwareScreenOff"), pick("enableWebosNoReloadSpeed"), pick("enableAndroidHomeChannel"), pick("enableAndroidSystemPip"), pick("enableAndroidBackgroundAudio"), pick("enableAndroidVp9RedTintFix"), pick("enableAndroidWatchNext"), pick("enableAndroidVoiceSearch"), pick("autoFrameRate"), pick("autoFrameRatePauseVideoFor")];
   var tvExtrasSub = tvExtrasItems.some(Boolean) ? sec("settings.submenus.tvExtras", "YOUTUBE_TV", tvExtrasItems) : null;
   var experimentalSub = sec("settings.submenus.experimental", "IMPROVE_YOUTUBE", picks(["enableExperimentalResolution", "experimentalMaxResolution", "enableDebugLogs"]));
   var resetAllTitle = t("settings.reset.allTitle");

@@ -14,7 +14,7 @@ const schema = JSON.parse(fs.readFileSync(path.join(ROOT, "config-schema.json"),
 const ui = JSON.parse(fs.readFileSync(path.join(WEB, "config-ui.json"), "utf8"));
 const pages = require(path.join(ROOT, "scripts", "build-web-pages.cjs"));
 
-const CONTROLS = ["switch", "select", "range", "segmentMode", "themeColor", "url", "tags", "json", "derived", "hidden"];
+const CONTROLS = ["switch", "select", "range", "segmentMode", "themeColor", "url", "text", "tags", "json", "derived", "hidden"];
 const SEGMENT_TYPES = ["sponsor", "intro", "outro", "interaction", "selfpromo", "preview", "filler", "music_offtopic"];
 
 test("every schema key has UI metadata, and no metadata names an unknown key", () => {

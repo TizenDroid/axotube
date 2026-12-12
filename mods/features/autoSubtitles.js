@@ -1,5 +1,5 @@
 import { configRead, configChangeEmitter } from "../config.js";
-import { getCurrentPlayer, watchVideoId, PlayerController, onWatchEnter, onWatchLeave } from "../shared/playerLifecycle.js";
+import { getCurrentPlayer, getCurrentVideo, watchVideoId, PlayerController, onWatchEnter, onWatchLeave } from "../shared/playerLifecycle.js";
 import { debugLog } from "../shared/debugLog.js";
 import { isWatchPageActive } from "../shared/ytSelectors.js";
 import { reportNonFatal } from "../shared/diagTelemetry.js";
@@ -24,6 +24,9 @@ var RETRY_MS = 1000;
 var POST_APPLY_VERIFY_MS = 1200;
 
 var generation = 0;
+function runAfter(fn, ms) {
+  return typeof scheduleTimeout === "function" ? scheduleTimeout(fn, ms) : setTimeout(fn, ms);
+}
 var activeVideoId = null;
 var activeRefreshCleanup = null;
 var lastAppliedVideoId = null;
@@ -198,6 +201,14 @@ export function tryEnable(player, videoId, language, allowAuto, refresh, forceEn
     } catch (e) {
       if (typeof reportNonFatal === "function") reportNonFatal("autoSubtitles:toggleSubtitlesOn", e);
     }
+    if (forceEnglishAuto && typeof player.getOption === "function" && typeof player.setOption === "function") {
+      try {
+        var afterToggle = player.getOption("captions", "track");
+        if (!tracksMatch(afterToggle, pick)) {
+          player.setOption("captions", "track", pick);
+        }
+      } catch (e2) {}
+    }
   }
   return "set";
 }
@@ -238,6 +249,31 @@ function refreshOnPlaybackStart(player, videoId, currentGen) {
   if (!player || typeof player.addEventListener !== "function") return;
   var fired = false;
   var unsubPlay = null;
+  var videoEl = typeof getCurrentVideo === "function" ? getCurrentVideo() : null;
+  var videoTimeupdateChecked = false;
+  var onVideoPlaying = function () {
+    var s = settings();
+    if (s.forceEnglishAuto) {
+      runRefresh(false);
+      schedulePostApplyVerify(videoId, currentGen);
+    } else {
+      runRefresh(true);
+    }
+  };
+  var onVideoTimeupdate = function () {
+    if (videoTimeupdateChecked) return;
+    if (!videoEl || !(videoEl.currentTime > 0.1)) return;
+    videoTimeupdateChecked = true;
+    try {
+      if (videoEl && typeof videoEl.removeEventListener === "function") {
+        videoEl.removeEventListener("timeupdate", onVideoTimeupdate, false);
+      }
+    } catch (e) {}
+    var s = settings();
+    if (s.forceEnglishAuto) {
+      runRefresh(false);
+    }
+  };
   var cleanup = function () {
     if (activeRefreshCleanup === cleanup) activeRefreshCleanup = null;
     if (typeof unsubPlay === "function") {
@@ -246,6 +282,12 @@ function refreshOnPlaybackStart(player, videoId, currentGen) {
       } catch (e) {}
       unsubPlay = null;
     }
+    try {
+      if (videoEl && typeof videoEl.removeEventListener === "function") {
+        videoEl.removeEventListener("playing", onVideoPlaying, false);
+        videoEl.removeEventListener("timeupdate", onVideoTimeupdate, false);
+      }
+    } catch (e) {}
     try {
       if (typeof player.removeEventListener === "function") {
         player.removeEventListener("onPlaybackStartExternal", onExternalStart);
@@ -283,6 +325,12 @@ function refreshOnPlaybackStart(player, videoId, currentGen) {
   player.addEventListener("onPlaybackStartExternal", onExternalStart);
   player.addEventListener("onStateChange", onStateChange);
   player.addEventListener("onApiChange", onApiChange);
+  if (videoEl && typeof videoEl.addEventListener === "function") {
+    try {
+      videoEl.addEventListener("playing", onVideoPlaying, false);
+      videoEl.addEventListener("timeupdate", onVideoTimeupdate, false);
+    } catch (e) {}
+  }
   if (typeof PlayerController !== "undefined" && PlayerController && typeof PlayerController.on === "function") {
     unsubPlay = PlayerController.on("play", function (evt) {
       if (!evt || !videoId || !evt.videoId || evt.videoId === videoId) {
@@ -324,6 +372,7 @@ function clearVerifyTimer() {
 function clearRetryTimer() {
   if (retryTimerId !== null) {
     if (typeof retryTimerId === "function") retryTimerId();
+    else if (typeof clearTimeout === "function") clearTimeout(retryTimerId);
     retryTimerId = null;
   }
   clearVerifyTimer();
@@ -347,12 +396,16 @@ function schedulePostApplyVerify(videoId, currentGen) {
     var reported = playerVideoId(p);
     if (videoId && reported && reported !== videoId) return;
     var cur = null;
+    var tracks = [];
     try {
       cur = p.getOption("captions", "track");
+      tracks = p.getOption("captions", "tracklist", { includeAsr: true }) || [];
     } catch (e) {}
-    var subOn = typeof p.isSubtitlesOn === "function" ? !!p.isSubtitlesOn() : !!(cur && cur.languageCode);
-    if ((cur && cur.languageCode) || subOn) return;
     var s = settings();
+    var pick = chooseTrack(tracks, s.language, s.allowAuto, s.forceEnglishAuto);
+    var subOn = typeof p.isSubtitlesOn === "function" ? !!p.isSubtitlesOn() : !!(cur && cur.languageCode);
+    if (pick && tracksMatch(cur, pick) && subOn) return;
+    if (!pick && ((cur && cur.languageCode) || subOn)) return;
     tryEnable(p, videoId, s.language, s.allowAuto, false, s.forceEnglishAuto);
   }, POST_APPLY_VERIFY_MS);
 }
@@ -371,7 +424,7 @@ function startForVideo(videoId) {
     var result = tryEnable(player, videoId, s.language, s.allowAuto, false, s.forceEnglishAuto);
     attempts += 1;
     if (result === "retry") {
-      if (attempts < MAX_ATTEMPTS) retryTimerId = scheduleTimeout(step, RETRY_MS);
+      if (attempts < MAX_ATTEMPTS) retryTimerId = runAfter(step, RETRY_MS);
       return;
     }
     if (result === "set") {
@@ -423,6 +476,8 @@ export function initAutoSubtitles() {
     configChangeListener = function (event) {
       var key = event && event.detail && event.detail.key;
       if (
+        key &&
+        key !== "*" &&
         key !== "enableAutoSubtitles" &&
         key !== "autoSubtitleLanguage" &&
         key !== "autoSubtitleAllowAuto" &&
@@ -486,13 +541,20 @@ export function initAutoSubtitles() {
     hashChangeListener = subscribeRoute(onHashSync);
   }
   var player = getCurrentPlayer();
-  var vid = playerVideoId(player) || activeVideoId;
-  if (vid && isAutoSubtitlesActive() && isWatchActive()) startForVideo(vid);
+  var bootHash = typeof window !== "undefined" && window && window.location && typeof window.location.hash === "string"
+    ? window.location.hash
+    : "";
+  var bootHashMatch = /[?&]v=([^&]+)/.exec(bootHash);
+  var alreadyStarted = !!activeVideoId;
+  var vid = playerVideoId(player) || activeVideoId || (player && bootHashMatch ? bootHashMatch[1] : null);
+  if (vid && !activeVideoId) activeVideoId = vid;
+  if (vid && !alreadyStarted && isAutoSubtitlesActive() && isWatchActive()) startForVideo(vid);
 }
 
 export function destroyAutoSubtitles() {
   initialized = false;
   generation += 1;
+  activeVideoId = null;
   lastAppliedVideoId = null;
   lastAppliedTrack = null;
   clearRetryTimer();

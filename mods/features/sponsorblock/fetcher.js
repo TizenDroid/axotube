@@ -1,5 +1,6 @@
 // SponsorBlock segment fetcher, bounded cache, highlight/full-sponsor extraction,
-// and anonymous community voting. ES5 / Chromium 38-47 safe.
+// v6 per-category mode resolution, and anonymous community voting.
+// ES5 / Chromium 38-47 safe.
 import { configRead } from "../../config.js";
 import { getJSON } from "../../shared/getJSON.js";
 import { requestJsonWithRetry } from "../../shared/apiClient.js";
@@ -23,11 +24,15 @@ export var CATEGORIES = [
   "filler",
   "music_offtopic",
   "poi_highlight",
+  "exclusive_access",
+  "chapter",
 ];
 
-export var ACTION_TYPES = ["skip", "poi", "full"];
+export var ACTION_TYPES = ["skip", "mute", "poi", "full", "chapter"];
 
-// The settings key that enables each skippable category.
+export var CATEGORY_MODES = ["skip", "manual", "mute", "overlay", "off"];
+
+// The settings key that enables each category (legacy boolean compatibility).
 export var ENABLE_KEYS = {
   sponsor: "enableSponsorBlockSponsor",
   intro: "enableSponsorBlockIntro",
@@ -37,6 +42,8 @@ export var ENABLE_KEYS = {
   preview: "enableSponsorBlockPreview",
   filler: "enableSponsorBlockFiller",
   music_offtopic: "enableSponsorBlockMusicOfftopic",
+  exclusive_access: "enableSponsorBlockExclusiveAccess",
+  chapter: "enableSponsorBlockChapter",
 };
 
 export var COLORS = {
@@ -46,43 +53,128 @@ export var COLORS = {
   interaction: "#cc00ff",
   selfpromo: "#ffff00",
   preview: "#008fd6",
-  filler: "#7300FF",
+  filler: "#7300ff",
   music_offtopic: "#ff9900",
-  poi_highlight: "#9b044c",
+  poi_highlight: "#ff1684",
+  exclusive_access: "#008a5c",
+  chapter: "#ffd700",
 };
 
 export var segmentCache = createBoundedCache(60);
+
+function safeConfigRead(key) {
+  try {
+    return typeof configRead === "function" ? configRead(key) : undefined;
+  } catch (e) {
+    return undefined;
+  }
+}
 
 export function colorOf(category) {
   return COLORS[category] || "blue";
 }
 
-// What a category does now. A category the settings disable is "off"; one listed in
-// sponsorBlockManualSkips is "show"; the rest are "skip".
-export function modeOf(category, manual) {
-  if (category === "poi_highlight") {
-    return configRead("enableSponsorBlockHighlight") ? "highlight" : "off";
+export function normalizeCategoryMode(raw, category) {
+  if (typeof raw !== "string") return null;
+  var val = raw.trim().toLowerCase();
+  if (!val) return null;
+  if (val === "skip" || val === "auto" || val === "autoskip") return "skip";
+  if (val === "manual" || val === "show" || val === "prompt") return "manual";
+  if (val === "mute" || val === "mute_only") return "mute";
+  if (val === "overlay" || val === "bar_only" || val === "bar" || val === "show_in_seek_bar") {
+    return "overlay";
   }
+  if (val === "off" || val === "disabled" || val === "ignore" || val === "none") return "off";
+  if (val === "highlight" && category === "poi_highlight") return "highlight";
+  return null;
+}
+
+export function parseCategoryModesConfig(raw) {
+  if (!raw) return null;
+  if (typeof raw === "string") {
+    try {
+      var parsed = JSON.parse(raw);
+      return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : null;
+    } catch (e) {
+      return null;
+    }
+  }
+  if (typeof raw === "object" && !Array.isArray(raw)) {
+    return raw;
+  }
+  return null;
+}
+
+// Resolves the effective SponsorBlock v6 mode for a category:
+//   "skip" | "manual" | "mute" | "overlay" | "highlight" | "off"
+// Priority:
+//   1. Explicit entry in `sponsorBlockCategoryModes` (object or JSON string)
+//   2. `poi_highlight` -> `enableSponsorBlockHighlight` ("highlight" / "off")
+//   3. Legacy boolean `ENABLE_KEYS[category]` -> if falsy, "off"
+//   4. `sponsorBlockMuteCategories` array -> "mute"
+//   5. `sponsorBlockManualSkips` array -> "manual"
+//   6. Non-skippable info categories (`exclusive_access`, `chapter`) -> "overlay"
+//   7. Default for enabled skippable categories -> "skip"
+export function modeOf(category, manual, categoryModesOverride, muteCategoriesOverride) {
+  if (typeof category !== "string" || !category) return "off";
+
+  var rawModes =
+    categoryModesOverride !== undefined
+      ? categoryModesOverride
+      : safeConfigRead("sponsorBlockCategoryModes");
+  var modeMap = parseCategoryModesConfig(rawModes);
+  if (modeMap && Object.prototype.hasOwnProperty.call(modeMap, category)) {
+    var explicit = normalizeCategoryMode(modeMap[category], category);
+    if (explicit) return explicit;
+  }
+
+  if (category === "poi_highlight") {
+    return safeConfigRead("enableSponsorBlockHighlight") ? "highlight" : "off";
+  }
+
   var key = ENABLE_KEYS[category];
-  if (!key || !configRead(key)) return "off";
-  return manual.indexOf(category) !== -1 ? "show" : "skip";
+  if (!key) return "off";
+  var enabledVal = safeConfigRead(key);
+
+  var rawMute =
+    muteCategoriesOverride !== undefined
+      ? muteCategoriesOverride
+      : safeConfigRead("sponsorBlockMuteCategories");
+  var muteList = Array.isArray(rawMute) ? rawMute : [];
+  if (muteList.indexOf(category) !== -1) {
+    if (enabledVal === false) return "off";
+    return "mute";
+  }
+
+  if (!enabledVal) return "off";
+
+  var manualList = Array.isArray(manual) ? manual : [];
+  if (manualList.indexOf(category) !== -1) return "manual";
+
+  if (category === "exclusive_access" || category === "chapter") {
+    return "overlay";
+  }
+
+  return "skip";
 }
 
 // Keeps only usable segments from the API's answer for one video, sorted by start
 // (then longest first, so an enclosing segment comes before the ones inside it).
 // Extracts poi_highlight timestamps (`out.highlight`) and full-video sponsor flags
-// (`out.hasFullSponsor`, `out.fullSegments`).
+// (`out.hasFullSponsor`, `out.hasExclusiveAccess`, `out.fullSegments`).
 export function normalize(entries) {
   var out = [];
   var videoDuration = 0;
   var highlight = null;
   var fullSegments = [];
   var hasFullSponsor = false;
+  var hasExclusiveAccess = false;
 
   if (!Array.isArray(entries)) {
     out.videoDuration = 0;
     out.highlight = null;
     out.hasFullSponsor = false;
+    out.hasExclusiveAccess = false;
     out.fullSegments = fullSegments;
     return out;
   }
@@ -106,6 +198,9 @@ export function normalize(entries) {
       if (entry.category === "sponsor" || entry.category === "selfpromo") {
         hasFullSponsor = true;
       }
+      if (entry.category === "exclusive_access") {
+        hasExclusiveAccess = true;
+      }
       continue;
     }
 
@@ -116,8 +211,16 @@ export function normalize(entries) {
       continue;
     }
     var isHighlight = entry.category === "poi_highlight";
+    var isChapter = entry.category === "chapter" || entry.actionType === "chapter";
     if (!(start >= 0) || (isHighlight ? !(end >= start) : !(end > start))) continue;
-    if (entry.actionType && entry.actionType !== "skip" && !(isHighlight && entry.actionType === "poi")) {
+
+    var actionType = entry.actionType || (isHighlight ? "poi" : isChapter ? "chapter" : "skip");
+    if (
+      actionType !== "skip" &&
+      actionType !== "mute" &&
+      actionType !== "chapter" &&
+      !(isHighlight && actionType === "poi")
+    ) {
       continue;
     }
 
@@ -125,7 +228,8 @@ export function normalize(entries) {
       key: String(entry.UUID || entry.category + ":" + start + ":" + end),
       uuid: uuid || String(entry.category + ":" + start + ":" + end),
       category: entry.category,
-      actionType: entry.actionType || (isHighlight ? "poi" : "skip"),
+      actionType: actionType,
+      description: typeof entry.description === "string" ? entry.description : "",
       segment: [start, end],
       start: start,
       end: end,
@@ -143,6 +247,7 @@ export function normalize(entries) {
   out.videoDuration = videoDuration;
   out.highlight = highlight;
   out.hasFullSponsor = hasFullSponsor;
+  out.hasExclusiveAccess = hasExclusiveAccess;
   out.fullSegments = fullSegments;
   return out;
 }
@@ -357,7 +462,7 @@ export function fetchSponsorBlockSegments(videoID) {
 }
 
 export function prefetchSponsorBlock(videoID) {
-  if (!videoID || !configRead("enableSponsorBlock")) return Promise.resolve(null);
+  if (!videoID || !safeConfigRead("enableSponsorBlock")) return Promise.resolve(null);
   var cached = segmentCache.get(videoID);
   if (cached) return Promise.resolve(cached);
   return fetchSponsorBlockSegments(videoID);

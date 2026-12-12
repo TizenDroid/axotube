@@ -55,6 +55,11 @@ import { initClock, destroyClock } from "./features/clock.js";
 import { initNumberKeyShortcuts, destroyNumberKeyShortcuts } from "./features/numberKeyShortcuts.js";
 import { initPanelShrink } from "./features/panelShrink.js";
 import { initCustomUI } from "./ui/customUI.js";
+import { initQwertyKeyboard, destroyQwertyKeyboard } from "./features/qwertyKeyboard.js";
+import { initContinueWatchingShelf, destroyContinueWatchingShelf } from "./features/continueWatchingShelf.js";
+import { initFidelityMode, destroyFidelityMode } from "./features/fidelityMode.js";
+import { initSessionStability, destroySessionStability } from "./features/sessionStability.js";
+import { initOriginalTitles, destroyOriginalTitles } from "./features/originalTitles.js";
 
 // Player-stage modules
 import {
@@ -87,6 +92,9 @@ import { initVideoQueuing } from "./features/videoQueuing.js";
 import { initAutoFrameRate, destroyAutoFrameRate } from "./features/autoFrameRate.js";
 import { initAudioModeLazy, destroyAudioModeLazy, initSleepTimerLazy, destroySleepTimerLazy } from "./chunks/audioModeLazy.js";
 import { initPlaybackTweaks, destroyPlaybackTweaks } from "./features/playbackTweaks.js";
+import { initMostReplayedHeatmap, destroyMostReplayedHeatmap } from "./features/mostReplayedHeatmap.js";
+import { initWebosNoReloadSpeed, destroyWebosNoReloadSpeed } from "./features/webosNoReloadSpeed.js";
+import { initAmbientBiasLighting, destroyAmbientBiasLighting } from "./features/ambientBiasLighting.js";
 
 // Idle-stage modules
 import { initWebConfig } from "./features/webConfig.js";
@@ -94,6 +102,7 @@ import { initStandaloneDiagnostics, destroyStandaloneDiagnostics } from "./featu
 import { initPictureInPicture } from "./features/pictureInPicture.js";
 import { initMoreSubtitlesLazy, destroyMoreSubtitlesLazy } from "./chunks/subtitlesLazy.js";
 import { destroyShareQrModal } from "./chunks/modalsLazy.js";
+import { initAndroidTvUpgrades, destroyAndroidTvUpgrades } from "./features/androidTvUpgrades.js";
 
 // 0. Initialize config, runtime bridge, and boot loader before feature registration
 initConfig();
@@ -191,6 +200,43 @@ registerFeature({
   init: initNumberKeyShortcuts,
   destroy: destroyNumberKeyShortcuts,
 });
+registerFeature({
+  id: "sessionStability",
+  stage: "boot",
+  enabledWhen: "enableSessionMemoryGuard",
+  init: initSessionStability,
+  destroy: destroySessionStability,
+});
+registerFeature({
+  id: "qwertyKeyboard",
+  stage: "boot",
+  enabledWhen: function (ctx) {
+    return !!(ctx.configRead("enableQwertyKeyboard") || ctx.configRead("enableSystemKeyboard"));
+  },
+  init: initQwertyKeyboard,
+  destroy: destroyQwertyKeyboard,
+});
+registerFeature({
+  id: "continueWatchingShelf",
+  stage: "boot",
+  enabledWhen: "enableContinueWatchingShelf",
+  init: initContinueWatchingShelf,
+  destroy: destroyContinueWatchingShelf,
+});
+registerFeature({
+  id: "fidelityMode",
+  stage: "boot",
+  enabledWhen: "enableFidelityMode",
+  init: initFidelityMode,
+  destroy: destroyFidelityMode,
+});
+registerFeature({
+  id: "originalTitles",
+  stage: "boot",
+  enabledWhen: "enableKeylessOriginalTitles",
+  init: initOriginalTitles,
+  destroy: destroyOriginalTitles,
+});
 
 // 3. Player stage
 registerFeature({
@@ -216,7 +262,6 @@ registerFeature({
 registerFeature({
   id: "pauseOnBlur",
   stage: "player",
-  enabledWhen: "enablePauseOnBlur",
   init: initPauseOnBlur,
   destroy: destroyPauseOnBlur,
 });
@@ -341,6 +386,33 @@ registerFeature({
   init: initSleepTimerLazy,
   destroy: destroySleepTimerLazy,
 });
+registerFeature({
+  id: "mostReplayedHeatmap",
+  stage: "player",
+  enabledWhen: function (ctx) {
+    return !!(
+      ctx.configRead("enableMostReplayedHeatmap") ||
+      ctx.configRead("enableJumpToPeak") ||
+      ctx.configRead("hidePremiumJumpAheadPrompt")
+    );
+  },
+  init: initMostReplayedHeatmap,
+  destroy: destroyMostReplayedHeatmap,
+});
+registerFeature({
+  id: "webosNoReloadSpeed",
+  stage: "player",
+  enabledWhen: "enableWebosNoReloadSpeed",
+  init: initWebosNoReloadSpeed,
+  destroy: destroyWebosNoReloadSpeed,
+});
+registerFeature({
+  id: "ambientBiasLighting",
+  stage: "player",
+  enabledWhen: "enableAmbientBiasLighting",
+  init: initAmbientBiasLighting,
+  destroy: destroyAmbientBiasLighting,
+});
 
 // 4. Idle stage (deferred via requestIdleCallback / setTimeout 150ms)
 registerFeature({ id: "videoDetailsModal", stage: "idle", init: function () {} });
@@ -366,6 +438,19 @@ registerFeature({
 });
 registerFeature({ id: "moreSubtitles", stage: "idle", init: initMoreSubtitlesLazy, destroy: destroyMoreSubtitlesLazy });
 registerFeature({ id: "shareQrModal", stage: "idle", init: function () {}, destroy: destroyShareQrModal });
+registerFeature({
+  id: "androidTvUpgrades",
+  stage: "idle",
+  enabledWhen: function (ctx) {
+    return !!(
+      ctx.configRead("enableAndroidVp9RedTintFix") ||
+      ctx.configRead("enableAndroidWatchNext") ||
+      ctx.configRead("enableAndroidVoiceSearch")
+    );
+  },
+  init: initAndroidTvUpgrades,
+  destroy: destroyAndroidTvUpgrades,
+});
 
 // Boot all stages
 bootFeatures({

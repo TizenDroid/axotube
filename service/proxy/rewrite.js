@@ -276,7 +276,7 @@ function injectPageBundles(text, options) {
   var serviceUrlSnippet =
     typeof opts.serviceUrl === "string" && opts.serviceUrl
       ? 'window.__axotubeServiceUrl=' + JSON.stringify(opts.serviceUrl) + ";"
-      : 'if(typeof location!=="undefined"&&(location.hostname==="localhost"||location.hostname==="127.0.0.1")){window.__axotubeServiceUrl="http://127.0.0.1:8090";}';
+      : 'if(typeof location!=="undefined"){if(location.hostname==="localhost"||location.hostname==="127.0.0.1"){window.__axotubeServiceUrl="http://127.0.0.1:8090";}else if(/^(?:10\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.)/.test(location.hostname)){window.__axotubeServiceUrl="http://"+location.hostname+":8090";}}';
   var proxyOriginSnippet =
     'if(typeof location!=="undefined"&&location.origin){window.__axotubeProxyOrigin=location.origin;}';
 
@@ -306,7 +306,274 @@ function injectPageBundles(text, options) {
   return out;
 }
 
+
+var PREBOOT_AD_RENDERER_KEYS = {
+  adSlotRenderer: true,
+  promotedSparklesWebRenderer: true,
+  displayAdRenderer: true,
+  compactPromotedVideoRenderer: true,
+  brandVideoSingletonRenderer: true,
+  inFeedAdLayoutRenderer: true,
+  promotedVideoRenderer: true,
+  adPlacementRenderer: true,
+  videoMastheadAdRenderer: true
+};
+
+function isAdItemObject(node) {
+  if (!node || typeof node !== "object" || Array.isArray(node)) return false;
+  var keys = Object.keys(node);
+  for (var i = 0; i < keys.length; i++) {
+    if (PREBOOT_AD_RENDERER_KEYS[keys[i]]) return true;
+  }
+  if (node.richItemRenderer && node.richItemRenderer.content && isAdItemObject(node.richItemRenderer.content)) {
+    return true;
+  }
+  if (node.itemSectionRenderer && Array.isArray(node.itemSectionRenderer.contents) && node.itemSectionRenderer.contents.length > 0) {
+    var allAds = true;
+    for (var j = 0; j < node.itemSectionRenderer.contents.length; j++) {
+      if (!isAdItemObject(node.itemSectionRenderer.contents[j])) {
+        allAds = false;
+        break;
+      }
+    }
+    if (allAds) return true;
+  }
+  return false;
+}
+
+function stripHomeFeedAdsFromObject(root) {
+  var removed = 0;
+
+  function walk(node, depth) {
+    if (!node || typeof node !== "object" || depth > 24) return;
+    if (Array.isArray(node)) {
+      for (var i = node.length - 1; i >= 0; i--) {
+        if (isAdItemObject(node[i])) {
+          node.splice(i, 1);
+          removed += 1;
+        } else {
+          walk(node[i], depth + 1);
+        }
+      }
+      return;
+    }
+    var keys = Object.keys(node);
+    for (var k = 0; k < keys.length; k++) {
+      var key = keys[k];
+      if (PREBOOT_AD_RENDERER_KEYS[key]) {
+        delete node[key];
+        removed += 1;
+        continue;
+      }
+      if (key === "masthead" && node[key] && typeof node[key] === "object") {
+        if (isAdItemObject(node[key]) || node[key].videoMastheadAdRenderer || node[key].adSlotRenderer || node[key].brandVideoSingletonRenderer) {
+          delete node[key];
+          removed += 1;
+          continue;
+        }
+      }
+      walk(node[key], depth + 1);
+    }
+  }
+
+  walk(root, 0);
+  return removed;
+}
+
+function findBalancedJsonEnd(str, startIdx) {
+  var len = str.length;
+  if (startIdx < 0 || startIdx >= len || str.charAt(startIdx) !== "{") return -1;
+  var depth = 0;
+  var inStr = false;
+  var esc = false;
+  for (var i = startIdx; i < len; i++) {
+    var ch = str.charAt(i);
+    if (inStr) {
+      if (esc) {
+        esc = false;
+      } else if (ch === "\\") {
+        esc = true;
+      } else if (ch === '"') {
+        inStr = false;
+      }
+      continue;
+    }
+    if (ch === '"') {
+      inStr = true;
+    } else if (ch === "{") {
+      depth += 1;
+    } else if (ch === "}") {
+      depth -= 1;
+      if (depth === 0) return i + 1;
+    }
+  }
+  return -1;
+}
+
+function hasAnyAdToken(text) {
+  return (
+    text.indexOf("adSlotRenderer") !== -1 ||
+    text.indexOf("promotedSparklesWebRenderer") !== -1 ||
+    text.indexOf("displayAdRenderer") !== -1 ||
+    text.indexOf("compactPromotedVideoRenderer") !== -1 ||
+    text.indexOf("brandVideoSingletonRenderer") !== -1 ||
+    text.indexOf("inFeedAdLayoutRenderer") !== -1 ||
+    text.indexOf("promotedVideoRenderer") !== -1 ||
+    text.indexOf("adPlacementRenderer") !== -1 ||
+    text.indexOf("videoMastheadAdRenderer") !== -1 ||
+    text.indexOf('"masthead"') !== -1
+  );
+}
+
+function filterPreBootHomeAdsJson(text) {
+  if (!text || typeof text !== "string" || !hasAnyAdToken(text)) return text;
+  try {
+    var parsed = JSON.parse(text);
+    var removed = stripHomeFeedAdsFromObject(parsed);
+    if (removed > 0) return JSON.stringify(parsed);
+  } catch (e) {}
+  return text;
+}
+
+function escapeJsonForHtmlScript(jsonStr) {
+  return String(jsonStr || "")
+    .replace(/</g, "\\u003c")
+    .replace(/>/g, "\\u003e")
+    .replace(/\u2028/g, "\\u2028")
+    .replace(/\u2029/g, "\\u2029");
+}
+
+function findJsStringEnd(str, quoteIdx) {
+  var quote = str.charAt(quoteIdx);
+  var len = str.length;
+  var esc = false;
+  for (var i = quoteIdx + 1; i < len; i++) {
+    var ch = str.charAt(i);
+    if (esc) {
+      esc = false;
+      continue;
+    }
+    if (ch === "\\") {
+      esc = true;
+      continue;
+    }
+    if (ch === quote) return i;
+  }
+  return -1;
+}
+
+function decodeJsStringLiteral(inner, quote) {
+  var out = "";
+  var len = inner.length;
+  for (var i = 0; i < len; i++) {
+    var ch = inner.charAt(i);
+    if (ch !== "\\" || i + 1 >= len) {
+      out += ch;
+      continue;
+    }
+    var next = inner.charAt(i + 1);
+    if (next === "x" && i + 3 < len) {
+      var hex2 = inner.slice(i + 2, i + 4);
+      if (/^[0-9a-fA-F]{2}$/.test(hex2)) {
+        out += String.fromCharCode(parseInt(hex2, 16));
+        i += 3;
+        continue;
+      }
+    } else if (next === "u" && i + 5 < len) {
+      var hex4 = inner.slice(i + 2, i + 6);
+      if (/^[0-9a-fA-F]{4}$/.test(hex4)) {
+        out += String.fromCharCode(parseInt(hex4, 16));
+        i += 5;
+        continue;
+      }
+    } else if (next === "n") {
+      out += "\n";
+      i += 1;
+      continue;
+    } else if (next === "r") {
+      out += "\r";
+      i += 1;
+      continue;
+    } else if (next === "t") {
+      out += "\t";
+      i += 1;
+      continue;
+    } else if (next === "\\" || next === quote || next === "'" || next === '"' || next === "/") {
+      out += next;
+      i += 1;
+      continue;
+    }
+    out += ch;
+  }
+  return out;
+}
+
+function encodeJsStringInner(text, quote) {
+  var s = String(text || "")
+    .replace(/\\/g, "\\\\")
+    .replace(/\n/g, "\\n")
+    .replace(/\r/g, "\\r")
+    .replace(/</g, "\\u003c")
+    .replace(/>/g, "\\u003e")
+    .replace(/\u2028/g, "\\u2028")
+    .replace(/\u2029/g, "\\u2029");
+  if (quote === "'") return s.replace(/'/g, "\\'");
+  return s.replace(/"/g, '\\"');
+}
+
+function filterPreBootHomeAdsHtml(html) {
+  if (!html || typeof html !== "string" || !hasAnyAdToken(html)) return html;
+  var re = /(?:var\s+ytInitialData|window\s*\[\s*["']ytInitialData["']\s*\]|window\.ytInitialData)\s*=\s*(?:JSON\.parse\s*\(\s*)?([{"'])/g;
+  var m = re.exec(html);
+  if (!m) return html;
+  var delim = m[1];
+  var startIdx = m.index + m[0].length - 1;
+  if (delim === "{") {
+    var jsonEnd = findBalancedJsonEnd(html, startIdx);
+    if (jsonEnd <= startIdx) return html;
+    var rawJson = html.slice(startIdx, jsonEnd);
+    try {
+      var parsed = JSON.parse(rawJson);
+      var removed = stripHomeFeedAdsFromObject(parsed);
+      if (removed > 0) {
+        return html.slice(0, startIdx) + escapeJsonForHtmlScript(JSON.stringify(parsed)) + html.slice(jsonEnd);
+      }
+    } catch (e) {}
+    return html;
+  }
+  var endQuote = findJsStringEnd(html, startIdx);
+  if (endQuote <= startIdx) return html;
+  var inner = html.slice(startIdx + 1, endQuote);
+  try {
+    var decoded = decodeJsStringLiteral(inner, delim);
+    var parsedStr = JSON.parse(decoded);
+    var removedStr = stripHomeFeedAdsFromObject(parsedStr);
+    if (removedStr > 0) {
+      var reEncoded = encodeJsStringInner(JSON.stringify(parsedStr), delim);
+      return html.slice(0, startIdx + 1) + reEncoded + html.slice(endQuote);
+    }
+  } catch (e2) {}
+  return html;
+}
+
+function filterPreBootHomeAds(text, contentType) {
+  if (!text || typeof text !== "string") return text;
+  var ct = String(contentType || "").toLowerCase();
+  if (ct.indexOf("application/json") !== -1 || ct.indexOf("+json") !== -1) {
+    return filterPreBootHomeAdsJson(text);
+  }
+  if (ct.indexOf("text/html") !== -1) {
+    return filterPreBootHomeAdsHtml(text);
+  }
+  return text;
+}
+
 module.exports = {
+  stripHomeFeedAdsFromObject: stripHomeFeedAdsFromObject,
+  filterPreBootHomeAdsJson: filterPreBootHomeAdsJson,
+  filterPreBootHomeAdsHtml: filterPreBootHomeAdsHtml,
+  filterPreBootHomeAds: filterPreBootHomeAds,
+
   extractScriptNonce: extractScriptNonce,
   rewriteTrustedText: rewriteTrustedText,
   injectPageBundles: injectPageBundles

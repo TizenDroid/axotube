@@ -40,6 +40,28 @@ var SERIALIZED_FORCE_APPEND_KEYS = [
   "onesie_enable_innertube_encrypted_service_conversion",
 ];
 
+// Opt-in clean playback flags that disable YouTube's client-side ad network_machine
+// so playback avoids aggressive fetch/XHR interception on sensitive TVs.
+export var CLEAN_NETWORK_MACHINE_FLAGS = {
+  network_machine: false,
+  kevlar_watch_ads_disabled: true,
+  disable_new_pause_state3: true,
+  web_enable_ad_signals_in_it_context: false,
+  tvhtml5_disable_ad_network_machine: true,
+  enable_client_sabr_ad_insertion: false,
+  html5_disable_ad_break_network_machine: true,
+  web_player_enable_ad_network_machine: false,
+};
+
+var CLEAN_NETWORK_MACHINE_APPEND_KEYS = [
+  "network_machine",
+  "kevlar_watch_ads_disabled",
+  "disable_new_pause_state3",
+  "web_enable_ad_signals_in_it_context",
+  "tvhtml5_disable_ad_network_machine",
+  "enable_client_sabr_ad_insertion",
+];
+
 export var PAUSE_AD_FLAGS = {
   enable_pause_ads_on_ytv_html5: false,
 };
@@ -100,6 +122,7 @@ function mergeInto(target, source) {
 
 var EARLY_CONFIG_SCHEMA = {
   enableAdBlock: { type: "boolean", defaultVal: true },
+  enableCleanNetworkMachine: { type: "boolean", defaultVal: false },
   enableWhoIsWatchingMenu: { type: "boolean", defaultVal: false },
   permanentlyEnableWhoIsWatchingMenu: { type: "boolean", defaultVal: false },
   blockAdTelemetry: { type: "boolean", defaultVal: true },
@@ -190,6 +213,11 @@ export function computeSafeEarlyFlags(cfg) {
     mergeInto(overrides, ADBLOCK_DETECTION_FLAGS);
   }
 
+  // Opt-in clean network_machine playback mode (default false).
+  if (c.enableCleanNetworkMachine === true) {
+    mergeInto(overrides, CLEAN_NETWORK_MACHINE_FLAGS);
+  }
+
   // Who's Watching menu (default enableWhoIsWatchingMenu = false).
   if (c.enableWhoIsWatchingMenu !== true && c.permanentlyEnableWhoIsWatchingMenu !== true) {
     mergeInto(overrides, WHOS_WATCHING_FLAGS);
@@ -229,6 +257,16 @@ export function sanitizeSerializedExperimentFlags(str, overrides, forceAppendOne
       var k = SERIALIZED_FORCE_APPEND_KEYS[i];
       if (!seen[k] && Object.prototype.hasOwnProperty.call(map, k)) {
         parts.push(k + "=" + serializeFlagValue(map[k]));
+        seen[k] = true;
+      }
+    }
+    if (map.tvhtml5_disable_ad_network_machine === true) {
+      for (i = 0; i < CLEAN_NETWORK_MACHINE_APPEND_KEYS.length; i++) {
+        var ck = CLEAN_NETWORK_MACHINE_APPEND_KEYS[i];
+        if (!seen[ck] && Object.prototype.hasOwnProperty.call(map, ck)) {
+          parts.push(ck + "=" + serializeFlagValue(map[ck]));
+          seen[ck] = true;
+        }
       }
     }
   }

@@ -7,6 +7,7 @@ import {
   extractLaunchParams,
   hasLaunchTarget,
   handleWebOSLaunch,
+  detectWebosPlatform,
 } from "../../shared/webos.js";
 import { initWebOSRelaunch, destroyWebOSRelaunch } from "./relaunch.js";
 import { initWebOSCastBlock, destroyWebOSCastBlock, isWebOSSimulator } from "./castBlock.js";
@@ -118,6 +119,7 @@ export var destroy = destroyWebOSPlatform;
 
 export {
   getWebOSVersion,
+  detectWebosPlatform,
   isWebOSSimulator,
   extractLaunchParams,
   hasLaunchTarget,
@@ -135,6 +137,7 @@ var webosPlatform = {
   capabilities: capabilities,
   detect: detect,
   getWebOSVersion: getWebOSVersion,
+  detectWebosPlatform: typeof detectWebosPlatform === "function" ? detectWebosPlatform : null,
   isWebOS25: isWebOS25,
   isLegacyWebOS: isLegacyWebOS,
   isWebOSSimulator: isWebOSSimulator,

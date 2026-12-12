@@ -129,7 +129,14 @@ function deepFindContainer(maxNodes) {
         if (
           src.indexOf("skipNextButton") !== -1 ||
           src.indexOf("skipPreviousButton") !== -1 ||
-          src.indexOf("engagementActions") !== -1
+          src.indexOf("engagementActions") !== -1 ||
+          src.indexOf("leftActions") !== -1 ||
+          src.indexOf("centerActions") !== -1 ||
+          src.indexOf("rightActions") !== -1 ||
+          src.indexOf("leadingActions") !== -1 ||
+          src.indexOf("trailingActions") !== -1 ||
+          src.indexOf("secondaryActions") !== -1 ||
+          src.indexOf("transportControls") !== -1
         ) {
           flags |= 8;
         }
@@ -220,14 +227,13 @@ function getContainerClass() {
   return containerRef;
 }
 
-function buildPipOrMpCommand() {
-  var swapPip = !!configRead("enableSwapMPWithPIP");
+function buildPipOrMpCommand(swapPip, label) {
   return {
     type: "TRANSPORT_CONTROLS_BUTTON_TYPE_PIP",
     button: {
       buttonRenderer: ButtonRenderer(
         false,
-        swapPip ? t("player.pictureInPicture") : t("player.miniPlayer"),
+        label,
         "CLEAR_COOKIES",
         {
           customAction: {
@@ -237,6 +243,35 @@ function buildPipOrMpCommand() {
       ),
     },
   };
+}
+
+function isValidNativeButtonRenderer(obj) {
+  if (!obj || typeof obj !== "object") return false;
+  return !!(
+    obj.icon ||
+    obj.buttonRenderer ||
+    obj.navigationEndpoint ||
+    obj.serviceEndpoint ||
+    obj.command ||
+    obj.trackingParams ||
+    obj.accessibilityData ||
+    obj.accessibility ||
+    typeof obj.isDisabled === "boolean" ||
+    obj.text ||
+    obj.title ||
+    obj.style ||
+    obj.buttonViewModel ||
+    obj.onTap ||
+    obj.rendererContext
+  );
+}
+
+function shallowArrayEqual(a, b) {
+  if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
+  for (var i = 0; i < a.length; i++) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
 }
 
 function cancelRetryTimer() {
@@ -306,97 +341,191 @@ function applyPatches() {
         const functions =
           assignedFunctions || (assignedFunctions = extractAssignedFunctions(origSource));
 
-        const settingActionGroup = functions
-          .find((func) => func.rhs.includes("TRANSPORT_CONTROLS_BUTTON_TYPE_PLAYBACK_SETTINGS"))
-          ?.left?.split(".")[1];
+        const settingActionGroup = (
+          functions.find((func) => func.rhs.includes("TRANSPORT_CONTROLS_BUTTON_TYPE_PLAYBACK_SETTINGS")) ||
+          functions.find(
+            (func) =>
+              func.rhs.includes("rightActions") ||
+              func.rhs.includes("trailingActions") ||
+              func.rhs.includes("secondaryActions") ||
+              func.rhs.includes("overflowActions"),
+          )
+        )?.left?.split(".")[1];
+
+        const engagementActionButton = (
+          functions.find((func) => func.rhs.includes("props.data.engagementActions")) ||
+          functions.find(
+            (func) =>
+              func.left?.split(".")[1] !== settingActionGroup &&
+              (func.rhs.includes("engagementActions") ||
+                func.rhs.includes("leftActions") ||
+                func.rhs.includes("leadingActions") ||
+                func.rhs.includes("primaryActions")),
+          )
+        )?.left?.split(".")[1];
+
+        function insertBeforeSettingsOrPush(list, entry) {
+          const settingsIdx = list.findIndex(
+            (item) => item && item.type === "TRANSPORT_CONTROLS_BUTTON_TYPE_PLAYBACK_SETTINGS",
+          );
+          if (settingsIdx !== -1) list.splice(settingsIdx, 0, entry);
+          else list.push(entry);
+        }
+
+        // Per-instance memoized button entry builders so Kabuki's Incremental DOM
+        // reconciliation always sees stable === object references across renders.
+        let cachedSpeedEntry = null;
+        let cachedSpeedLabel = null;
+        function buildSpeedButtonEntry() {
+          const label = t("player.speedControls");
+          if (!cachedSpeedEntry || cachedSpeedLabel !== label) {
+            cachedSpeedLabel = label;
+            cachedSpeedEntry = {
+              type: "TRANSPORT_CONTROLS_BUTTON_TYPE_SPEED",
+              button: {
+                buttonRenderer: ButtonRenderer(
+                  false,
+                  label,
+                  "SLOW_MOTION_VIDEO",
+                  {
+                    customAction: { action: "AXO_SPEED_SETTINGS_SHOW" },
+                  },
+                ),
+              },
+            };
+          }
+          return cachedSpeedEntry;
+        }
+
+        let cachedPipEntry = null;
+        let cachedPipKey = null;
+        function getMemoizedPipOrMpEntry() {
+          const swapPip = !!configRead("enableSwapMPWithPIP");
+          const label = swapPip ? t("player.pictureInPicture") : t("player.miniPlayer");
+          const key = (swapPip ? "1:" : "0:") + String(label || "");
+          if (!cachedPipEntry || cachedPipKey !== key) {
+            cachedPipKey = key;
+            cachedPipEntry = buildPipOrMpCommand(swapPip, label);
+          }
+          return cachedPipEntry;
+        }
+
+        let cachedLoopEntry = null;
+        let cachedLoopLabel = null;
+        function getMemoizedLoopEntry() {
+          const label = getLoopButtonLabel(t);
+          if (!cachedLoopEntry || cachedLoopLabel !== label) {
+            cachedLoopLabel = label;
+            cachedLoopEntry = {
+              type: "TRANSPORT_CONTROLS_BUTTON_TYPE_LOOP",
+              button: {
+                buttonRenderer: ButtonRenderer(
+                  false,
+                  label,
+                  "REFRESH",
+                  {
+                    customAction: { action: "AXO_CYCLE_LOOP" },
+                  },
+                ),
+              },
+            };
+          }
+          return cachedLoopEntry;
+        }
+
+        let cachedChaptersEntry = null;
+        let cachedChaptersLabel = null;
+        function getMemoizedChaptersEntry() {
+          const label = t("player.chapters") || "Chapters";
+          if (!cachedChaptersEntry || cachedChaptersLabel !== label) {
+            cachedChaptersLabel = label;
+            cachedChaptersEntry = {
+              type: "TRANSPORT_CONTROLS_BUTTON_TYPE_CHAPTERS",
+              button: {
+                buttonRenderer: ButtonRenderer(
+                  false,
+                  label,
+                  "PLAYLISTS",
+                  {
+                    customAction: { action: "AXO_OPEN_CHAPTER_STRIP" },
+                  },
+                ),
+              },
+            };
+          }
+          return cachedChaptersEntry;
+        }
+
+        let cachedCinemaZoomEntry = null;
+        let cachedCinemaZoomLabel = null;
+        function getMemoizedCinemaZoomEntry() {
+          const label = t("player.cinemaZoom") || "Cinema Zoom";
+          if (!cachedCinemaZoomEntry || cachedCinemaZoomLabel !== label) {
+            cachedCinemaZoomLabel = label;
+            cachedCinemaZoomEntry = {
+              type: "TRANSPORT_CONTROLS_BUTTON_TYPE_CINEMA_ZOOM",
+              button: {
+                buttonRenderer: ButtonRenderer(
+                  false,
+                  label,
+                  "SCREEN_SWITCH",
+                  {
+                    customAction: { action: "AXO_CYCLE_CINEMA_ZOOM" },
+                  },
+                ),
+              },
+            };
+          }
+          return cachedCinemaZoomEntry;
+        }
 
         if (settingActionGroup) {
           const origSettingActionGroup = inst[settingActionGroup];
           if (typeof origSettingActionGroup === "function") {
+            let lastSettingResult = null;
             inst[settingActionGroup] = function () {
               const raw = origSettingActionGroup.apply(this, arguments);
               if (!configRead("enablePatchingVideoPlayer") || !Array.isArray(raw)) return raw;
               const res = raw.slice();
               if (
                 configRead("enableMPButton") &&
-                !res.find((item) => item.type === "TRANSPORT_CONTROLS_BUTTON_TYPE_PIP")
+                !res.find((item) => item && item.type === "TRANSPORT_CONTROLS_BUTTON_TYPE_PIP")
               ) {
-                const settingsIdx = res.findIndex(
-                  (item) => item.type === "TRANSPORT_CONTROLS_BUTTON_TYPE_PLAYBACK_SETTINGS",
-                );
-                if (settingsIdx !== -1) res.splice(settingsIdx, 0, buildPipOrMpCommand());
+                insertBeforeSettingsOrPush(res, getMemoizedPipOrMpEntry());
               }
               if (
                 configRead("enableLoopButton") === true &&
-                !res.find((item) => item.type === "TRANSPORT_CONTROLS_BUTTON_TYPE_LOOP")
+                !res.find((item) => item && item.type === "TRANSPORT_CONTROLS_BUTTON_TYPE_LOOP")
               ) {
-                const settingsIdx = res.findIndex(
-                  (item) => item.type === "TRANSPORT_CONTROLS_BUTTON_TYPE_PLAYBACK_SETTINGS",
-                );
-                if (settingsIdx !== -1) {
-                  res.splice(settingsIdx, 0, {
-                    type: "TRANSPORT_CONTROLS_BUTTON_TYPE_LOOP",
-                    button: {
-                      buttonRenderer: ButtonRenderer(
-                        false,
-                        getLoopButtonLabel(t),
-                        "REFRESH",
-                        {
-                          customAction: { action: "AXO_CYCLE_LOOP" },
-                        },
-                      ),
-                    },
-                  });
-                }
+                insertBeforeSettingsOrPush(res, getMemoizedLoopEntry());
               }
               if (
                 configRead("enableChaptersButton") === true &&
                 configRead("enableChapterStrip") !== false &&
                 (typeof hasChaptersForVideo !== "function" || hasChaptersForVideo()) &&
-                !res.find((item) => item.type === "TRANSPORT_CONTROLS_BUTTON_TYPE_CHAPTERS")
+                !res.find((item) => item && item.type === "TRANSPORT_CONTROLS_BUTTON_TYPE_CHAPTERS")
               ) {
-                const settingsIdx = res.findIndex(
-                  (item) => item.type === "TRANSPORT_CONTROLS_BUTTON_TYPE_PLAYBACK_SETTINGS",
-                );
-                if (settingsIdx !== -1) {
-                  res.splice(settingsIdx, 0, {
-                    type: "TRANSPORT_CONTROLS_BUTTON_TYPE_CHAPTERS",
-                    button: {
-                      buttonRenderer: ButtonRenderer(
-                        false,
-                        t("player.chapters") || "Chapters",
-                        "PLAYLISTS",
-                        {
-                          customAction: { action: "AXO_OPEN_CHAPTER_STRIP" },
-                        },
-                      ),
-                    },
-                  });
-                }
+                insertBeforeSettingsOrPush(res, getMemoizedChaptersEntry());
               }
               if (
                 configRead("enableCinemaZoomButton") === true &&
-                !res.find((item) => item.type === "TRANSPORT_CONTROLS_BUTTON_TYPE_CINEMA_ZOOM")
+                !res.find((item) => item && item.type === "TRANSPORT_CONTROLS_BUTTON_TYPE_CINEMA_ZOOM")
               ) {
-                const settingsIdx = res.findIndex(
-                  (item) => item.type === "TRANSPORT_CONTROLS_BUTTON_TYPE_PLAYBACK_SETTINGS",
-                );
-                if (settingsIdx !== -1) {
-                  res.splice(settingsIdx, 0, {
-                    type: "TRANSPORT_CONTROLS_BUTTON_TYPE_CINEMA_ZOOM",
-                    button: {
-                      buttonRenderer: ButtonRenderer(
-                        false,
-                        t("player.cinemaZoom") || "Cinema Zoom",
-                        "SCREEN_SWITCH",
-                        {
-                          customAction: { action: "AXO_CYCLE_CINEMA_ZOOM" },
-                        },
-                      ),
-                    },
-                  });
-                }
+                insertBeforeSettingsOrPush(res, getMemoizedCinemaZoomEntry());
               }
+              // 2026 3-section bar fallback: if engagement group is absent, place Speed here.
+              if (
+                !engagementActionButton &&
+                configRead("enableSpeedControlsButton") &&
+                (typeof isSpeedControlAllowed !== "function" || isSpeedControlAllowed()) &&
+                !res.find((item) => item && item.type === "TRANSPORT_CONTROLS_BUTTON_TYPE_SPEED")
+              ) {
+                insertBeforeSettingsOrPush(res, buildSpeedButtonEntry());
+              }
+              if (lastSettingResult && shallowArrayEqual(lastSettingResult, res)) {
+                return lastSettingResult;
+              }
+              lastSettingResult = res;
               return res;
             };
           }
@@ -416,13 +545,10 @@ function applyPatches() {
           })
           ?.left?.split(".")[1];
 
-        const engagementActionButton = functions
-          .find((func) => func.rhs.includes("props.data.engagementActions"))
-          ?.left?.split(".")[1];
-
         if (engagementActionButton) {
           const origEngagementActionButton = inst[engagementActionButton];
           if (typeof origEngagementActionButton === "function") {
+            let lastEngagementResult = null;
             inst[engagementActionButton] = function () {
               const raw = origEngagementActionButton.apply(this, arguments);
               if (!configRead("enablePatchingVideoPlayer") || !Array.isArray(raw)) return raw;
@@ -430,29 +556,22 @@ function applyPatches() {
               if (
                 configRead("enableSpeedControlsButton") &&
                 (typeof isSpeedControlAllowed !== "function" || isSpeedControlAllowed()) &&
-                !res.find((item) => item.type === "TRANSPORT_CONTROLS_BUTTON_TYPE_SPEED")
+                !res.find((item) => item && item.type === "TRANSPORT_CONTROLS_BUTTON_TYPE_SPEED")
               ) {
-                res.push({
-                  type: "TRANSPORT_CONTROLS_BUTTON_TYPE_SPEED",
-                  button: {
-                    buttonRenderer: ButtonRenderer(
-                      false,
-                      t("player.speedControls"),
-                      "SLOW_MOTION_VIDEO",
-                      {
-                        customAction: { action: "AXO_SPEED_SETTINGS_SHOW" },
-                      },
-                    ),
-                  },
-                });
+                res.push(buildSpeedButtonEntry());
               }
               if (!configRead("enableSuperThanksButton")) {
                 res = res.filter(
                   (item) =>
+                    item &&
                     item.type !== "TRANSPORT_CONTROLS_BUTTON_TYPE_SUPER_THANKS" &&
                     item.type !== "TRANSPORT_CONTROLS_BUTTON_TYPE_SHOPPING",
                 );
               }
+              if (lastEngagementResult && shallowArrayEqual(lastEngagementResult, res)) {
+                return lastEngagementResult;
+              }
+              lastEngagementResult = res;
               return res;
             };
           }
@@ -461,25 +580,51 @@ function applyPatches() {
         if (previousButtonName && nextButtonName) {
           const origPreviousButton = inst[previousButtonName];
           const origNextButton = inst[nextButtonName];
+          let cachedPrevBtn = null;
+          let cachedPrevLabel = null;
+          let cachedNextBtn = null;
+          let cachedNextLabel = null;
+
           inst[previousButtonName] = function () {
+            const nativePrev =
+              typeof origPreviousButton === "function"
+                ? origPreviousButton.apply(this, arguments)
+                : undefined;
             if (configRead("enablePatchingVideoPlayer") && configRead("enablePreviousNextButtons")) {
-              return ButtonRenderer(false, t("player.previous"), "SKIP_PREVIOUS", {
-                signalAction: { signal: "PLAYER_PLAY_PREVIOUS" },
-              });
+              if (isValidNativeButtonRenderer(nativePrev)) {
+                return nativePrev;
+              }
+              const label = t("player.previous");
+              if (!cachedPrevBtn || cachedPrevLabel !== label) {
+                cachedPrevLabel = label;
+                cachedPrevBtn = ButtonRenderer(false, label, "SKIP_PREVIOUS", {
+                  signalAction: { signal: "PLAYER_PLAY_PREVIOUS" },
+                });
+              }
+              return cachedPrevBtn;
             }
-            return typeof origPreviousButton === "function"
-              ? origPreviousButton.apply(this, arguments)
-              : undefined;
+            return nativePrev;
           };
+
           inst[nextButtonName] = function () {
+            const nativeNext =
+              typeof origNextButton === "function"
+                ? origNextButton.apply(this, arguments)
+                : undefined;
             if (configRead("enablePatchingVideoPlayer") && configRead("enablePreviousNextButtons")) {
-              return ButtonRenderer(false, t("player.next"), "SKIP_NEXT", {
-                signalAction: { signal: "PLAYER_PLAY_NEXT" },
-              });
+              if (isValidNativeButtonRenderer(nativeNext)) {
+                return nativeNext;
+              }
+              const label = t("player.next");
+              if (!cachedNextBtn || cachedNextLabel !== label) {
+                cachedNextLabel = label;
+                cachedNextBtn = ButtonRenderer(false, label, "SKIP_NEXT", {
+                  signalAction: { signal: "PLAYER_PLAY_NEXT" },
+                });
+              }
+              return cachedNextBtn;
             }
-            return typeof origNextButton === "function"
-              ? origNextButton.apply(this, arguments)
-              : undefined;
+            return nativeNext;
           };
         }
       } catch (e) {

@@ -37,7 +37,7 @@ function healthy() {
   });
 }
 
-async function runCore(wgt, tmp, readyPath) {
+async function runCore(wgt, tmp) {
   const child = spawn(process.execPath, [path.join(wgt, "core.js")], {
     cwd: wgt,
     // os.tmpdir() reads TEMP/TMP on Windows and TMPDIR elsewhere, so set all
@@ -45,19 +45,12 @@ async function runCore(wgt, tmp, readyPath) {
     env: Object.assign({}, process.env, { TMPDIR: tmp, TEMP: tmp, TMP: tmp }),
     stdio: "ignore",
   });
-  let childExited = false;
   const exited = new Promise(function (resolve) {
     child.on("exit", resolve);
-  }).then(function () {
-    childExited = true;
   });
   try {
     const deadline = Date.now() + 15000;
-    // Wait for what the test actually asserts (the migrated store file) instead of probing the
-    // shared 8081 health port: other suites bind it, and a foreign responder made this return
-    // before the core had run its migration.
-    while (readyPath ? !fs.existsSync(readyPath) : !(await healthy())) {
-      if (childExited) throw new Error("the core exited before the store was migrated");
+    while (!(await healthy())) {
       if (Date.now() > deadline) throw new Error("the core did not start");
       await new Promise(function (resolve) {
         setTimeout(resolve, 200);
@@ -103,7 +96,7 @@ test("settings in the legacy temp store are carried into the WGT folder once", {
   const dirs = makeDirs();
   try {
     fs.writeFileSync(path.join(dirs.tmp, LEGACY_NAME), legacyStore(7));
-    await runCore(dirs.wgt, dirs.tmp, path.join(dirs.wgt, LEGACY_NAME));
+    await runCore(dirs.wgt, dirs.tmp);
     const carried = JSON.parse(fs.readFileSync(path.join(dirs.wgt, LEGACY_NAME), "utf8"));
     assert.equal(carried.revision, 7);
     assert.equal(carried.config.enableAdBlock, false);

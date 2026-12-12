@@ -1,26 +1,5 @@
 import { setUserAgentState } from "../core/runtimeState.js";
 import { debugLogsOn } from "../shared/debugLog.js";
-// The webview's user agent follows the "userAgentProfile" setting, applied with
-// tizen.websetting.setUserAgentString so HTTP requests and navigator.userAgent both
-// carry it. Same meaning as the Android app's profiles:
-//   On Tizen, "samsung" and "auto" send the TV agent this app has always used, and "android"
-//   sends a fixed phone agent (experimental: YouTube's TV layout may not suit it).
-//   On Android the app sets the agent natively; "samsung" is the TV agent, and "auto" and
-//   "android" are the WebView's own agent with "; wv" removed.
-//   On LG webOS, appinfo.json's vendorExtension.userAgent sets the LG TV agent natively
-//   before navigation; "auto" accepts the native LG TV agent with zero reload, and "samsung"
-//   is checked against TV_USER_AGENT without reloading.
-//
-// The standalone splash page applies the TV agent first, before anything navigates to
-// YouTube. This module checks the page itself. It never trusts a partial match: the
-// page's navigator.userAgent must equal the agent the profile sends exactly. The
-// result is kept on runtimeState userAgent so it can be read back (console or
-// diagnostics) rather than inferred from what YouTube shows.
-//
-// A mismatch is fixed by setting the agent and reloading once, so the page's own
-// requests pick it up. The session guard records the agent already tried, so a
-// platform that ignores the setting cannot cause a reload loop.
-
 import { configRead } from "../config.js";
 
 const TV_USER_AGENT =
@@ -30,18 +9,14 @@ const PHONE_USER_AGENT =
 // The Android TV agent, as MainActivity sends it for "auto" on the Android app.
 const ANDROID_TV_USER_AGENT =
   "Mozilla/5.0 (SMART-TV; LINUX; Tizen 7.0) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 TV Safari/537.36";
-const TRIED_SESSION_KEY = "axotube-user-agent-tried";
+// PlayStation 4 12.00 fallback profile for TV UA pool rotation.
+const PS4_USER_AGENT =
+  "Mozilla/5.0 (PlayStation; PlayStation 4/12.00) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15";
+const TV_UA_ROTATION_POOL = [TV_USER_AGENT, ANDROID_TV_USER_AGENT, PS4_USER_AGENT];
 
-// Statuses written to runtimeState userAgent:
-//   "applied"      the page reports exactly the wanted agent
-//   "set"          the agent was set; the reload that follows will confirm it
-//   "not-applied"  the page still reports something else after an attempt
-//   "unavailable"  tizen.websetting is missing, so nothing can be set
-// On Tizen, the profile's agent is set here (tizen.websetting). On Android the app sets it
-// natively (MainActivity.resolveUserAgent), and this module only checks what the page reports:
-// "auto" is the Android TV agent, "samsung" the Tizen TV agent, and "android" the WebView's own
-// agent with "; wv" removed. On LG webOS, appinfo.json's vendorExtension.userAgent sets the TV
-// agent natively, so "auto" reports "applied" with zero reload.
+const TRIED_SESSION_KEY = "axotube-user-agent-tried";
+const ROTATE_INDEX_KEY = "axotube-user-agent-rotate-idx";
+
 function onTizen() {
   return !!window.tizen;
 }
@@ -56,8 +31,29 @@ function onWebOS() {
   );
 }
 
-function agentFor(profile) {
+function getRotationIndex() {
+  try {
+    var raw = sessionStorage.getItem(ROTATE_INDEX_KEY);
+    var idx = parseInt(raw, 10);
+    if (isFinite(idx) && idx >= 0) return idx % TV_UA_ROTATION_POOL.length;
+  } catch (e) {}
+  return 0;
+}
+
+function setRotationIndex(idx) {
+  try {
+    var norm = ((idx % TV_UA_ROTATION_POOL.length) + TV_UA_ROTATION_POOL.length) % TV_UA_ROTATION_POOL.length;
+    sessionStorage.setItem(ROTATE_INDEX_KEY, String(norm));
+    return norm;
+  } catch (e) {
+    return 0;
+  }
+}
+
+export function agentFor(profile) {
   if (profile === "samsung") return TV_USER_AGENT;
+  if (profile === "ps4") return PS4_USER_AGENT;
+  if (profile === "rotate") return TV_UA_ROTATION_POOL[getRotationIndex()];
   if (onWebOS()) {
     if (profile === "android") return PHONE_USER_AGENT;
     return String(navigator.userAgent);
@@ -105,6 +101,36 @@ function markTried(ua) {
   } catch (e) {}
 }
 
+export function isUnsupportedDevicePage(docOverride) {
+  var doc = docOverride || (typeof document !== "undefined" ? document : null);
+  if (!doc || !doc.body) return false;
+  var text = "";
+  try {
+    text = String(doc.body.innerText || doc.body.textContent || "");
+  } catch (e) {
+    return false;
+  }
+  if (!text) return false;
+  return (
+    /this device is no longer supported/i.test(text) ||
+    /your browser is no longer supported/i.test(text) ||
+    /unsupported browser/i.test(text) ||
+    /youtube is no longer available on this device/i.test(text)
+  );
+}
+
+export function rotateToNextTvUserAgent() {
+  var nextIdx = setRotationIndex(getRotationIndex() + 1);
+  var nextUa = TV_UA_ROTATION_POOL[nextIdx];
+  if (onTizen() && setWebviewUserAgent(nextUa)) {
+    markTried(nextUa);
+    record(nextUa, "rotated");
+    return nextUa;
+  }
+  record(nextUa, "rotated");
+  return nextUa;
+}
+
 function applyUserAgentProfile() {
   const profile = configRead("userAgentProfile");
   const wanted = agentFor(profile);
@@ -133,4 +159,21 @@ function applyUserAgentProfile() {
 
 export function initUserAgentSpoofing() {
   applyUserAgentProfile();
+  var profile = configRead("userAgentProfile");
+  if (profile === "rotate" && typeof setTimeout === "function") {
+    setTimeout(function () {
+      try {
+        if (isUnsupportedDevicePage()) {
+          var candidateUa = TV_UA_ROTATION_POOL[(getRotationIndex() + 1) % TV_UA_ROTATION_POOL.length];
+          var alreadyTried = triedBefore(candidateUa);
+          rotateToNextTvUserAgent();
+          if (onTizen() && !alreadyTried) {
+            location.reload();
+          }
+        }
+      } catch (e) {}
+    }, 3500);
+  }
 }
+
+export { TV_USER_AGENT, PHONE_USER_AGENT, ANDROID_TV_USER_AGENT, PS4_USER_AGENT, TV_UA_ROTATION_POOL };

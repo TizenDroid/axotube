@@ -120,6 +120,8 @@ const NODE4_ES5_SOURCES = [
   "service/proxy/authHeaders.js",
   "service/proxy/rewrite.js",
   "service/proxy/bundleServe.js",
+  "service/proxy/timedtextFallback.js",
+  "service/shared/certGuard.cjs",
   "service/standalone.js",
   "service/cdp/websocket.js",
   "service/cdp/sdb.js",
@@ -237,11 +239,14 @@ for (const relPath of BROWSER_SOURCES) {
 // 2. Bundle budgets
 // ---------------------------------------------------------------------------
 const BUNDLE_BUDGETS = [
-  ["dist/userScript.legacy.js", 580 * 1024],
-  ["dist/userScript.modern.js", 560 * 1024],
+  ["dist/userScript.legacy.js", 680 * 1024],
+  ["dist/userScript.modern.js", 660 * 1024],
   ["dist/early.js", 95 * 1024],
   ["dist/chunks/settings.js", 100 * 1024],
   ["dist/chunks/watch.js", 115 * 1024],
+  ["dist/service.js", 1024 * 1024],
+  ["standalone/service/dist/index.js", 1024 * 1024],
+  ["standalone/service/dist/core.js", 1024 * 1024],
 ];
 
 for (const [relPath, maxBytes] of BUNDLE_BUDGETS) {
@@ -428,12 +433,13 @@ function walkCssLeafRules(clean, onRule) {
 }
 
 check(() => {
-  const relPath = "mods/ui/ui.css";
-  const abs = path.join(ROOT, relPath);
-  if (!fs.existsSync(abs)) {
-    fail(relPath, 1, "CSS file missing");
+  const cssFiles = walkFiles(path.join(ROOT, "mods"), [".css"], new Set(["node_modules", "dist"]));
+  if (cssFiles.length === 0) {
+    fail("mods/ui/ui.css", 1, "CSS file missing");
     return;
   }
+  for (const abs of cssFiles) {
+  const relPath = rel(abs);
   const raw = fs.readFileSync(abs, "utf8");
   const clean = raw.replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, " "));
 
@@ -466,8 +472,25 @@ check(() => {
     const literalFallbackProps = new Set();
 
     for (const d of decls) {
-      if (d.prop === "gap" || d.prop === "row-gap" || d.prop === "column-gap") {
-        fail(relPath, d.line, `forbidden Chrome 47 CSS property "${d.prop}: ${d.val}"`);
+      if (
+        d.prop === "gap" ||
+        d.prop === "row-gap" ||
+        d.prop === "column-gap" ||
+        d.prop === "inset" ||
+        d.prop === "inset-block" ||
+        d.prop === "inset-inline" ||
+        d.prop === "inset-block-start" ||
+        d.prop === "inset-block-end" ||
+        d.prop === "inset-inline-start" ||
+        d.prop === "inset-inline-end" ||
+        ((d.prop === "backdrop-filter" || d.prop === "-webkit-backdrop-filter") &&
+          !/^none(?:\s*!important)?$/i.test(String(d.val || "").trim()))
+      ) {
+        fail(relPath, d.line, `forbidden Chrome 47/56 CSS property "${d.prop}: ${d.val}"`);
+      }
+
+      if (/\bclamp\s*\(/i.test(d.val)) {
+        fail(relPath, d.line, `forbidden Chrome 47/56 CSS function clamp() in "${d.prop}: ${d.val}"`);
       }
 
       if (d.prop === "contain" && /\bpaint\b/i.test(d.val)) {
@@ -491,6 +514,76 @@ check(() => {
       }
     }
   });
+  }
+});
+
+// ---------------------------------------------------------------------------
+// 4b. Legacy core-js JSON.parse ban, unpinned CDN ban, early.js MutationObserver body guard
+// ---------------------------------------------------------------------------
+check(() => {
+  const legacyTargets = ["dist/userScript.legacy.js", "dist/early.js"];
+  for (const relPath of legacyTargets) {
+    const abs = path.join(ROOT, relPath);
+    if (!fs.existsSync(abs)) continue;
+    const content = fs.readFileSync(abs, "utf8");
+    if (/es(?:next)?\.json\.parse\b/.test(content) || /target\s*:\s*["']JSON["'][\s\S]{0,160}\bparse\s*:/.test(content)) {
+      fail(relPath, 1, "forbidden core-js JSON.parse substitution in legacy bundle");
+    }
+  }
+});
+
+check(() => {
+  const cdnFiles = [
+    ...walkFiles(path.join(ROOT, "mods"), [".js", ".css", ".html"], new Set(["node_modules", "dist"])),
+    ...walkFiles(path.join(ROOT, "service"), [".js", ".cjs", ".html", ".css"], new Set(["node_modules", "dist"])),
+    path.join(ROOT, "standalone", "index.html"),
+  ].filter((abs) => fs.existsSync(abs));
+
+  const cdnRe = /https?:\/\/(cdn\.jsdelivr\.net\/(?:npm|gh)\/[^"'\s`<>]*|unpkg\.com\/[^"'\s`<>]*)/gi;
+  for (const abs of cdnFiles) {
+    const content = fs.readFileSync(abs, "utf8");
+    const relPath = rel(abs);
+    let m;
+    cdnRe.lastIndex = 0;
+    while ((m = cdnRe.exec(content))) {
+      const urlPath = m[1];
+      // Allow bare CDN base prefixes like "https://cdn.jsdelivr.net/npm/"
+      if (/^cdn\.jsdelivr\.net\/(?:npm|gh)\/$/i.test(urlPath) || /^unpkg\.com\/$/i.test(urlPath)) {
+        continue;
+      }
+      // Require an explicit @version after the package name (ignoring leading @scope/) and ban floating tags
+      const withoutLeadingScope = urlPath
+        .replace(/^(cdn\.jsdelivr\.net\/npm\/)@[^/]+\//i, "$1")
+        .replace(/^(unpkg\.com\/)@[^/]+\//i, "$1");
+      const hasVersionPin = /@/.test(withoutLeadingScope);
+      const floatingTag = /@(?:latest|main|master|next|canary|dev)(?:[/?#]|$)/i.test(withoutLeadingScope);
+      if (!hasVersionPin || floatingTag) {
+        const line = content.slice(0, m.index).split(/\r?\n/).length;
+        fail(relPath, line, `unpinned CDN URL "${m[0]}" (must pin explicit version)`);
+      }
+    }
+  }
+});
+
+check(() => {
+  const earlySrcPath = "mods/early.js";
+  const earlySrc = read(earlySrcPath);
+  if (/\bnew\s+(?:window\.)?MutationObserver\b/.test(earlySrc)) {
+    fail(earlySrcPath, 1, "mods/early.js must not instantiate MutationObserver directly before document.body");
+  }
+  const earlyDistPath = "dist/early.js";
+  const earlyDistAbs = path.join(ROOT, earlyDistPath);
+  if (fs.existsSync(earlyDistAbs)) {
+    const earlyDist = fs.readFileSync(earlyDistAbs, "utf8");
+    if (/\bMutationObserver\b/.test(earlyDist)) {
+      if (!/\bdocument\.body\b|\.body\b/.test(earlyDist)) {
+        fail(earlyDistPath, 1, "dist/early.js uses MutationObserver without a document.body guard");
+      }
+      if (/\.observe\(\s*document\.documentElement\b/.test(earlyDist)) {
+        fail(earlyDistPath, 1, "dist/early.js observes document.documentElement instead of deferring until document.body");
+      }
+    }
+  }
 });
 
 // ---------------------------------------------------------------------------
@@ -623,7 +716,7 @@ check(() => {
 check(() => {
   const emDashFiles = [
     ...walkFiles(path.join(ROOT, "mods"), [".js", ".css"], new Set(["node_modules", "dist"])),
-    ...walkFiles(path.join(ROOT, "service"), [".js", ".cjs", ".html", ".css"], new Set(["node_modules", "dist", "bundle-cache"])),
+    ...walkFiles(path.join(ROOT, "service"), [".js", ".cjs", ".html", ".css"], new Set(["node_modules", "dist"])),
   ];
   for (const abs of emDashFiles) {
     const src = fs.readFileSync(abs, "utf8");
@@ -826,7 +919,7 @@ check(() => {
 
   const jsCtrlRoutes = quoted(nodeService, /app\.(?:get|post)\(["'](\/api\/[a-z/-]+)["']/g);
   const javaCtrlRoutes = quoted(androidControl, /"(\/api\/[a-z/-]+)"/g);
-  for (const r of ["/api/launch", "/api/diagnostics", "/api/diagnostics/export", "/api/diagnostics/qr"]) {
+  for (const r of ["/api/launch", "/api/diagnostics", "/api/diagnostics/export", "/api/diagnostics/qr", "/api/diagnostics/clean-boot"]) {
     jsCtrlRoutes.delete(r);
   }
   if (JSON.stringify([...jsCtrlRoutes].sort()) !== JSON.stringify([...javaCtrlRoutes].sort())) {

@@ -1,7 +1,79 @@
 "use strict";
 
-var defaultDiagnosticsPage = require("../diagnosticsPage.js").diagnosticsPage;
+var cachedDefaultDiagnosticsPage = null;
+function getDefaultDiagnosticsPage() {
+  if (cachedDefaultDiagnosticsPage === null) {
+    cachedDefaultDiagnosticsPage = require("../diagnosticsPage.js").diagnosticsPage;
+  }
+  return cachedDefaultDiagnosticsPage;
+}
 var updatesModule = require("./updates.js");
+var os = require("os");
+var cachedCleanBoot = null;
+function getCleanBootModule() {
+  if (!cachedCleanBoot) {
+    cachedCleanBoot = require("../shared/cleanBootRecovery.cjs");
+  }
+  return cachedCleanBoot;
+}
+
+function handleCleanBootRequest(req, res, diagnostics, storeDir) {
+  var dataDir = storeDir || global.axotubeDataDir || os.tmpdir();
+  function executeRecovery(body) {
+    var dryRun = !!(body && body.dryRun === true);
+    try {
+      var cleanBoot = getCleanBootModule();
+      var result = cleanBoot.runCleanBootRecovery({
+        dataDir: dataDir,
+        dryRun: dryRun
+      });
+      if (diagnostics && typeof diagnostics.record === "function") {
+        diagnostics.record(
+          "info",
+          "clean-boot recovery " + (dryRun ? "(dry-run) " : "") + "completed: removed " +
+            (result && result.removedFiles ? result.removedFiles.length : 0) + " item(s)"
+        );
+      }
+      res.json({ ok: true, result: result });
+    } catch (err) {
+      if (!res.headersSent) {
+        res.status(500).json({ ok: false, error: err && err.message ? err.message : "Clean-boot recovery failed" });
+      }
+    }
+  }
+
+  if (req.body && typeof req.body === "object") {
+    executeRecovery(req.body);
+    return;
+  }
+  var chunks = [];
+  var total = 0;
+  var overflow = false;
+  req.on("data", function (chunk) {
+    total += chunk.length;
+    if (total > 4096) {
+      overflow = true;
+      return;
+    }
+    chunks.push(chunk);
+  });
+  req.on("end", function () {
+    if (overflow) return res.status(413).json({ ok: false, error: "Payload too large" });
+    var raw = Buffer.concat(chunks).toString("utf8").trim();
+    if (!raw) {
+      executeRecovery({});
+      return;
+    }
+    try {
+      executeRecovery(JSON.parse(raw));
+    } catch (e) {
+      res.status(400).json({ ok: false, error: "Invalid JSON" });
+    }
+  });
+  req.on("error", function () {
+    if (!res.headersSent) res.status(400).json({ ok: false, error: "Read error" });
+  });
+}
 
 function mountControlDiagnosticsRoutes(app, deps) {
   var diagnostics = deps.diagnostics;
@@ -24,12 +96,18 @@ function mountControlDiagnosticsRoutes(app, deps) {
     }
     res.type("image/gif").send(gif);
   });
+
+  app.post("/api/diagnostics/clean-boot", function (req, res) {
+    handleCleanBootRequest(req, res, diagnostics, deps.storeDir);
+  });
 }
 
 function mountProxyDiagnosticsRoutes(app, deps) {
   var diagnostics = deps.diagnostics;
   var bundleUpdater = deps.bundleUpdater;
-  var diagnosticsHtml = deps.diagnosticsPage || defaultDiagnosticsPage;
+  var getDiagnosticsHtml = typeof deps.getDiagnosticsPage === "function"
+    ? deps.getDiagnosticsPage
+    : function () { return deps.diagnosticsPage || getDefaultDiagnosticsPage(); };
   var getServiceUpdateStatus = typeof deps.getServiceUpdateStatus === "function"
     ? deps.getServiceUpdateStatus
     : updatesModule.getServiceUpdateStatus;
@@ -37,7 +115,7 @@ function mountProxyDiagnosticsRoutes(app, deps) {
   // The diagnostics page the red key opens on the TV, and the data it reads. Served
   // from the proxy, so it still works when YouTube's page is not loaded.
   app.get("/axotube/diagnostics", function (req, res) {
-    res.type("html").send(diagnosticsHtml);
+    res.type("html").send(getDiagnosticsHtml());
   });
 
   app.get("/axotube/diagnostics.json", function (req, res) {
@@ -103,6 +181,10 @@ function mountProxyDiagnosticsRoutes(app, deps) {
     req.on("error", function () {
       if (!res.headersSent) res.status(400).json({ ok: false, error: "Read error" });
     });
+  });
+
+  app.post("/api/diagnostics/clean-boot", function (req, res) {
+    handleCleanBootRequest(req, res, diagnostics, deps.storeDir);
   });
 }
 

@@ -1,11 +1,12 @@
 // Sleep Timer for AxoTube.
-// Modes: "off", 15, 30, 60, 90 (minutes), "endOfVideo" ("End of current video").
+// Modes: "off", 15, 30, 60, 90 (minutes), "endOfVideo" ("end_of_video" / "End of current video").
 // When expired:
-//   - Pauses active video playback
+//   - Pauses active video playback and blocks YouTube autoplay-next
+//   - Also fires when SponsorBlock outro auto-skip reaches the end of the video
 //   - If configRead("sleepTimerExitApp") is true -> exits the app cleanly
 //   - Otherwise -> shows a dark screen blackout overlay with a wakeable notice
 //     that dismisses cleanly on any remote/keyboard keypress via keyDispatcher.
-// Strictly ES5 / Chromium 38-47 safe.
+// Strictly ES5 / Chromium 38-47 safe. Zero em-dashes.
 import { configRead } from "../config.js";
 import { getCurrentVideo } from "../shared/playerLifecycle.js";
 import { isWatchPageActive } from "../shared/ytSelectors.js";
@@ -23,7 +24,10 @@ var currentMode = "off";
 var expiresAt = null;
 var timeoutId = null;
 var endedListener = null;
+var outroEndListener = null;
 var endedDoc = null;
+var playGuardListener = null;
+var playGuardDoc = null;
 var overlayEl = null;
 var unregisterWakeKeys = null;
 var sleeping = false;
@@ -54,7 +58,9 @@ function normalizeMode(mode) {
   if (mode === "off" || mode === null || mode === undefined || mode === false || mode === 0) {
     return "off";
   }
-  if (mode === "endOfVideo") return "endOfVideo";
+  if (mode === "endOfVideo" || mode === "end_of_video" || mode === "end-of-video") {
+    return "endOfVideo";
+  }
   var num = Number(mode);
   if (num === 15 || num === 30 || num === 60 || num === 90) return num;
   return null;
@@ -77,16 +83,66 @@ function clearCountdown(deps) {
 }
 
 function detachEndedListener() {
-  if (endedDoc && endedListener && typeof endedDoc.removeEventListener === "function") {
-    try {
-      endedDoc.removeEventListener("ended", endedListener, true);
-    } catch (e) {}
+  if (endedDoc && typeof endedDoc.removeEventListener === "function") {
+    if (endedListener) {
+      try {
+        endedDoc.removeEventListener("ended", endedListener, true);
+      } catch (e) {}
+    }
+    if (outroEndListener) {
+      try {
+        endedDoc.removeEventListener("axotube:sb:outroEnd", outroEndListener, false);
+      } catch (e) {}
+    }
   }
   endedDoc = null;
   endedListener = null;
+  outroEndListener = null;
+}
+
+function detachPlayGuard() {
+  if (playGuardDoc && playGuardListener && typeof playGuardDoc.removeEventListener === "function") {
+    try {
+      playGuardDoc.removeEventListener("play", playGuardListener, true);
+    } catch (e) {}
+  }
+  playGuardDoc = null;
+  playGuardListener = null;
+}
+
+function attachAutoplayNextGuard(deps, video) {
+  detachPlayGuard();
+  if (video) {
+    try {
+      video.autoplay = false;
+      if (typeof video.removeAttribute === "function") {
+        video.removeAttribute("autoplay");
+      }
+    } catch (e) {}
+  }
+  var doc = deps && deps.document;
+  if (doc && typeof doc.addEventListener === "function") {
+    playGuardDoc = doc;
+    playGuardListener = function (evt) {
+      if (!sleeping) return;
+      var target = evt && evt.target;
+      var tag = target && target.tagName ? String(target.tagName).toUpperCase() : "";
+      if (tag && tag !== "VIDEO") return;
+      if (target && typeof target.pause === "function") {
+        try {
+          target.pause();
+        } catch (e) {}
+      }
+      if (evt && typeof evt.stopImmediatePropagation === "function") evt.stopImmediatePropagation();
+      if (evt && typeof evt.stopPropagation === "function") evt.stopPropagation();
+      if (evt && typeof evt.preventDefault === "function") evt.preventDefault();
+    };
+    doc.addEventListener("play", playGuardListener, true);
+  }
 }
 
 export function dismissSleepOverlay() {
+  detachPlayGuard();
   if (typeof unregisterWakeKeys === "function") {
     try {
       unregisterWakeKeys();
@@ -148,7 +204,7 @@ function mountSleepOverlay(deps) {
   }
 
   var subEl = doc.createElement("div");
-  subEl.textContent = deps.t("sleepTimer.wakeHint", "Playback paused · Press any key to wake");
+  subEl.textContent = deps.t("sleepTimer.wakeHint", "Playback paused \u00b7 Press any key to wake");
   if (subEl.style) {
     subEl.style.fontSize = "22px";
     subEl.style.opacity = "0.8";
@@ -216,7 +272,7 @@ function exitAppGracefully(deps) {
   return false;
 }
 
-function onSleepTimerExpire(deps) {
+function onSleepTimerExpire(deps, blockAutoplay) {
   clearCountdown(deps);
   detachEndedListener();
   currentMode = "off";
@@ -230,9 +286,17 @@ function onSleepTimerExpire(deps) {
 
   var shouldExit = !!deps.configRead("sleepTimerExitApp");
   if (shouldExit) {
+    if (blockAutoplay && video) {
+      try {
+        video.autoplay = false;
+      } catch (e) {}
+    }
     exitAppGracefully(deps);
   } else {
     mountSleepOverlay(deps);
+    if (blockAutoplay) {
+      attachAutoplayNextGuard(deps, video);
+    }
   }
 }
 
@@ -241,11 +305,21 @@ export function cancelSleepTimer(deps) {
   var wasActive = currentMode !== "off" || timeoutId !== null || endedListener !== null;
   clearCountdown(d);
   detachEndedListener();
+  detachPlayGuard();
   currentMode = "off";
   if (sleeping) {
     dismissSleepOverlay();
   }
   return wasActive;
+}
+
+// External hook for SponsorBlock outro auto-skip reaching the end of the video.
+export function notifySponsorBlockOutroEnd(deps) {
+  if (currentMode !== "endOfVideo") return false;
+  var d = resolveDeps(deps);
+  if (!d.isWatchPageActive(d.window, d.document)) return false;
+  onSleepTimerExpire(d, true);
+  return true;
 }
 
 export function setSleepTimer(mode, deps) {
@@ -255,6 +329,7 @@ export function setSleepTimer(mode, deps) {
 
   clearCountdown(d);
   detachEndedListener();
+  detachPlayGuard();
   if (sleeping) dismissSleepOverlay();
 
   currentMode = normalized;
@@ -277,9 +352,21 @@ export function setSleepTimer(mode, deps) {
         var tag = target && target.tagName ? String(target.tagName).toUpperCase() : "";
         if (tag && tag !== "VIDEO") return;
         if (!d.isWatchPageActive(d.window, d.document)) return;
-        onSleepTimerExpire(d);
+        // Stop YouTube's autoplay-next listeners from advancing to the next video.
+        if (event && typeof event.preventDefault === "function") event.preventDefault();
+        if (event && typeof event.stopPropagation === "function") event.stopPropagation();
+        if (event && typeof event.stopImmediatePropagation === "function") {
+          event.stopImmediatePropagation();
+        }
+        onSleepTimerExpire(d, true);
+      };
+      outroEndListener = function () {
+        if (currentMode !== "endOfVideo") return;
+        if (!d.isWatchPageActive(d.window, d.document)) return;
+        onSleepTimerExpire(d, true);
       };
       doc.addEventListener("ended", endedListener, true);
+      doc.addEventListener("axotube:sb:outroEnd", outroEndListener, false);
     }
     d.showToast(
       d.t("sleepTimer.title", "Sleep Timer"),
@@ -293,7 +380,7 @@ export function setSleepTimer(mode, deps) {
   if (typeof d.setTimeout === "function") {
     timeoutId = d.setTimeout(function () {
       timeoutId = null;
-      onSleepTimerExpire(d);
+      onSleepTimerExpire(d, false);
     }, delayMs);
   }
   d.showToast(
@@ -339,6 +426,18 @@ export function getSleepTimerLabel(translate) {
   }
   var mins = state.remainingMinutes > 0 ? state.remainingMinutes : state.mode;
   return mins + "m " + fn("sleepTimer.left", "left");
+}
+
+export function getSleepTimerHudText(translate) {
+  var fn = typeof translate === "function" ? translate : t;
+  var state = getSleepTimerState();
+  if (!state.active) return "";
+  if (state.mode === "endOfVideo") {
+    var hud = fn("sleepTimer.hudEndOfVideo", "Sleep: End of video");
+    return hud && hud !== "sleepTimer.hudEndOfVideo" ? hud : "Sleep: End of video";
+  }
+  var mins = state.remainingMinutes > 0 ? state.remainingMinutes : state.mode;
+  return "Sleep: " + mins + "m left";
 }
 
 export function initSleepTimer(deps) {

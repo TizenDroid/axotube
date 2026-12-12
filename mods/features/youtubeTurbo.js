@@ -437,6 +437,8 @@ function disconnectTurboBodyObserver() {
 
 function ensureTurboBodyObserver(doc) {
   if (turboBodyClassUnsub || typeof subscribeBodyClass !== "function") return;
+  var targetDoc = doc || activeDoc || (typeof document !== "undefined" ? document : null);
+  if (!targetDoc || !targetDoc.body) return;
   turboBodyClassUnsub = subscribeBodyClass(function () {
     var mode = getPerformanceMode();
     if (isTurboMode(mode)) applyTurboBodyClasses(mode, doc || activeDoc);
@@ -517,7 +519,9 @@ export function initYoutubeTurbo(winOverride, docOverride) {
 
   if (activeDoc && !activeDoc.body && typeof activeDoc.addEventListener === "function" && !turboDomListener) {
     turboDomListener = function () {
-      applyTurboBodyClasses(getPerformanceMode(), activeDoc);
+      var curMode = getPerformanceMode();
+      applyTurboBodyClasses(curMode, activeDoc);
+      if (isTurboMode(curMode)) ensureTurboBodyObserver(activeDoc);
     };
     activeDoc.addEventListener("DOMContentLoaded", turboDomListener);
   }

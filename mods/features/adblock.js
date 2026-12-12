@@ -5,11 +5,11 @@
  * order. The logic lives in the modules it imports:
  *
  *   ads/rules.js            recognition rules (pure)
- *   ads/responseAds.js      top-level ad fields, browse ad slots, commerce predicates
- *   ads/player.js           player ad-break tracking
+ *   ads/responseAds.js      top-level ad fields, browse ad slots, single-pass pruning
+ *   ads/player.js           player ad-break tracking & SSAI/USDAI detection
  *   ads/shelves.js          shelf and item processing, empty-shelf cleanup
- *   ads/fallback.js         bounded search for ad keys on large responses
- *   ads/domFallback.js      cold-boot CSS + bounded DOM sweep for ad tiles
+ *   ads/fallback.js         bounded search for ad keys + bounded SSAI recovery
+ *   ads/domFallback.js      cold-boot CSS + bounded DOM sweep for ad tiles/overlays
  *   ads/breaker.js          per-section error isolation
  *   ads/stats.js            counters and debug-only logging
  *   telemetry/endpoints.js  telemetry URL rules
@@ -22,8 +22,8 @@
  *
  * Guide filtering is registered alongside these filters in the response pipeline.
  * Per-renderer tree walks (avatars, HQ thumbnails, DeArrow, hideWatchedVideos,
- * tile/shelf ad checks, and Super Thanks / shopping clutter pruning) execute in
- * ONE single-pass AST visitor sweep.
+ * tile/shelf ad checks, QR/product/survey/end-screen/paid-promo pruning, and
+ * Super Thanks / shopping clutter pruning) execute in ONE single-pass AST visitor sweep.
  */
 import { configRead } from "../config.js";
 import { PatchSettings } from "../ui/customYTSettings.js";
@@ -43,6 +43,12 @@ import {
   isShortsItem,
   isAdShelf,
   isBannerShelf,
+  isEndscreenKey,
+  isPaidPromoKey,
+  isDynamicAdOrQrKey,
+  SURVEY_RENDERER_KEYS,
+  ENDSCREEN_RENDERER_KEYS,
+  PAID_PROMO_KEYS,
 } from "./ads/rules.js";
 import { runGuarded } from "./ads/breaker.js";
 import { bump, debugLog } from "./ads/stats.js";
@@ -53,11 +59,16 @@ import {
   isShoppingItem,
   isAskAiItem,
   isAiDisclosedVideo,
+  isProtectedQrRenderer,
   SHOPPING_RENDERER_KEYS,
   SHOPPING_RENDERER_KEY_SET,
   textMayHaveCommerceClutter,
 } from "./ads/responseAds.js";
-import { stripPlayerTracking, initPlayerTrackingVisitor } from "./ads/player.js";
+import {
+  stripPlayerTracking,
+  initPlayerTrackingVisitor,
+  extractSsaiAdCuepoints,
+} from "./ads/player.js";
 import { processShelves, decorateItems } from "./ads/shelves.js";
 import { boundedAdSearch, FALLBACK_MIN_TEXT_LENGTH } from "./ads/fallback.js";
 import { installDomAdFallback } from "./ads/domFallback.js";
@@ -69,10 +80,24 @@ import { applySeparateWatchedShelf } from "./hideWatchedVideos.js";
 import { installPlaybackStringifyFix } from "./playbackContextStringify.js";
 import { installTelemetryHooks } from "./telemetry/hooks.js";
 
+export function isCleanNetworkMachineEnabled() {
+  return configRead("enableCleanNetworkMachine") === true;
+}
+
+export function shouldSkipPlayerNetworkInterception(url) {
+  if (!isCleanNetworkMachineEnabled()) return false;
+  if (typeof url !== "string" || !url) return true;
+  return (
+    url.indexOf("/youtubei/v1/player") !== -1 ||
+    url.indexOf("/youtubei/v1/get_watch") !== -1
+  );
+}
+
 // Settings are read once per response, not once per section.
 function readFlags() {
   return {
     adBlock: !!configRead("enableAdBlock"),
+    cleanNetworkMachine: isCleanNetworkMachineEnabled(),
     signin: !!configRead("enableSigninReminder"),
     paidPromo: !!configRead("enablePaidPromotionOverlay"),
     hideEndScreens: !!configRead("enableHideEndScreenCards"),
@@ -174,6 +199,12 @@ function filterYoutubeResponse(r, text) {
   // The text pre-scan skips ad work for responses that cannot contain ad structures.
   var scanAds = textMayHaveAds(text);
   var adsOn = flags.adBlock && scanAds;
+
+  // Record SSAI/USDAI cuepoints before top-level ad fields are cleared so
+  // playbackRecovery can safely skip server-stitched ad pods if they still play.
+  if (scanAds && typeof extractSsaiAdCuepoints === "function") {
+    runGuarded("ssaiCuepoints", function () { extractSsaiAdCuepoints(r); });
+  }
 
   if (adsOn) runGuarded("topLevelAds", function () { applyTopLevelAdFields(r); });
   if (!playerTrackingHandledByVisitor && scanAds && flags.blockPlayerTracking) {
@@ -303,10 +334,14 @@ function filterYoutubeResponse(r, text) {
 
   runGuarded("sponsorBlock", function () { applySponsorBlockActions(r, flags); });
 
-  // Last step: the marker text is still present, so the large-response search
-  // runs for keys the known paths did not catch. Everything it finds is a miss
-  // to report.
-  if (adsOn && typeof text === "string" && text.length >= FALLBACK_MIN_TEXT_LENGTH) {
+  // Last step: when the single-pass AST visitor pipeline is not active (e.g.
+  // direct filter invocation on large responses), run boundedAdSearch as fallback.
+  if (
+    adsOn &&
+    !singlePassAdVisitorRegistered &&
+    typeof text === "string" &&
+    text.length >= FALLBACK_MIN_TEXT_LENGTH
+  ) {
     runGuarded("fallback", function () {
       var result = boundedAdSearch(r, { player: !playerTrackingHandledByVisitor && flags.blockPlayerTracking });
       if (result.removed) {
@@ -320,6 +355,8 @@ function filterYoutubeResponse(r, text) {
 
 var DIRECT_AD_REMOVE_KEYS = {
   adSlotRenderer: 1,
+  adPlacementRenderer: 1,
+  adActionInterstitialRenderer: 1,
   tvMastheadRenderer: 1,
   tvMastheadAutoplayVideoRenderer: 1,
   pageTopAdLayoutRenderer: 1,
@@ -332,10 +369,23 @@ var DIRECT_AD_REMOVE_KEYS = {
   videoInterstitialCenteredLayoutViewModel: 1,
   mealbarPromoRenderer: 1,
   genericPromoRenderer: 1,
+  promotedSparklesWebRenderer: 1,
+  promotedSparklesTextSearchRenderer: 1,
+  promotedSparklesTextHomeRenderer: 1,
+  inVideoQrCodeRenderer: 1,
+  inVideoQrCodeOverlayRenderer: 1,
+  singleQuestionSurveyRenderer: 1,
+  multiQuestionSurveyRenderer: 1,
+  inlineSurveyRenderer: 1,
+  surveyTriggerRenderer: 1,
+  checkboxSurveyRenderer: 1,
+  brandLiftSurveyRenderer: 1,
 };
 
 var ADBLOCK_VISITOR_TYPES = [
   "adSlotRenderer",
+  "adPlacementRenderer",
+  "adActionInterstitialRenderer",
   "tvMastheadRenderer",
   "tvMastheadAutoplayVideoRenderer",
   "pageTopAdLayoutRenderer",
@@ -348,16 +398,37 @@ var ADBLOCK_VISITOR_TYPES = [
   "videoInterstitialCenteredLayoutViewModel",
   "mealbarPromoRenderer",
   "genericPromoRenderer",
+  "promotedSparklesWebRenderer",
+  "promotedSparklesTextSearchRenderer",
+  "promotedSparklesTextHomeRenderer",
+  "inVideoQrCodeRenderer",
+  "inVideoQrCodeOverlayRenderer",
+  "qrCodeRenderer",
   "tileRenderer",
   "lockupViewModel",
   "shelfRenderer",
   "clusterShelfRenderer",
   "clusterShelfViewModel",
+  "singleQuestionSurveyRenderer",
+  "multiQuestionSurveyRenderer",
+  "inlineSurveyRenderer",
+  "surveyTriggerRenderer",
+  "checkboxSurveyRenderer",
+  "brandLiftSurveyRenderer",
+  "endscreen",
+  "endscreenRenderer",
+  "endscreenElementRenderer",
+  "playerOverlayEndscreenRenderer",
+  "paidContentOverlay",
+  "paidContentOverlayRenderer",
+  "*",
 ];
 
-// Single-pass AST visitor for ad slots, banners, and ad-badged tiles/shelves.
+// Single-pass AST visitor for ad slots, banners, QR/survey/end-screen/paid-promo,
+// and ad-badged tiles/shelves.
 var adblockInitialized = false;
 var playerTrackingHandledByVisitor = false;
+var singlePassAdVisitorRegistered = false;
 
 export function initAdblock() {
   if (adblockInitialized) return;
@@ -370,17 +441,33 @@ export function initAdblock() {
   if (typeof initHqThumbnails === "function") initHqThumbnails();
   if (typeof initCustomGuideAction === "function") initCustomGuideAction();
   if (typeof registerNodeVisitor === "function") {
+    singlePassAdVisitorRegistered = true;
+    var adPassAdBlock = true;
+    var adPassHideEndScreens = false;
+    var adPassHidePaidPromo = true;
     registerNodeVisitor(
       ADBLOCK_VISITOR_TYPES,
       function adblockNodeVisitor(node, ctx) {
-        if (!configRead("enableAdBlock")) return;
         var key = ctx && ctx.key;
-        if (key && DIRECT_AD_REMOVE_KEYS[key]) {
+        if (adPassHideEndScreens && key && isEndscreenKey(key)) {
+          bump("itemRemoved");
+          return REMOVE_NODE;
+        }
+        if (adPassHidePaidPromo && key && isPaidPromoKey(key)) {
+          bump("itemRemoved");
+          return REMOVE_NODE;
+        }
+        if (!adPassAdBlock) return;
+        if (key && (DIRECT_AD_REMOVE_KEYS[key] || isDynamicAdOrQrKey(key))) {
           bump(
             key === "tvMastheadRenderer" || key === "tvMastheadAutoplayVideoRenderer"
               ? "bannerRemoved"
               : "itemRemoved",
           );
+          return REMOVE_NODE;
+        }
+        if (key === "qrCodeRenderer" && !isProtectedQrRenderer(node)) {
+          bump("itemRemoved");
           return REMOVE_NODE;
         }
         if (key === "tileRenderer") {
@@ -410,7 +497,10 @@ export function initAdblock() {
         name: "adblock",
         priority: 10,
         shouldRun: function (_root, meta) {
-          if (!configRead("enableAdBlock")) return false;
+          adPassAdBlock = !!configRead("enableAdBlock");
+          adPassHideEndScreens = !!configRead("enableHideEndScreenCards");
+          adPassHidePaidPromo = !configRead("enablePaidPromotionOverlay");
+          if (!adPassAdBlock && !adPassHideEndScreens && !adPassHidePaidPromo) return false;
           if (meta && typeof meta.text === "string") return textMayHaveAds(meta.text);
           return true;
         },
@@ -481,9 +571,18 @@ export function initAdblock() {
             ) {
               if (isShoppingItem(node)) return REMOVE_NODE;
             } else if (node.url === undefined && node.text === undefined && node.key === undefined) {
+              var hasShoppingKey = false;
+              var hasOtherContentKey = false;
               for (var sk in node) {
-                if (SHOPPING_RENDERER_KEY_SET[sk]) return REMOVE_NODE;
+                if (!Object.prototype.hasOwnProperty.call(node, sk)) continue;
+                if (SHOPPING_RENDERER_KEY_SET[sk]) {
+                  hasShoppingKey = true;
+                } else if (sk !== "trackingParams" && sk !== "clickTrackingParams") {
+                  hasOtherContentKey = true;
+                  break;
+                }
               }
+              if (hasShoppingKey && !hasOtherContentKey) return REMOVE_NODE;
             }
           }
           if (
@@ -552,8 +651,13 @@ export function initAdblock() {
     );
   }
 
-  installTelemetryHooks(typeof window !== "undefined" ? window : null);
+  // When enableCleanNetworkMachine is active, skip aggressive fetch/XHR and
+  // JSON.stringify request mutation hooks on /youtubei/v1/player, relying on
+  // clean ytcfg flags + JSON response pruning to avoid bot/attestation triggers.
+  if (!isCleanNetworkMachineEnabled()) {
+    installTelemetryHooks(typeof window !== "undefined" ? window : null);
+    installPlaybackStringifyFix();
+  }
   installResponsePipeline([filterYoutubeResponse, filterGuideItems]);
-  installPlaybackStringifyFix();
   if (typeof installDomAdFallback === "function") installDomAdFallback();
 }

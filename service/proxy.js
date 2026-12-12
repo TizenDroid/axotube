@@ -23,22 +23,80 @@ var os = require("os");
 var httpUtils = require("./shared/httpUtils.cjs");
 var toBuffer = httpUtils.toBuffer;
 
+var dohResolverInstance = null;
+var dohResolverTimeoutMs = 3000;
+function getDohResolver(timeoutMs) {
+  var targetMs = typeof timeoutMs === "number" && isFinite(timeoutMs) ? timeoutMs : 3000;
+  if (!dohResolverInstance || dohResolverTimeoutMs !== targetMs) {
+    var dohLib = require("./shared/dohResolver.cjs");
+    dohResolverTimeoutMs = targetMs;
+    dohResolverInstance = dohLib.createDohResolver({ timeoutMs: targetMs });
+  }
+  return dohResolverInstance;
+}
+
+var legacyTlsProxyHelper = null;
+function getLegacyTlsProxyHelper() {
+  var cfg = readProxyConfigSnapshot();
+  if (!cfg || cfg.enableLegacyTlsProxy !== true) return null;
+  if (!legacyTlsProxyHelper) {
+    var legacyTlsLib = require("./shared/legacyTlsProxy.cjs");
+    legacyTlsProxyHelper = legacyTlsLib.createLegacyTlsProxyHelper({});
+  }
+  return legacyTlsProxyHelper;
+}
+
+function proxyDnsLookup(hostname, options, callback) {
+  var opts = typeof options === "function" ? {} : (options || {});
+  var cb = typeof options === "function" ? options : callback;
+  fetch.cachedDnsLookup(hostname, opts, function (err, address, family) {
+    if (!err && address) {
+      return cb(null, address, family);
+    }
+    var cfg = readProxyConfigSnapshot();
+    if (cfg && cfg.enableDohFallback === false) {
+      return cb(err);
+    }
+    try {
+      var resolver = getDohResolver(cfg && cfg.dohTimeoutMs);
+      resolver.lookup(hostname, opts, function (dohErr, dohAddr, dohFamily) {
+        if (!dohErr && dohAddr) {
+          return cb(null, dohAddr, dohFamily || 4);
+        }
+        return cb(err || dohErr);
+      });
+    } catch (e) {
+      return cb(err);
+    }
+  });
+}
+
 var upstreamHttpsAgent = new https.Agent({
   keepAlive: true,
   keepAliveMsecs: 15000,
   maxSockets: 24,
-  lookup: fetch.cachedDnsLookup
+  lookup: proxyDnsLookup
 });
 var upstreamHttpAgent = new http.Agent({
   keepAlive: true,
   keepAliveMsecs: 15000,
   maxSockets: 24,
-  lookup: fetch.cachedDnsLookup
+  lookup: proxyDnsLookup
 });
 
 var bundleUpdates = require("./bundleUpdates.cjs");
 var diagnostics = require("./diagnostics.js");
-var diagnosticsPage = require("./diagnosticsPage.js").diagnosticsPage;
+var certGuard = require("./shared/certGuard.cjs");
+var authRoutes = require("./routes/auth.js");
+var heatmapRoutes = require("./routes/heatmap.js");
+var timedtextFallback = require("./proxy/timedtextFallback.js");
+var cachedDiagnosticsPage = null;
+function getDiagnosticsPage() {
+  if (cachedDiagnosticsPage === null) {
+    cachedDiagnosticsPage = require("./diagnosticsPage.js").diagnosticsPage;
+  }
+  return cachedDiagnosticsPage;
+}
 var authHeaders = require("./proxy/authHeaders.js");
 var rewrite = require("./proxy/rewrite.js");
 var bundleServe = require("./proxy/bundleServe.js");
@@ -487,6 +545,115 @@ var bundleUpdater = bundleUpdates.createBundleUpdater({
 });
 
 var authTracker = authHeaders.createAuthHeaderTracker();
+var PROXY_SESSION_TOKEN = authRoutes.newProxySessionToken();
+var uaRotator = authHeaders.createUaRotator();
+var timedtextTranslator = timedtextFallback.createTimedtextTranslator({
+  fetch: fetch,
+  agent: upstreamHttpsAgent
+});
+
+var cachedProxyConfig = {
+  ts: 0,
+  enableAdBlock: true,
+  userAgentProfile: "auto",
+  enableDohFallback: true,
+  dohTimeoutMs: 3000,
+  enableLegacyTlsProxy: false
+};
+function readProxyConfigSnapshot() {
+  var now = Date.now();
+  if (now - cachedProxyConfig.ts < 2000) return cachedProxyConfig;
+  cachedProxyConfig.ts = now;
+  var candidates = [
+    path.join(DATA_DIR, "axotube-config-store.json"),
+    path.join(__dirname, "axotube-config-store.json"),
+    path.join(os.tmpdir(), "axotube-config-store.json")
+  ];
+  for (var i = 0; i < candidates.length; i++) {
+    try {
+      if (!fs.existsSync(candidates[i])) continue;
+      var raw = fs.readFileSync(candidates[i], "utf8");
+      var parsed = JSON.parse(raw);
+      var cfg = (parsed && parsed.config) || parsed || {};
+      cachedProxyConfig.enableAdBlock = cfg.enableAdBlock !== false;
+      cachedProxyConfig.userAgentProfile = typeof cfg.userAgentProfile === "string" ? cfg.userAgentProfile : "auto";
+      cachedProxyConfig.enableDohFallback = cfg.enableDohFallback !== false;
+      var rawDohMs = Number(cfg.dohTimeoutMs);
+      cachedProxyConfig.dohTimeoutMs = isFinite(rawDohMs) && rawDohMs >= 500 && rawDohMs <= 10000 ? rawDohMs : 3000;
+      cachedProxyConfig.enableLegacyTlsProxy = cfg.enableLegacyTlsProxy === true;
+      return cachedProxyConfig;
+    } catch (e) {}
+  }
+  return cachedProxyConfig;
+}
+
+function isAdBlockEnabled() {
+  return readProxyConfigSnapshot().enableAdBlock !== false;
+}
+
+function isBrowseJsonPath(reqUrl) {
+  var p = stripQueryString(reqUrl);
+  return p.indexOf("/youtubei/v1/browse") === 0;
+}
+
+function tryTimedtextTranslateFallback(req, res, targetUrl, timedtextKey, fetchOptions) {
+  var tlang = timedtextFallback.getTlangFromUrl(targetUrl);
+  if (!tlang) return Promise.resolve(false);
+  var baseUrl = timedtextFallback.stripTlangFromUrl(targetUrl);
+  if (!baseUrl || baseUrl === targetUrl) return Promise.resolve(false);
+  var baseKey = timedtextGuard.buildCacheKey(baseUrl);
+  var cachedBase = baseKey ? timedtextGuard.getCached(baseKey) : null;
+
+  var basePromise;
+  if (cachedBase && cachedBase.body) {
+    basePromise = Promise.resolve({
+      text: cachedBase.body.toString("utf8"),
+      contentType: cachedBase.contentType || "text/xml; charset=utf-8"
+    });
+  } else {
+    basePromise = fetchUpstream(baseUrl, fetchOptions, 0).then(function (baseRes) {
+      if (!baseRes || baseRes.status !== 200) {
+        throw new Error("Base timedtext HTTP " + (baseRes ? baseRes.status : "error"));
+      }
+      var baseCt = baseRes.headers.get("content-type") || "text/xml; charset=utf-8";
+      return readDecompressedText(baseRes).then(function (baseText) {
+        if (baseKey && baseText) {
+          timedtextGuard.setCached(baseKey, {
+            body: toBuffer(baseText),
+            contentType: baseCt,
+            contentEncoding: ""
+          });
+        }
+        return { text: baseText, contentType: baseCt };
+      });
+    });
+  }
+
+  return basePromise
+    .then(function (baseData) {
+      return timedtextTranslator.translateTimedtextPayload(baseData.text, baseData.contentType, tlang).then(function (translatedText) {
+        var outBuf = toBuffer(translatedText);
+        if (timedtextKey && outBuf.length > 0) {
+          timedtextGuard.setCached(timedtextKey, {
+            body: outBuf,
+            contentType: baseData.contentType,
+            contentEncoding: ""
+          });
+        }
+        if (!res.finished) {
+          res.status(200);
+          res.setHeader("Content-Type", baseData.contentType);
+          res.setHeader("X-AxoTube-Timedtext-Fallback", "translate");
+          authHeaders.applyCors(req, res);
+          sendBufferResponse(res, outBuf, false);
+        }
+        return true;
+      });
+    })
+    .catch(function () {
+      return false;
+    });
+}
 
 // One retry for a request that died on a reused keep-alive socket.
 function fetchUpstream(url, options, retriesLeft) {
@@ -559,6 +726,7 @@ function logSuspiciousMedia(req, targetUrl, response) {
 }
 
 app.use(authHeaders.createCorsMiddleware());
+app.use(authRoutes.createProxyTokenMiddleware({ getToken: function () { return PROXY_SESSION_TOKEN; } }));
 
 var SERVICE_VERSION = (function () {
   if (typeof global.axotubeServiceVersion === "string" && global.axotubeServiceVersion) {
@@ -583,7 +751,16 @@ diagnostics.setServiceVersion(SERVICE_VERSION);
 diagnostics.setBundle(bundleUpdater.status());
 
 app.get("/axotube/health", function (req, res) {
-  res.status(200).json({ ok: true, version: SERVICE_VERSION });
+  var payload = {
+    ok: true,
+    version: SERVICE_VERSION,
+    lanIp: authRoutes.getPrimaryLanIp(),
+    clock: certGuard.getClockDiagnostics()
+  };
+  if (req.axotubeProxyAuth && (req.axotubeProxyAuth.loopback || req.axotubeProxyAuth.handshake)) {
+    payload.token = PROXY_SESSION_TOKEN;
+  }
+  res.status(200).json(payload);
 });
 
 function bundleText(name) {
@@ -621,8 +798,13 @@ updateRoutes.mountUpdateRoutes(app, {
 diagnosticsRoutes.mountProxyDiagnosticsRoutes(app, {
   diagnostics: diagnostics,
   bundleUpdater: bundleUpdater,
-  diagnosticsPage: diagnosticsPage,
-  getServiceUpdateStatus: updateRoutes.getServiceUpdateStatus
+  getDiagnosticsPage: getDiagnosticsPage,
+  getServiceUpdateStatus: updateRoutes.getServiceUpdateStatus,
+  storeDir: DATA_DIR
+});
+heatmapRoutes.mountHeatmapRoutes(app, {
+  fetch: fetch,
+  httpsAgent: upstreamHttpsAgent
 });
 
 function notify(text) {
@@ -680,15 +862,19 @@ function hasLocalBundlesOnDisk() {
 }
 
 var localBundlesReady = hasLocalBundlesOnDisk();
-var firstBundleCheck = checkWithRetry(0);
-var firstBundleCheckDone = false;
-firstBundleCheck.then(function () { firstBundleCheckDone = true; });
-bundleCheckTimer = setInterval(function () {
+var firstBundleCheck = Promise.resolve();
+var firstBundleCheckDone = localBundlesReady;
+function startDeferredBundleChecks() {
   if (proxyStopped) return;
-  bundleUpdater.check().then(bundlesChanged);
-}, BUNDLE_CHECK_INTERVAL_MS);
-if (bundleCheckTimer && typeof bundleCheckTimer.unref === "function") {
-  bundleCheckTimer.unref();
+  firstBundleCheck = checkWithRetry(0);
+  firstBundleCheck.then(function () { firstBundleCheckDone = true; });
+  bundleCheckTimer = setInterval(function () {
+    if (proxyStopped) return;
+    bundleUpdater.check().then(bundlesChanged);
+  }, BUNDLE_CHECK_INTERVAL_MS);
+  if (bundleCheckTimer && typeof bundleCheckTimer.unref === "function") {
+    bundleCheckTimer.unref();
+  }
 }
 
 // Never stall /tv cold boot on remote npm checks when local bundles are already on disk.
@@ -842,6 +1028,28 @@ app.all("*", function (req, res) {
     }
     var backoffRemainingMs = timedtextGuard.getBackoffRemainingMs();
     if (backoffRemainingMs > 0) {
+      var cooldownTlang = timedtextFallback.getTlangFromUrl(targetUrl);
+      if (cooldownTlang) {
+        var fbOpts = {
+          method: "GET",
+          headers: authTracker.buildUpstreamHeaders(req, parsedTarget, isCorsBypass),
+          redirect: "manual",
+          timeout: UPSTREAM_TIMEOUT_MS,
+          agent: parsedTarget.protocol === "http:" ? upstreamHttpAgent : upstreamHttpsAgent,
+          decompress: false
+        };
+        tryTimedtextTranslateFallback(req, res, targetUrl, timedtextKey, fbOpts).then(function (ok) {
+          if (ok || res.finished) return;
+          timedtextGuard.noteBackoffBlock();
+          res.status(429);
+          res.setHeader("Retry-After", String(Math.ceil(backoffRemainingMs / 1000)));
+          res.setHeader("X-AxoTube-Timedtext-Backoff", "1");
+          res.setHeader("Content-Type", "text/plain; charset=utf-8");
+          authHeaders.applyCors(req, res);
+          res.send("Timedtext rate-limited (cooldown active)");
+        });
+        return;
+      }
       timedtextGuard.noteBackoffBlock();
       res.status(429);
       res.setHeader("Retry-After", String(Math.ceil(backoffRemainingMs / 1000)));
@@ -876,9 +1084,14 @@ app.all("*", function (req, res) {
   res.on("close", onClientAbort);
   res.on("error", onClientAbort);
 
+  var upstreamHeaders = authTracker.buildUpstreamHeaders(req, parsedTarget, isCorsBypass);
+  var cfgSnap = readProxyConfigSnapshot();
+  if (!isCorsBypass && (cfgSnap.userAgentProfile === "rotate" || cfgSnap.userAgentProfile === "ps4")) {
+    upstreamHeaders["user-agent"] = uaRotator.getUserAgent(cfgSnap.userAgentProfile);
+  }
   var fetchOptions = {
     method: req.method,
-    headers: authTracker.buildUpstreamHeaders(req, parsedTarget, isCorsBypass),
+    headers: upstreamHeaders,
     body: hasBody ? req.rawBody : undefined,
     redirect: "manual",
     timeout: UPSTREAM_TIMEOUT_MS,
@@ -957,6 +1170,21 @@ app.all("*", function (req, res) {
         if (response.status === 429) {
           var rlInfo = timedtextGuard.recordRateLimit(response.headers.get("retry-after"));
           diagnostics.record("warn", "timedtext 429 backoff " + Math.ceil(rlInfo.delayMs / 1000) + "s (#" + rlInfo.consecutive429s + ")");
+          if (timedtextFallback.getTlangFromUrl(targetUrl)) {
+            if (response.body) {
+              try {
+                if (typeof response.body.resume === "function") response.body.resume();
+                if (typeof response.body.destroy === "function") response.body.destroy();
+              } catch (e) {}
+            }
+            return tryTimedtextTranslateFallback(req, res, targetUrl, timedtextKey, fetchOptions).then(function (ok) {
+              if (ok || clientAborted || res.finished) return;
+              res.status(429);
+              res.setHeader("Content-Type", "text/plain; charset=utf-8");
+              authHeaders.applyCors(req, res);
+              res.send("Timedtext rate-limited");
+            });
+          }
         } else if (response.status === 200) {
           timedtextGuard.recordSuccess();
           if (timedtextKey && response.body) {
@@ -1029,7 +1257,47 @@ app.all("*", function (req, res) {
 
       return readDecompressedText(response).then(function (text) {
         if (clientAborted || res.finished) return;
-        if (!isCorsBypass && response.status === 200 && lowerCt.indexOf("text/html") !== -1 && isHtmlShellPath(req.url)) {
+        var isTvHtml = !isCorsBypass && lowerCt.indexOf("text/html") !== -1 && isHtmlShellPath(req.url);
+        if (isTvHtml && authHeaders.isUnsupportedDeviceResponse(response.status, text)) {
+          var rotated = uaRotator.rotateNext();
+          diagnostics.record("warn", "UA rejected by YouTube; rotated to " + rotated.id);
+          var retryHeaders = {};
+          var hKeys = Object.keys(fetchOptions.headers || {});
+          for (var hi = 0; hi < hKeys.length; hi++) retryHeaders[hKeys[hi]] = fetchOptions.headers[hKeys[hi]];
+          retryHeaders["user-agent"] = rotated.ua;
+          return fetchUpstream(targetUrl, {
+            method: fetchOptions.method,
+            headers: retryHeaders,
+            body: fetchOptions.body,
+            redirect: "manual",
+            timeout: UPSTREAM_TIMEOUT_MS,
+            agent: fetchOptions.agent,
+            signal: upstreamAbort.signal,
+            decompress: false
+          }, 0).then(function (retryRes) {
+            return readDecompressedText(retryRes).then(function (retryText) {
+              if (clientAborted || res.finished) return;
+              if (isAdBlockEnabled()) {
+                if (typeof rewrite.filterPreBootHomeAds === "function") retryText = rewrite.filterPreBootHomeAds(retryText, contentType);
+              }
+              var selBundle = bundleServe.selectUserScriptBundle(req.headers["user-agent"], bundleUpdater);
+              retryText = rewrite.injectPageBundles(retryText, {
+                port: PORT,
+                selectedBundle: selBundle,
+                safeMode: isSafeModeRequested(req.url)
+              });
+              retryText = rewrite.rewriteTrustedText(retryText, { port: PORT, origin: reqOrigin, contentType: contentType });
+              res.status(retryRes.status || 200);
+              sendBufferResponse(res, toBuffer(retryText), false);
+            });
+          });
+        }
+        if (!isCorsBypass && response.status === 200 && isAdBlockEnabled()) {
+          if (isTvHtml || (lowerCt.indexOf("application/json") !== -1 && isBrowseJsonPath(req.url))) {
+            if (typeof rewrite.filterPreBootHomeAds === "function") text = rewrite.filterPreBootHomeAds(text, contentType);
+          }
+        }
+        if (isTvHtml && response.status === 200) {
           var selectedBundle = bundleServe.selectUserScriptBundle(req.headers["user-agent"], bundleUpdater);
           text = rewrite.injectPageBundles(text, {
             port: PORT,
@@ -1081,8 +1349,9 @@ app.all("*", function (req, res) {
 });
 
 global.axotubeListenStarted = true;
-var server = app.listen(PORT, "127.0.0.1", function () {
-  console.log("[AxoTube:service] listening on 127.0.0.1:" + PORT);
+var server = app.listen(PORT, "0.0.0.0", function () {
+  var lanIp = authRoutes.getPrimaryLanIp();
+  console.log("[AxoTube:service] listening on 0.0.0.0:" + PORT + (lanIp ? " (LAN " + lanIp + ":" + PORT + ")" : ""));
   if (typeof global.axotubeOnHealthy === "function") {
     try {
       global.axotubeOnHealthy();
@@ -1090,6 +1359,14 @@ var server = app.listen(PORT, "127.0.0.1", function () {
       console.error("[AxoTube:service] health hook failed: " + err.message);
     }
   }
+  var deferredInit = setTimeout(function () {
+    if (proxyStopped) return;
+    if (!certGuard.isClockValid()) {
+      diagnostics.record("warn", "system clock invalid (pre-2024): " + certGuard.getClockDiagnostics().iso);
+    }
+    startDeferredBundleChecks();
+  }, 0);
+  if (deferredInit && typeof deferredInit.unref === "function") deferredInit.unref();
 });
 
 server.on("error", function (err) {
@@ -1182,5 +1459,13 @@ module.exports = {
   resolveConfigRedirectUrl: resolveConfigRedirectUrl,
   isTimedtextTarget: isTimedtextTarget,
   createTimedtextGuard: createTimedtextGuard,
-  timedtextGuard: timedtextGuard
+  timedtextGuard: timedtextGuard,
+  PROXY_SESSION_TOKEN: PROXY_SESSION_TOKEN,
+  getProxySessionToken: function () { return PROXY_SESSION_TOKEN; },
+  getLanIp: authRoutes.getPrimaryLanIp,
+  uaRotator: uaRotator,
+  timedtextTranslator: timedtextTranslator,
+  filterPreBootHomeAds: rewrite.filterPreBootHomeAds,
+  proxyDnsLookup: proxyDnsLookup,
+  getLegacyTlsProxyHelper: getLegacyTlsProxyHelper
 };

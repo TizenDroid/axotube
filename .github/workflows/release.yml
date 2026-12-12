@@ -68,10 +68,13 @@ jobs:
 
       - name: Install dependencies
         run: |
+          npm ci &
+          pid_root=$!
           npm ci --prefix mods &
           pid_mods=$!
           npm ci --prefix service &
           pid_service=$!
+          wait "$pid_root"
           wait "$pid_mods"
           wait "$pid_service"
 

@@ -1,16 +1,27 @@
 import { getSponsorBlock } from "../../core/runtimeState.js";
-// SponsorBlock HUD: Undo Skip toast & Left/Back key capture, Full-Sponsor badge,
-// and TV segment upvote/downvote feedback. ES5 / Chromium 38-47 safe.
+// SponsorBlock HUD: Skip Notice + Undo/Reskip HUD & key capture, Mute-Only pill,
+// Full-Sponsor badge, and TV segment upvote/downvote feedback.
+// Strictly ES5 / Chromium 38-47 safe. Zero em-dashes.
 import { configRead } from "../../config.js";
 import { showToast } from "../../ui/ytUI.js";
 import { t } from "../../translations/t.js";
 import { hasOpenOverlayInDom, isWatchPageActive, isTextInputActive } from "../../shared/ytSelectors.js";
 import { voteOnSegment } from "./fetcher.js";
-import { joinNames, isWithinUndoWallWindow } from "./skipper.js";
+import {
+  joinNames,
+  formatSegmentDuration,
+  getUndoWindowMs,
+  isWithinUndoWallWindow,
+} from "./skipper.js";
 
 export var FULL_BADGE_ID = "axo-sb-full-badge";
+export var SKIP_NOTICE_HUD_ID = "axo-sb-skip-notice";
+export var MUTE_HUD_ID = "axo-sb-mute-pill";
 export var KEY_LEFT = 37;
+export var KEY_RIGHT = 39;
 export var KEY_BACK = 10009;
+
+var skipNoticeTimer = null;
 
 function getDoc(docOverride) {
   return docOverride !== undefined ? docOverride : typeof document !== "undefined" ? document : null;
@@ -36,6 +47,84 @@ export function isOverlayOpen(docOverride) {
   return false;
 }
 
+function clearSkipNoticeTimer(clearFn) {
+  if (skipNoticeTimer !== null) {
+    try {
+      if (typeof clearFn === "function") clearFn(skipNoticeTimer);
+      else if (typeof clearTimeout === "function") clearTimeout(skipNoticeTimer);
+    } catch (e) {}
+    skipNoticeTimer = null;
+  }
+}
+
+export function hideSkipNotice(docOverride, clearFn) {
+  clearSkipNoticeTimer(clearFn);
+  var doc = getDoc(docOverride);
+  if (!doc || typeof doc.getElementById !== "function") return false;
+  var existing = doc.getElementById(SKIP_NOTICE_HUD_ID);
+  if (existing && existing.parentNode && typeof existing.parentNode.removeChild === "function") {
+    existing.parentNode.removeChild(existing);
+    return true;
+  }
+  return false;
+}
+
+export function mountSkipNoticeHud(text, opts) {
+  var o = opts || {};
+  var doc = getDoc(o.document);
+  if (!doc || !doc.body || typeof doc.createElement !== "function") return null;
+
+  clearSkipNoticeTimer(o.clearTimeout);
+
+  var el = typeof doc.getElementById === "function" ? doc.getElementById(SKIP_NOTICE_HUD_ID) : null;
+  if (!el) {
+    el = doc.createElement("div");
+    el.id = SKIP_NOTICE_HUD_ID;
+    el.className = "axotube-sb-skip-notice";
+    if (typeof el.setAttribute === "function") {
+      el.setAttribute("role", "status");
+    }
+    if (el.style) {
+      el.style.position = "fixed";
+      el.style.right = "48px";
+      el.style.bottom = "112px";
+      el.style.padding = "12px 20px";
+      el.style.borderRadius = "10px";
+      el.style.backgroundColor = "rgba(18, 18, 22, 0.92)";
+      el.style.border = "1px solid rgba(255, 255, 255, 0.18)";
+      el.style.color = "#ffffff";
+      el.style.fontFamily = '"YouTube Sans", Roboto, Arial, sans-serif';
+      el.style.fontSize = "20px";
+      el.style.fontWeight = "500";
+      el.style.lineHeight = "1.3";
+      el.style.pointerEvents = "none";
+      el.style.zIndex = "99990";
+      el.style.boxShadow = "0 6px 20px rgba(0, 0, 0, 0.55)";
+    }
+    if (typeof doc.body.appendChild === "function") {
+      doc.body.appendChild(el);
+    }
+  }
+
+  if (typeof el.setAttribute === "function" && o.mode) {
+    el.setAttribute("data-notice-mode", String(o.mode));
+  }
+  el.textContent = String(text || "");
+
+  var durationMs =
+    typeof o.windowMs === "number" && isFinite(o.windowMs) && o.windowMs > 0
+      ? o.windowMs
+      : 5000;
+  var setFn = typeof o.setTimeout === "function" ? o.setTimeout : typeof setTimeout === "function" ? setTimeout : null;
+  if (setFn) {
+    skipNoticeTimer = setFn(function () {
+      skipNoticeTimer = null;
+      hideSkipNotice(doc, o.clearTimeout);
+    }, durationMs);
+  }
+  return el;
+}
+
 export function showSkipToast(names, canUndo, deps) {
   var d = deps || {};
   var readCfg = typeof d.configRead === "function" ? d.configRead : configRead;
@@ -43,14 +132,37 @@ export function showSkipToast(names, canUndo, deps) {
   var toast = typeof d.showToast === "function" ? d.showToast : showToast;
   var translate = typeof d.t === "function" ? d.t : t;
   var segmentLabel = joinNames(names || []);
+  var durationLabel =
+    typeof d.durationSec === "number" && d.durationSec > 0
+      ? (typeof formatSegmentDuration === "function" ? formatSegmentDuration(d.durationSec) : "")
+      : "";
   var undoEnabled = canUndo && readCfg("enableSponsorBlockUndoSkip") !== false;
-  var msg = undoEnabled
-    ? translate("sponsorblock.toasts.skippingUndo", { segment: segmentLabel })
-    : translate("sponsorblock.toasts.skipping", { segment: segmentLabel });
-  if (undoEnabled && (!msg || msg === "sponsorblock.toasts.skippingUndo")) {
-    msg = "Skipping " + segmentLabel + " - Press Left to Undo";
+  var key = undoEnabled ? "sponsorblock.toasts.skippingUndo" : "sponsorblock.toasts.skipping";
+  var msg = translate(key, { segment: segmentLabel, duration: durationLabel });
+  if (!msg || msg === key) {
+    var durPart = durationLabel ? " (" + durationLabel + ")" : "";
+    msg = undoEnabled
+      ? "Skipped " + segmentLabel + durPart + " \u00b7 Press Left/Back to Undo"
+      : "Skipped " + segmentLabel + durPart;
+  } else if (durationLabel && msg.indexOf(durationLabel) === -1) {
+    msg = msg + " (" + durationLabel + ")";
   }
   toast(translate("app.name"), msg);
+
+  var windowMs =
+    typeof d.windowMs === "number" && d.windowMs > 0 ? d.windowMs : (typeof getUndoWindowMs === "function" ? getUndoWindowMs(readCfg) : 5000);
+  var hudText =
+    "Skipped " +
+    segmentLabel +
+    (durationLabel ? " (" + durationLabel + ")" : "") +
+    (undoEnabled ? " \u00b7 Press Left/Back to Undo" : "");
+  mountSkipNoticeHud(hudText, {
+    document: d.document,
+    windowMs: windowMs,
+    mode: undoEnabled ? "undo" : "info",
+    setTimeout: d.setTimeout,
+    clearTimeout: d.clearTimeout,
+  });
   return true;
 }
 
@@ -60,11 +172,112 @@ export function showUndoToast(names, deps) {
   if (readCfg("enableSponsorBlockToasts") === false) return false;
   var toast = typeof d.showToast === "function" ? d.showToast : showToast;
   var translate = typeof d.t === "function" ? d.t : t;
-  toast(
-    translate("app.name"),
-    translate("sponsorblock.toasts.undone", { segment: joinNames(names || []) }),
-  );
+  var segmentLabel = joinNames(names || []);
+  var key = "sponsorblock.toasts.undone";
+  var msg = translate(key, { segment: segmentLabel });
+  if (!msg || msg === key) {
+    msg = d.canReskip
+      ? "Undid " + segmentLabel + " \u00b7 Press Right to Reskip"
+      : "Undid " + segmentLabel;
+  }
+  toast(translate("app.name"), msg);
+
+  var windowMs =
+    typeof d.windowMs === "number" && d.windowMs > 0 ? d.windowMs : (typeof getUndoWindowMs === "function" ? getUndoWindowMs(readCfg) : 5000);
+  var hudText = d.canReskip
+    ? "Undid " + segmentLabel + " \u00b7 Press Right to Reskip"
+    : "Undid " + segmentLabel;
+  mountSkipNoticeHud(hudText, {
+    document: d.document,
+    windowMs: windowMs,
+    mode: d.canReskip ? "reskip" : "info",
+    setTimeout: d.setTimeout,
+    clearTimeout: d.clearTimeout,
+  });
   return true;
+}
+
+export function showReskipToast(names, deps) {
+  var d = deps || {};
+  var readCfg = typeof d.configRead === "function" ? d.configRead : configRead;
+  if (readCfg("enableSponsorBlockToasts") === false) return false;
+  var toast = typeof d.showToast === "function" ? d.showToast : showToast;
+  var translate = typeof d.t === "function" ? d.t : t;
+  var segmentLabel = joinNames(names || []);
+  var durationLabel =
+    typeof d.durationSec === "number" && d.durationSec > 0
+      ? (typeof formatSegmentDuration === "function" ? formatSegmentDuration(d.durationSec) : "")
+      : "";
+  var durPart = durationLabel ? " (" + durationLabel + ")" : "";
+  var key = "sponsorblock.toasts.reskipped";
+  var msg = translate(key, { segment: segmentLabel, duration: durationLabel });
+  if (!msg || msg === key) {
+    msg = "Reskipped " + segmentLabel + durPart;
+  }
+  toast(translate("app.name"), msg);
+
+  var windowMs =
+    typeof d.windowMs === "number" && d.windowMs > 0 ? d.windowMs : (typeof getUndoWindowMs === "function" ? getUndoWindowMs(readCfg) : 5000);
+  mountSkipNoticeHud(msg, {
+    document: d.document,
+    windowMs: windowMs,
+    mode: "reskipped",
+    setTimeout: d.setTimeout,
+    clearTimeout: d.clearTimeout,
+  });
+  return true;
+}
+
+export function showMutePill(categoryLabel, remainingSec, docOverride) {
+  var doc = getDoc(docOverride);
+  if (!doc || !doc.body || typeof doc.createElement !== "function") return null;
+
+  var el = typeof doc.getElementById === "function" ? doc.getElementById(MUTE_HUD_ID) : null;
+  if (!el) {
+    el = doc.createElement("div");
+    el.id = MUTE_HUD_ID;
+    el.className = "axotube-sb-mute-pill";
+    if (typeof el.setAttribute === "function") {
+      el.setAttribute("role", "status");
+    }
+    if (el.style) {
+      el.style.position = "fixed";
+      el.style.top = "32px";
+      el.style.right = "48px";
+      el.style.padding = "8px 16px";
+      el.style.borderRadius = "999px";
+      el.style.backgroundColor = "rgba(18, 18, 22, 0.86)";
+      el.style.border = "1px solid rgba(255, 255, 255, 0.2)";
+      el.style.color = "#ffffff";
+      el.style.fontFamily = '"YouTube Sans", Roboto, Arial, sans-serif';
+      el.style.fontSize = "18px";
+      el.style.fontWeight = "500";
+      el.style.lineHeight = "1.2";
+      el.style.pointerEvents = "none";
+      el.style.zIndex = "99989";
+    }
+    if (typeof doc.body.appendChild === "function") {
+      doc.body.appendChild(el);
+    }
+  }
+
+  var label = categoryLabel || "Segment";
+  var rem = typeof remainingSec === "number" && isFinite(remainingSec) && remainingSec > 0
+    ? Math.ceil(remainingSec)
+    : 0;
+  el.textContent = rem > 0 ? "Muted " + label + " \u00b7 Unmutes in " + rem + "s" : "Muted " + label;
+  return el;
+}
+
+export function hideMutePill(docOverride) {
+  var doc = getDoc(docOverride);
+  if (!doc || typeof doc.getElementById !== "function") return false;
+  var existing = doc.getElementById(MUTE_HUD_ID);
+  if (existing && existing.parentNode && typeof existing.parentNode.removeChild === "function") {
+    existing.parentNode.removeChild(existing);
+    return true;
+  }
+  return false;
 }
 
 export function mountFullSponsorBadge() {
@@ -109,22 +322,33 @@ export function syncFullSponsorBadge(hasFullSponsor, docOverride, deps) {
   return null;
 }
 
-// Handles Back (10009) or Left (37, within 5s window when no overlay is open) to undo a skip.
+// Handles Back (10009) or Left (37, within undo window when no overlay is open) to undo a skip,
+// and Right (39, within reskip window right after undo) to reskip the undone segment.
 // Returns true if the keypress was consumed.
 export function handleUndoKeyPress(event, handler, deps) {
   if (!event || !handler) return false;
   var d = deps || {};
   var readCfg = typeof d.configRead === "function" ? d.configRead : configRead;
   var code = event.keyCode;
-  if (code !== KEY_BACK && code !== KEY_LEFT) return false;
+  if (code !== KEY_BACK && code !== KEY_LEFT && code !== KEY_RIGHT) return false;
   if (typeof isTextInputActive === "function" && isTextInputActive(event, d.document)) return false;
   if (!isOnWatchPage(d.window, d.document)) return false;
   if (isOverlayOpen(d.document)) return false;
 
+  var nowMs = typeof d.now === "function" ? d.now() : Date.now();
+  var windowMs = (typeof getUndoWindowMs === "function" ? getUndoWindowMs(readCfg) : 5000);
+
+  if (code === KEY_RIGHT) {
+    var undoneRec = handler.lastUndoneSegment || null;
+    if (!undoneRec || typeof handler.reskipLastSegment !== "function") return false;
+    if (!isWithinUndoWallWindow(undoneRec, nowMs, windowMs)) return false;
+    return !!handler.reskipLastSegment();
+  }
+
   if (code === KEY_LEFT) {
     if (readCfg("enableSponsorBlockUndoSkip") === false) return false;
     var lastRec = handler.lastSkippedSegment || null;
-    if (!isWithinUndoWallWindow(lastRec, typeof d.now === "function" ? d.now() : Date.now())) {
+    if (!isWithinUndoWallWindow(lastRec, nowMs, windowMs)) {
       return false;
     }
     return !!handler.tryUndoLastSkip({ fromLeftKey: true });

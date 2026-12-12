@@ -1170,6 +1170,26 @@
     ctrl.appendChild(wrap);
   }
 
+  function buildText(reg, ctrl) {
+    var key = reg.key;
+    var s = reg.s;
+    var wrap = el("div", "url-control");
+    var input = el("input");
+    input.type = "text";
+    input.placeholder = s.placeholder || "";
+    input.setAttribute("aria-label", s.label);
+    input.maxLength = 256;
+    input.value = draft[key] || "";
+    input.addEventListener("input", function () {
+      setValue(key, input.value.trim());
+    });
+    reg.sync = function () {
+      if (document.activeElement !== input) input.value = draft[key] || "";
+    };
+    wrap.appendChild(input);
+    ctrl.appendChild(wrap);
+  }
+
   function buildControl(reg, ctrl) {
     switch (reg.s.control) {
       case "switch": buildSwitch(reg, ctrl); break;
@@ -1178,6 +1198,7 @@
       case "segmentMode": buildSegment(reg, ctrl); break;
       case "themeColor": buildThemeColor(reg, ctrl); break;
       case "url": buildUrl(reg, ctrl); break;
+      case "text": buildText(reg, ctrl); break;
       case "tags": buildTags(reg, ctrl); break;
       case "json": buildJson(reg, ctrl); break;
       default: ctrl.appendChild(el("span", "muted", "Edit this in the TV settings"));

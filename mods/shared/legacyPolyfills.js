@@ -209,13 +209,22 @@ function createResizeObserverPolyfill(win) {
     }
     var MO = win && typeof win.MutationObserver === 'function' ? win.MutationObserver : (typeof MutationObserver === 'function' ? MutationObserver : null);
     var doc = (win && win.document) || (typeof document !== 'undefined' ? document : null);
-    var root = doc && (doc.documentElement || doc.body);
-    if (MO && root) {
+    var self = this;
+    function startMo() {
+      var target = doc && (doc.body || doc.documentElement);
+      if (!self._connected || self._mo || !MO || !target) return;
       try {
-        this._mo = new MO(this._onTrigger);
-        this._mo.observe(root, { attributes: true, childList: true, subtree: true });
+        self._mo = new MO(self._onTrigger);
+        self._mo.observe(target, { attributes: true, childList: true, subtree: true });
       } catch (_e2) {
-        this._mo = null;
+        self._mo = null;
+      }
+    }
+    if (MO && doc) {
+      if (doc.body || doc.documentElement) {
+        startMo();
+      } else if (typeof doc.addEventListener === 'function') {
+        doc.addEventListener('DOMContentLoaded', startMo, false);
       }
     }
   });

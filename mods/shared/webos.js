@@ -1,4 +1,6 @@
 // LG webOS platform detection, version parsing, and launch/relaunch URL helpers.
+import { detectWebosPlatform } from "./webosRenewDetection.js";
+export { detectWebosPlatform };
 // Modeled after https://github.com/NicholasBly/youtube-webos (src/core/webos.js & launch.js).
 // Avoids URL / URLSearchParams so it remains 100% safe on Chromium 38 (webOS 3) and Chromium 47 (Tizen 4).
 

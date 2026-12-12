@@ -1,6 +1,7 @@
 "use strict";
 
 var launchSettings = require("./launchSettings.js");
+var certGuard = require("./shared/certGuard.cjs");
 
 // What the launcher and the proxy did recently, for the diagnostics page and the
 // config page. Kept in memory: it is cleared on restart. Nothing here may hold a
@@ -198,6 +199,7 @@ function summary() {
       reason: launchStatus.reason,
       telemetry: launchStatus.telemetry || null,
     },
+    clock: certGuard.getClockDiagnostics(),
     watchdog: getWatchdogStatus(),
     apis: getApiStats(),
     bootMetrics: getBootMetrics(),
@@ -232,6 +234,8 @@ function exportText(lanAddress) {
     (data.bundle.error ? ", error " + data.bundle.error : ""));
   lines.push("launch: mode " + (data.launch.debugger ? "debugger" : "proxy") + ", state " + data.launch.state +
     (data.launch.reason ? ", reason " + data.launch.reason : ""));
+  var clk = data.clock || certGuard.getClockDiagnostics();
+  lines.push("clock: " + (clk.valid ? "ok" : "INVALID") + " (" + (clk.iso || "unknown") + ")");
   var wd = data.watchdog || {};
   lines.push("watchdog: safeMode=" + (wd.safeMode ? "true" : "false") + ", attempts=" + (wd.attempts || 0) + ", crashes=" + (wd.crashCount || 0));
   lines.push("apis:");

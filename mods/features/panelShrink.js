@@ -72,6 +72,104 @@ function isNodeClosingOrHiddenFallback(el) {
 
 // Pure check on a panel root element (or null when there is no panel).
 // Open: the root exists and neither it nor its inner overlay is closing or hidden.
+
+var CLOSING_STALE_MS = 450;
+var closingFirstSeen = typeof WeakMap === "function" ? new WeakMap() : null;
+
+function isVisiblyActivePanelNode(el) {
+  if (!el) return false;
+  if (el.hidden === true) return false;
+  if (el.classList && typeof el.classList.contains === "function" && el.classList.contains("zylon-hidden")) {
+    return false;
+  }
+  if (typeof el.getAttribute === "function") {
+    try {
+      if (el.getAttribute("aria-hidden") === "true" || el.getAttribute("hidden") !== null) {
+        return false;
+      }
+    } catch (e) {}
+  }
+  if (el.style) {
+    if (el.style.display === "none" || el.style.visibility === "hidden" || el.style.opacity === "0") {
+      return false;
+    }
+  }
+  if (typeof window !== "undefined" && typeof window.getComputedStyle === "function") {
+    try {
+      var st = window.getComputedStyle(el);
+      if (st && (st.display === "none" || st.visibility === "hidden" || st.opacity === "0")) {
+        return false;
+      }
+    } catch (e) {}
+  }
+  return true;
+}
+
+// 2026 YouTube TV fix: Comments / engagement side-panels can retain a stray
+// "closing" class after rapid close/reopen transitions, trapping D-pad focus.
+export function cleanupStrayClosingClass(root, opts) {
+  if (!root) return 0;
+  var o = opts || {};
+  var nowMs = typeof o.nowMs === "number" ? o.nowMs : Date.now();
+  var force = !!o.force;
+  var candidates = [root];
+  if (typeof root.querySelectorAll === "function") {
+    try {
+      var nested = root.querySelectorAll(".closing");
+      for (var i = 0; i < nested.length; i++) {
+        if (nested[i] && candidates.indexOf(nested[i]) === -1) {
+          candidates.push(nested[i]);
+        }
+      }
+    } catch (e) {}
+  }
+  var cleaned = 0;
+  for (var j = 0; j < candidates.length; j++) {
+    var node = candidates[j];
+    if (!node || !node.classList || typeof node.classList.contains !== "function") continue;
+    if (!node.classList.contains("closing")) {
+      if (closingFirstSeen) {
+        try { closingFirstSeen.delete(node); } catch (e) {}
+      }
+      continue;
+    }
+    if (!isVisiblyActivePanelNode(node)) {
+      if (closingFirstSeen) {
+        try { closingFirstSeen.delete(node); } catch (e) {}
+      }
+      continue;
+    }
+    var hasFocus = false;
+    try {
+      if (node.classList.contains("zylon-focus")) hasFocus = true;
+      else if (typeof node.querySelector === "function" && node.querySelector(".zylon-focus")) hasFocus = true;
+    } catch (e) {}
+    var explicitOpen = false;
+    try {
+      if (typeof node.getAttribute === "function" && node.getAttribute("aria-hidden") === "false") {
+        explicitOpen = true;
+      }
+    } catch (e) {}
+    var stale = false;
+    if (closingFirstSeen) {
+      var first = closingFirstSeen.get(node);
+      if (first === undefined) {
+        closingFirstSeen.set(node, nowMs);
+      } else if (nowMs - first >= CLOSING_STALE_MS) {
+        stale = true;
+      }
+    }
+    if (force || hasFocus || explicitOpen || stale) {
+      try {
+        node.classList.remove("closing");
+        if (closingFirstSeen) closingFirstSeen.delete(node);
+        cleaned += 1;
+      } catch (e) {}
+    }
+  }
+  return cleaned;
+}
+
 export function engagementPanelOpen(root) {
   if (!root) return false;
   if (typeof isElementClosingOrHidden === "function") {
@@ -125,6 +223,7 @@ function sync() {
       ? queryOne("overlayPanels", document)
       : document.querySelector(PANEL_SELECTOR)
     : null;
+  if (root) cleanupStrayClosingClass(root);
   attachRootObserver(root);
 
   var scale = resolveScaleString();

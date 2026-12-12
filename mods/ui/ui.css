@@ -45,6 +45,11 @@ body.WEB_PAGE_TYPE_WATCH ytlr-watch-metadata{background-image:linear-gradient(to
 body.WEB_PAGE_TYPE_WATCH ytlr-watch-metadata yt-formatted-string,body.WEB_PAGE_TYPE_WATCH ytlr-watch-metadata yt-core-attributed-string,body.WEB_PAGE_TYPE_WATCH ytlr-video-title-tray yt-formatted-string,body.WEB_PAGE_TYPE_WATCH ytlr-video-title-tray yt-core-attributed-string{color:#ffffff!important;text-shadow:0 2px 6px rgba(0,0,0,0.92),0 0 2px rgba(0,0,0,0.85)!important}
 body.WEB_PAGE_TYPE_WATCH ytlr-watch-default ytlr-progress-bar > div,body.WEB_PAGE_TYPE_WATCH ytlr-watch-default ytlr-progress-bar yt-formatted-string{color:#f1f1f1!important;text-shadow:0 1px 4px rgba(0,0,0,0.95)!important}
 body.WEB_PAGE_TYPE_WATCH .ytp-caption-segment{background-color:rgba(8,8,8,0.82)!important;text-shadow:0 2px 4px rgba(0,0,0,0.95),0 0 2px rgba(0,0,0,0.95)!important;border-radius:4px;padding:0.06em 0.25em}
+/* Multiview 2x2 / 4-stream grid container isolation */
+ytlr-multiview-player-renderer ytlr-watch-metadata,ytlr-multiview-container ytlr-watch-metadata,.ytlr-multiview-grid ytlr-watch-metadata{background-image:none!important}
+ytlr-multiview-player-renderer ytlr-player-actions-container > yt-focus-container,ytlr-multiview-container ytlr-player-actions-container > yt-focus-container,.ytlr-multiview-grid ytlr-player-actions-container > yt-focus-container{background-color:transparent!important;border-radius:0!important}
+ytlr-multiview-player-renderer ytlr-player-container,ytlr-multiview-container ytlr-player-container,.ytlr-multiview-grid ytlr-player-container{-webkit-transform:none!important;transform:none!important}
+ytlr-multiview-player-renderer .ytp-caption-segment,ytlr-multiview-container .ytp-caption-segment,.ytlr-multiview-grid .ytp-caption-segment{background-color:transparent!important}
 /* Performance Mode: Medium (Keep Visuals) */
 body.axotube-perf-medium ytlr-tile-renderer,body.axotube-perf-medium yt-lockup-view-model,body.axotube-perf-medium ytlr-shelf-renderer,body.axotube-perf-medium yt-virtual-list,body.axotube-perf-medium ytlr-section-list-renderer{contain:layout style}
 body.axotube-perf-medium yt-virtual-list > div{transition-duration:0.12s!important}

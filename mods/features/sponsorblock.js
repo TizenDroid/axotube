@@ -1,7 +1,7 @@
 import { getSponsorBlock, setSponsorBlock } from "../core/runtimeState.js";
 // SponsorBlock orchestrator/facade.
-// Delegates fetching/voting to ./sponsorblock/fetcher.js, segment matching & undo/highlight
-// logic to ./sponsorblock/skipper.js, toasts/key-capture/full-sponsor badge to
+// Delegates fetching/voting to ./sponsorblock/fetcher.js, segment matching & undo/reskip/highlight
+// logic to ./sponsorblock/skipper.js, toasts/HUD/key-capture/full-sponsor badge to
 // ./sponsorblock/hud.js, and playback monitoring/bar rendering to ./sponsorblock/controller.js.
 // Preserves all legacy exports and full destroy() cleanup.
 import { configRead, configChangeEmitter } from "../config.js";
@@ -14,19 +14,25 @@ import {
   getCachedSponsorBlockSegments,
   fetchSponsorBlockSegments,
   prefetchSponsorBlock,
+  modeOf,
+  normalizeCategoryMode,
+  CATEGORIES,
+  CATEGORY_MODES,
 } from "./sponsorblock/fetcher.js";
 import { jumpToHighlight } from "./sponsorblock/skipper.js";
 import {
   KEY_BACK,
   KEY_LEFT,
+  KEY_RIGHT,
   unmountFullSponsorBadge,
+  hideSkipNotice,
+  hideMutePill,
   handleUndoKeyPress,
   voteLastSkippedSegment,
 } from "./sponsorblock/hud.js";
 import { SponsorBlockHandler } from "./sponsorblock/controller.js";
-
-
 import { subscribeRoute } from "../shared/eventBus.js";
+
 var undoneKeyCode = 0;
 var sbInitialized = false;
 var sbDomReadyListener = null;
@@ -46,7 +52,12 @@ function onSponsorBlockKeyDown(event) {
 }
 
 function onSponsorBlockKeyUp(event) {
-  if (!undoneKeyCode || (event.keyCode !== KEY_BACK && event.keyCode !== KEY_LEFT)) return false;
+  if (
+    !undoneKeyCode ||
+    (event.keyCode !== KEY_BACK && event.keyCode !== KEY_LEFT && event.keyCode !== KEY_RIGHT)
+  ) {
+    return false;
+  }
   if (event.keyCode !== undoneKeyCode) return false;
   undoneKeyCode = 0;
   if (typeof event.preventDefault === "function") event.preventDefault();
@@ -79,6 +90,8 @@ function destroyCurrent() {
   var handler = getSponsorBlock();
   if (!handler) {
     unmountFullSponsorBadge();
+    if (typeof hideSkipNotice === "function") hideSkipNotice();
+    if (typeof hideMutePill === "function") hideMutePill();
     return;
   }
   setSponsorBlock(null);
@@ -109,7 +122,7 @@ function syncSponsorBlockForCurrentRoute() {
 
 function onSponsorBlockConfigChange(event) {
   var key = (event.detail && event.detail.key) || "";
-  if (key.indexOf("enableSponsorBlock") !== 0 && key !== "sponsorBlockManualSkips") return;
+  if (key.indexOf("enableSponsorBlock") !== 0 && key.indexOf("sponsorBlock") !== 0) return;
   var handler = getSponsorBlock();
   if (!handler || key === "enableSponsorBlock") {
     syncSponsorBlockForCurrentRoute();
@@ -197,7 +210,6 @@ export function destroySponsorBlock() {
     fallbackKeyListeners = false;
   }
   if (fallbackHashListener && typeof window !== "undefined" && typeof window.removeEventListener === "function") {
-    // route listener unsubscribed via sbUnsubs
     fallbackHashListener = false;
   }
   configChangeEmitter.removeEventListener("configChange", onSponsorBlockConfigChange);
@@ -215,9 +227,20 @@ export function undoLastSkip() {
   return handler.tryUndoLastSkip({ fromLeftKey: false });
 }
 
+export function reskipLastSegment() {
+  var handler = getSponsorBlock();
+  if (!handler || typeof handler.reskipLastSegment !== "function") return false;
+  return handler.reskipLastSegment();
+}
+
 export function getLastSkippedSegment() {
   var handler = getSponsorBlock();
   return (handler && handler.lastSkippedSegment) || null;
+}
+
+export function getLastUndoneSegment() {
+  var handler = getSponsorBlock();
+  return (handler && handler.lastUndoneSegment) || null;
 }
 
 export {
@@ -229,4 +252,8 @@ export {
   getOrCreateSponsorBlockUserId,
   jumpToHighlight,
   voteLastSkippedSegment,
+  modeOf,
+  normalizeCategoryMode,
+  CATEGORIES,
+  CATEGORY_MODES,
 };

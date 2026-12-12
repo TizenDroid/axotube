@@ -1,6 +1,6 @@
 import { getSponsorBlock } from "../../core/runtimeState.js";
-// SponsorBlock segment matching, auto-skip calculation, 5-second Undo Skip state
-// with per-video session exemption, and Jump to Highlight helper.
+// SponsorBlock segment matching, auto-skip calculation, mute-only matching,
+// Undo/Reskip state records with per-video session exemption, and Jump to Highlight helper.
 // ES5 / Chromium 38-47 safe.
 import { configRead } from "../../config.js";
 import { showToast } from "../../ui/ytUI.js";
@@ -30,13 +30,62 @@ export var LANDING_TOLERANCE_S = 0.5;
 export var LANDING_MAX_MS = 4000;
 export var UNDO_WINDOW_S = 10;
 export var UNDO_WALL_MS = 5000;
+export var UNDO_WINDOW_MIN_MS = 1000;
+export var UNDO_WINDOW_MAX_MS = 30000;
 export var SEEK_STUCK_MS = 2000;
 export var SETTLE_MS = 3000;
 export var DURATION_TOLERANCE_S = 3;
 
+var FALLBACK_CATEGORY_NAMES = {
+  sponsor: "Sponsor",
+  intro: "Intro",
+  outro: "Outro",
+  interaction: "Interaction",
+  selfpromo: "Self-Promotion",
+  preview: "Preview",
+  filler: "Filler",
+  music_offtopic: "Non-Music",
+  poi_highlight: "Highlight",
+  exclusive_access: "Exclusive Access",
+  chapter: "Chapter",
+};
+
 export function categoryName(category) {
   var segKey = "sponsorblock.segments." + category;
-  return t(segKey) || category;
+  var translated = typeof t === "function" ? t(segKey) : "";
+  if (translated && translated !== segKey) return translated;
+  return FALLBACK_CATEGORY_NAMES[category] || category;
+}
+
+// Formats a duration in seconds as M:SS or H:MM:SS (e.g., 42 -> "0:42", 125 -> "2:05").
+export function formatSegmentDuration(seconds) {
+  if (typeof seconds !== "number" || !isFinite(seconds) || seconds <= 0) return "";
+  var total = Math.round(seconds);
+  var hrs = Math.floor(total / 3600);
+  var mins = Math.floor((total % 3600) / 60);
+  var secs = total % 60;
+  var secStr = secs < 10 ? "0" + secs : String(secs);
+  if (hrs > 0) {
+    var minStr = mins < 10 ? "0" + mins : String(mins);
+    return hrs + ":" + minStr + ":" + secStr;
+  }
+  return mins + ":" + secStr;
+}
+
+// Resolves configurable Undo/Skip Notice window in milliseconds (default 5000ms).
+export function getUndoWindowMs(readCfgFn) {
+  var fn = typeof readCfgFn === "function" ? readCfgFn : configRead;
+  var raw;
+  try {
+    raw = typeof fn === "function" ? fn("sponsorBlockUndoWindowMs") : undefined;
+  } catch (e) {
+    raw = undefined;
+  }
+  var num = Number(raw);
+  if (!isFinite(num) || num <= 0) return UNDO_WALL_MS;
+  if (num < UNDO_WINDOW_MIN_MS) return UNDO_WINDOW_MIN_MS;
+  if (num > UNDO_WINDOW_MAX_MS) return UNDO_WINDOW_MAX_MS;
+  return Math.round(num);
 }
 
 // Names without repeats, joined for a toast: "sponsored segment, self-promotion".
@@ -48,12 +97,16 @@ export function joinNames(names) {
   return unique.join(", ");
 }
 
-// Returns true if `time` is inside a manual ("show") segment.
+function isManualMode(mode) {
+  return mode === "manual" || mode === "show";
+}
+
+// Returns true if `time` is inside a manual ("manual" / "show") segment.
 export function isInManualSegment(active, time) {
   for (var i = 0; i < active.length; i++) {
     var seg = active[i];
     if (seg.start > time) break;
-    if (seg.mode === "show" && seg.end > time) return true;
+    if (isManualMode(seg.mode) && seg.end > time) return true;
   }
   return false;
 }
@@ -78,6 +131,33 @@ export function findDueSegmentIndex(active, done, exemptUuids, time) {
   return -1;
 }
 
+// Finds the active mute-only segment containing `time`, or null.
+export function findActiveMuteSegment(muteSegments, time) {
+  if (!Array.isArray(muteSegments) || !(time >= 0)) return null;
+  for (var i = 0; i < muteSegments.length; i++) {
+    var seg = muteSegments[i];
+    if (!seg || seg.mode !== "mute") continue;
+    if (seg.start > time) break;
+    if (time >= seg.start && time < seg.end) {
+      return seg;
+    }
+  }
+  return null;
+}
+
+// Returns true if playback is close to entering or exiting a mute segment.
+export function isNearMuteBoundary(muteSegments, time) {
+  if (!Array.isArray(muteSegments) || !(time >= 0)) return false;
+  for (var i = 0; i < muteSegments.length; i++) {
+    var seg = muteSegments[i];
+    if (!seg || seg.mode !== "mute") continue;
+    if (seg.end <= time) continue;
+    if (time < seg.start && seg.start - time < NEAR_S) return true;
+    if (time >= seg.start && seg.end - time < NEAR_S) return true;
+  }
+  return false;
+}
+
 // Computes chained jump target starting at `index`.
 export function computeJumpTarget(active, index, time, duration) {
   var first = active[index];
@@ -87,27 +167,33 @@ export function computeJumpTarget(active, index, time, duration) {
   for (var j = index + 1; j < active.length; j++) {
     var next = active[j];
     if (next.start > to + CHAIN_GAP_S) break;
-    if (next.mode === "show") {
+    if (isManualMode(next.mode)) {
       if (next.start > time && next.start < to && next.start > first.start) {
         to = next.start;
         cut = true;
       }
       break;
     }
+    if (next.mode !== "skip") break;
     members.push(next);
     if (next.end > to) to = next.end;
   }
   var hasEndAutoplayCategory = false;
+  var hasOutro = false;
   for (var c = 0; c < members.length; c++) {
     if (members[c] && END_AUTOPLAY_CATEGORIES[members[c].category]) {
       hasEndAutoplayCategory = true;
-      break;
+    }
+    if (members[c] && members[c].category === "outro") {
+      hasOutro = true;
     }
   }
+  var clampedToEnd = false;
   if (duration > 0) {
     var clampThreshold = hasEndAutoplayCategory ? END_AUTOPLAY_MARGIN_S : END_CLAMP_S;
     if (to >= duration - clampThreshold) {
       to = Math.max(0, duration - END_CLAMP_S);
+      clampedToEnd = true;
     }
   }
   var keys = [];
@@ -129,6 +215,8 @@ export function computeJumpTarget(active, index, time, duration) {
     names: names,
     uuid: first.uuid || first.key,
     category: first.category,
+    clampedToEnd: clampedToEnd,
+    hasOutro: hasOutro,
   };
 }
 
@@ -164,11 +252,14 @@ export function isNearNextSegment(active, done, exemptUuids, time) {
 
 // Creates a structured lastSkippedSegment record.
 export function createLastSkippedRecord(videoId, seek, nowMs) {
+  var startTime = typeof seek.from === "number" ? seek.from : 0;
+  var endTime = typeof seek.to === "number" ? seek.to : startTime;
   return {
     uuid: seek.uuid || (seek.keys && seek.keys[0]) || "",
     videoId: videoId || "",
-    startTime: seek.from,
-    endTime: seek.to,
+    startTime: startTime,
+    endTime: endTime,
+    durationSec: Math.max(0, endTime - startTime),
     category: seek.category || "sponsor",
     skippedAt: typeof nowMs === "number" ? nowMs : Date.now(),
     names: seek.names || [],
@@ -177,12 +268,40 @@ export function createLastSkippedRecord(videoId, seek, nowMs) {
   };
 }
 
-// Checks whether the 5-second wall-clock Undo Skip window is currently active.
-export function isWithinUndoWallWindow(lastSkipped, nowMs) {
-  if (!lastSkipped || typeof lastSkipped.skippedAt !== "number") return false;
+// Creates a structured lastUndoneSegment record so the user can Reskip with one press.
+export function createLastUndoneRecord(skippedRec, nowMs) {
+  if (!skippedRec) return null;
+  return {
+    uuid: skippedRec.uuid || "",
+    videoId: skippedRec.videoId || "",
+    startTime: skippedRec.startTime,
+    endTime: skippedRec.endTime,
+    durationSec:
+      typeof skippedRec.durationSec === "number"
+        ? skippedRec.durationSec
+        : Math.max(0, (skippedRec.endTime || 0) - (skippedRec.startTime || 0)),
+    category: skippedRec.category || "sponsor",
+    undoneAt: typeof nowMs === "number" ? nowMs : Date.now(),
+    names: Array.isArray(skippedRec.names) ? skippedRec.names.slice() : [],
+    keys: Array.isArray(skippedRec.keys) ? skippedRec.keys.slice() : [],
+    uuids: Array.isArray(skippedRec.uuids) ? skippedRec.uuids.slice() : [],
+  };
+}
+
+// Checks whether the configurable wall-clock Undo Skip window is currently active.
+export function isWithinUndoWallWindow(lastSkipped, nowMs, windowMs) {
+  if (!lastSkipped) return false;
+  var stamp =
+    typeof lastSkipped.skippedAt === "number"
+      ? lastSkipped.skippedAt
+      : typeof lastSkipped.undoneAt === "number"
+        ? lastSkipped.undoneAt
+        : null;
+  if (stamp === null) return false;
   var now = typeof nowMs === "number" ? nowMs : Date.now();
-  var elapsed = now - lastSkipped.skippedAt;
-  return elapsed >= 0 && elapsed <= UNDO_WALL_MS;
+  var limit = typeof windowMs === "number" && isFinite(windowMs) && windowMs > 0 ? windowMs : UNDO_WALL_MS;
+  var elapsed = now - stamp;
+  return elapsed >= 0 && elapsed <= limit;
 }
 
 // Finds the first poi_highlight segment in a segment list.

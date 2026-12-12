@@ -73,11 +73,16 @@ var ASK_AI_ICONS = {
 
 export const SHOPPING_RENDERER_KEYS = [
   "productsInVideoOverlayRenderer",
+  "productsInVideoRenderer",
+  "productsInVideoShelfRenderer",
   "shoppingOverlayRenderer",
+  "shoppingShelfRenderer",
   "productListRenderer",
   "merchandiseShelfRenderer",
   "productShelfRenderer",
   "qrCodeOverlayRenderer",
+  "inVideoQrCodeRenderer",
+  "inVideoQrCodeOverlayRenderer",
   "adInfoRenderer",
   "visitAdvertiserLink",
   "brandInteractionRenderer",
@@ -103,11 +108,16 @@ export const SHOPPING_RENDERER_KEYS = [
 
 export const SHOPPING_RENDERER_KEY_SET = {
   productsInVideoOverlayRenderer: 1,
+  productsInVideoRenderer: 1,
+  productsInVideoShelfRenderer: 1,
   shoppingOverlayRenderer: 1,
+  shoppingShelfRenderer: 1,
   productListRenderer: 1,
   merchandiseShelfRenderer: 1,
   productShelfRenderer: 1,
   qrCodeOverlayRenderer: 1,
+  inVideoQrCodeRenderer: 1,
+  inVideoQrCodeOverlayRenderer: 1,
   adInfoRenderer: 1,
   visitAdvertiserLink: 1,
   brandInteractionRenderer: 1,
@@ -131,8 +141,65 @@ export const SHOPPING_RENDERER_KEY_SET = {
   shoppingOverlayCardRenderer: 1,
 };
 
+var SINGLE_PASS_DIRECT_AD_SET = {
+  adSlotRenderer: 1,
+  adPlacementRenderer: 1,
+  adActionInterstitialRenderer: 1,
+  tvMastheadRenderer: 1,
+  tvMastheadAutoplayVideoRenderer: 1,
+  inFeedAdLayoutRenderer: 1,
+  displayAdRenderer: 1,
+  promotedVideoRenderer: 1,
+  promotedSparklesWebRenderer: 1,
+  promotedSparklesTextSearchRenderer: 1,
+  promotedSparklesTextHomeRenderer: 1,
+  compactPromotedItemRenderer: 1,
+  compactPromotedVideoRenderer: 1,
+  videoDisplayFullButtonedAdRenderer: 1,
+  pageTopAdLayoutRenderer: 1,
+  sequenceItemInPlayerAdLayoutRenderer: 1,
+  playerBytesSequenceItemAdLayoutRenderer: 1,
+  aboveFeedAdLayoutRenderer: 1,
+  belowPlayerAdLayoutRenderer: 1,
+  playerUnderlayAdLayoutRenderer: 1,
+  videoInterstitialButtonedCenteredLayoutRenderer: 1,
+  videoInterstitialCenteredLayoutViewModel: 1,
+  mealbarPromoRenderer: 1,
+  genericPromoRenderer: 1,
+  inVideoQrCodeRenderer: 1,
+  inVideoQrCodeOverlayRenderer: 1,
+  singleQuestionSurveyRenderer: 1,
+  multiQuestionSurveyRenderer: 1,
+  inlineSurveyRenderer: 1,
+  surveyTriggerRenderer: 1,
+  checkboxSurveyRenderer: 1,
+  brandLiftSurveyRenderer: 1,
+};
+
+var SINGLE_PASS_PLAYER_TRACKING_SET = {
+  adBreakHeartbeatParams: 1,
+  adBreakParams: 1,
+  ssdaiAdsConfig: 1,
+  playerAdParams: 1,
+};
+
+var SINGLE_PASS_CLEAR_ARRAY_SET = {
+  adPlacements: 1,
+  playerAds: 1,
+  adSlots: 1,
+};
+
+var SINGLE_PASS_EXTRA_SHOPPING_PROPS = [
+  "featuredProducts",
+  "productsOverlay",
+  "shoppingOverlay",
+  "featuredProductsOverlay",
+  "productList",
+  "productShelf",
+];
+
 var COMMERCE_TEXT_RE =
-  /SUPER_THANKS|MONEY_HEART|HANDS_HEART|SHOPPING|LOCAL_MALL|STOREFRONT|QR_CODE|productsInVideoOverlayRenderer|shoppingOverlayRenderer|featuredProducts|productListRenderer|merchandiseShelfRenderer|productShelfRenderer|qrCodeOverlayRenderer|qrCodeRenderer|qrCodeImage|qrCodeUrl|adInfoRenderer|visitAdvertiserLink|brandInteractionRenderer|shoppingTimelyAction|shoppingTimelyShelf|productOverlayRenderer|productStickerRenderer|productCardRenderer|productItemRenderer|productDetailsRenderer|productOfferRenderer|shoppingCardRenderer|shoppingCarouselRenderer|shoppingPanelRenderer|merchandiseCardRenderer|featuredProduct|inVideoProductOverlay|tvSurfaceQrCodeRenderer|timelyActionRenderer|engagement-panel-shopping|PAproduct_list|super thanks|view products|featured products|tagged products|see products|shop products|scan with|scan code|scan the qr|TRANSPORT_CONTROLS_BUTTON_TYPE_ASK|"ASK"|"SPARK"|"SPARKLES"|"AI_CHAT"|ask about this video|chat_ai|conversation|hasAlteredContent|syntheticMedia|alteredContentDisclosure|altered or synthetic content|"THANKS"|"TAG"|"OFFER"|"SELL"|"Thanks"|"Shop"|"Ask"/i;
+  /SUPER_THANKS|MONEY_HEART|HANDS_HEART|SHOPPING|LOCAL_MALL|STOREFRONT|QR_CODE|productsInVideo|shoppingOverlayRenderer|shoppingShelfRenderer|featuredProducts|productListRenderer|merchandiseShelfRenderer|productShelfRenderer|qrCodeOverlayRenderer|qrCodeRenderer|inVideoQrCode|qrCodeImage|qrCodeUrl|adInfoRenderer|adActionInterstitial|visitAdvertiserLink|brandInteractionRenderer|shoppingTimelyAction|shoppingTimelyShelf|productOverlayRenderer|productStickerRenderer|productCardRenderer|productItemRenderer|productDetailsRenderer|productOfferRenderer|shoppingCardRenderer|shoppingCarouselRenderer|shoppingPanelRenderer|merchandiseCardRenderer|featuredProduct|inVideoProductOverlay|tvSurfaceQrCodeRenderer|timelyActionRenderer|engagement-panel-shopping|PAproduct_list|singleQuestionSurvey|multiQuestionSurvey|inlineSurveyRenderer|surveyTriggerRenderer|checkboxSurveyRenderer|brandLiftSurveyRenderer|super thanks|view products|featured products|tagged products|see products|shop products|scan with|scan code|scan the qr|TRANSPORT_CONTROLS_BUTTON_TYPE_ASK|"ASK"|"SPARK"|"SPARKLES"|"AI_CHAT"|ask about this video|chat_ai|conversation|hasAlteredContent|syntheticMedia|alteredContentDisclosure|altered or synthetic content|"THANKS"|"TAG"|"OFFER"|"SELL"|"Thanks"|"Shop"|"Ask"/i;
 
 export function textMayHaveCommerceClutter(text) {
   if (typeof text !== "string") return true;
@@ -192,6 +259,18 @@ function _isProtectedTimelyPrompt(text, cmd) {
     return true;
   }
   return false;
+}
+
+export function isProtectedQrRenderer(node) {
+  if (!node || typeof node !== "object") return false;
+  var txt = (
+    _extractText(node.title || node.header) +
+    " " +
+    _extractText(node.subtitle || node.description || node.bodyText || node.text || node.label) +
+    " " +
+    String(node.accessibilityLabel || "")
+  ).trim();
+  return _isProtectedTimelyPrompt(txt, node.command || node.navigationEndpoint);
 }
 
 function _hasCommerceOrQrEndpoint(cmd) {
@@ -325,9 +404,25 @@ function _hasNestedQrOrProduct(obj, depth) {
 
 export function isShoppingItem(item) {
   if (!item || typeof item !== "object") return false;
+  if (
+    item.videoDetails ||
+    item.streamingData ||
+    item.playabilityStatus ||
+    item.tileRenderer ||
+    item.videoRenderer ||
+    item.compactVideoRenderer ||
+    item.gridVideoRenderer ||
+    item.playlistVideoRenderer ||
+    item.lockupViewModel
+  ) {
+    return false;
+  }
   if (item.type === "TRANSPORT_CONTROLS_BUTTON_TYPE_SHOPPING") return true;
   for (var k = 0; k < SHOPPING_RENDERER_KEYS.length; k++) {
     if (item[SHOPPING_RENDERER_KEYS[k]]) return true;
+  }
+  if (item.qrCodeRenderer && !isProtectedQrRenderer(item.qrCodeRenderer)) {
+    return true;
   }
   var tar = item.timelyActionRenderer;
   if (tar && typeof tar === "object") {
@@ -577,6 +672,167 @@ export function isAiDisclosedVideo(item) {
   return _nodeHasAiDisclosureFlag(target, 0);
 }
 
+function _isDynamicStripKey(key, removeAds, hideEndScreens, hidePaidPromo) {
+  if (typeof key !== "string" || !key) return false;
+  if (removeAds) {
+    if (SINGLE_PASS_DIRECT_AD_SET[key]) return true;
+    if (key.indexOf("inVideoQrCode") === 0) return true;
+    if (key.indexOf("promotedSparkles") === 0) return true;
+    if (key.indexOf("productsInVideo") === 0) return true;
+  }
+  if (hideEndScreens) {
+    if (
+      key === "endscreen" ||
+      key === "endscreenRenderer" ||
+      key === "endscreenElementRenderer" ||
+      key.indexOf("playerOverlayEndscreen") === 0
+    ) {
+      return true;
+    }
+  }
+  if (hidePaidPromo && (key === "paidContentOverlay" || key === "paidContentOverlayRenderer")) {
+    return true;
+  }
+  return false;
+}
+
+function _isEmptyWrapperObject(obj) {
+  for (var k in obj) {
+    if (!Object.prototype.hasOwnProperty.call(obj, k)) continue;
+    if (k !== "trackingParams" && k !== "clickTrackingParams") return false;
+  }
+  return true;
+}
+
+/**
+ * Unified single-pass recursive/iterative tree walker for InnerTube responses
+ * (browse, next, search, player, get_watch). Performs ONE pass with cycle and
+ * depth safety, stripping ads, QR/second-screen promos, product/shopping shelves
+ * & overlays, surveys, end-screen cards, and paid promotion overlays.
+ */
+export function pruneResponseSinglePass(root, opts) {
+  var result = { removed: 0, nodesVisited: 0 };
+  if (!root || typeof root !== "object") return result;
+
+  var o = opts || {};
+  var removeAds = o.removeAds !== false;
+  var hideShopping = o.hideShopping !== undefined ? !!o.hideShopping : removeAds;
+  var hideSuperThanks = !!o.hideSuperThanks;
+  var hideAskAi = !!o.hideAskAi;
+  var hideAiDisclosed = !!o.hideAiDisclosed;
+  var hideEndScreens = !!o.hideEndScreens;
+  var hidePaidPromo = !!o.hidePaidPromo;
+  var stripPlayerTracking = o.stripPlayerTracking !== false;
+  var maxDepth = typeof o.maxDepth === "number" && o.maxDepth > 0 ? o.maxDepth : 40;
+
+  var seen = typeof WeakSet === "function" ? new WeakSet() : null;
+
+  function walk(node, depth) {
+    if (!node || typeof node !== "object" || depth > maxDepth) return;
+    if (seen) {
+      if (seen.has(node)) return;
+      seen.add(node);
+    }
+    result.nodesVisited++;
+
+    if (Array.isArray(node)) {
+      for (var i = node.length - 1; i >= 0; i--) {
+        var el = node[i];
+        if (!el || typeof el !== "object") continue;
+        var drop = false;
+        var isPlayerObj = !!(el.videoDetails || el.streamingData || el.playabilityStatus);
+        if (!isPlayerObj && removeAds && typeof isAdItem === "function" && isAdItem(el)) {
+          drop = true;
+        } else if (hideSuperThanks && isSuperThanksItem(el)) {
+          drop = true;
+        } else if (hideShopping && isShoppingItem(el)) {
+          drop = true;
+        } else if (hideAskAi && isAskAiItem(el)) {
+          drop = true;
+        } else if (hideAiDisclosed && isAiDisclosedVideo(el)) {
+          drop = true;
+        }
+        if (drop) {
+          node.splice(i, 1);
+          result.removed++;
+        } else {
+          var beforeRemoved = result.removed;
+          walk(el, depth + 1);
+          if (result.removed > beforeRemoved && !Array.isArray(el) && _isEmptyWrapperObject(el)) {
+            node.splice(i, 1);
+          }
+        }
+      }
+      return;
+    }
+
+    // Plain object: prune direct keys in-place in the same pass.
+    var keys = Object.keys(node);
+    for (var j = 0; j < keys.length; j++) {
+      var k = keys[j];
+      if (!Object.prototype.hasOwnProperty.call(node, k)) continue;
+      var val = node[k];
+
+      if (removeAds && SINGLE_PASS_CLEAR_ARRAY_SET[k]) {
+        if (Array.isArray(val)) {
+          if (val.length > 0) {
+            node[k] = [];
+            result.removed++;
+          }
+        } else if (val) {
+          node[k] = [];
+          result.removed++;
+        }
+        continue;
+      }
+
+      if (stripPlayerTracking && SINGLE_PASS_PLAYER_TRACKING_SET[k]) {
+        delete node[k];
+        result.removed++;
+        continue;
+      }
+
+      if (_isDynamicStripKey(k, removeAds, hideEndScreens, hidePaidPromo)) {
+        delete node[k];
+        result.removed++;
+        continue;
+      }
+
+      if (k === "qrCodeRenderer" && (removeAds || hideShopping) && !isProtectedQrRenderer(val)) {
+        delete node[k];
+        result.removed++;
+        continue;
+      }
+
+      if (hideShopping && SHOPPING_RENDERER_KEY_SET[k]) {
+        delete node[k];
+        result.removed++;
+        continue;
+      }
+
+      if (hideShopping) {
+        var matchedExtra = false;
+        for (var ep = 0; ep < SINGLE_PASS_EXTRA_SHOPPING_PROPS.length; ep++) {
+          if (k === SINGLE_PASS_EXTRA_SHOPPING_PROPS[ep]) {
+            delete node[k];
+            result.removed++;
+            matchedExtra = true;
+            break;
+          }
+        }
+        if (matchedExtra) continue;
+      }
+
+      if (val && typeof val === "object") {
+        walk(val, depth + 1);
+      }
+    }
+  }
+
+  walk(root, 0);
+  return result;
+}
+
 export function prunePlayerCommerceClutter(root, opts) {
   if (!root || typeof root !== "object") return 0;
   var hideSuperThanks = !!(opts && opts.hideSuperThanks);
@@ -585,7 +841,7 @@ export function prunePlayerCommerceClutter(root, opts) {
   var hideAiDisclosed = !!(opts && opts.hideAiDisclosed);
   if (!hideSuperThanks && !hideShopping && !hideAskAi && !hideAiDisclosed) return 0;
 
-  var extraProps = ["featuredProducts", "productsOverlay", "shoppingOverlay", "featuredProductsOverlay", "productList", "productShelf"];
+  var extraProps = SINGLE_PASS_EXTRA_SHOPPING_PROPS;
 
   if (typeof walkJsonTree === "function") {
     var removed = 0;
@@ -610,6 +866,13 @@ export function prunePlayerCommerceClutter(root, opts) {
                 delete cur[SHOPPING_RENDERER_KEYS[k]];
                 removed++;
               }
+            }
+            if (
+              Object.prototype.hasOwnProperty.call(cur, "qrCodeRenderer") &&
+              !isProtectedQrRenderer(cur.qrCodeRenderer)
+            ) {
+              delete cur.qrCodeRenderer;
+              removed++;
             }
             for (var p = 0; p < extraProps.length; p++) {
               if (Object.prototype.hasOwnProperty.call(cur, extraProps[p])) {
@@ -663,6 +926,13 @@ export function prunePlayerCommerceClutter(root, opts) {
           delete cur[SHOPPING_RENDERER_KEYS[k2]];
           removedFallback++;
         }
+      }
+      if (
+        Object.prototype.hasOwnProperty.call(cur, "qrCodeRenderer") &&
+        !isProtectedQrRenderer(cur.qrCodeRenderer)
+      ) {
+        delete cur.qrCodeRenderer;
+        removedFallback++;
       }
       for (var p2 = 0; p2 < extraProps.length; p2++) {
         if (Object.prototype.hasOwnProperty.call(cur, extraProps[p2])) {

@@ -5,37 +5,72 @@ import { getSponsorBlock } from "../core/runtimeState.js";
 // SponsorBlock skip actions are added as timely actions and marked by the
 // engagement-panel SKIP command. Native timely actions are kept.
 function isAxotubeSponsorTimelyAction(action) {
-  const buttons = action && action.timelyActionRenderer && action.timelyActionRenderer.actionButtons;
+  var buttons = action && action.timelyActionRenderer && action.timelyActionRenderer.actionButtons;
   if (!Array.isArray(buttons)) return false;
-  return buttons.some(
-    (button) =>
+  for (var i = 0; i < buttons.length; i++) {
+    var button = buttons[i];
+    if (
       button &&
       button.buttonRenderer &&
       button.buttonRenderer.command &&
       button.buttonRenderer.command.showEngagementPanelEndpoint &&
       button.buttonRenderer.command.showEngagementPanelEndpoint.customAction &&
-      button.buttonRenderer.command.showEngagementPanelEndpoint.customAction.action === "SKIP",
-  );
+      button.buttonRenderer.command.showEngagementPanelEndpoint.customAction.action === "SKIP"
+    ) {
+      return true;
+    }
+  }
+  return false;
 }
 
 function mergeSponsorTimelyActions(renderer, axotubeActions) {
-  const existing = Array.isArray(renderer.timelyActionRenderers) ? renderer.timelyActionRenderers : [];
-  const nativeActions = existing.filter((action) => !isAxotubeSponsorTimelyAction(action));
+  var existing = Array.isArray(renderer.timelyActionRenderers) ? renderer.timelyActionRenderers : [];
+  var nativeActions = [];
+  for (var i = 0; i < existing.length; i++) {
+    if (!isAxotubeSponsorTimelyAction(existing[i])) {
+      nativeActions.push(existing[i]);
+    }
+  }
   renderer.timelyActionRenderers = nativeActions.concat(axotubeActions);
 }
 
+function resolveHandler(handlerOverride) {
+  if (handlerOverride) return handlerOverride;
+  if (typeof getSponsorBlock === "function") {
+    var h = getSponsorBlock();
+    if (h) return h;
+  }
+  return typeof window !== "undefined" ? window.sponsorblock || null : null;
+}
+
 function manualSkipActions(flags) {
-  const timelyActions = [];
-  const skips = flags.sponsorManualSkips;
-  const sb = typeof getSponsorBlock === "function" ? getSponsorBlock() : (typeof window !== "undefined" ? window.sponsorblock : null);
-  if (!Array.isArray(skips) || skips.length === 0 || !sb?.segments) {
+  var timelyActions = [];
+  var skips = flags && Array.isArray(flags.sponsorManualSkips) ? flags.sponsorManualSkips : [];
+  var sb = resolveHandler(null);
+  if (!sb || !Array.isArray(sb.segments) || sb.segments.length === 0) {
     return timelyActions;
   }
-  for (const segment of sb.segments) {
-    if (skips.includes(segment.category)) {
+  for (var i = 0; i < sb.segments.length; i++) {
+    var segment = sb.segments[i];
+    if (!segment || !Array.isArray(segment.segment)) continue;
+    var isManual =
+      segment.mode === "manual" ||
+      segment.mode === "show" ||
+      (segment.mode !== "off" &&
+        segment.mode !== "mute" &&
+        segment.mode !== "overlay" &&
+        skips.indexOf(segment.category) !== -1);
+    if (isManual) {
+      var segKey = "sponsorblock.segments." + segment.category;
+      var translatedSeg = t(segKey);
+      var segName = translatedSeg && translatedSeg !== segKey ? translatedSeg : segment.category;
+      var label = t("sponsorblock.toasts.skip", { segment: segName });
+      if (!label || label === "sponsorblock.toasts.skip") {
+        label = "Skip " + segName;
+      }
       timelyActions.push(
         timelyAction(
-          t("sponsorblock.toasts.skip", { segment: t(`sponsorblock.segments.${segment.category}`) }),
+          label,
           "SKIP_NEXT",
           {
             clickTrackingParams: null,
@@ -52,14 +87,31 @@ function manualSkipActions(flags) {
   return timelyActions;
 }
 
+// Exposes one-press Reskip action for the most recently undone SponsorBlock segment.
+export function reskipLastSegment(handlerOverride) {
+  var sb = resolveHandler(handlerOverride);
+  if (!sb || typeof sb.reskipLastSegment !== "function") return false;
+  return !!sb.reskipLastSegment();
+}
+
 export function applySponsorBlockActions(r, flags) {
-  const overlayRenderer = r?.playerOverlays?.playerOverlayRenderer;
+  var overlayRenderer = r && r.playerOverlays && r.playerOverlays.playerOverlayRenderer;
   if (overlayRenderer) mergeSponsorTimelyActions(overlayRenderer, manualSkipActions(flags));
 
-  const promoted = r?.transportControls?.transportControlsRenderer?.promotedActions;
-  const sb = typeof getSponsorBlock === "function" ? getSponsorBlock() : (typeof window !== "undefined" ? window.sponsorblock : null);
-  if (promoted && flags.sponsorHighlight && sb?.segments) {
-    const category = sb.segments.find((seg) => seg.category === "poi_highlight");
+  var promoted =
+    r &&
+    r.transportControls &&
+    r.transportControls.transportControlsRenderer &&
+    r.transportControls.transportControlsRenderer.promotedActions;
+  var sb = resolveHandler(null);
+  if (promoted && flags && flags.sponsorHighlight && sb && Array.isArray(sb.segments)) {
+    var category = null;
+    for (var i = 0; i < sb.segments.length; i++) {
+      if (sb.segments[i] && sb.segments[i].category === "poi_highlight") {
+        category = sb.segments[i];
+        break;
+      }
+    }
     if (category) {
       promoted.push({
         type: "TRANSPORT_CONTROLS_BUTTON_TYPE_SPONSORBLOCK_HIGHLIGHT",
