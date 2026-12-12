@@ -314,8 +314,9 @@ function applyPatches() {
           const origSettingActionGroup = inst[settingActionGroup];
           if (typeof origSettingActionGroup === "function") {
             inst[settingActionGroup] = function () {
-              const res = origSettingActionGroup.apply(this, arguments);
-              if (!configRead("enablePatchingVideoPlayer") || !Array.isArray(res)) return res;
+              const raw = origSettingActionGroup.apply(this, arguments);
+              if (!configRead("enablePatchingVideoPlayer") || !Array.isArray(raw)) return raw;
+              const res = raw.slice();
               if (
                 configRead("enableMPButton") &&
                 !res.find((item) => item.type === "TRANSPORT_CONTROLS_BUTTON_TYPE_PIP")
@@ -425,7 +426,7 @@ function applyPatches() {
             inst[engagementActionButton] = function () {
               const raw = origEngagementActionButton.apply(this, arguments);
               if (!configRead("enablePatchingVideoPlayer") || !Array.isArray(raw)) return raw;
-              let res = raw;
+              let res = raw.slice();
               if (
                 configRead("enableSpeedControlsButton") &&
                 (typeof isSpeedControlAllowed !== "function" || isSpeedControlAllowed()) &&

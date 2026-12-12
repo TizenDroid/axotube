@@ -70,24 +70,59 @@ test("ui.css disables grayscale filter for watched tiles in Ultra Performance Mo
   );
 });
 
-test("ui.css and theme.js provide player readability scrims, timestamp contrast, and FixedUI action pills", () => {
+test("ui.css and theme.js preserve watch layout, gate FixedUI action rules, and enforce focus icon contrast", () => {
   const css = fs.readFileSync(path.join(ROOT, "mods", "ui", "ui.css"), "utf8");
+  const lines = css.split(/\r?\n/);
   const themeSrc = fs.readFileSync(path.join(ROOT, "mods", "ui", "theme.js"), "utf8");
 
+  assert.doesNotMatch(
+    css,
+    /ytlr-watch-default\s*>\s*div\s*>\s*yt-focus-container\s*\{[^}]*position\s*:/,
+    "ui.css must not override position on ytlr-watch-default > div > yt-focus-container",
+  );
   assert.ok(
-    css.includes("body.WEB_PAGE_TYPE_WATCH ytlr-watch-default > div > yt-focus-container::before"),
-    "ui.css adds bottom control scrim scoped to watch focus container",
+    !css.includes("ytlr-watch-default > div > yt-focus-container::before"),
+    "ui.css must not inject a ::before scrim on ytlr-watch-default > div > yt-focus-container",
+  );
+  assert.doesNotMatch(
+    css,
+    /body\.WEB_PAGE_TYPE_WATCH\s+ytlr-player-actions-container/,
+    "ui.css must not apply un-gated body.WEB_PAGE_TYPE_WATCH ytlr-player-actions-container rules outside body.app-quality-root",
   );
   assert.ok(
     css.includes("body.WEB_PAGE_TYPE_WATCH ytlr-watch-default ytlr-progress-bar > div"),
     "ui.css boosts progress bar timestamp contrast",
   );
-  assert.ok(
-    css.includes("body.WEB_PAGE_TYPE_WATCH ytlr-player-actions-container > yt-button-container"),
-    "ui.css provides dark action pills when FixedUI removes body.app-quality-root",
+
+  const focusIconLine = lines.find(
+    (l) => l.includes("body.app-quality-root ytlr-player-actions-container .zylon-focus yt-icon"),
   );
+  assert.ok(focusIconLine, "FixedUI .zylon-focus icon contrast rule exists");
+  for (const sel of ["yt-icon", "yt-icon-shape", "c3-icon", "svg", "path"]) {
+    assert.ok(
+      focusIconLine.includes(`.zylon-focus ${sel}`),
+      `FixedUI .zylon-focus icon rule must cover ${sel}`,
+    );
+  }
+  assert.ok(focusIconLine.includes("color:#0f0f0f!important"), "focus icon rule sets dark color");
+  assert.ok(focusIconLine.includes("fill:#0f0f0f!important"), "focus icon rule sets dark fill");
+
   assert.ok(
     themeSrc.includes("ytlr-watch-default ytlr-animated-overlay{background-color:transparent!important}"),
     "theme.js keeps watch animated-overlay background-color transparent without stripping background-image scrims",
+  );
+});
+
+test("customUI.js clones raw.slice() in settingActionGroup and engagementActionButton instead of mutating in place", () => {
+  const src = fs.readFileSync(path.join(ROOT, "mods", "ui", "customUI.js"), "utf8");
+  assert.match(
+    src,
+    /inst\[settingActionGroup\]\s*=\s*function\s*\(\)\s*\{\s*const raw = origSettingActionGroup\.apply\(this, arguments\);\s*if \(!configRead\("enablePatchingVideoPlayer"\) \|\| !Array\.isArray\(raw\)\) return raw;\s*const res = raw\.slice\(\);/,
+    "settingActionGroup must clone raw.slice() before splicing",
+  );
+  assert.match(
+    src,
+    /inst\[engagementActionButton\]\s*=\s*function\s*\(\)\s*\{\s*const raw = origEngagementActionButton\.apply\(this, arguments\);\s*if \(!configRead\("enablePatchingVideoPlayer"\) \|\| !Array\.isArray\(raw\)\) return raw;\s*let res = raw\.slice\(\);/,
+    "engagementActionButton must clone raw.slice() before pushing",
   );
 });

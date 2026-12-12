@@ -9,18 +9,43 @@ function readRel(rel) {
   return fs.readFileSync(path.join(ROOT, rel), "utf8");
 }
 
-test("ui.css applies dark pills to ungrouped left/center player buttons without double-boxing grouped pills, and styles captions for bright frames", () => {
+test("ui.css gates FixedUI pills behind body.app-quality-root, preserves watch layout, covers focus icon contrast, and styles captions for bright frames", () => {
   const css = readRel("mods/ui/ui.css");
 
-  assert.match(
+  assert.doesNotMatch(
     css,
-    /body\.WEB_PAGE_TYPE_WATCH ytlr-player-actions-container > div > ytlr-button-renderer/,
-    "WEB_PAGE_TYPE_WATCH should target ungrouped wrapper-child buttons"
+    /body\.WEB_PAGE_TYPE_WATCH\s+ytlr-player-actions-container/,
+    "must not apply un-gated WEB_PAGE_TYPE_WATCH ytlr-player-actions-container rules outside body.app-quality-root"
+  );
+  assert.doesNotMatch(
+    css,
+    /ytlr-watch-default\s*>\s*div\s*>\s*yt-focus-container\s*\{[^}]*position\s*:/,
+    "must not set position on ytlr-watch-default > div > yt-focus-container"
   );
   assert.match(
     css,
     /body\.app-quality-root ytlr-player-actions-container > div > ytlr-button-renderer/,
     "app-quality-root should target ungrouped wrapper-child buttons"
+  );
+  assert.match(
+    css,
+    /body\.app-quality-root ytlr-player-actions-container > div yt-icon-button/,
+    "app-quality-root inner-child transparent resets should cover > div button children"
+  );
+  assert.match(
+    css,
+    /body\.app-quality-root ytlr-player-actions-container \.zylon-focus yt-icon-shape/,
+    "app-quality-root focus icon contrast should cover yt-icon-shape"
+  );
+  assert.match(
+    css,
+    /body\.app-quality-root ytlr-player-actions-container \.zylon-focus c3-icon/,
+    "app-quality-root focus icon contrast should cover c3-icon"
+  );
+  assert.match(
+    css,
+    /body\.app-quality-root ytlr-player-actions-container \.zylon-focus path/,
+    "app-quality-root focus icon contrast should cover path"
   );
   assert.doesNotMatch(
     css,
@@ -71,6 +96,7 @@ test("castDiscovery.js debounces rapid focus transitions and enforces focus cool
 test("zero em-dashes in polish and DIAL edited files", () => {
   const files = [
     "mods/ui/ui.css",
+    "mods/ui/customUI.js",
     "service/dialServer.js",
     "service/service.js",
     "mods/features/castDiscovery.js",
