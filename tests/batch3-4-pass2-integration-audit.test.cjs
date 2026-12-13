@@ -50,22 +50,21 @@ const ALL_25_KEYS = [
   { key: "enableFcastReceiver", type: "boolean", default: false },
   { key: "fcastPort", type: "number", default: 46899, min: 1024, max: 65535, step: 1 },
   { key: "fcastLanOnlyMedia", type: "boolean", default: false },
-  // Batch 4B (5)
+  // Batch 4B (4)
   { key: "enableAndroidVp9RedTintFix", type: "boolean", default: false },
-  { key: "enableAmbientBiasLighting", type: "boolean", default: false },
-  { key: "ambientBiasIntensity", type: "number", default: 0.45, min: 0.1, max: 1.0, step: 0.05 },
+  { key: "enableAndroidAmbilight", type: "boolean", default: false },
   { key: "enableAndroidWatchNext", type: "boolean", default: true },
   { key: "enableAndroidVoiceSearch", type: "boolean", default: true },
 ];
 
-test("Pass 2.1: all 25 Batch 3 & 4 config keys are synced across manifest, schema, config-ui, metadata, and generated files", () => {
+test("Pass 2.1: all 24 Batch 3 & 4 config keys are synced across manifest, schema, config-ui, metadata, and generated files", () => {
   const manifest = JSON.parse(read("settings-manifest.json"));
   const schema = JSON.parse(read("config-schema.json"));
   const configUi = JSON.parse(read("service/web/config-ui.json"));
   const metadataSrc = read("mods/ui/settings/metadata.js");
   const generatedSrc = read("mods/ui/settings/manifestSettings.generated.js");
 
-  assert.equal(ALL_25_KEYS.length, 25);
+  assert.equal(ALL_25_KEYS.length, 24);
   for (const spec of ALL_25_KEYS) {
     const m = manifest.settings[spec.key];
     assert.ok(m, `Missing ${spec.key} in settings-manifest.json`);
@@ -87,7 +86,7 @@ test("Pass 2.1: all 25 Batch 3 & 4 config keys are synced across manifest, schem
   }
 });
 
-test("Pass 2.2: all 9 new mods/ features are registered in userScript.js and detectWebosPlatform is exposed", () => {
+test("Pass 2.2: all 8 new mods/ features are registered in userScript.js and detectWebosPlatform is exposed", () => {
   const userScript = read("mods/userScript.js");
   const expectedIds = [
     "sessionStability",
@@ -97,7 +96,6 @@ test("Pass 2.2: all 9 new mods/ features are registered in userScript.js and det
     "originalTitles",
     "mostReplayedHeatmap",
     "webosNoReloadSpeed",
-    "ambientBiasLighting",
     "androidTvUpgrades",
   ];
   for (const id of expectedIds) {

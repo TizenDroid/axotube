@@ -302,7 +302,7 @@ export function buildSettingsTree() {
   // 6. Look & Comfort
   var themeColorsSub = sec("settings.submenus.themeColors", "LENS_BLUE", [pick("themePreset"), sec("settings.appearance.theme.background", "LENS_BLACK", [pick("useCustomBackground")].concat(_toConsumableArray(manifestEnum("themePreset").map(function (n) {
     return radio((function (k) { return t(k); })("settings.appearance.colors." + n), "routeColor", presetColors[n]);
-  })))), pick("textTheme")].concat(_toConsumableArray(picks(["enableAmbientBiasLighting", "ambientBiasIntensity"]))));
+  })))), pick("textTheme")]);
   var clockSub = sec("settings.submenus.onScreenClock", "SCHEDULE", picks(["clockMode", "clockOnlyWhenPaused", "clockFormat", "clockPosition", "clockShowSeconds"]));
   var dimmingSub = sec("settings.submenus.idleDimming", "VISIBILITY_OFF", picks(["enableScreenDimming", "dimmingTimeout", "dimmingOpacity"]));
   var sidePanelSub = sec("settings.submenus.sidePanel", "SCREEN_SWITCH", picks(["enablePanelShrink", "panelShrinkPercent"]));

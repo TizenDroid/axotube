@@ -426,8 +426,7 @@ var SETTING_ICON = {
   fcastPort: "SETTINGS",
   fcastLanOnlyMedia: "LOCK",
   enableAndroidVp9RedTintFix: "VIDEO_QUALITY",
-  enableAmbientBiasLighting: "AUTO_AWESOME",
-  ambientBiasIntensity: "SPARKLE",
+  enableAndroidAmbilight: "AUTO_AWESOME",
   enableAndroidWatchNext: "WATCH_HISTORY",
   enableAndroidVoiceSearch: "SEARCH"
 };

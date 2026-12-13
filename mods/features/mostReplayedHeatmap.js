@@ -575,10 +575,29 @@ export function renderHeatmapOverlay(markers, duration, docOverride, opts) {
     return null;
   }
 
+  var sig =
+    String(markers.length) +
+    "|" +
+    String(Math.round((Number(duration) || 0) * 100)) +
+    "|" +
+    (paths.peakPoint ? String(Math.round(paths.peakPoint.timeSec)) : "");
+
   var overlay = typeof doc.getElementById === "function" ? doc.getElementById(HEATMAP_OVERLAY_ID) : null;
   if (overlay && overlay.parentNode !== anchor) {
     if (overlay.parentNode) overlay.parentNode.removeChild(overlay);
     overlay = null;
+  }
+
+  if (
+    overlay &&
+    overlay.parentNode === anchor &&
+    overlay.firstChild &&
+    typeof overlay.getAttribute === "function" &&
+    overlay.getAttribute("data-axo-hm-sig") === sig
+  ) {
+    if (anchor.style) anchor.style.overflow = "visible";
+    if (anchor.parentNode && anchor.parentNode.style) anchor.parentNode.style.overflow = "visible";
+    return overlay;
   }
 
   if (!overlay) {
@@ -598,6 +617,9 @@ export function renderHeatmapOverlay(markers, duration, docOverride, opts) {
       anchor.style.position = "relative";
     }
     anchor.appendChild(overlay);
+  }
+  if (typeof overlay.setAttribute === "function") {
+    overlay.setAttribute("data-axo-hm-sig", sig);
   }
   if (anchor.style) {
     anchor.style.overflow = "visible";
@@ -1046,6 +1068,13 @@ export function initMostReplayedHeatmap() {
   } catch (e) {}
 
   if (PlayerController && typeof PlayerController.on === "function") {
+    var ensureHeatmapMounted = function () {
+      var d = getDoc();
+      if (!d || typeof d.getElementById !== "function") return;
+      if (!d.getElementById(HEATMAP_OVERLAY_ID) && findHeatmapAnchor(d)) {
+        refreshHeatmapForCurrentVideo(d);
+      }
+    };
     playerUnsubs.push(
       PlayerController.on("videoChange", function () {
         refreshHeatmapForCurrentVideo();
@@ -1054,14 +1083,18 @@ export function initMostReplayedHeatmap() {
     playerUnsubs.push(
       PlayerController.on("overlayOpen", function () {
         refreshHeatmapForCurrentVideo();
+        scheduleTimeout(ensureHeatmapMounted, 150);
+        scheduleTimeout(ensureHeatmapMounted, 600);
       })
     );
     playerUnsubs.push(
       PlayerController.on("play", function () {
-        var d = getDoc();
-        if (!d || typeof d.getElementById !== "function" || !d.getElementById(HEATMAP_OVERLAY_ID)) {
-          refreshHeatmapForCurrentVideo();
-        }
+        ensureHeatmapMounted();
+      })
+    );
+    playerUnsubs.push(
+      PlayerController.on("timeTick", function () {
+        ensureHeatmapMounted();
       })
     );
     playerUnsubs.push(

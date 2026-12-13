@@ -522,10 +522,13 @@ function applyPatches() {
               ) {
                 insertBeforeSettingsOrPush(res, buildSpeedButtonEntry());
               }
-              if (lastSettingResult && shallowArrayEqual(lastSettingResult, res)) {
+              if (arguments.length === 0 && res.length === raw.length && shallowArrayEqual(raw, res)) {
+                return raw;
+              }
+              if (arguments.length === 0 && lastSettingResult && shallowArrayEqual(lastSettingResult, res)) {
                 return lastSettingResult;
               }
-              lastSettingResult = res;
+              if (arguments.length === 0) lastSettingResult = res;
               return res;
             };
           }
@@ -568,10 +571,13 @@ function applyPatches() {
                     item.type !== "TRANSPORT_CONTROLS_BUTTON_TYPE_SHOPPING",
                 );
               }
-              if (lastEngagementResult && shallowArrayEqual(lastEngagementResult, res)) {
+              if (arguments.length === 0 && res.length === raw.length && shallowArrayEqual(raw, res)) {
+                return raw;
+              }
+              if (arguments.length === 0 && lastEngagementResult && shallowArrayEqual(lastEngagementResult, res)) {
                 return lastEngagementResult;
               }
-              lastEngagementResult = res;
+              if (arguments.length === 0) lastEngagementResult = res;
               return res;
             };
           }

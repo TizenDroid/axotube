@@ -181,8 +181,7 @@
     "fcastPort": 46899,
     "fcastLanOnlyMedia": false,
     "enableAndroidVp9RedTintFix": false,
-    "enableAmbientBiasLighting": false,
-    "ambientBiasIntensity": 0.45,
+    "enableAndroidAmbilight": false,
     "enableAndroidWatchNext": true,
     "enableAndroidVoiceSearch": true
   },
@@ -230,10 +229,6 @@
     "fcastPort": [
       1024,
       65535
-    ],
-    "ambientBiasIntensity": [
-      0.1,
-      1
     ]
   },
   "enums": {

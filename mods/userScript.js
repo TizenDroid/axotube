@@ -94,7 +94,6 @@ import { initAudioModeLazy, destroyAudioModeLazy, initSleepTimerLazy, destroySle
 import { initPlaybackTweaks, destroyPlaybackTweaks } from "./features/playbackTweaks.js";
 import { initMostReplayedHeatmap, destroyMostReplayedHeatmap } from "./features/mostReplayedHeatmap.js";
 import { initWebosNoReloadSpeed, destroyWebosNoReloadSpeed } from "./features/webosNoReloadSpeed.js";
-import { initAmbientBiasLighting, destroyAmbientBiasLighting } from "./features/ambientBiasLighting.js";
 
 // Idle-stage modules
 import { initWebConfig } from "./features/webConfig.js";
@@ -405,13 +404,6 @@ registerFeature({
   enabledWhen: "enableWebosNoReloadSpeed",
   init: initWebosNoReloadSpeed,
   destroy: destroyWebosNoReloadSpeed,
-});
-registerFeature({
-  id: "ambientBiasLighting",
-  stage: "player",
-  enabledWhen: "enableAmbientBiasLighting",
-  init: initAmbientBiasLighting,
-  destroy: destroyAmbientBiasLighting,
 });
 
 // 4. Idle stage (deferred via requestIdleCallback / setTimeout 150ms)

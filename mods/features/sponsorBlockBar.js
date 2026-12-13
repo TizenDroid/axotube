@@ -188,6 +188,23 @@ export function clearSponsorBlockOverlay(docOverride) {
  * Renders color-coded SponsorBlock segment overlays onto YouTube TV's progress
  * bar container. Returns the overlay element, or null if cleared/unavailable.
  */
+function buildSponsorBlockSignature(duration, segments, hasChapters, doc) {
+  var hash = "";
+  try {
+    if (doc && doc.location && doc.location.hash) hash = String(doc.location.hash);
+  } catch (e) {}
+  var parts = [hash, String(Math.round(duration * 100)), hasChapters ? "1" : "0"];
+  for (var i = 0; i < segments.length; i++) {
+    var seg = segments[i];
+    if (!seg || typeof seg.category !== "string") continue;
+    var s = typeof seg.start === "number" ? seg.start : seg.segment ? seg.segment[0] : 0;
+    var e = typeof seg.end === "number" ? seg.end : seg.segment ? seg.segment[1] : 0;
+    var m = seg.mode || seg.actionType || "";
+    parts.push(seg.category + ":" + m + ":" + Math.round(s * 100) + "-" + Math.round(e * 100));
+  }
+  return parts.join("|");
+}
+
 export function renderSponsorBlockOverlay(segments, duration, docOverride) {
   var doc = getDoc(docOverride);
   if (
@@ -220,6 +237,18 @@ export function renderSponsorBlockOverlay(segments, duration, docOverride) {
     } catch (e) {}
   }
 
+  var sig = buildSponsorBlockSignature(duration, segments, hasChapters, doc);
+  if (
+    overlay &&
+    overlay.parentNode === container &&
+    overlay.children &&
+    overlay.children.length > 0 &&
+    typeof overlay.getAttribute === "function" &&
+    overlay.getAttribute("data-axo-sb-sig") === sig
+  ) {
+    return overlay;
+  }
+
   if (!overlay) {
     overlay = doc.createElement("div");
     overlay.id = OVERLAY_ID;
@@ -230,12 +259,16 @@ export function renderSponsorBlockOverlay(segments, duration, docOverride) {
     overlay.style.left = "0";
     overlay.style.pointerEvents = "none";
     overlay.style.zIndex = "3";
+    overlay.style.opacity = "1";
     overlay.style.overflow = "hidden";
     overlay.style.borderRadius = "inherit";
     if (container.style && (!container.style.position || container.style.position === "static")) {
       container.style.position = "relative";
     }
     container.appendChild(overlay);
+  }
+  if (typeof overlay.setAttribute === "function") {
+    overlay.setAttribute("data-axo-sb-sig", sig);
   }
 
   // Never replace, wipe, or obscure native chapter markers/labels.
@@ -330,7 +363,7 @@ export function renderSponsorBlockOverlay(segments, duration, docOverride) {
       mark.style.borderBottom = "1px solid rgba(255, 255, 255, 0.75)";
       mark.style.boxSizing = "border-box";
     }
-    mark.style.opacity = isHighlight ? "1" : isMute ? "0.85" : "0.75";
+    mark.style.opacity = isMute ? "0.95" : "1";
     mark.style.pointerEvents = "none";
     overlay.appendChild(mark);
     rendered++;

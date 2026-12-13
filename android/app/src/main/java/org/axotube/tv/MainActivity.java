@@ -77,6 +77,7 @@ public final class MainActivity extends Activity {
     private volatile String pendingDeepLinkHash;
     private volatile String pendingVoiceQuery;
     private volatile boolean vp9RedTintFixEnabled = false;
+    private volatile boolean androidAmbilightEnabled = false;
     private volatile boolean watchNextEnabled = true;
     private volatile boolean voiceSearchEnabled = true;
 
@@ -228,6 +229,37 @@ public final class MainActivity extends Activity {
                 }
             });
         }
+    }
+
+    private void applyAndroidAmbilightMode(final boolean enabled) {
+        androidAmbilightEnabled = enabled;
+        runOnUiThread(() -> {
+            if (destroyed) return;
+            try {
+                if (enabled) {
+                    getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
+                    getWindow().addFlags(WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED);
+                }
+            } catch (Exception e) {
+                Log.w(TAG, "Failed to update window flags for Android Ambilight mode", e);
+            }
+            if (webview != null) {
+                if (enabled) {
+                    try {
+                        webview.setLayerType(View.LAYER_TYPE_HARDWARE, null);
+                    } catch (Exception e) {
+                        Log.w(TAG, "Failed to configure WebView layer for Android Ambilight mode", e);
+                    }
+                }
+                String js = "window.__AXOTUBE_ANDROID_AMBILIGHT__="
+                        + (enabled ? "true" : "false") + ";";
+                try {
+                    webview.evaluateJavascript(js, null);
+                } catch (Exception e) {
+                    Log.w(TAG, "Failed to sync Android Ambilight flag to WebView", e);
+                }
+            }
+        });
     }
 
     private void applyVp9RedTintMitigation(final boolean enabled) {
@@ -619,6 +651,16 @@ public final class MainActivity extends Activity {
         }
 
         @JavascriptInterface
+        public boolean isAndroidAmbilightEnabled() {
+            return androidAmbilightEnabled;
+        }
+
+        @JavascriptInterface
+        public void setAndroidAmbilightEnabled(final boolean enabled) {
+            applyAndroidAmbilightMode(enabled);
+        }
+
+        @JavascriptInterface
         public boolean isVoiceSearchEnabled() {
             return voiceSearchEnabled;
         }
@@ -785,6 +827,7 @@ public final class MainActivity extends Activity {
 
     private void syncUpgradeFlagsFromStore() {
         vp9RedTintFixEnabled = readBooleanConfig("enableAndroidVp9RedTintFix", false);
+        androidAmbilightEnabled = readBooleanConfig("enableAndroidAmbilight", false);
         watchNextEnabled = readBooleanConfig("enableAndroidWatchNext", true);
         voiceSearchEnabled = readBooleanConfig("enableAndroidVoiceSearch", true);
     }
@@ -844,6 +887,7 @@ public final class MainActivity extends Activity {
                 applyUserAgent();
                 syncUpgradeFlagsFromStore();
                 applyVp9RedTintMitigation(vp9RedTintFixEnabled);
+                applyAndroidAmbilightMode(androidAmbilightEnabled);
             } finally {
                 done.countDown();
             }
@@ -892,12 +936,15 @@ public final class MainActivity extends Activity {
         webview.addJavascriptInterface(bridge, "AndroidBridge");
         webview.addJavascriptInterface(bridge, "AxoTubeAndroid");
         applyVp9RedTintMitigation(vp9RedTintFixEnabled);
+        applyAndroidAmbilightMode(androidAmbilightEnabled);
         webview.setWebViewClient(new WebViewClient() {
             @Override public void onPageFinished(WebView view, String url) {
                 super.onPageFinished(view, url);
                 if (destroyed || view == null) return;
                 String flagJs = "window.__AXOTUBE_ANDROID_VP9_RED_TINT_FIX__="
-                        + (vp9RedTintFixEnabled ? "true" : "false") + ";";
+                        + (vp9RedTintFixEnabled ? "true" : "false") + ";"
+                        + "window.__AXOTUBE_ANDROID_AMBILIGHT__="
+                        + (androidAmbilightEnabled ? "true" : "false") + ";";
                 view.evaluateJavascript(flagJs, null);
                 String pending = pendingVoiceQuery;
                 if (voiceSearchEnabled && pending != null && !pending.isEmpty()) {

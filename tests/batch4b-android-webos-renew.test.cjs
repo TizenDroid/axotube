@@ -286,138 +286,43 @@ test("webosRenewDetection: detects webOS Re:New upgraded TVs and bases capabilit
 });
 
 // ============================================================================
-// 2. Ambient Bias-Lighting
+// 2. Android TV Ambilight Capture Surface Mode
 // ============================================================================
-test("ambientBiasLighting: edge color math, tainted canvas fallback, DOM lifecycle, and CSS invariants", () => {
+test("androidAmbilight: browser ambientBiasLighting removed, Android-only setting wired to MainActivity FLAG_SECURE clear", () => {
+  assert.equal(fs.existsSync(path.join(ROOT, "mods/features/ambientBiasLighting.js")), false);
+  const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, "settings-manifest.json"), "utf8"));
+  assert.equal(manifest.settings.enableAmbientBiasLighting, undefined);
+  assert.equal(manifest.settings.ambientBiasIntensity, undefined);
+  const amb = manifest.settings.enableAndroidAmbilight;
+  assert.ok(amb, "enableAndroidAmbilight missing in settings-manifest.json");
+  assert.equal(amb.default, false);
+  assert.deepEqual(amb.platforms, ["android"]);
+
   const emitter = new FakeEventTarget();
-  const cfg = {}; // undefined keys must fall back safely!
+  const cfg = { enableAndroidAmbilight: false };
+  const calls = [];
+  const win = {
+    navigator: { userAgent: "Mozilla/5.0 (Linux; Android 11; SHIELD Android TV)" },
+    AndroidBridge: {
+      setAndroidAmbilightEnabled(v) { calls.push(v); },
+    },
+  };
   const mod = loadEsmIntoChrome47(
-    "mods/features/ambientBiasLighting.js",
+    "mods/features/androidTvUpgrades.js",
     {
       configRead: (k) => cfg[k],
       configChangeEmitter: emitter,
+      window: win,
+      navigator: win.navigator,
     },
-    [
-      "computeEdgeColors",
-      "buildAmbientGlowBackground",
-      "buildAmbientStylesheet",
-      "sampleAmbientFrame",
-      "init",
-      "destroy",
-      "AMBIENT_ELEMENT_ID",
-      "AMBIENT_STYLE_ID",
-      "WARM_NEUTRAL_EDGE",
-      "SAMPLE_WIDTH",
-      "SAMPLE_HEIGHT",
-    ]
+    ["init", "destroy"]
   );
-
-  // CSS invariants: zero inset, zero backdrop-filter, zero clamp(), zero flex gap
-  const css = mod.buildAmbientStylesheet();
-  const bg = mod.buildAmbientGlowBackground(
-    {
-      top: { r: 255, g: 0, b: 0 },
-      bottom: { r: 0, g: 255, b: 0 },
-      left: { r: 0, g: 0, b: 255 },
-      right: { r: 255, g: 255, b: 0 },
-    },
-    0.5
-  );
-  for (const text of [css, bg]) {
-    assert.ok(!/\binset\s*:/.test(text), "CSS must not use inset");
-    assert.ok(!/backdrop-filter/i.test(text), "CSS must not use backdrop-filter");
-    assert.ok(!/clamp\s*\(/i.test(text), "CSS must not use clamp()");
-    assert.ok(!/\bgap\s*:/.test(text), "CSS must not use flex gap");
-  }
-  assert.match(bg, /radial-gradient/);
-
-  // Edge color math on a 4x4 image where top=red, bottom=blue
-  const w = 4, h = 4;
-  const rgba = new Uint8ClampedArray(w * h * 4);
-  for (let y = 0; y < h; y++) {
-    for (let x = 0; x < w; x++) {
-      const idx = (y * w + x) * 4;
-      if (y < 2) {
-        rgba[idx] = 200; rgba[idx + 1] = 20; rgba[idx + 2] = 10; rgba[idx + 3] = 255;
-      } else {
-        rgba[idx] = 10; rgba[idx + 1] = 40; rgba[idx + 2] = 220; rgba[idx + 3] = 255;
-      }
-    }
-  }
-  const edges = mod.computeEdgeColors(rgba, w, h);
-  assert.deepEqual({ ...edges.top }, { r: 200, g: 20, b: 10 });
-  assert.deepEqual({ ...edges.bottom }, { r: 10, g: 40, b: 220 });
-  assert.equal(edges.left.r, 105);
-  assert.equal(edges.right.b, 115);
-
-  // Full DOM lifecycle + tainted canvas SecurityError fallback
-  const dom = createFakeDom();
-  let intervalFn = null;
-  let clearedId = null;
-  const fakeVideo = { paused: false, ended: false, readyState: 4, currentSrc: "https://video/drm.mp4" };
-
-  // Start disabled (undefined configRead -> default false)
-  assert.equal(
-    mod.init({
-      document: dom.document,
-      configRead: (k) => cfg[k],
-      configChangeEmitter: emitter,
-      setInterval: (fn) => { intervalFn = fn; return 42; },
-      clearInterval: (id) => { clearedId = id; },
-      getVideo: () => fakeVideo,
-    }),
-    true
-  );
-  assert.equal(dom.document.getElementById(mod.AMBIENT_ELEMENT_ID), null);
-
-  // Enable via configChange + normal canvas sampling
-  const sampleData = new Uint8ClampedArray(mod.SAMPLE_WIDTH * mod.SAMPLE_HEIGHT * 4);
-  for (let i = 0; i < sampleData.length; i += 4) {
-    sampleData[i] = 120; sampleData[i + 1] = 80; sampleData[i + 2] = 200; sampleData[i + 3] = 255;
-  }
-  let throwTaint = false;
-  dom.document.setCanvasCtxFactory(() => ({
-    drawImage() {},
-    getImageData() {
-      if (throwTaint) {
-        const err = new Error("Tainted canvas");
-        err.name = "SecurityError";
-        throw err;
-      }
-      return { data: sampleData };
-    },
-  }));
-
-  cfg.enableAmbientBiasLighting = true;
-  emitter.emit("configChange", { detail: { key: "enableAmbientBiasLighting", value: true } });
-
-  const glowEl = dom.document.getElementById(mod.AMBIENT_ELEMENT_ID);
-  assert.ok(glowEl, "glow element mounted");
-  assert.equal(glowEl.style.opacity, "0.45");
-  assert.match(glowEl.style.backgroundImage, /rgba\(120,80,200,/);
-
-  // Tainted canvas SecurityError -> warm neutral fallback without throwing
-  throwTaint = true;
-  const taintedRes = mod.sampleAmbientFrame();
-  assert.equal(taintedRes.sampled, false);
-  assert.equal(taintedRes.fallback, true);
-  assert.deepEqual({ ...taintedRes.edges.top }, { ...mod.WARM_NEUTRAL_EDGE });
-  assert.match(
-    glowEl.style.backgroundImage,
-    new RegExp(`rgba\\(${mod.WARM_NEUTRAL_EDGE.r},${mod.WARM_NEUTRAL_EDGE.g},${mod.WARM_NEUTRAL_EDGE.b},`)
-  );
-
-  // Paused video hides glow
-  fakeVideo.paused = true;
-  const pausedRes = mod.sampleAmbientFrame();
-  assert.equal(pausedRes.paused, true);
-  assert.equal(glowEl.style.opacity, "0");
-
-  // Destroy cleans up DOM and timer
+  assert.equal(mod.init({ window: win, navigator: win.navigator, configRead: (k) => cfg[k], configChangeEmitter: emitter, setInterval: () => 1, clearInterval: () => {}, setTimeout: () => 1, clearTimeout: () => {} }), true);
+  assert.deepEqual(calls, [false]);
+  cfg.enableAndroidAmbilight = true;
+  emitter.emit("configChange", { detail: { key: "enableAndroidAmbilight", value: true } });
+  assert.deepEqual(calls, [false, true]);
   assert.equal(mod.destroy(), true);
-  assert.equal(clearedId, 42);
-  assert.equal(dom.document.getElementById(mod.AMBIENT_ELEMENT_ID), null);
-  assert.equal(dom.document.getElementById(mod.AMBIENT_STYLE_ID), null);
 });
 
 // ============================================================================
@@ -636,6 +541,8 @@ test("Android Java files: valid package, imports, balanced braces, API 26+ guard
   assert.match(mainSrc, /addJavascriptInterface\(bridge,\s*"AndroidBridge"\)/);
   assert.match(mainSrc, /addJavascriptInterface\(bridge,\s*"AxoTubeAndroid"\)/);
   assert.match(mainSrc, /enableAndroidVp9RedTintFix/);
+  assert.match(mainSrc, /enableAndroidAmbilight/);
+  assert.match(mainSrc, /FLAG_SECURE/);
   assert.match(mainSrc, /enableAndroidWatchNext/);
   assert.match(mainSrc, /enableAndroidVoiceSearch/);
   assert.match(mainSrc, /public boolean updateWatchNext\(/);
@@ -648,7 +555,6 @@ test("Android Java files: valid package, imports, balanced braces, API 26+ guard
 
 test("Batch 4B JS modules enforce ES5 & Chromium 47+ invariants", () => {
   const jsFiles = [
-    "mods/features/ambientBiasLighting.js",
     "mods/features/androidTvUpgrades.js",
     "mods/shared/webosRenewDetection.js",
   ];

@@ -242,8 +242,17 @@ function createFcastReceiver(options) {
   var allowLinkLocal = opts.allowLinkLocal === true;
   var lanOnlyMedia = opts.lanOnlyMedia === true;
   var onEvent = typeof opts.onEvent === "function" ? opts.onEvent : function () {};
+  var onCommand = typeof opts.onCommand === "function" ? opts.onCommand : null;
 
   var emitter = new events.EventEmitter();
+  function emitCommand(cmd) {
+    emitter.emit("command", cmd);
+    if (onCommand) {
+      try {
+        onCommand(cmd);
+      } catch (e) {}
+    }
+  }
   var server = null;
   var activePort = listenPort;
   var running = false;
@@ -425,13 +434,13 @@ function createFcastReceiver(options) {
 
     if (op === OPCODES.VERSION) {
       writeFrame(socket, OPCODES.VERSION, { version: FCAST_VERSION });
-      emitter.emit("command", { type: "version", opcode: op, payload: body });
+      emitCommand({ type: "version", opcode: op, payload: body });
       return;
     }
 
     if (op === OPCODES.INITIAL) {
       writeFrame(socket, OPCODES.INITIAL, buildInitialPayload());
-      emitter.emit("command", { type: "initial", opcode: op, payload: body });
+      emitCommand({ type: "initial", opcode: op, payload: body });
       return;
     }
 
@@ -461,7 +470,7 @@ function createFcastReceiver(options) {
       playbackState.updatedAt = Date.now();
 
       broadcastFrame(OPCODES.PLAYBACK_UPDATE, buildPlaybackUpdatePayload());
-      emitter.emit("command", { type: "play", opcode: op, payload: getPlaybackState() });
+      emitCommand({ type: "play", opcode: op, payload: getPlaybackState() });
       return;
     }
 
@@ -469,7 +478,7 @@ function createFcastReceiver(options) {
       playbackState.state = "paused";
       playbackState.updatedAt = Date.now();
       broadcastFrame(OPCODES.PLAYBACK_UPDATE, buildPlaybackUpdatePayload());
-      emitter.emit("command", { type: "pause", opcode: op, payload: getPlaybackState() });
+      emitCommand({ type: "pause", opcode: op, payload: getPlaybackState() });
       return;
     }
 
@@ -477,7 +486,7 @@ function createFcastReceiver(options) {
       playbackState.state = "playing";
       playbackState.updatedAt = Date.now();
       broadcastFrame(OPCODES.PLAYBACK_UPDATE, buildPlaybackUpdatePayload());
-      emitter.emit("command", { type: "resume", opcode: op, payload: getPlaybackState() });
+      emitCommand({ type: "resume", opcode: op, payload: getPlaybackState() });
       return;
     }
 
@@ -492,7 +501,7 @@ function createFcastReceiver(options) {
       playbackState.metadata = null;
       playbackState.updatedAt = Date.now();
       broadcastFrame(OPCODES.PLAYBACK_UPDATE, buildPlaybackUpdatePayload());
-      emitter.emit("command", { type: "stop", opcode: op, payload: getPlaybackState() });
+      emitCommand({ type: "stop", opcode: op, payload: getPlaybackState() });
       return;
     }
 
@@ -504,7 +513,7 @@ function createFcastReceiver(options) {
       playbackState.time = body.time;
       playbackState.updatedAt = Date.now();
       broadcastFrame(OPCODES.PLAYBACK_UPDATE, buildPlaybackUpdatePayload());
-      emitter.emit("command", { type: "seek", opcode: op, payload: { time: playbackState.time } });
+      emitCommand({ type: "seek", opcode: op, payload: { time: playbackState.time } });
       return;
     }
 
@@ -516,7 +525,7 @@ function createFcastReceiver(options) {
       playbackState.volume = clampNumber(body.volume, 0, 1, playbackState.volume);
       playbackState.updatedAt = Date.now();
       broadcastFrame(OPCODES.VOLUME_UPDATE, buildVolumeUpdatePayload());
-      emitter.emit("command", { type: "setVolume", opcode: op, payload: { volume: playbackState.volume } });
+      emitCommand({ type: "setVolume", opcode: op, payload: { volume: playbackState.volume } });
       return;
     }
 
@@ -528,12 +537,12 @@ function createFcastReceiver(options) {
       playbackState.speed = clampNumber(body.speed, 0.25, 4.0, playbackState.speed);
       playbackState.updatedAt = Date.now();
       broadcastFrame(OPCODES.PLAYBACK_UPDATE, buildPlaybackUpdatePayload());
-      emitter.emit("command", { type: "setSpeed", opcode: op, payload: { speed: playbackState.speed } });
+      emitCommand({ type: "setSpeed", opcode: op, payload: { speed: playbackState.speed } });
       return;
     }
 
     if (op === OPCODES.PLAYBACK_ERROR) {
-      emitter.emit("command", { type: "playbackError", opcode: op, payload: body });
+      emitCommand({ type: "playbackError", opcode: op, payload: body });
       return;
     }
   }

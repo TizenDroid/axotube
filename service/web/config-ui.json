@@ -3136,35 +3136,23 @@
         "android"
       ]
     },
-    "enableAmbientBiasLighting": {
-      "label": "Ambient bias glow",
-      "description": "Render a subtle video-reactive ambient glow around the player.",
-      "section": "appearance",
-      "group": "Theme & Colors",
-      "order": 20,
+    "enableAndroidAmbilight": {
+      "label": "Ambilight capture mode",
+      "description": "Use a non-secure, capture-compatible video surface on Android TV so Philips Hue Sync and Hyperion can sample real video colors.",
+      "section": "system",
+      "group": "TV Extras",
+      "order": 38,
       "control": "switch",
       "searchAliases": [
+        "ambilight",
         "ambient",
-        "bias",
-        "lighting",
-        "glow",
-        "ambilight"
-      ]
-    },
-    "ambientBiasIntensity": {
-      "label": "Ambient glow level",
-      "description": "Brightness intensity of the ambient bias-lighting glow (0.1 to 1.0).",
-      "section": "appearance",
-      "group": "Theme & Colors",
-      "order": 21,
-      "control": "range",
-      "step": 0.05,
-      "searchAliases": [
-        "ambient",
-        "bias",
-        "intensity",
-        "glow",
-        "brightness"
+        "hue",
+        "hyperion",
+        "capture",
+        "bias lighting"
+      ],
+      "platforms": [
+        "android"
       ]
     },
     "enableAndroidWatchNext": {

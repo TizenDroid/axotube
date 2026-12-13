@@ -589,6 +589,37 @@ if (global.isAxoTubeStandalone) {
   queueToast("AxoTube service is running");
 }
 
+function extractYouTubeWatchFromFcastUrl(rawUrl) {
+  if (typeof rawUrl !== "string" || !rawUrl) return null;
+  var parsed;
+  try {
+    parsed = url.parse(rawUrl, true);
+  } catch (e) {
+    return null;
+  }
+  if (!parsed || !parsed.hostname) return null;
+  var host = String(parsed.hostname).toLowerCase();
+  var videoId = null;
+  var playlistId = parsed.query && typeof parsed.query.list === "string" ? parsed.query.list.trim() : undefined;
+  if (host === "youtu.be") {
+    var seg = String(parsed.pathname || "").replace(/^\/+/, "").split("/")[0];
+    if (seg) videoId = seg;
+  } else if (host === "youtube.com" || host.slice(-12) === ".youtube.com") {
+    var pathname = String(parsed.pathname || "");
+    if (parsed.query && typeof parsed.query.v === "string" && parsed.query.v.trim()) {
+      videoId = parsed.query.v.trim();
+    } else if (/^\/(?:shorts|live|embed)\/([A-Za-z0-9_-]{6,})/.test(pathname)) {
+      videoId = RegExp.$1;
+    }
+  }
+  if (!videoId || !/^[A-Za-z0-9_-]{6,20}$/.test(videoId)) return null;
+  return {
+    action: "play",
+    videoId: videoId,
+    playlistId: playlistId || undefined
+  };
+}
+
 function syncFcastReceiver() {
   var cfg = configStore && typeof configStore.getConfig === "function" ? configStore.getConfig() : {};
   var enabled = !!(cfg && cfg.enableFcastReceiver === true);
@@ -610,15 +641,21 @@ function syncFcastReceiver() {
     var fcastPort = isFinite(rawPort) && rawPort >= 1024 && rawPort <= 65535 ? Math.floor(rawPort) : fcastReceiverLib.DEFAULT_FCAST_PORT;
     var lanOnlyMedia = !!(cfg && cfg.fcastLanOnlyMedia === true);
     fcastReceiverInstance = fcastReceiverLib.createFcastReceiver({
+      enableFcastReceiver: true,
       port: fcastPort,
       lanOnlyMedia: lanOnlyMedia,
       onCommand: function (cmd) {
         if (!cmd || typeof cmd !== "object") return;
         if (commandQueue.length >= MAX_COMMAND_QUEUE) return;
-        commandQueue.push({
-          id: nextCommandId++,
-          command: cmd
-        });
+        if (cmd.type === "play" && cmd.payload && cmd.payload.url) {
+          var watchCmd = extractYouTubeWatchFromFcastUrl(cmd.payload.url);
+          if (!watchCmd) return;
+          commandQueue.push({
+            id: nextCommandId++,
+            command: watchCmd
+          });
+          return;
+        }
       },
       onEvent: function (level, message) {
         diagnostics.record(level === "error" ? "error" : level === "warn" ? "warn" : "info", "[fcast] " + message);

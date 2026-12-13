@@ -550,6 +550,19 @@ function syncVp9FixState(deps) {
   }
 }
 
+function syncAndroidAmbilightState(deps) {
+  var win = deps && deps.window;
+  if (!isAndroidTvEnvironment(win, deps && deps.navigator)) return;
+  var enabled = !!safeConfigRead(deps && deps.configRead, "enableAndroidAmbilight", false);
+  if (win) win.__AXOTUBE_ANDROID_AMBILIGHT__ = enabled;
+  var bridge = getNativeAndroidBridge(win);
+  if (bridge && typeof bridge.setAndroidAmbilightEnabled === "function") {
+    try {
+      bridge.setAndroidAmbilightEnabled(enabled);
+    } catch (e) {}
+  }
+}
+
 export function initAndroidTvUpgrades(deps) {
   if (initialized) return false;
   activeDeps = resolveDeps(deps);
@@ -561,8 +574,9 @@ export function initAndroidTvUpgrades(deps) {
   var win = activeDeps.window;
   var doc = activeDeps.document;
 
-  // 1. VP9 Red-Tint Fix
+  // 1. VP9 Red-Tint Fix & Android Ambilight capture surface mode
   syncVp9FixState(activeDeps);
+  syncAndroidAmbilightState(activeDeps);
 
   // 2. Watch Next periodic + lifecycle reporting
   var watchNextEnabled = safeConfigRead(activeDeps.configRead, "enableAndroidWatchNext", true) !== false;
@@ -639,6 +653,8 @@ export function initAndroidTvUpgrades(deps) {
       if (!evt || !evt.detail) return;
       if (evt.detail.key === "enableAndroidVp9RedTintFix") {
         syncVp9FixState(activeDeps);
+      } else if (evt.detail.key === "enableAndroidAmbilight") {
+        syncAndroidAmbilightState(activeDeps);
       } else if (evt.detail.key === "enableAndroidWatchNext") {
         var b = getNativeAndroidBridge(activeDeps.window);
         if (b && typeof b.setWatchNextEnabled === "function") {
