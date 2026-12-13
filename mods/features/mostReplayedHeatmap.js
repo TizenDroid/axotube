@@ -20,6 +20,8 @@ import { getSponsorBlock, getProxyUrl } from "../core/runtimeState.js";
 import { scheduleTimeout } from "../shared/scheduler.js";
 
 export var HEATMAP_OVERLAY_ID = "axotube-most-replayed-heatmap";
+export var HEATMAP_STYLE_ID = "axotube-most-replayed-heatmap-style";
+export var CHAPTER_GAPS_OVERLAY_ID = "axotube-chapter-bar-gaps";
 export var PREMIUM_JUMP_STYLE_ID = "axotube-hide-premium-jump-ahead";
 export var HEATMAP_CACHE_MAX = 30;
 export var SECONDARY_PEAK_THRESHOLD = 0.75;
@@ -37,10 +39,67 @@ var inFlightHeatmapFetches = {};
 var emptyHeatmapVideos = {};
 var emptyHeatmapOrder = [];
 var MAX_EMPTY_HEATMAP_CACHE = 100;
+var mountedAnchor = null;
+var mountedHeatmapEl = null;
+var mountedGapsEl = null;
+var anchorObserver = null;
+var intentionalClear = false;
+
+function disconnectAnchorObserver() {
+  if (anchorObserver) {
+    try {
+      anchorObserver.disconnect();
+    } catch (e) {}
+    anchorObserver = null;
+  }
+  mountedAnchor = null;
+}
+
+function observeHeatmapAnchor(anchor, doc) {
+  if (!anchor) return;
+  if (anchorObserver && mountedAnchor === anchor) return;
+  disconnectAnchorObserver();
+  var view = doc && doc.defaultView ? doc.defaultView : (typeof window !== "undefined" ? window : null);
+  var MO = view && typeof view.MutationObserver === "function"
+    ? view.MutationObserver
+    : (typeof MutationObserver === "function" ? MutationObserver : null);
+  if (!MO) return;
+  mountedAnchor = anchor;
+  try {
+    anchorObserver = new MO(function (mutations) {
+      if (intentionalClear || !mountedAnchor || mountedAnchor.isConnected === false) return;
+      var hmRemoved = false;
+      var gapsRemoved = false;
+      for (var i = 0; i < mutations.length; i++) {
+        var removed = mutations[i] && mutations[i].removedNodes;
+        if (!removed || !removed.length) continue;
+        for (var j = 0; j < removed.length; j++) {
+          var node = removed[j];
+          if (mountedHeatmapEl && node === mountedHeatmapEl) hmRemoved = true;
+          if (mountedGapsEl && node === mountedGapsEl) gapsRemoved = true;
+        }
+      }
+      if (hmRemoved && mountedHeatmapEl && !mountedHeatmapEl.parentNode && mountedAnchor.isConnected !== false) {
+        try {
+          mountedAnchor.appendChild(mountedHeatmapEl);
+        } catch (e) {}
+      }
+      if (gapsRemoved && mountedGapsEl && !mountedGapsEl.parentNode && mountedAnchor.isConnected !== false) {
+        try {
+          mountedAnchor.appendChild(mountedGapsEl);
+        } catch (e) {}
+      }
+    });
+    anchorObserver.observe(anchor, { childList: true });
+  } catch (e) {
+    anchorObserver = null;
+    mountedAnchor = null;
+  }
+}
 
 function markEmptyHeatmapVideo(videoId) {
   if (!videoId || emptyHeatmapVideos[videoId]) return;
-  markEmptyHeatmapVideo(videoId);
+  emptyHeatmapVideos[videoId] = true;
   emptyHeatmapOrder.push(videoId);
   while (emptyHeatmapOrder.length > MAX_EMPTY_HEATMAP_CACHE) {
     var evicted = emptyHeatmapOrder.shift();
@@ -433,27 +492,54 @@ export function isMultiviewActive(docOverride, winOverride) {
   return false;
 }
 
+var HEATMAP_BASE_CSS = [
+  "ytlr-progress-bar {",
+  "  overflow: visible !important;",
+  "}",
+  "#" + HEATMAP_OVERLAY_ID + " {",
+  "  position: absolute;",
+  "  pointer-events: none;",
+  "  z-index: 1;",
+  "  overflow: visible;",
+  "}",
+  "#" + HEATMAP_OVERLAY_ID + " svg {",
+  "  display: block;",
+  "  width: 100%;",
+  "  height: 100%;",
+  "  pointer-events: none;",
+  "  overflow: visible;",
+  "}",
+].join("\n");
+
+function findVisualTrackElement(progressBar) {
+  if (!progressBar) return null;
+  if (typeof progressBar.querySelector === "function") {
+    var kabukiTrack = progressBar.querySelector("div.dySudf.MheVmd");
+    if (kabukiTrack) return kabukiTrack;
+    var markersTrack = progressBar.querySelector("ytlr-multi-markers-player-bar-renderer");
+    if (markersTrack) return markersTrack;
+  }
+  if (progressBar.children && progressBar.children.length) {
+    for (var i = 0; i < progressBar.children.length; i++) {
+      var child = progressBar.children[i];
+      var tag = child && child.tagName ? String(child.tagName).toUpperCase() : "";
+      if (tag === "DIV" && child.id !== HEATMAP_OVERLAY_ID && (!child.querySelector || !child.querySelector("span"))) {
+        return child;
+      }
+    }
+  }
+  return null;
+}
+
 export function findHeatmapAnchor(docOverride) {
   var doc = getDoc(docOverride);
   if (!doc || typeof doc.querySelector !== "function") return null;
 
+  // Mount directly on ytlr-progress-bar (which is natively position:relative and
+  // overflow:visible) instead of inside div.dySudf.MheVmd (which has overflow:hidden
+  // and is constantly mutated by YouTube's Incremental DOM on scrub/focus changes).
   var progressBar = doc.querySelector("ytlr-progress-bar");
   if (progressBar) {
-    if (typeof progressBar.querySelector === "function") {
-      var kabukiTrack = progressBar.querySelector("div.dySudf.MheVmd");
-      if (kabukiTrack) return kabukiTrack;
-      var markersTrack = progressBar.querySelector("ytlr-multi-markers-player-bar-renderer");
-      if (markersTrack) return markersTrack;
-    }
-    if (progressBar.children && progressBar.children.length) {
-      for (var i = 0; i < progressBar.children.length; i++) {
-        var child = progressBar.children[i];
-        var tag = child && child.tagName ? String(child.tagName).toUpperCase() : "";
-        if (tag === "DIV" && (!child.querySelector || !child.querySelector("span"))) {
-          return child;
-        }
-      }
-    }
     return progressBar;
   }
 
@@ -463,6 +549,59 @@ export function findHeatmapAnchor(docOverride) {
     doc.querySelector(".ytp-progress-bar") ||
     null
   );
+}
+
+function getComputedPosition(el, doc) {
+  if (!el) return "";
+  try {
+    var view = doc && doc.defaultView ? doc.defaultView : (typeof window !== "undefined" ? window : null);
+    if (view && typeof view.getComputedStyle === "function") {
+      var cs = view.getComputedStyle(el);
+      if (cs && cs.position) return String(cs.position);
+    }
+  } catch (e) {}
+  return el.style && el.style.position ? String(el.style.position) : "";
+}
+
+function syncHeatmapPosition(overlay, anchor) {
+  if (!overlay || !anchor || !overlay.style) return;
+  var anchorTag = anchor.tagName ? String(anchor.tagName).toUpperCase() : "";
+  if (anchorTag === "YTLR-PROGRESS-BAR") {
+    var track = findVisualTrackElement(anchor);
+    var bottomVal = "29px";
+    var leftVal = "0px";
+    var rightVal = "0px";
+    if (
+      track &&
+      typeof anchor.getBoundingClientRect === "function" &&
+      typeof track.getBoundingClientRect === "function"
+    ) {
+      try {
+        var pbRect = anchor.getBoundingClientRect();
+        var trRect = track.getBoundingClientRect();
+        if (pbRect && trRect && pbRect.height > 0 && trRect.height > 0 && pbRect.width > 0 && trRect.width > 0) {
+          var gapBottom = Math.max(0, Math.round(pbRect.bottom - trRect.top) + 2);
+          var leftOff = Math.max(0, Math.round(trRect.left - pbRect.left));
+          var rightOff = Math.max(0, Math.round(pbRect.right - trRect.right));
+          bottomVal = gapBottom + "px";
+          leftVal = leftOff + "px";
+          rightVal = rightOff + "px";
+        } else if (overlay.style.bottom && overlay.style.bottom !== "100%") {
+          // Keep last valid measured position while controls are hidden (0x0 rect)
+          return;
+        }
+      } catch (e) {}
+    }
+    if (overlay.style.bottom !== bottomVal) overlay.style.bottom = bottomVal;
+    if (overlay.style.left !== leftVal) overlay.style.left = leftVal;
+    if (overlay.style.right !== rightVal) overlay.style.right = rightVal;
+    if (overlay.style.marginBottom !== "0px") overlay.style.marginBottom = "0px";
+  } else {
+    if (overlay.style.bottom !== "100%") overlay.style.bottom = "100%";
+    if (overlay.style.left !== "0") overlay.style.left = "0";
+    if (overlay.style.right !== "0") overlay.style.right = "0";
+    if (overlay.style.marginBottom !== "2px") overlay.style.marginBottom = "2px";
+  }
 }
 
 export function buildHeatmapSvgPath(markers, duration, width, height) {
@@ -487,7 +626,7 @@ export function buildHeatmapSvgPath(markers, duration, width, height) {
     var midSec = m.startSec + (m.endSec > m.startSec ? (m.endSec - m.startSec) * 0.5 : 0);
     var ratio = Math.max(0, Math.min(1, midSec / dur));
     var x = Math.round(ratio * w * 100) / 100;
-    // Leave 3px headroom at top for stroke & peak dot
+    // Leave 3px headroom at top for stroke so peaks never clip
     var clampedIntensity = Math.max(0, Math.min(1, m.intensity));
     var y = Math.round((h - clampedIntensity * (h - 4) - 1) * 100) / 100;
     var pt = { x: x, y: y, intensity: clampedIntensity, timeSec: midSec };
@@ -535,15 +674,180 @@ export function buildHeatmapSvgPath(markers, duration, width, height) {
   };
 }
 
+function normalizeChapterStarts(rawChapters, duration) {
+  if (!Array.isArray(rawChapters) || rawChapters.length < 2) return [];
+  var dur = typeof duration === "number" && isFinite(duration) && duration > 0 ? duration : 0;
+  var out = [];
+  for (var i = 0; i < rawChapters.length; i++) {
+    var ch = rawChapters[i];
+    if (!ch || typeof ch !== "object") continue;
+    var sec = NaN;
+    if (typeof ch.startSec === "number" && isFinite(ch.startSec)) sec = ch.startSec;
+    else if (typeof ch.startTime === "number" && isFinite(ch.startTime)) sec = ch.startTime;
+    else if (typeof ch.startMillis === "number" && isFinite(ch.startMillis)) sec = ch.startMillis / 1000;
+    else if (typeof ch.timeRangeStartMillis === "number" && isFinite(ch.timeRangeStartMillis)) sec = ch.timeRangeStartMillis / 1000;
+    if (!isFinite(sec) || sec <= 0.5) continue;
+    if (dur > 0 && sec >= dur - 0.5) continue;
+    out.push(Math.round(sec * 100) / 100);
+  }
+  out.sort(function (a, b) {
+    return a - b;
+  });
+  var deduped = [];
+  for (var j = 0; j < out.length; j++) {
+    if (deduped.length > 0 && Math.abs(deduped[deduped.length - 1] - out[j]) < 0.5) continue;
+    deduped.push(out[j]);
+  }
+  return deduped;
+}
+
+function resolveChaptersForVideo(videoId, cachedRecord, opts, winOverride) {
+  if (opts && Array.isArray(opts.chapters) && opts.chapters.length >= 2) {
+    return opts.chapters;
+  }
+  if (cachedRecord && Array.isArray(cachedRecord.chapters) && cachedRecord.chapters.length >= 2) {
+    return cachedRecord.chapters;
+  }
+  var win = getWin(winOverride);
+  try {
+    var watchChunk = win && win.__AXOTUBE_CHUNKS__ && win.__AXOTUBE_CHUNKS__.watch;
+    if (watchChunk && typeof watchChunk.getChaptersForVideo === "function") {
+      var list = watchChunk.getChaptersForVideo(videoId);
+      if (Array.isArray(list) && list.length >= 2) return list;
+    }
+  } catch (e) {}
+  return [];
+}
+
+function syncChapterGapsPosition(gapsEl, anchor) {
+  if (!gapsEl || !anchor || !gapsEl.style) return;
+  var anchorTag = anchor.tagName ? String(anchor.tagName).toUpperCase() : "";
+  if (anchorTag === "YTLR-PROGRESS-BAR") {
+    var track = findVisualTrackElement(anchor);
+    var bottomVal = "19px";
+    var heightVal = "8px";
+    var leftVal = "0px";
+    var rightVal = "0px";
+    if (
+      track &&
+      typeof anchor.getBoundingClientRect === "function" &&
+      typeof track.getBoundingClientRect === "function"
+    ) {
+      try {
+        var pbRect = anchor.getBoundingClientRect();
+        var trRect = track.getBoundingClientRect();
+        if (pbRect && trRect && pbRect.height > 0 && trRect.height > 0 && pbRect.width > 0 && trRect.width > 0) {
+          bottomVal = Math.max(0, Math.round(pbRect.bottom - trRect.bottom)) + "px";
+          heightVal = Math.max(4, Math.round(trRect.height)) + "px";
+          leftVal = Math.max(0, Math.round(trRect.left - pbRect.left)) + "px";
+          rightVal = Math.max(0, Math.round(pbRect.right - trRect.right)) + "px";
+        } else if (gapsEl.style.bottom) {
+          return;
+        }
+      } catch (e) {}
+    }
+    if (gapsEl.style.bottom !== bottomVal) gapsEl.style.bottom = bottomVal;
+    if (gapsEl.style.height !== heightVal) gapsEl.style.height = heightVal;
+    if (gapsEl.style.left !== leftVal) gapsEl.style.left = leftVal;
+    if (gapsEl.style.right !== rightVal) gapsEl.style.right = rightVal;
+  } else {
+    gapsEl.style.top = "0";
+    gapsEl.style.bottom = "0";
+    gapsEl.style.left = "0";
+    gapsEl.style.right = "0";
+  }
+}
+
+function renderChapterBarGaps(chapterStarts, duration, anchor, doc) {
+  if (!doc || !anchor || typeof doc.createElement !== "function") return;
+  var existing = typeof doc.getElementById === "function" ? doc.getElementById(CHAPTER_GAPS_OVERLAY_ID) : null;
+  var hasNativeChapters = false;
+  if (typeof doc.querySelector === "function") {
+    try {
+      hasNativeChapters = !!doc.querySelector("ytlr-multi-markers-player-bar-renderer");
+    } catch (e) {}
+  }
+  if (!chapterStarts || chapterStarts.length === 0 || !(duration > 0) || hasNativeChapters) {
+    mountedGapsEl = null;
+    if (existing && existing.parentNode) existing.parentNode.removeChild(existing);
+    return;
+  }
+
+  var gapSig = String(Math.round(duration * 10)) + "|" + chapterStarts.join(",");
+  if (existing && existing.parentNode !== anchor) {
+    if (existing.parentNode) existing.parentNode.removeChild(existing);
+    existing = null;
+  }
+  if (
+    existing &&
+    existing.parentNode === anchor &&
+    typeof existing.getAttribute === "function" &&
+    existing.getAttribute("data-axo-cg-sig") === gapSig
+  ) {
+    mountedGapsEl = existing;
+    observeHeatmapAnchor(anchor, doc);
+    syncChapterGapsPosition(existing, anchor);
+    return;
+  }
+
+  if (!existing) {
+    existing = doc.createElement("div");
+    existing.id = CHAPTER_GAPS_OVERLAY_ID;
+    existing.className = "axotube-chapter-bar-gaps";
+    existing.style.position = "absolute";
+    existing.style.pointerEvents = "none";
+    existing.style.zIndex = "3";
+    existing.style.overflow = "hidden";
+    anchor.appendChild(existing);
+  }
+  syncChapterGapsPosition(existing, anchor);
+  if (typeof existing.setAttribute === "function") {
+    existing.setAttribute("data-axo-cg-sig", gapSig);
+  }
+  while (existing.firstChild) {
+    existing.removeChild(existing.firstChild);
+  }
+
+  for (var i = 0; i < chapterStarts.length; i++) {
+    var pct = Math.max(0.2, Math.min(99.8, (chapterStarts[i] / duration) * 100));
+    var tick = doc.createElement("div");
+    tick.className = "axotube-chapter-bar-gap";
+    tick.style.position = "absolute";
+    tick.style.top = "0";
+    tick.style.bottom = "0";
+    tick.style.left = pct + "%";
+    tick.style.width = "3px";
+    tick.style.marginLeft = "-1.5px";
+    tick.style.backgroundColor = "rgba(15, 15, 15, 0.92)";
+    tick.style.pointerEvents = "none";
+    existing.appendChild(tick);
+  }
+  mountedGapsEl = existing;
+  observeHeatmapAnchor(anchor, doc);
+}
+
 export function clearHeatmapOverlay(docOverride) {
+  intentionalClear = true;
+  disconnectAnchorObserver();
+  mountedHeatmapEl = null;
+  mountedGapsEl = null;
   var doc = getDoc(docOverride);
-  if (!doc || typeof doc.getElementById !== "function") return false;
+  if (!doc || typeof doc.getElementById !== "function") {
+    intentionalClear = false;
+    return false;
+  }
+  var removed = false;
   var existing = doc.getElementById(HEATMAP_OVERLAY_ID);
   if (existing && existing.parentNode && typeof existing.parentNode.removeChild === "function") {
     existing.parentNode.removeChild(existing);
-    return true;
+    removed = true;
   }
-  return false;
+  var gaps = doc.getElementById(CHAPTER_GAPS_OVERLAY_ID);
+  if (gaps && gaps.parentNode && typeof gaps.parentNode.removeChild === "function") {
+    gaps.parentNode.removeChild(gaps);
+  }
+  intentionalClear = false;
+  return removed;
 }
 
 function createSvgElement(doc, tag) {
@@ -575,12 +879,23 @@ export function renderHeatmapOverlay(markers, duration, docOverride, opts) {
     return null;
   }
 
+  try {
+    setStyle(HEATMAP_STYLE_ID, HEATMAP_BASE_CSS, doc);
+  } catch (e) {}
+
+  var effDur = typeof duration === "number" && isFinite(duration) && duration > 0
+    ? duration
+    : (markers[markers.length - 1] ? markers[markers.length - 1].endSec : 0);
+  var rawChapters = Array.isArray(o.chapters) ? o.chapters : [];
+  var chapterStarts = normalizeChapterStarts(rawChapters, effDur);
   var sig =
     String(markers.length) +
     "|" +
-    String(Math.round((Number(duration) || 0) * 100)) +
+    String(Math.round((Number(effDur) || 0) * 100)) +
     "|" +
-    (paths.peakPoint ? String(Math.round(paths.peakPoint.timeSec)) : "");
+    (paths.peakPoint ? String(Math.round(paths.peakPoint.timeSec)) : "") +
+    "|" +
+    chapterStarts.join(",");
 
   var overlay = typeof doc.getElementById === "function" ? doc.getElementById(HEATMAP_OVERLAY_ID) : null;
   if (overlay && overlay.parentNode !== anchor) {
@@ -595,8 +910,10 @@ export function renderHeatmapOverlay(markers, duration, docOverride, opts) {
     typeof overlay.getAttribute === "function" &&
     overlay.getAttribute("data-axo-hm-sig") === sig
   ) {
-    if (anchor.style) anchor.style.overflow = "visible";
-    if (anchor.parentNode && anchor.parentNode.style) anchor.parentNode.style.overflow = "visible";
+    mountedHeatmapEl = overlay;
+    observeHeatmapAnchor(anchor, doc);
+    syncHeatmapPosition(overlay, anchor);
+    renderChapterBarGaps(chapterStarts, effDur, anchor, doc);
     return overlay;
   }
 
@@ -605,27 +922,23 @@ export function renderHeatmapOverlay(markers, duration, docOverride, opts) {
     overlay.id = HEATMAP_OVERLAY_ID;
     overlay.className = "axotube-heatmap-overlay";
     overlay.style.position = "absolute";
-    overlay.style.left = "0";
-    overlay.style.right = "0";
-    overlay.style.bottom = "100%";
     overlay.style.height = "28px";
-    overlay.style.marginBottom = "2px";
     overlay.style.pointerEvents = "none";
-    overlay.style.zIndex = "2";
+    overlay.style.zIndex = "1";
     overlay.style.overflow = "visible";
-    if (anchor.style && (!anchor.style.position || anchor.style.position === "static")) {
+    var pos = getComputedPosition(anchor, doc);
+    if (anchor.style && (!pos || pos === "static")) {
       anchor.style.position = "relative";
     }
     anchor.appendChild(overlay);
   }
+  syncHeatmapPosition(overlay, anchor);
+
   if (typeof overlay.setAttribute === "function") {
     overlay.setAttribute("data-axo-hm-sig", sig);
   }
   if (anchor.style) {
     anchor.style.overflow = "visible";
-  }
-  if (anchor.parentNode && anchor.parentNode.style) {
-    anchor.parentNode.style.overflow = "visible";
   }
 
   while (overlay.firstChild) {
@@ -646,37 +959,102 @@ export function renderHeatmapOverlay(markers, duration, docOverride, opts) {
     svg.style.overflow = "visible";
   }
 
+  // YouTube Desktop-style frosty white vertical gradient + crisp chapter-gap mask
+  var gradId = "axotube-heatmap-fill-grad";
+  var maskId = "axotube-heatmap-chapter-mask";
+  var defs = createSvgElement(doc, "defs");
+  var grad = createSvgElement(doc, "linearGradient");
+  if (typeof grad.setAttribute === "function") {
+    grad.setAttribute("id", gradId);
+    grad.setAttribute("x1", "0");
+    grad.setAttribute("y1", "0");
+    grad.setAttribute("x2", "0");
+    grad.setAttribute("y2", "1");
+  }
+  var stopTop = createSvgElement(doc, "stop");
+  if (typeof stopTop.setAttribute === "function") {
+    stopTop.setAttribute("offset", "0%");
+    stopTop.setAttribute("stop-color", "#ffffff");
+    stopTop.setAttribute("stop-opacity", "0.62");
+  }
+  var stopMid = createSvgElement(doc, "stop");
+  if (typeof stopMid.setAttribute === "function") {
+    stopMid.setAttribute("offset", "55%");
+    stopMid.setAttribute("stop-color", "#ffffff");
+    stopMid.setAttribute("stop-opacity", "0.22");
+  }
+  var stopBot = createSvgElement(doc, "stop");
+  if (typeof stopBot.setAttribute === "function") {
+    stopBot.setAttribute("offset", "100%");
+    stopBot.setAttribute("stop-color", "#ffffff");
+    stopBot.setAttribute("stop-opacity", "0.02");
+  }
+  grad.appendChild(stopTop);
+  grad.appendChild(stopMid);
+  grad.appendChild(stopBot);
+  defs.appendChild(grad);
+
+  var hasChapterMask = chapterStarts.length > 0 && effDur > 0;
+  if (hasChapterMask) {
+    var maskEl = createSvgElement(doc, "mask");
+    if (typeof maskEl.setAttribute === "function") {
+      maskEl.setAttribute("id", maskId);
+    }
+    var baseRect = createSvgElement(doc, "rect");
+    if (typeof baseRect.setAttribute === "function") {
+      baseRect.setAttribute("x", "0");
+      baseRect.setAttribute("y", "0");
+      baseRect.setAttribute("width", "1000");
+      baseRect.setAttribute("height", "32");
+      baseRect.setAttribute("fill", "#ffffff");
+    }
+    maskEl.appendChild(baseRect);
+    for (var ci = 0; ci < chapterStarts.length; ci++) {
+      var gx = Math.round((chapterStarts[ci] / effDur) * 1000 * 100) / 100;
+      var gapRect = createSvgElement(doc, "rect");
+      if (typeof gapRect.setAttribute === "function") {
+        gapRect.setAttribute("x", String(Math.max(0, gx - 1.3)));
+        gapRect.setAttribute("y", "0");
+        gapRect.setAttribute("width", "2.6");
+        gapRect.setAttribute("height", "32");
+        gapRect.setAttribute("fill", "#000000");
+      }
+      maskEl.appendChild(gapRect);
+    }
+    defs.appendChild(maskEl);
+  }
+  svg.appendChild(defs);
+
+  var waveGroup = createSvgElement(doc, "g");
+  if (hasChapterMask && typeof waveGroup.setAttribute === "function") {
+    waveGroup.setAttribute("mask", "url(#" + maskId + ")");
+  }
+
   var fillEl = createSvgElement(doc, "path");
   if (typeof fillEl.setAttribute === "function") {
     fillEl.setAttribute("d", paths.fillPath);
-    fillEl.setAttribute("fill", "rgba(255,255,255,0.28)");
+    fillEl.setAttribute("fill", "url(#" + gradId + ")");
     fillEl.setAttribute("stroke", "none");
   }
-  svg.appendChild(fillEl);
+  waveGroup.appendChild(fillEl);
 
   var strokeEl = createSvgElement(doc, "path");
   if (typeof strokeEl.setAttribute === "function") {
     strokeEl.setAttribute("d", paths.strokePath);
     strokeEl.setAttribute("fill", "none");
-    strokeEl.setAttribute("stroke", "rgba(255,255,255,0.55)");
+    strokeEl.setAttribute("stroke", "rgba(255,255,255,0.88)");
     strokeEl.setAttribute("stroke-width", "1.5");
+    strokeEl.setAttribute("stroke-linecap", "round");
+    strokeEl.setAttribute("stroke-linejoin", "round");
+    strokeEl.setAttribute("vector-effect", "non-scaling-stroke");
   }
-  svg.appendChild(strokeEl);
-
-  if (paths.peakPoint) {
-    var dot = createSvgElement(doc, "circle");
-    if (typeof dot.setAttribute === "function") {
-      dot.setAttribute("class", "axotube-heatmap-peak-dot");
-      dot.setAttribute("cx", String(paths.peakPoint.x));
-      dot.setAttribute("cy", String(paths.peakPoint.y));
-      dot.setAttribute("r", "3.2");
-      dot.setAttribute("fill", "rgba(255,255,255,0.9)");
-      dot.setAttribute("data-peak-sec", String(Math.round(paths.peakPoint.timeSec)));
-    }
-    svg.appendChild(dot);
-  }
+  waveGroup.appendChild(strokeEl);
+  svg.appendChild(waveGroup);
 
   overlay.appendChild(svg);
+  mountedHeatmapEl = overlay;
+  observeHeatmapAnchor(anchor, doc);
+  renderChapterBarGaps(chapterStarts, effDur, anchor, doc);
   return overlay;
 }
 
@@ -982,6 +1360,7 @@ export function fetchHeatmapFromService(videoId, opts) {
         var record = {
           videoId: videoId,
           markers: markers,
+          chapters: Array.isArray(json.chapters) ? json.chapters : [],
           peak: peakResult.peak,
           secondaryPeaks: peakResult.secondaryPeaks,
           duration: inferredDuration,
@@ -1028,7 +1407,8 @@ export function refreshHeatmapForCurrentVideo(docOverride, winOverride) {
     return null;
   }
   var dur = getDuration() || cached.duration || 0;
-  return renderHeatmapOverlay(cached.markers, dur, doc, { window: win });
+  var chapters = resolveChaptersForVideo(videoId, cached, null, win);
+  return renderHeatmapOverlay(cached.markers, dur, doc, { window: win, chapters: chapters });
 }
 
 export function initMostReplayedHeatmap() {
@@ -1071,8 +1451,17 @@ export function initMostReplayedHeatmap() {
     var ensureHeatmapMounted = function () {
       var d = getDoc();
       if (!d || typeof d.getElementById !== "function") return;
-      if (!d.getElementById(HEATMAP_OVERLAY_ID) && findHeatmapAnchor(d)) {
+      var anchor = findHeatmapAnchor(d);
+      if (!anchor) return;
+      var existing = d.getElementById(HEATMAP_OVERLAY_ID);
+      if (!existing || existing.parentNode !== anchor) {
         refreshHeatmapForCurrentVideo(d);
+      } else {
+        syncHeatmapPosition(existing, anchor);
+        var existingGaps = d.getElementById(CHAPTER_GAPS_OVERLAY_ID);
+        if (existingGaps && existingGaps.parentNode === anchor) {
+          syncChapterGapsPosition(existingGaps, anchor);
+        }
       }
     };
     playerUnsubs.push(
@@ -1149,6 +1538,7 @@ export function destroyMostReplayedHeatmap() {
   }
   clearHeatmapOverlay();
   removeStyle(PREMIUM_JUMP_STYLE_ID);
+  removeStyle(HEATMAP_STYLE_ID);
   var win = getWin();
   if (win && win.__axotubeJumpAhead) {
     delete win.__axotubeJumpAhead;

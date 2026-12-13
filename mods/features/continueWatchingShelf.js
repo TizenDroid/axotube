@@ -551,12 +551,33 @@ export function buildContinueWatchingShelfElement(entries, docOverride, handlers
   return shelf;
 }
 
-export function isHomeRoute(winOverride) {
+export function isHomeRoute(winOverride, docOverride) {
   var win = getWin(winOverride);
+  var doc = getDoc(docOverride);
   if (!win || !win.location) return false;
+  var search = String(win.location.search || "").toLowerCase();
+  if (/(?:^|[?&])v=/.test(search)) return false;
+  if (doc && doc.body && typeof doc.body.className === "string") {
+    if (doc.body.className.indexOf("WEB_PAGE_TYPE_WATCH") !== -1) return false;
+  }
+  if (doc && typeof doc.querySelector === "function") {
+    if (
+      doc.querySelector(
+        "ytlr-who-is-watching-renderer, ytlr-account-picker-renderer, ytlr-profile-picker-renderer"
+      )
+    ) {
+      return false;
+    }
+  }
   var hash = String(win.location.hash || "").toLowerCase();
-  if (!hash || hash === "#" || hash === "#/" || hash === "#/home" || hash.indexOf("#/browse") === 0) {
+  if (!hash || hash === "#" || hash === "#/" || hash === "#/home") {
     return true;
+  }
+  if (hash.indexOf("#/browse") === 0) {
+    if (hash.indexOf("c=") === -1 || hash.indexOf("c=fewhat_to_watch") !== -1) {
+      return true;
+    }
+    return false;
   }
   return false;
 }
@@ -582,8 +603,17 @@ export function mountContinueWatchingShelf(docOverride, winOverride, storageOver
     !doc ||
     shelfDismissed ||
     !readBoolConfig("enableContinueWatchingShelf", true, readCfg) ||
-    !isHomeRoute(win)
+    !isHomeRoute(win, doc)
   ) {
+    unmountContinueWatchingShelf(doc);
+    return null;
+  }
+
+  var container =
+    typeof doc.querySelector === "function"
+      ? doc.querySelector("ytlr-browse-renderer") || doc.querySelector("ytlr-tv-browse-renderer")
+      : null;
+  if (!container) {
     unmountContinueWatchingShelf(doc);
     return null;
   }
@@ -596,12 +626,6 @@ export function mountContinueWatchingShelf(docOverride, winOverride, storageOver
 
   unmountContinueWatchingShelf(doc);
   setStyle(CONTINUE_WATCHING_STYLE_ID, SHELF_CSS, doc);
-
-  var container =
-    (typeof doc.querySelector === "function" &&
-      (doc.querySelector("ytlr-browse-renderer") || doc.querySelector("ytlr-tv-browse-renderer"))) ||
-    doc.body;
-  if (!container) return null;
 
   var shelf = buildContinueWatchingShelfElement(entries, doc, {
     onResume: function (entry) {
@@ -696,13 +720,13 @@ export function readCurrentWatchMetadata(docOverride, videoId) {
   if ((!title || !channel) && doc && typeof doc.querySelector === "function") {
     if (!title) {
       var titleEl = doc.querySelector(
-        "yt-formatted-string.XGffTd.WVWtef, ytlr-video-title, .ytlr-video-title, h1"
+        "ytlr-watch-metadata > yt-formatted-string, ytlr-watch-metadata yt-formatted-string, ytlr-watch-metadata yt-core-attributed-string, ytlr-video-title-tray yt-formatted-string, yt-formatted-string.XGffTd.WVWtef, ytlr-video-title, .ytlr-video-title, h1"
       );
       if (titleEl && titleEl.textContent) title = String(titleEl.textContent).trim();
     }
     if (!channel) {
       var chEl = doc.querySelector(
-        "yt-formatted-string.XGffTd.y98TDb, ytlr-video-owner-renderer, .ytlr-channel-name"
+        "ytlr-watch-metadata ytlr-video-metadata-line yt-formatted-string, yt-formatted-string.XGffTd.y98TDb, ytlr-video-owner-renderer, .ytlr-channel-name"
       );
       if (chEl && chEl.textContent) channel = String(chEl.textContent).trim();
     }

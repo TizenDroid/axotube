@@ -147,22 +147,19 @@ export function showSkipToast(names, canUndo, deps) {
   } else if (durationLabel && msg.indexOf(durationLabel) === -1) {
     msg = msg + " (" + durationLabel + ")";
   }
-  toast(translate("app.name"), msg);
-
-  var windowMs =
-    typeof d.windowMs === "number" && d.windowMs > 0 ? d.windowMs : (typeof getUndoWindowMs === "function" ? getUndoWindowMs(readCfg) : 5000);
-  var hudText =
-    "Skipped " +
-    segmentLabel +
-    (durationLabel ? " (" + durationLabel + ")" : "") +
-    (undoEnabled ? " \u00b7 Press Left/Back to Undo" : "");
-  mountSkipNoticeHud(hudText, {
-    document: d.document,
-    windowMs: windowMs,
-    mode: undoEnabled ? "undo" : "info",
-    setTimeout: d.setTimeout,
-    clearTimeout: d.clearTimeout,
-  });
+  if (typeof toast === "function") {
+    toast(translate("app.name"), msg);
+  } else {
+    var windowMs =
+      typeof d.windowMs === "number" && d.windowMs > 0 ? d.windowMs : (typeof getUndoWindowMs === "function" ? getUndoWindowMs(readCfg) : 5000);
+    mountSkipNoticeHud(msg, {
+      document: d.document,
+      windowMs: windowMs,
+      mode: undoEnabled ? "undo" : "info",
+      setTimeout: d.setTimeout,
+      clearTimeout: d.clearTimeout,
+    });
+  }
   return true;
 }
 
@@ -180,20 +177,19 @@ export function showUndoToast(names, deps) {
       ? "Undid " + segmentLabel + " \u00b7 Press Right to Reskip"
       : "Undid " + segmentLabel;
   }
-  toast(translate("app.name"), msg);
-
-  var windowMs =
-    typeof d.windowMs === "number" && d.windowMs > 0 ? d.windowMs : (typeof getUndoWindowMs === "function" ? getUndoWindowMs(readCfg) : 5000);
-  var hudText = d.canReskip
-    ? "Undid " + segmentLabel + " \u00b7 Press Right to Reskip"
-    : "Undid " + segmentLabel;
-  mountSkipNoticeHud(hudText, {
-    document: d.document,
-    windowMs: windowMs,
-    mode: d.canReskip ? "reskip" : "info",
-    setTimeout: d.setTimeout,
-    clearTimeout: d.clearTimeout,
-  });
+  if (typeof toast === "function") {
+    toast(translate("app.name"), msg);
+  } else {
+    var windowMs =
+      typeof d.windowMs === "number" && d.windowMs > 0 ? d.windowMs : (typeof getUndoWindowMs === "function" ? getUndoWindowMs(readCfg) : 5000);
+    mountSkipNoticeHud(msg, {
+      document: d.document,
+      windowMs: windowMs,
+      mode: d.canReskip ? "reskip" : "info",
+      setTimeout: d.setTimeout,
+      clearTimeout: d.clearTimeout,
+    });
+  }
   return true;
 }
 
@@ -214,17 +210,19 @@ export function showReskipToast(names, deps) {
   if (!msg || msg === key) {
     msg = "Reskipped " + segmentLabel + durPart;
   }
-  toast(translate("app.name"), msg);
-
-  var windowMs =
-    typeof d.windowMs === "number" && d.windowMs > 0 ? d.windowMs : (typeof getUndoWindowMs === "function" ? getUndoWindowMs(readCfg) : 5000);
-  mountSkipNoticeHud(msg, {
-    document: d.document,
-    windowMs: windowMs,
-    mode: "reskipped",
-    setTimeout: d.setTimeout,
-    clearTimeout: d.clearTimeout,
-  });
+  if (typeof toast === "function") {
+    toast(translate("app.name"), msg);
+  } else {
+    var windowMs =
+      typeof d.windowMs === "number" && d.windowMs > 0 ? d.windowMs : (typeof getUndoWindowMs === "function" ? getUndoWindowMs(readCfg) : 5000);
+    mountSkipNoticeHud(msg, {
+      document: d.document,
+      windowMs: windowMs,
+      mode: "reskipped",
+      setTimeout: d.setTimeout,
+      clearTimeout: d.clearTimeout,
+    });
+  }
   return true;
 }
 

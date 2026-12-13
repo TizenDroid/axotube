@@ -462,15 +462,18 @@ test("Task 3.1: translucent SVG overlay rendering, Kabuki track anchor, and Mult
   const overlay = mod.renderHeatmapOverlay(markers, 60, doc, { window: win });
   assert.ok(overlay);
   assert.equal(overlay.id, "axotube-most-replayed-heatmap");
-  assert.equal(overlay.parentNode, track);
+  // Mounts directly on ytlr-progress-bar (sibling to track) so YouTube Incremental DOM never clips/flickers it
+  assert.equal(overlay.parentNode, progressBar);
   assert.equal(overlay.style.pointerEvents, "none");
 
   const paths = overlay.querySelectorAll("path");
   assert.equal(paths.length, 2);
-  assert.equal(paths[0].getAttribute("fill"), "rgba(255,255,255,0.28)");
-  assert.equal(paths[1].getAttribute("stroke"), "rgba(255,255,255,0.55)");
+  assert.equal(paths[0].getAttribute("fill"), "url(#axotube-heatmap-fill-grad)");
+  assert.equal(paths[1].getAttribute("stroke"), "rgba(255,255,255,0.88)");
+  assert.equal(paths[1].getAttribute("vector-effect"), "non-scaling-stroke");
   assert.ok(paths[0].getAttribute("d").includes("C "));
-  assert.ok(overlay.querySelector("circle"));
+  // No distorted SVG circle inside preserveAspectRatio="none" SVG
+  assert.equal(overlay.querySelector("circle"), null);
 
   // Multiview 2x2 active hides the overlay
   win.__axotubeMultiviewActive = true;
@@ -904,4 +907,48 @@ test("CSS & Chromium 47+ invariants: zero inset, gap, clamp(), backdrop-filter, 
       );
     }
   }
+});
+
+
+test("Task 3.1b: YouTube Desktop chapter-segmented heatmap mask and progress-bar chapter dividers", () => {
+  const doc = createMockDocument();
+  const win = createMockWindow("#/watch?v=C8YtdC8mxTU");
+  const progressBar = doc.createElement("ytlr-progress-bar");
+  const track = doc.createElement("div");
+  track.className = "dySudf MheVmd";
+  progressBar.appendChild(track);
+  doc.body.appendChild(progressBar);
+
+  const mod = loadFeatureModule(FEATURE_FILES.mostReplayedHeatmap, { window: win, document: doc });
+  const markers = [
+    { startSec: 0, endSec: 300, intensity: 0.4 },
+    { startSec: 300, endSec: 600, intensity: 0.9 },
+    { startSec: 600, endSec: 900, intensity: 0.5 },
+    { startSec: 900, endSec: 1200, intensity: 0.2 },
+  ];
+  const chapters = [
+    { startSec: 0, title: "Intro" },
+    { startSec: 300, title: "Rasterization" },
+    { startSec: 600, title: "Shaders" },
+    { startSec: 900, title: "Lighting" },
+  ];
+
+  const overlay = mod.renderHeatmapOverlay(markers, 1200, doc, { window: win, chapters });
+  assert.ok(overlay);
+  const mask = overlay.querySelector("mask");
+  assert.ok(mask, "expected SVG <mask> for chapter gaps");
+  assert.equal(mask.getAttribute("id"), "axotube-heatmap-chapter-mask");
+  const rects = mask.querySelectorAll("rect");
+  // 1 base white rect + 3 chapter boundary gap rects (300s, 600s, 900s)
+  assert.equal(rects.length, 4);
+  const group = overlay.querySelector("g");
+  assert.ok(group && group.getAttribute("mask") === "url(#axotube-heatmap-chapter-mask)");
+
+  const gaps = doc.getElementById("axotube-chapter-bar-gaps");
+  assert.ok(gaps, "expected matching chapter divider ticks on progress bar");
+  assert.equal(gaps.children.length, 3);
+
+  mod.clearHeatmapOverlay(doc);
+  assert.equal(doc.getElementById("axotube-most-replayed-heatmap"), null);
+  assert.equal(doc.getElementById("axotube-chapter-bar-gaps"), null);
 });

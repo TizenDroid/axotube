@@ -30,6 +30,14 @@ ares-install --device <tv-name> AxoTube-webOS-<version>.ipk
 ares-launch --device <tv-name> org.axotube.tv
 ```
 
+## LG webOS Features & Extras
+
+- **No-Reload Playback Speed:** Changes playback speed smoothly on LG webOS TVs (including LG C1 / webOS 6.5) without reloading the video, using MSE timestamp retiming with a brief countdown and tight A/V sync (`enableWebosNoReloadSpeed`).
+- **LG Hardware Screen-Off via Luna:** When OLED Audio-Only Mode is activated, AxoTube can shut off the actual LG OLED panel through webOS's Luna service (`enableWebosHardwareScreenOff`) while audio keeps playing, waking cleanly on remote input.
+- **LG Re:New detection:** Automatically detects TVs upgraded through LG's Re:New program by comparing hardware model year against the running Chromium/webOS version, picking the right bundle tier (`modern` vs. `legacy`) and feature capabilities for the actual runtime.
+- **Magic Remote wheel & pointer controls:** Map the Magic Remote scroll wheel to seek (`±10s`) or adjust volume (`webosWheelAction`), auto-hide the pointer during playback (`enableWebosPointerAutoHide`), and middle-click to open Video Details.
+- **Phone Web Config (`http://<tv-ip>:8090`):** The bundled webOS companion service hosts the live phone/browser settings page on port `8090`—scan the pairing QR in **AxoTube Settings** to edit all 180 settings, search without typing on the remote, or send video URLs straight to your TV.
+
 ## Optional: Replacing the stock YouTube app
 
 If you want the dedicated YouTube button on your LG remote to launch AxoTube instead of stock YouTube:

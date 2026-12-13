@@ -37,6 +37,55 @@ export var BAR_CONTAINER_SELECTORS =
       ];
 
 var barUnsubs = [];
+var sbContainer = null;
+var sbOverlayEl = null;
+var sbObserver = null;
+var sbIntentionalClear = false;
+
+function disconnectSbObserver() {
+  if (sbObserver) {
+    try {
+      sbObserver.disconnect();
+    } catch (e) {}
+    sbObserver = null;
+  }
+  sbContainer = null;
+}
+
+function observeSbContainer(container, doc) {
+  if (!container) return;
+  if (sbObserver && sbContainer === container) return;
+  disconnectSbObserver();
+  var view = doc && doc.defaultView ? doc.defaultView : (typeof window !== "undefined" ? window : null);
+  var MO = view && typeof view.MutationObserver === "function"
+    ? view.MutationObserver
+    : (typeof MutationObserver === "function" ? MutationObserver : null);
+  if (!MO) return;
+  sbContainer = container;
+  try {
+    sbObserver = new MO(function (mutations) {
+      if (sbIntentionalClear || !sbContainer || sbContainer.isConnected === false || !sbOverlayEl) return;
+      for (var i = 0; i < mutations.length; i++) {
+        var removed = mutations[i] && mutations[i].removedNodes;
+        if (!removed || !removed.length) continue;
+        for (var j = 0; j < removed.length; j++) {
+          if (removed[j] === sbOverlayEl) {
+            if (!sbOverlayEl.parentNode && sbContainer.isConnected !== false) {
+              try {
+                sbContainer.appendChild(sbOverlayEl);
+              } catch (e) {}
+            }
+            return;
+          }
+        }
+      }
+    });
+    sbObserver.observe(container, { childList: true });
+  } catch (e) {
+    sbObserver = null;
+    sbContainer = null;
+  }
+}
 
 function getDoc(docOverride) {
   return docOverride || (typeof document !== "undefined" ? document : null);
@@ -176,12 +225,19 @@ function computeChapterTrackInsets(container, doc) {
 }
 
 export function clearSponsorBlockOverlay(docOverride) {
+  sbIntentionalClear = true;
+  disconnectSbObserver();
+  sbOverlayEl = null;
   var doc = getDoc(docOverride);
-  if (!doc || typeof doc.getElementById !== "function") return;
+  if (!doc || typeof doc.getElementById !== "function") {
+    sbIntentionalClear = false;
+    return;
+  }
   var existing = doc.getElementById(OVERLAY_ID);
   if (existing && existing.parentNode) {
     existing.parentNode.removeChild(existing);
   }
+  sbIntentionalClear = false;
 }
 
 /**
@@ -246,6 +302,8 @@ export function renderSponsorBlockOverlay(segments, duration, docOverride) {
     typeof overlay.getAttribute === "function" &&
     overlay.getAttribute("data-axo-sb-sig") === sig
   ) {
+    sbOverlayEl = overlay;
+    observeSbContainer(container, doc);
     return overlay;
   }
 
@@ -262,7 +320,19 @@ export function renderSponsorBlockOverlay(segments, duration, docOverride) {
     overlay.style.opacity = "1";
     overlay.style.overflow = "hidden";
     overlay.style.borderRadius = "inherit";
-    if (container.style && (!container.style.position || container.style.position === "static")) {
+    var computedPos = "";
+    try {
+      var sbView = doc && doc.defaultView ? doc.defaultView : (typeof window !== "undefined" ? window : null);
+      if (sbView && typeof sbView.getComputedStyle === "function") {
+        var sbCs = sbView.getComputedStyle(container);
+        if (sbCs && sbCs.position) computedPos = String(sbCs.position);
+      }
+    } catch (e) {}
+    if (
+      container.style &&
+      (!computedPos || computedPos === "static") &&
+      (!container.style.position || container.style.position === "static")
+    ) {
       container.style.position = "relative";
     }
     container.appendChild(overlay);
@@ -374,6 +444,8 @@ export function renderSponsorBlockOverlay(segments, duration, docOverride) {
     return null;
   }
 
+  sbOverlayEl = overlay;
+  observeSbContainer(container, doc);
   return overlay;
 }
 

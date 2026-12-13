@@ -331,4 +331,41 @@ jobs:
           else
             npm publish --access public
             echo "Published ${name}@${version}."
+            npm_assets=(
+              "package.json"
+              "dist/userScript.js"
+              "dist/userScript.legacy.js"
+              "dist/userScript.modern.js"
+              "dist/early.js"
+              "dist/service-core.js"
+              "dist/service-core.json"
+              "dist/chunks/settings.js"
+              "dist/chunks/subtitles.js"
+              "dist/chunks/modals.js"
+              "dist/chunks/audio-mode.js"
+              "dist/chunks/watch.js"
+              "dist/chunks/no-translation.js"
+            )
+            failures=0
+            for ver in "${version}" "latest"; do
+              for asset in "${npm_assets[@]}"; do
+                purge_url="https://purge.jsdelivr.net/npm/${name}@${ver}/${asset}"
+                if output="$(curl -sS --retry 3 --retry-delay 2 -w "\n%{http_code}" "$purge_url" 2>&1)"; then
+                  http_code="$(printf '%s\n' "$output" | tail -n 1)"
+                  if [[ "$http_code" =~ ^[0-9]+$ ]] && (( http_code < 400 )); then
+                    echo "Purged (${http_code}): ${purge_url}"
+                  else
+                    echo "::error::jsDelivr purge failed (${http_code}): ${purge_url}"
+                    failures=$((failures + 1))
+                  fi
+                else
+                  echo "::error::jsDelivr purge curl failed for ${purge_url}: ${output}"
+                  failures=$((failures + 1))
+                fi
+              done
+            done
+            if (( failures > 0 )); then
+              echo "::error::${failures} jsDelivr npm purge request(s) failed."
+              exit 1
+            fi
           fi

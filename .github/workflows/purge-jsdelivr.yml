@@ -1,0 +1,131 @@
+name: Purge jsDelivr Cache
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to purge (e.g. v1.82.0; defaults to v<package.json version>)'
+        required: false
+        default: ''
+        type: string
+      purge_npm:
+        description: 'Purge npm @latest and @<version> bundle URLs'
+        required: false
+        default: true
+        type: boolean
+      purge_gh:
+        description: 'Purge GitHub @<tag> and @main web config URLs'
+        required: false
+        default: true
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: purge-jsdelivr-${{ inputs.tag || github.event.release.tag_name || 'latest' }}
+  cancel-in-progress: false
+
+jobs:
+  purge:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Purge jsDelivr CDN cache
+        shell: bash
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          PURGE_NPM: ${{ inputs.purge_npm }}
+          PURGE_GH: ${{ inputs.purge_gh }}
+        run: |
+          set -euo pipefail
+
+          tag="${INPUT_TAG:-${RELEASE_TAG:-}}"
+          if [[ -z "$tag" ]]; then
+            tag="v$(node -p "require('./package.json').version")"
+          fi
+          version="${tag#v}"
+          pkg="$(node -p "require('./package.json').bundlePackage || require('./package.json').name")"
+
+          gh_assets=(
+            "service/web/config.css"
+            "service/web/config.js"
+            "service/web/config-ui.json"
+          )
+
+          npm_assets=(
+            "package.json"
+            "dist/userScript.js"
+            "dist/userScript.legacy.js"
+            "dist/userScript.modern.js"
+            "dist/early.js"
+            "dist/service-core.js"
+            "dist/service-core.json"
+            "dist/chunks/settings.js"
+            "dist/chunks/subtitles.js"
+            "dist/chunks/modals.js"
+            "dist/chunks/audio-mode.js"
+            "dist/chunks/watch.js"
+            "dist/chunks/no-translation.js"
+          )
+
+          paths=()
+          if [[ "${PURGE_GH:-true}" != "false" ]]; then
+            for ref in "${tag}" "main"; do
+              for asset in "${gh_assets[@]}"; do
+                paths+=("gh/${GITHUB_REPOSITORY}@${ref}/${asset}")
+              done
+            done
+          fi
+
+          if [[ "${PURGE_NPM:-true}" != "false" ]]; then
+            for ver in "${version}" "latest"; do
+              for asset in "${npm_assets[@]}"; do
+                paths+=("npm/${pkg}@${ver}/${asset}")
+              done
+            done
+          fi
+
+          if (( ${#paths[@]} == 0 )); then
+            echo "Both purge_gh and purge_npm are false; nothing to purge."
+            echo "### jsDelivr Cache Purge (${tag}) - skipped (both purge_gh and purge_npm disabled)" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          {
+            echo "### jsDelivr Cache Purge (${tag})"
+            echo ""
+            echo "| Path | HTTP Status | Result |"
+            echo "| --- | :---: | :---: |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          failures=0
+          for path in "${paths[@]}"; do
+            url="https://purge.jsdelivr.net/${path}"
+            if output="$(curl -sS --retry 3 --retry-delay 2 -w "\n%{http_code}" "$url" 2>&1)"; then
+              http_code="$(printf '%s\n' "$output" | tail -n 1)"
+              if [[ "$http_code" =~ ^[0-9]+$ ]] && (( http_code < 400 )); then
+                echo "OK (${http_code}): ${url}"
+                echo "| \`${path}\` | ${http_code} | OK |" >> "$GITHUB_STEP_SUMMARY"
+              else
+                echo "::error::Purge failed (${http_code}): ${url}"
+                echo "| \`${path}\` | ${http_code} | FAIL |" >> "$GITHUB_STEP_SUMMARY"
+                failures=$((failures + 1))
+              fi
+            else
+              echo "::error::curl failed for ${url}: ${output}"
+              echo "| \`${path}\` | curl error | FAIL |" >> "$GITHUB_STEP_SUMMARY"
+              failures=$((failures + 1))
+            fi
+          done
+
+          if (( failures > 0 )); then
+            echo "::error::${failures} jsDelivr cache purge request(s) failed."
+            exit 1
+          fi

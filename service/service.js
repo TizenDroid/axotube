@@ -8,6 +8,7 @@ var dialServerLib = null;
 var dialServerInstance = null;
 var fcastReceiverLib = null;
 var fcastReceiverInstance = null;
+var fcastReceiverConfig = null;
 var httpRouter = require("./httpRouter.js");
 var fs = require("fs");
 var os = require("os");
@@ -128,6 +129,16 @@ var configStore = configRoutes.createConfigStore({
   newToken: authRoutes.newToken,
   fs: fs
 });
+if (configStore && typeof configStore.commitConfig === "function") {
+  var baseCommitConfig = configStore.commitConfig;
+  configStore.commitConfig = function (nextConfig) {
+    var result = baseCommitConfig(nextConfig);
+    if (result && result.ok && result.changed && !serviceStopped) {
+      syncFcastReceiver();
+    }
+    return result;
+  };
+}
 var previewStore = previewRoutes.createPreviewStore(STORE_DIR);
 
 var app = httpRouter();
@@ -589,35 +600,141 @@ if (global.isAxoTubeStandalone) {
   queueToast("AxoTube service is running");
 }
 
-function extractYouTubeWatchFromFcastUrl(rawUrl) {
-  if (typeof rawUrl !== "string" || !rawUrl) return null;
-  var parsed;
-  try {
-    parsed = url.parse(rawUrl, true);
-  } catch (e) {
-    return null;
-  }
-  if (!parsed || !parsed.hostname) return null;
-  var host = String(parsed.hostname).toLowerCase();
-  var videoId = null;
-  var playlistId = parsed.query && typeof parsed.query.list === "string" ? parsed.query.list.trim() : undefined;
-  if (host === "youtu.be") {
-    var seg = String(parsed.pathname || "").replace(/^\/+/, "").split("/")[0];
-    if (seg) videoId = seg;
-  } else if (host === "youtube.com" || host.slice(-12) === ".youtube.com") {
-    var pathname = String(parsed.pathname || "");
-    if (parsed.query && typeof parsed.query.v === "string" && parsed.query.v.trim()) {
-      videoId = parsed.query.v.trim();
-    } else if (/^\/(?:shorts|live|embed)\/([A-Za-z0-9_-]{6,})/.test(pathname)) {
-      videoId = RegExp.$1;
+function parseQueryParam(queryStr, key) {
+  if (!queryStr) return "";
+  var pairs = queryStr.split("&");
+  for (var i = 0; i < pairs.length; i++) {
+    var part = pairs[i];
+    if (!part) continue;
+    var eq = part.indexOf("=");
+    var k = eq === -1 ? part : part.slice(0, eq);
+    if (k === key) {
+      var rawVal = eq === -1 ? "" : part.slice(eq + 1);
+      try {
+        return decodeURIComponent(rawVal.replace(/\+/g, " ")).trim();
+      } catch (e) {
+        return rawVal.trim();
+      }
     }
   }
-  if (!videoId || !/^[A-Za-z0-9_-]{6,20}$/.test(videoId)) return null;
+  return "";
+}
+
+function extractYouTubeTarget(rawUrl) {
+  if (typeof rawUrl !== "string") return null;
+  var trimmed = rawUrl.trim();
+  if (!trimmed) return null;
+  var m = /^https?:\/\/([^\/?#]+)([^?#]*)(?:\?([^#]*))?/i.exec(trimmed);
+  if (!m) return null;
+
+  var hostPort = m[1].toLowerCase();
+  var host = hostPort.split(":")[0];
+  if (!host) return null;
+
+  var pathname = m[2] || "/";
+  var queryStr = m[3] || "";
+  var videoId = "";
+  var playlistId = parseQueryParam(queryStr, "list");
+
+  if (host === "youtu.be" || host === "www.youtu.be") {
+    var shortSegs = pathname.replace(/^\/+/, "").split("/");
+    if (shortSegs[0]) videoId = shortSegs[0].trim();
+  } else if (
+    host === "youtube.com" ||
+    host === "www.youtube.com" ||
+    host === "m.youtube.com" ||
+    host === "music.youtube.com" ||
+    host === "youtube-nocookie.com" ||
+    host === "www.youtube-nocookie.com"
+  ) {
+    if (pathname === "/watch" || pathname === "/watch/") {
+      videoId = parseQueryParam(queryStr, "v");
+    } else if (pathname.indexOf("/shorts/") === 0) {
+      videoId = pathname.slice(8).split("/")[0].trim();
+    } else if (pathname.indexOf("/live/") === 0) {
+      videoId = pathname.slice(6).split("/")[0].trim();
+    } else if (pathname.indexOf("/embed/") === 0) {
+      videoId = pathname.slice(7).split("/")[0].trim();
+    }
+  } else {
+    return null;
+  }
+
+  if (!videoId || !/^[A-Za-z0-9_-]{1,32}$/.test(videoId)) return null;
   return {
-    action: "play",
     videoId: videoId,
     playlistId: playlistId || undefined
   };
+}
+
+function normalizeFcastCommand(evt) {
+  if (!evt || typeof evt !== "object") return null;
+  var type = evt.type;
+  var payload = evt.payload && typeof evt.payload === "object" ? evt.payload : {};
+
+  if (type === "version" || type === "initial" || type === "playbackError") {
+    return null;
+  }
+
+  if (type === "play") {
+    var rawUrl = typeof payload.url === "string" ? payload.url.trim() : "";
+    if (!rawUrl) return null;
+    var timeVal = typeof payload.time === "number" && isFinite(payload.time) && payload.time >= 0 ? payload.time : 0;
+    var speedVal = typeof payload.speed === "number" && isFinite(payload.speed) && payload.speed > 0 ? payload.speed : 1;
+    var yt = extractYouTubeTarget(rawUrl);
+    if (yt) {
+      return {
+        action: "play",
+        videoId: yt.videoId,
+        playlistId: yt.playlistId,
+        time: timeVal,
+        speed: speedVal,
+        source: "fcast"
+      };
+    }
+    return {
+      action: "fcastPlayMedia",
+      url: rawUrl,
+      container: typeof payload.container === "string" ? payload.container : "",
+      time: timeVal,
+      speed: speedVal,
+      metadata: payload.metadata && typeof payload.metadata === "object" ? payload.metadata : null,
+      source: "fcast"
+    };
+  }
+
+  if (type === "pause") {
+    return { action: "fcastPause", source: "fcast" };
+  }
+  if (type === "resume") {
+    return { action: "fcastResume", source: "fcast" };
+  }
+  if (type === "stop") {
+    return { action: "fcastStop", source: "fcast" };
+  }
+  if (type === "seek") {
+    if (typeof payload.time !== "number" || !isFinite(payload.time) || payload.time < 0) return null;
+    return { action: "fcastSeek", time: payload.time, source: "fcast" };
+  }
+  if (type === "setVolume") {
+    if (typeof payload.volume !== "number" || !isFinite(payload.volume)) return null;
+    return { action: "fcastSetVolume", volume: payload.volume, source: "fcast" };
+  }
+  if (type === "setSpeed") {
+    if (typeof payload.speed !== "number" || !isFinite(payload.speed) || payload.speed <= 0) return null;
+    return { action: "fcastSetSpeed", speed: payload.speed, source: "fcast" };
+  }
+  return null;
+}
+
+function handleFcastCommand(evt) {
+  var cmd = normalizeFcastCommand(evt);
+  if (!cmd) return;
+  if (commandQueue.length >= MAX_COMMAND_QUEUE) return;
+  commandQueue.push({
+    id: nextCommandId++,
+    command: cmd
+  });
 }
 
 function syncFcastReceiver() {
@@ -630,9 +747,9 @@ function syncFcastReceiver() {
       } catch (e) {}
       fcastReceiverInstance = null;
     }
+    fcastReceiverConfig = null;
     return false;
   }
-  if (fcastReceiverInstance) return true;
   try {
     if (!fcastReceiverLib) {
       fcastReceiverLib = require("./fcastReceiver.js");
@@ -640,34 +757,45 @@ function syncFcastReceiver() {
     var rawPort = Number(cfg.fcastPort);
     var fcastPort = isFinite(rawPort) && rawPort >= 1024 && rawPort <= 65535 ? Math.floor(rawPort) : fcastReceiverLib.DEFAULT_FCAST_PORT;
     var lanOnlyMedia = !!(cfg && cfg.fcastLanOnlyMedia === true);
+
+    if (fcastReceiverInstance) {
+      if (
+        fcastReceiverConfig &&
+        fcastReceiverConfig.port === fcastPort &&
+        fcastReceiverConfig.lanOnlyMedia === lanOnlyMedia
+      ) {
+        return true;
+      }
+      if (typeof fcastReceiverInstance.stop === "function") {
+        try {
+          fcastReceiverInstance.stop();
+        } catch (e) {}
+      }
+      fcastReceiverInstance = null;
+      fcastReceiverConfig = null;
+    }
+
     fcastReceiverInstance = fcastReceiverLib.createFcastReceiver({
       enableFcastReceiver: true,
+      appVersion: SERVICE_VERSION,
       port: fcastPort,
       lanOnlyMedia: lanOnlyMedia,
-      onCommand: function (cmd) {
-        if (!cmd || typeof cmd !== "object") return;
-        if (commandQueue.length >= MAX_COMMAND_QUEUE) return;
-        if (cmd.type === "play" && cmd.payload && cmd.payload.url) {
-          var watchCmd = extractYouTubeWatchFromFcastUrl(cmd.payload.url);
-          if (!watchCmd) return;
-          commandQueue.push({
-            id: nextCommandId++,
-            command: watchCmd
-          });
-          return;
-        }
-      },
       onEvent: function (level, message) {
         diagnostics.record(level === "error" ? "error" : level === "warn" ? "warn" : "info", "[fcast] " + message);
       }
     });
+    if (fcastReceiverInstance && typeof fcastReceiverInstance.on === "function") {
+      fcastReceiverInstance.on("command", handleFcastCommand);
+    }
     if (fcastReceiverInstance && typeof fcastReceiverInstance.start === "function") {
       fcastReceiverInstance.start();
     }
+    fcastReceiverConfig = { port: fcastPort, lanOnlyMedia: lanOnlyMedia };
     return true;
   } catch (err) {
     console.warn("[AxoTube:service] FCast receiver start failed:", err && err.message ? err.message : err);
     fcastReceiverInstance = null;
+    fcastReceiverConfig = null;
     return false;
   }
 }
@@ -719,6 +847,7 @@ function stop(callback) {
     } catch (e) {}
     fcastReceiverInstance = null;
   }
+  fcastReceiverConfig = null;
   if (dialListener && typeof dialListener.close === "function") {
     try {
       dialListener.close(function () {
@@ -761,6 +890,8 @@ module.exports = {
   normalizeCommand: normalizeCommand,
   parseLaunchData: parseLaunchData,
   restartCastDiscovery: restartCastDiscovery,
-  syncFcastReceiver: syncFcastReceiver
+  syncFcastReceiver: syncFcastReceiver,
+  extractYouTubeTarget: extractYouTubeTarget,
+  normalizeFcastCommand: normalizeFcastCommand
 };
 }

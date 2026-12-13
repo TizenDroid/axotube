@@ -38,7 +38,14 @@ If you already use TizenBrew on your Samsung TV:
 1. Open the TizenBrew module manager.
 2. Add `axotube` as an npm module.
 
-Note that the standalone `.wgt` is the recommended setup—it includes the modular local proxy (`127.0.0.1:8081`), phone sync/pairing page (`http://<tv-ip>:8090`), DIAL casting, Smart Hub Preview integration, optional SDB/CDP direct injection, and automatic self-updates with rollback protection for both the page scripts and the background service.
+Note that the standalone `.wgt` is the recommended setup—it includes the modular local proxy (`127.0.0.1:8081`), phone sync/pairing page (`http://<tv-ip>:8090`), DIAL and opt-in FCast v4 casting, Smart Hub Preview integration, optional SDB/CDP direct injection, and automatic self-updates with rollback protection for both the page scripts and the background service.
+
+## Tizen Reliability & Casting Extras
+
+- **Tizen 9/10 LAN IP binding:** On newer Tizen 9/10 firmware where strict loopback restrictions apply, the standalone service binds to the TV's LAN IP and authenticates local requests with a per-session secret token so proxy and control traffic stay isolated to your session.
+- **Faster cold-boot & broken-clock ("1970" cert) protection:** If a TV boots with a reset system clock (such as `1970-01-01` after a power loss) before NTP sync completes, AxoTube detects the skew so TLS certificate validation and startup checks don't stall or fail—and surfaces clock telemetry on `/axotube/diagnostics`.
+- **Silent 30–60s SABR video-freeze recovery:** Built-in stall detection (`enableAutoUnstall` and `sabrFallbackMode`) recovers silently when YouTube's SABR stream freezes mid-video after 30–60 seconds on Tizen decoders, without kicking you back to the home screen.
+- **Opt-in FCast v4 casting (port `46899`):** Enable `enableFcastReceiver` in **AxoTube Settings → Profiles & Casting** to accept open LAN casts from Grayjay, Linux/Windows/macOS, and GrapheneOS over TCP port `46899` (with optional LAN-only media playback via `fcastLanOnlyMedia`). Zero background overhead when disabled.
 
 ## Direct SDB/CDP Injection (Optional)
 
@@ -50,7 +57,7 @@ By default, the standalone `.wgt` serves YouTube TV through the local proxy on `
 
 ## Crash-Loop Safe Mode & Diagnostics
 
-- **Red key diagnostics:** Press the **Red** button on your Samsung remote to open `/axotube/diagnostics` (also accessible from your phone at `http://<tv-ip>:8090/api/diagnostics` or via QR export), showing service/bundle versions, SDB/CDP injection telemetry, third-party API latency, per-feature boot timings, and watchdog status.
+- **Red key diagnostics:** Press the **Red** button on your Samsung remote to open `/axotube/diagnostics` (also accessible from your phone at `http://<tv-ip>:8090/api/diagnostics` or via QR export), showing service/bundle versions, broken-clock and SDB/CDP injection telemetry, third-party API latency, per-feature boot timings, and watchdog status.
 - **Automatic rollback & Safe Mode:** `service/loader.js` automatically rolls back any service update that crashes or fails its `127.0.0.1:8081` health check, while the client-side boot watchdog (`mods/ui/bootLoader.js`) enters **Crash-Loop Safe Mode** after repeated startup failures so settings and diagnostics remain accessible for recovery.
 
 ## Samsung Smart Hub Preview Suggestions

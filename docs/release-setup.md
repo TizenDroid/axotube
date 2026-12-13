@@ -1,7 +1,8 @@
 # Release setup (one-time)
 
 Three things must be set up once before CI can ship installers that upgrade cleanly
-and publish page bundles automatically.
+and publish page bundles automatically. Section 4 documents the automatic jsDelivr
+cache purge workflow that runs after releases and bundle publishes.
 
 ## 1. Android release signing (needed for APK upgrades)
 
@@ -57,3 +58,17 @@ protection blocks pushes from `github-actions[bot]`, either allow that bot to by
 the rule for `main`, or build and commit `dist/` yourself before each merge. Pull
 requests fail when `dist/` is stale, so the committed build always matches the
 source.
+
+## 4. Automatic jsDelivr cache purge
+
+`.github/workflows/purge-jsdelivr.yml` purges jsDelivr CDN edges automatically so TVs
+receive newly published bundle updates right away instead of waiting for CDN cache TTLs
+to expire.
+
+- **Automatic triggers:** Runs automatically after `release.yml` finishes and after the
+  `ci.yml` npm-bundle publish step completes.
+- **Manual trigger:** Can also be run on demand from **Actions → Purge jsDelivr Cache**
+  with optional `tag` (for example, `v1.82.0`), `purge_npm`, and `purge_gh` inputs to
+  purge a specific tag's GitHub and/or npm assets.
+- **No extra secrets required:** Uses jsDelivr's public purge endpoint, so no additional
+  repository secrets need to be configured.

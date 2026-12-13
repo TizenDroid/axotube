@@ -78,10 +78,144 @@ function computeDurationSec(markers) {
   return maxEndMs > 0 ? Math.round((maxEndMs / 1000) * 100) / 100 : 0;
 }
 
+function extractPlainText(node) {
+  if (!node) return "";
+  if (typeof node === "string") return node;
+  if (typeof node.simpleText === "string") return node.simpleText;
+  if (typeof node.content === "string") return node.content;
+  if (Array.isArray(node.runs)) {
+    var out = "";
+    for (var i = 0; i < node.runs.length; i++) {
+      if (node.runs[i] && typeof node.runs[i].text === "string") {
+        out += node.runs[i].text;
+      }
+    }
+    return out;
+  }
+  return "";
+}
+
+function normalizeChapterList(rawList) {
+  if (!Array.isArray(rawList) || rawList.length === 0) return [];
+  var out = [];
+  for (var i = 0; i < rawList.length; i++) {
+    var item = rawList[i];
+    if (!item || typeof item !== "object") continue;
+    var src = item.chapterRenderer || item.macroMarkersListItemRenderer || item;
+    var startMs = toFiniteNumber(
+      src.timeRangeStartMillis !== undefined
+        ? src.timeRangeStartMillis
+        : (src.startMillis !== undefined ? src.startMillis : NaN),
+      NaN
+    );
+    if (!isFinite(startMs) && src.onTap && src.onTap.watchEndpoint && src.onTap.watchEndpoint.startTimeSeconds !== undefined) {
+      var startS = toFiniteNumber(src.onTap.watchEndpoint.startTimeSeconds, NaN);
+      if (isFinite(startS)) startMs = startS * 1000;
+    }
+    if (!isFinite(startMs) || startMs < 0) continue;
+    out.push({
+      startMillis: Math.round(startMs),
+      startSec: Math.round((startMs / 1000) * 100) / 100,
+      title: extractPlainText(src.title)
+    });
+  }
+  out.sort(function (a, b) {
+    return a.startMillis - b.startMillis;
+  });
+  var deduped = [];
+  for (var j = 0; j < out.length; j++) {
+    var prev = deduped.length > 0 ? deduped[deduped.length - 1] : null;
+    if (prev && Math.abs(prev.startMillis - out[j].startMillis) < 500) continue;
+    deduped.push(out[j]);
+  }
+  return deduped.length >= 2 ? deduped : [];
+}
+
+function extractChaptersFromNext(data) {
+  if (!data || typeof data !== "object") return [];
+
+  // 1. playerOverlays...multiMarkersPlayerBarRenderer.markersMap[*].value.chapters
+  var decorated =
+    data.playerOverlays &&
+    data.playerOverlays.playerOverlayRenderer &&
+    data.playerOverlays.playerOverlayRenderer.decoratedPlayerBarRenderer;
+  var innerDecorated =
+    decorated && decorated.decoratedPlayerBarRenderer
+      ? decorated.decoratedPlayerBarRenderer
+      : decorated;
+  var markersMap =
+    innerDecorated &&
+    innerDecorated.playerBar &&
+    innerDecorated.playerBar.multiMarkersPlayerBarRenderer &&
+    Array.isArray(innerDecorated.playerBar.multiMarkersPlayerBarRenderer.markersMap)
+      ? innerDecorated.playerBar.multiMarkersPlayerBarRenderer.markersMap
+      : null;
+
+  if (markersMap) {
+    for (var j = 0; j < markersMap.length; j++) {
+      var entry = markersMap[j];
+      var chList = entry && entry.value && Array.isArray(entry.value.chapters) ? entry.value.chapters : null;
+      if (chList && chList.length > 0) {
+        var norm = normalizeChapterList(chList);
+        if (norm.length >= 2) return norm;
+      }
+    }
+  }
+
+  // 2. frameworkUpdates.entityBatchUpdate.mutations[*].payload.macroMarkersListEntity
+  var mutations =
+    data.frameworkUpdates &&
+    data.frameworkUpdates.entityBatchUpdate &&
+    Array.isArray(data.frameworkUpdates.entityBatchUpdate.mutations)
+      ? data.frameworkUpdates.entityBatchUpdate.mutations
+      : null;
+  if (mutations) {
+    for (var i = 0; i < mutations.length; i++) {
+      var mut = mutations[i];
+      var ml =
+        mut &&
+        mut.payload &&
+        mut.payload.macroMarkersListEntity &&
+        mut.payload.macroMarkersListEntity.markersList;
+      if (
+        ml &&
+        typeof ml.markerType === "string" &&
+        ml.markerType.indexOf("CHAPTER") !== -1 &&
+        Array.isArray(ml.markers)
+      ) {
+        var normMut = normalizeChapterList(ml.markers);
+        if (normMut.length >= 2) return normMut;
+      }
+    }
+  }
+
+  // 3. engagementPanels[*].engagementPanelSectionListRenderer.content.macroMarkersListRenderer.contents
+  var panels = Array.isArray(data.engagementPanels) ? data.engagementPanels : null;
+  if (panels) {
+    for (var p = 0; p < panels.length; p++) {
+      var pnl = panels[p] && panels[p].engagementPanelSectionListRenderer;
+      var contents =
+        pnl &&
+        pnl.content &&
+        pnl.content.macroMarkersListRenderer &&
+        Array.isArray(pnl.content.macroMarkersListRenderer.contents)
+          ? pnl.content.macroMarkersListRenderer.contents
+          : null;
+      if (contents && contents.length > 0) {
+        var normPanel = normalizeChapterList(contents);
+        if (normPanel.length >= 2) return normPanel;
+      }
+    }
+  }
+
+  return [];
+}
+
 function extractHeatmapFromNext(data) {
   if (!data || typeof data !== "object") {
-    return { markers: [], duration: 0 };
+    return { markers: [], chapters: [], duration: 0 };
   }
+  var chapters = extractChaptersFromNext(data);
 
   // 1. Primary path: frameworkUpdates.entityBatchUpdate.mutations[*].payload.macroMarkersListEntity
   var mutations =
@@ -104,6 +238,7 @@ function extractHeatmapFromNext(data) {
         if (normalized.length > 0) {
           return {
             markers: normalized,
+            chapters: chapters,
             duration: computeDurationSec(normalized)
           };
         }
@@ -142,6 +277,7 @@ function extractHeatmapFromNext(data) {
         if (fallbackMarkers.length > 0) {
           return {
             markers: fallbackMarkers,
+            chapters: chapters,
             duration: computeDurationSec(fallbackMarkers)
           };
         }
@@ -149,7 +285,7 @@ function extractHeatmapFromNext(data) {
     }
   }
 
-  return { markers: [], duration: 0 };
+  return { markers: [], chapters: chapters, duration: 0 };
 }
 
 function createHeatmapCache(maxEntries, hitTtlMs, emptyTtlMs) {
@@ -282,6 +418,7 @@ function mountHeatmapRoutes(app, deps) {
         ok: true,
         videoId: videoId,
         markers: cached.markers,
+        chapters: cached.chapters || [],
         duration: cached.duration,
         cached: true
       });
@@ -294,6 +431,7 @@ function mountHeatmapRoutes(app, deps) {
           ok: true,
           videoId: videoId,
           markers: result.markers,
+          chapters: result.chapters || [],
           duration: result.duration,
           cached: false
         });
@@ -312,5 +450,6 @@ function mountHeatmapRoutes(app, deps) {
 module.exports = {
   mountHeatmapRoutes: mountHeatmapRoutes,
   extractHeatmapFromNext: extractHeatmapFromNext,
+  extractChaptersFromNext: extractChaptersFromNext,
   isValidVideoId: isValidVideoId
 };

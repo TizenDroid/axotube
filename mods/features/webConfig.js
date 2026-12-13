@@ -14,7 +14,12 @@ import { hasNativeResolver, dispatchNativeCommandWhenReady } from "../shared/nat
 import { showToast } from "../ui/ytUI.js";
 import { fetchWithTimeout } from "../shared/fetch.js";
 import { setPairingInfo, pairingInfoAge } from "../shared/pairingInfo.js";
-import { getCurrentTime, getDuration } from "../shared/player/controller.js";
+import { getCurrentTime, getDuration, seekTo } from "../shared/player/controller.js";
+import {
+  playLocalMediaOverlay,
+  controlLocalMediaOverlay,
+  isLocalMediaOverlayActive,
+} from "./localMediaOverlay.js";
 
 import { scheduleTimeout } from "../shared/scheduler.js";
 const WEB_CONFIG_URL = "http://127.0.0.1:8090";
@@ -258,6 +263,83 @@ function pullAndApply() {
     });
 }
 
+function isFcastControlAction(action) {
+  return (
+    action === "fcastPause" ||
+    action === "fcastResume" ||
+    action === "fcastStop" ||
+    action === "fcastSeek" ||
+    action === "fcastSetVolume" ||
+    action === "fcastSetSpeed"
+  );
+}
+
+function clampRange(value, min, max) {
+  const n = Number(value);
+  if (!isFinite(n)) return NaN;
+  if (n < min) return min;
+  if (n > max) return max;
+  return n;
+}
+
+function applyFcastControlAction(action, command) {
+  if (isLocalMediaOverlayActive()) {
+    return controlLocalMediaOverlay(action, command);
+  }
+  const video = nowPlayingVideo();
+  if (action === "fcastPause") {
+    if (video && typeof video.pause === "function") video.pause();
+    return true;
+  }
+  if (action === "fcastResume") {
+    if (video && typeof video.play === "function") {
+      const res = video.play();
+      if (res && typeof res.catch === "function") res.catch(() => {});
+    }
+    return true;
+  }
+  if (action === "fcastStop") {
+    if (video && typeof video.pause === "function") video.pause();
+    if (typeof location !== "undefined" && /#\/watch/.test(location.hash || "")) {
+      if (typeof window !== "undefined" && window.history && window.history.length > 1) {
+        try {
+          window.history.back();
+          return true;
+        } catch (err) {}
+      }
+      try {
+        location.hash = "#/";
+      } catch (err) {}
+    }
+    return true;
+  }
+  if (action === "fcastSeek") {
+    const target = Number(command && command.time);
+    if (!isFinite(target) || target < 0) return false;
+    if (!seekTo(target, { video }) && video) {
+      video.currentTime = target;
+    }
+    return true;
+  }
+  if (action === "fcastSetVolume") {
+    const vol = clampRange(command && command.volume, 0, 1);
+    if (video && isFinite(vol)) {
+      video.volume = vol;
+      return true;
+    }
+    return false;
+  }
+  if (action === "fcastSetSpeed") {
+    const speed = clampRange(command && command.speed, 0.25, 4.0);
+    if (video && isFinite(speed)) {
+      video.playbackRate = speed;
+      return true;
+    }
+    return false;
+  }
+  return false;
+}
+
 function buildCommand(command) {
   if (!command || typeof command !== "object") return null;
   if (command.action === "play" && command.videoId) {
@@ -333,8 +415,31 @@ function consumeCommand() {
         return acknowledgeExecutedCommand(id);
       }
 
+      if (data.command.action === "fcastPlayMedia") {
+        lastExecutedCommandId = id;
+        lastExecutedCommandNeedsReload = false;
+        try {
+          playLocalMediaOverlay(data.command);
+        } catch (err) {}
+        return acknowledgeExecutedCommand(id);
+      }
+
+      if (isFcastControlAction(data.command.action)) {
+        lastExecutedCommandId = id;
+        lastExecutedCommandNeedsReload = false;
+        try {
+          applyFcastControlAction(data.command.action, data.command);
+        } catch (err) {}
+        return acknowledgeExecutedCommand(id);
+      }
+
       const cmd = buildCommand(data.command);
       if (!cmd) return;
+      if (isLocalMediaOverlayActive()) {
+        try {
+          controlLocalMediaOverlay("fcastStop", {});
+        } catch (err) {}
+      }
       return dispatchWhenReady(cmd).then((ok) => {
         if (!ok) return;
         lastExecutedCommandId = id;

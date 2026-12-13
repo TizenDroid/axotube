@@ -319,9 +319,24 @@ test("2. mostReplayedHeatmap: fetches /axotube/heatmap fallback and sets overflo
     },
   };
   let createdOverlay = null;
+  const progressBar = {
+    tagName: "YTLR-PROGRESS-BAR",
+    style: { position: "relative", overflow: "hidden" },
+    parentNode,
+    querySelector: (s) => (s === "div.dySudf.MheVmd" ? anchor : null),
+    appendChild(el) {
+      el.parentNode = progressBar;
+      children.push(el);
+      return el;
+    },
+    removeChild(el) {
+      const idx = children.indexOf(el);
+      if (idx !== -1) children.splice(idx, 1);
+    },
+  };
   const fakeDoc = {
     querySelector(sel) {
-      if (sel === "ytlr-progress-bar") return { querySelector: (s) => (s === "div.dySudf.MheVmd" ? anchor : null) };
+      if (sel === "ytlr-progress-bar") return progressBar;
       return null;
     },
     getElementById(id) {
@@ -389,9 +404,11 @@ test("2. mostReplayedHeatmap: fetches /axotube/heatmap fallback and sets overflo
   assert.equal(fetchedUrl, "http://127.0.0.1:8081/axotube/heatmap?v=7hl7fTCKE5s");
   assert.ok(rec);
   assert.equal(rec.markers.length, 2);
-  assert.equal(anchor.style.overflow, "visible");
-  assert.equal(parentNode.style.overflow, "visible");
+  // Mounts on ytlr-progress-bar without mutating div.dySudf.MheVmd's overflow or position
+  assert.equal(progressBar.style.overflow, "visible");
+  assert.equal(anchor.style.overflow, "hidden");
   assert.ok(createdOverlay && createdOverlay.id === mod.HEATMAP_OVERLAY_ID);
+  assert.equal(createdOverlay.parentNode, progressBar);
 });
 
 // =========================================================================
@@ -503,9 +520,21 @@ test("3. continueWatchingShelf: resolves real title/channel, preserves metadata,
     return el;
   };
   const body = makeEl("body");
+  const browseEl = makeEl("ytlr-browse-renderer");
+  body.appendChild(browseEl);
+  // Must NOT mount when no Home browse container exists (e.g. Profile Picker or direct video URL boot)
+  const pickerDoc = {
+    body,
+    querySelector: (sel) => (sel.includes("who-is-watching") ? makeEl("ytlr-who-is-watching-renderer") : null),
+    getElementById: () => null,
+    createElement: makeEl,
+  };
+  assert.equal(mod.mountContinueWatchingShelf(pickerDoc, { location: { hash: "" } }, storage, () => true), null);
+  assert.equal(mod.mountContinueWatchingShelf({ body, querySelector: (sel) => (sel.includes("browse") ? browseEl : null), getElementById: () => null, createElement: makeEl }, { location: { search: "?v=7hl7fTCKE5s", hash: "" } }, storage, () => true), null);
+
   const mountDoc = {
     body,
-    querySelector: () => null,
+    querySelector: (sel) => (sel === "ytlr-browse-renderer" ? browseEl : null),
     getElementById: () => null,
     createElement: makeEl,
   };
@@ -657,4 +686,59 @@ test("5. preview route: logs non-Tizen launchAppControl message only once per pr
 
   const nonTizenLogs = logs.filter((line) => line.includes("tizen.application.launchAppControl unavailable"));
   assert.equal(nonTizenLogs.length, 1);
+});
+
+
+test("1c. heatmap route: extracts Desktop WEB chapters alongside heatmap markers", () => {
+  const { extractHeatmapFromNext } = require("../service/routes/heatmap.js");
+  const payload = {
+    playerOverlays: {
+      playerOverlayRenderer: {
+        decoratedPlayerBarRenderer: {
+          decoratedPlayerBarRenderer: {
+            playerBar: {
+              multiMarkersPlayerBarRenderer: {
+                markersMap: [
+                  {
+                    key: "DESCRIPTION_CHAPTERS",
+                    value: {
+                      chapters: [
+                        { chapterRenderer: { title: { simpleText: "Intro" }, timeRangeStartMillis: 0 } },
+                        { chapterRenderer: { title: { simpleText: "Rasterization" }, timeRangeStartMillis: 407000 } },
+                        { chapterRenderer: { title: { simpleText: "Ray Tracing" }, timeRangeStartMillis: 850000 } },
+                      ],
+                    },
+                  },
+                ],
+              },
+            },
+          },
+        },
+      },
+    },
+    frameworkUpdates: {
+      entityBatchUpdate: {
+        mutations: [
+          {
+            payload: {
+              macroMarkersListEntity: {
+                markersList: {
+                  markerType: "MARKER_TYPE_HEATMAP",
+                  markers: [
+                    { startMillis: 0, durationMillis: 600000, intensityScoreNormalized: 0.4 },
+                    { startMillis: 600000, durationMillis: 660000, intensityScoreNormalized: 0.95 },
+                  ],
+                },
+              },
+            },
+          },
+        ],
+      },
+    },
+  };
+  const out = extractHeatmapFromNext(payload);
+  assert.equal(out.markers.length, 2);
+  assert.equal(out.chapters.length, 3);
+  assert.equal(out.chapters[1].title, "Rasterization");
+  assert.equal(out.chapters[1].startSec, 407);
 });

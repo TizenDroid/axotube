@@ -326,12 +326,12 @@ test("2. Skip Notice + Undo + Reskip state machine prevents re-skip loop, suppor
   assert.equal(handler.lastSkippedSegment.durationSec, 42);
   assert.equal(handler.lastUndoneSegment, null);
 
-  // Skip notice HUD displays category, duration (0:42), and Undo hint
-  const hud = doc.getElementById(mod.SKIP_NOTICE_HUD_ID);
-  assert.ok(hud, "skip notice HUD mounted");
-  assert.ok(hud.textContent.includes("Sponsor"), `HUD mentions Sponsor: ${hud.textContent}`);
-  assert.ok(hud.textContent.includes("0:42"), `HUD includes formatted duration 0:42: ${hud.textContent}`);
-  assert.ok(hud.textContent.includes("Undo"), `HUD includes Undo hint: ${hud.textContent}`);
+  // Single native toast displays category, duration (0:42), and Undo hint without duplicate bottom-right HUD
+  assert.equal(doc.getElementById(mod.SKIP_NOTICE_HUD_ID), null, "must not mount duplicate bottom-right HUD when showToast is available");
+  const skipMsg = toasts[toasts.length - 1] || "";
+  assert.ok(skipMsg.includes("Sponsor"), `toast mentions Sponsor: ${skipMsg}`);
+  assert.ok(skipMsg.includes("0:42"), `toast includes formatted duration 0:42: ${skipMsg}`);
+  assert.ok(skipMsg.includes("Undo"), `toast includes Undo hint: ${skipMsg}`);
 
   // Press Left (37) within undo window -> seeks back to 20s, sets lastUndoneSegment
   const consumedUndo = mod.handleUndoKeyPress({ keyCode: mod.KEY_LEFT }, handler, {
@@ -345,10 +345,10 @@ test("2. Skip Notice + Undo + Reskip state machine prevents re-skip loop, suppor
   assert.ok(handler.lastUndoneSegment);
   assert.equal(handler.lastUndoneSegment.uuid, "sp-1");
 
-  // HUD updates to Reskip prompt
-  const hudAfterUndo = doc.getElementById(mod.SKIP_NOTICE_HUD_ID);
-  assert.ok(hudAfterUndo);
-  assert.ok(hudAfterUndo.textContent.includes("Reskip"), `HUD offers Reskip: ${hudAfterUndo.textContent}`);
+  // Native toast updates to Reskip prompt without duplicate bottom-right HUD
+  assert.equal(doc.getElementById(mod.SKIP_NOTICE_HUD_ID), null);
+  const undoMsg = toasts[toasts.length - 1] || "";
+  assert.ok(undoMsg.includes("Reskip"), `toast offers Reskip: ${undoMsg}`);
 
   // Playing through [20, 62] after Undo MUST NOT re-skip!
   const seeksBefore = video.seeks.length;
