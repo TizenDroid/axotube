@@ -56,7 +56,7 @@ import { writeClientSetting } from "../shared/clientSettings.js";
 import { getPairingInfo, setPairingInfo } from "../shared/pairingInfo.js";
 import { formatClock } from "../shared/clockFormat.js";
 import { reportNonFatal } from "../shared/diagTelemetry.js";
-import { subscribeDom, subscribeBodyClass, subscribeElement, resetDomBus } from "../shared/domBus.js";
+import { subscribeDom, subscribeBodyClass, subscribeElement, observeDirectChildren, resetDomBus } from "../shared/domBus.js";
 import { setStyle, removeStyle, hasStyle, clearAllStyles } from "../shared/styleManager.js";
 import { scheduleInterval, scheduleTimeout, clearAllTimers, resetScheduler, getActiveTimeoutCount } from "../shared/scheduler.js";
 import { subscribeRoute, subscribeVisibility, subscribeKey, resetEventBus, getEventBusStats } from "../shared/eventBus.js";
@@ -155,6 +155,7 @@ export function installRuntimeBridge(winOverride) {
     subscribeDom: subscribeDom,
     subscribeBodyClass: subscribeBodyClass,
     subscribeElement: subscribeElement,
+    observeDirectChildren: observeDirectChildren,
     resetDomBus: resetDomBus,
     setStyle: setStyle,
     removeStyle: removeStyle,

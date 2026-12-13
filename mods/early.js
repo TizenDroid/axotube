@@ -12,6 +12,16 @@ import { installEarlyFlags } from "./shared/earlyFlags.js";
 import { installEarlyYoutubeTurbo } from "./features/youtubeTurbo.js";
 
 var WATCHDOG_STORAGE_KEY = "axotube:boot:watchdog";
+try {
+  if (typeof window !== "undefined" && window && window.location) {
+    if (typeof window.__axotubeInitialLaunchSearch !== "string") {
+      window.__axotubeInitialLaunchSearch = String(window.location.search || "");
+    }
+    if (typeof window.__axotubeInitialLaunchHash !== "string") {
+      window.__axotubeInitialLaunchHash = String(window.location.hash || "");
+    }
+  }
+} catch (e) {}
 var SAFE_MODE_SEARCH_RE = /(?:^|[?&])axotube_safe_mode=(?:1|true)(?:&|$)/i;
 
 function isWatchdogSafeModeStored(win) {

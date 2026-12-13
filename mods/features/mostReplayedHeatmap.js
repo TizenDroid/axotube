@@ -18,6 +18,7 @@ import { setStyle, removeStyle } from "../shared/styleManager.js";
 import { showToast } from "../ui/ytUI.js";
 import { getSponsorBlock, getProxyUrl } from "../core/runtimeState.js";
 import { scheduleTimeout } from "../shared/scheduler.js";
+import { observeDirectChildren } from "../shared/domBus.js";
 
 export var HEATMAP_OVERLAY_ID = "axotube-most-replayed-heatmap";
 export var HEATMAP_STYLE_ID = "axotube-most-replayed-heatmap-style";
@@ -48,7 +49,7 @@ var intentionalClear = false;
 function disconnectAnchorObserver() {
   if (anchorObserver) {
     try {
-      anchorObserver.disconnect();
+      anchorObserver();
     } catch (e) {}
     anchorObserver = null;
   }
@@ -59,42 +60,32 @@ function observeHeatmapAnchor(anchor, doc) {
   if (!anchor) return;
   if (anchorObserver && mountedAnchor === anchor) return;
   disconnectAnchorObserver();
-  var view = doc && doc.defaultView ? doc.defaultView : (typeof window !== "undefined" ? window : null);
-  var MO = view && typeof view.MutationObserver === "function"
-    ? view.MutationObserver
-    : (typeof MutationObserver === "function" ? MutationObserver : null);
-  if (!MO) return;
+  if (typeof observeDirectChildren !== "function") return;
   mountedAnchor = anchor;
-  try {
-    anchorObserver = new MO(function (mutations) {
-      if (intentionalClear || !mountedAnchor || mountedAnchor.isConnected === false) return;
-      var hmRemoved = false;
-      var gapsRemoved = false;
-      for (var i = 0; i < mutations.length; i++) {
-        var removed = mutations[i] && mutations[i].removedNodes;
-        if (!removed || !removed.length) continue;
-        for (var j = 0; j < removed.length; j++) {
-          var node = removed[j];
-          if (mountedHeatmapEl && node === mountedHeatmapEl) hmRemoved = true;
-          if (mountedGapsEl && node === mountedGapsEl) gapsRemoved = true;
-        }
+  anchorObserver = observeDirectChildren(anchor, function (mutations) {
+    if (intentionalClear || !mountedAnchor || mountedAnchor.isConnected === false) return;
+    var hmRemoved = false;
+    var gapsRemoved = false;
+    for (var i = 0; i < mutations.length; i++) {
+      var removed = mutations[i] && mutations[i].removedNodes;
+      if (!removed || !removed.length) continue;
+      for (var j = 0; j < removed.length; j++) {
+        var node = removed[j];
+        if (mountedHeatmapEl && node === mountedHeatmapEl) hmRemoved = true;
+        if (mountedGapsEl && node === mountedGapsEl) gapsRemoved = true;
       }
-      if (hmRemoved && mountedHeatmapEl && !mountedHeatmapEl.parentNode && mountedAnchor.isConnected !== false) {
-        try {
-          mountedAnchor.appendChild(mountedHeatmapEl);
-        } catch (e) {}
-      }
-      if (gapsRemoved && mountedGapsEl && !mountedGapsEl.parentNode && mountedAnchor.isConnected !== false) {
-        try {
-          mountedAnchor.appendChild(mountedGapsEl);
-        } catch (e) {}
-      }
-    });
-    anchorObserver.observe(anchor, { childList: true });
-  } catch (e) {
-    anchorObserver = null;
-    mountedAnchor = null;
-  }
+    }
+    if (hmRemoved && mountedHeatmapEl && !mountedHeatmapEl.parentNode && mountedAnchor.isConnected !== false) {
+      try {
+        mountedAnchor.appendChild(mountedHeatmapEl);
+      } catch (e) {}
+    }
+    if (gapsRemoved && mountedGapsEl && !mountedGapsEl.parentNode && mountedAnchor.isConnected !== false) {
+      try {
+        mountedAnchor.appendChild(mountedGapsEl);
+      } catch (e) {}
+    }
+  }, doc);
 }
 
 function markEmptyHeatmapVideo(videoId) {

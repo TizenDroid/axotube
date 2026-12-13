@@ -15,6 +15,7 @@ var ROOT_CFG = {
 };
 var rootBuses = [];
 var elBuses = [];
+var directObs = [];
 
 function getDoc(o) { return o != null ? o : typeof document !== "undefined" ? document : null; }
 function isHidden(d) { try { return !!(d && d.hidden === true); } catch (e) { return false; } }
@@ -205,11 +206,43 @@ export function subscribeElement(targetEl, cb, opts) {
   return function () { if (s.off) return; s.off = true; clearDeb(s); rm(eb.subs, s); syncEl(eb); };
 }
 
+export function observeDirectChildren(targetEl, cb, docOverride) {
+  if (!targetEl || typeof cb !== "function") return function () {};
+  var doc = docOverride || (targetEl && targetEl.ownerDocument) || getDoc();
+  var view = doc && doc.defaultView ? doc.defaultView : (typeof window !== "undefined" ? window : null);
+  var MO = view && typeof view.MutationObserver === "function"
+    ? view.MutationObserver
+    : (typeof MutationObserver === "function" ? MutationObserver : null);
+  if (!MO) return function () {};
+  var obs = null;
+  var off = false;
+  try {
+    obs = new MO(function (muts) {
+      if (off) return;
+      try { cb(muts); } catch (e) {}
+    });
+    obs.observe(targetEl, { childList: true });
+  } catch (e) {
+    return function () {};
+  }
+  var entry = { obs: obs };
+  directObs.push(entry);
+  return function () {
+    if (off) return;
+    off = true;
+    if (entry.obs) {
+      try { entry.obs.disconnect(); } catch (e) {}
+      entry.obs = null;
+    }
+    rm(directObs, entry);
+  };
+}
+
 export function getDomBusStats() {
   var ro = 0, rs = 0, eo = 0, es = 0, i;
   for (i = 0; i < rootBuses.length; i++) { if (rootBuses[i].obs) ro++; rs += rootBuses[i].dom.length + rootBuses[i].cls.length; }
   for (i = 0; i < elBuses.length; i++) { if (elBuses[i].obs) eo++; es += elBuses[i].subs.length; }
-  return { rootObservers: ro, elementObservers: eo, rootSubscribers: rs, elementSubscribers: es };
+  return { rootObservers: ro, elementObservers: eo + directObs.length, rootSubscribers: rs, elementSubscribers: es + directObs.length };
 }
 
 export function resetDomBus() {
@@ -223,6 +256,13 @@ export function resetDomBus() {
     for (j = 0; j < elBuses[i].subs.length; j++) { elBuses[i].subs[j].off = true; clearDeb(elBuses[i].subs[j]); }
     killBus(elBuses[i]);
   }
+  for (i = 0; i < directObs.length; i++) {
+    if (directObs[i] && directObs[i].obs) {
+      try { directObs[i].obs.disconnect(); } catch (e) {}
+      directObs[i].obs = null;
+    }
+  }
   rootBuses = [];
   elBuses = [];
+  directObs = [];
 }

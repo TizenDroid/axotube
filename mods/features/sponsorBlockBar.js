@@ -10,6 +10,7 @@
  */
 import { PlayerController } from "../shared/playerLifecycle.js";
 import { YT_SELECTORS, queryOne } from "../shared/ytSelectors.js";
+import { observeDirectChildren } from "../shared/domBus.js";
 
 export var OVERLAY_ID = "axotube-sponsorblock-bar-overlay";
 
@@ -45,7 +46,7 @@ var sbIntentionalClear = false;
 function disconnectSbObserver() {
   if (sbObserver) {
     try {
-      sbObserver.disconnect();
+      sbObserver();
     } catch (e) {}
     sbObserver = null;
   }
@@ -56,35 +57,25 @@ function observeSbContainer(container, doc) {
   if (!container) return;
   if (sbObserver && sbContainer === container) return;
   disconnectSbObserver();
-  var view = doc && doc.defaultView ? doc.defaultView : (typeof window !== "undefined" ? window : null);
-  var MO = view && typeof view.MutationObserver === "function"
-    ? view.MutationObserver
-    : (typeof MutationObserver === "function" ? MutationObserver : null);
-  if (!MO) return;
+  if (typeof observeDirectChildren !== "function") return;
   sbContainer = container;
-  try {
-    sbObserver = new MO(function (mutations) {
-      if (sbIntentionalClear || !sbContainer || sbContainer.isConnected === false || !sbOverlayEl) return;
-      for (var i = 0; i < mutations.length; i++) {
-        var removed = mutations[i] && mutations[i].removedNodes;
-        if (!removed || !removed.length) continue;
-        for (var j = 0; j < removed.length; j++) {
-          if (removed[j] === sbOverlayEl) {
-            if (!sbOverlayEl.parentNode && sbContainer.isConnected !== false) {
-              try {
-                sbContainer.appendChild(sbOverlayEl);
-              } catch (e) {}
-            }
-            return;
+  sbObserver = observeDirectChildren(container, function (mutations) {
+    if (sbIntentionalClear || !sbContainer || sbContainer.isConnected === false || !sbOverlayEl) return;
+    for (var i = 0; i < mutations.length; i++) {
+      var removed = mutations[i] && mutations[i].removedNodes;
+      if (!removed || !removed.length) continue;
+      for (var j = 0; j < removed.length; j++) {
+        if (removed[j] === sbOverlayEl) {
+          if (!sbOverlayEl.parentNode && sbContainer.isConnected !== false) {
+            try {
+              sbContainer.appendChild(sbOverlayEl);
+            } catch (e) {}
           }
+          return;
         }
       }
-    });
-    sbObserver.observe(container, { childList: true });
-  } catch (e) {
-    sbObserver = null;
-    sbContainer = null;
-  }
+    }
+  }, doc);
 }
 
 function getDoc(docOverride) {

@@ -349,6 +349,7 @@ function runtimeBridgePlugin(chunkName) {
       'export function subscribeDom(){var r=rt();return typeof r.subscribeDom==="function"?r.subscribeDom.apply(null,arguments):function(){};}',
       'export function subscribeBodyClass(){var r=rt();return typeof r.subscribeBodyClass==="function"?r.subscribeBodyClass.apply(null,arguments):function(){};}',
       'export function subscribeElement(){var r=rt();return typeof r.subscribeElement==="function"?r.subscribeElement.apply(null,arguments):function(){};}',
+      'export function observeDirectChildren(){var r=rt();return typeof r.observeDirectChildren==="function"?r.observeDirectChildren.apply(null,arguments):function(){};}',
       'export function resetDomBus(){var r=rt();return typeof r.resetDomBus==="function"?r.resetDomBus.apply(null,arguments):undefined;}',
     ].join("\n"),
     "/mods/shared/scheduler.js": [

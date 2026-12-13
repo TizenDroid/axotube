@@ -558,12 +558,12 @@ export function isHomeRoute(winOverride, docOverride) {
   var search = String(win.location.search || "").toLowerCase();
   if (/(?:^|[?&])v=/.test(search)) return false;
   if (doc && doc.body && typeof doc.body.className === "string") {
-    if (doc.body.className.indexOf("WEB_PAGE_TYPE_WATCH") !== -1) return false;
+    if (doc.body.className.indexOf("WEB_PAGE_TYPE_WATCH") !== -1 || doc.body.className.indexOf("WEB_PAGE_TYPE_ACCOUNT_SELECTOR") !== -1) return false;
   }
   if (doc && typeof doc.querySelector === "function") {
     if (
       doc.querySelector(
-        "ytlr-who-is-watching-renderer, ytlr-account-picker-renderer, ytlr-profile-picker-renderer"
+        "ytlr-who-is-watching-renderer, ytlr-account-picker-renderer, ytlr-profile-picker-renderer, ytlr-account-selector, ytlr-carousel-account"
       )
     ) {
       return false;

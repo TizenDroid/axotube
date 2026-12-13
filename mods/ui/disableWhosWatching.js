@@ -176,7 +176,13 @@ export function hasDeepLinkOrCastTarget(locOverride, winOverride, relaunchDetail
   if (!loc) return false;
   const search = typeof loc.search === "string" ? loc.search : "";
   const hash = typeof loc.hash === "string" ? loc.hash : "";
-  return LAUNCH_PARAM_RE.test(search) || LAUNCH_PARAM_RE.test(hash);
+  if (LAUNCH_PARAM_RE.test(search) || LAUNCH_PARAM_RE.test(hash)) return true;
+  if (locOverride === undefined && w) {
+    const initSearch = typeof w.__axotubeInitialLaunchSearch === "string" ? w.__axotubeInitialLaunchSearch : "";
+    const initHash = typeof w.__axotubeInitialLaunchHash === "string" ? w.__axotubeInitialLaunchHash : "";
+    if (LAUNCH_PARAM_RE.test(initSearch) || LAUNCH_PARAM_RE.test(initHash)) return true;
+  }
+  return false;
 }
 
 export function isAccountSelectorVisible(docOverride) {
@@ -196,43 +202,50 @@ export function isAccountSelectorVisible(docOverride) {
   return false;
 }
 
+function createEnterEvent(type) {
+  let evt = null;
+  if (typeof KeyboardEvent === "function") {
+    try {
+      evt = new KeyboardEvent(type, {
+        key: "Enter",
+        code: "Enter",
+        keyCode: 13,
+        which: 13,
+        bubbles: true,
+        cancelable: true,
+      });
+    } catch (e) {
+      evt = null;
+    }
+  }
+  if (!evt && typeof document !== "undefined" && typeof document.createEvent === "function") {
+    evt = document.createEvent("Event");
+    evt.initEvent(type, true, true);
+  }
+  if (evt) {
+    // Chrome 38-47 ignores keyCode/which in KeyboardEventInit; define them explicitly.
+    if (evt.keyCode !== 13) {
+      try {
+        Object.defineProperty(evt, "keyCode", { get: () => 13 });
+      } catch (e) {}
+    }
+    if (evt.which !== 13) {
+      try {
+        Object.defineProperty(evt, "which", { get: () => 13 });
+      } catch (e) {}
+    }
+  }
+  return evt;
+}
+
 function dispatchEnterKey(target) {
   if (!target || typeof target.dispatchEvent !== "function") return false;
   try {
-    let evt = null;
-    if (typeof KeyboardEvent === "function") {
-      try {
-        evt = new KeyboardEvent("keydown", {
-          key: "Enter",
-          code: "Enter",
-          keyCode: 13,
-          which: 13,
-          bubbles: true,
-          cancelable: true,
-        });
-      } catch (e) {
-        evt = null;
-      }
-    }
-    if (!evt && typeof document !== "undefined" && typeof document.createEvent === "function") {
-      evt = document.createEvent("Event");
-      evt.initEvent("keydown", true, true);
-    }
-    if (evt) {
-      // Chrome 38-47 ignores keyCode/which in KeyboardEventInit; define them explicitly.
-      if (evt.keyCode !== 13) {
-        try {
-          Object.defineProperty(evt, "keyCode", { get: () => 13 });
-        } catch (e) {}
-      }
-      if (evt.which !== 13) {
-        try {
-          Object.defineProperty(evt, "which", { get: () => 13 });
-        } catch (e) {}
-      }
-      target.dispatchEvent(evt);
-      return true;
-    }
+    const downEvt = createEnterEvent("keydown");
+    const upEvt = createEnterEvent("keyup");
+    if (downEvt) target.dispatchEvent(downEvt);
+    if (upEvt) target.dispatchEvent(upEvt);
+    return !!(downEvt || upEvt);
   } catch (e) {}
   return false;
 }
@@ -246,15 +259,18 @@ export function selectFirstProfile(docOverride, winOverride) {
   const w = winOverride !== undefined ? winOverride : typeof window !== "undefined" ? window : null;
   if (!doc || !isAccountSelectorVisible(doc)) return false;
 
+  let firstTile = null;
+  let clicked = false;
   if (typeof doc.querySelector === "function") {
-    const firstTile = doc.querySelector(PROFILE_TILE_QUERY);
+    firstTile = doc.querySelector(PROFILE_TILE_QUERY);
     if (firstTile && typeof firstTile.click === "function") {
       firstTile.click();
-      return true;
+      clicked = true;
     }
   }
-  const target = doc.activeElement || doc.body || w;
-  return dispatchEnterKey(target);
+  const target = doc.activeElement || firstTile || doc.body || w;
+  const pressed = dispatchEnterKey(target);
+  return clicked || pressed;
 }
 
 /**
@@ -329,7 +345,31 @@ export function initDisableWhosWatching() {
     document.addEventListener("webOSRelaunch", relaunchListener, true);
   }
   disableWhosWatching(configRead("enableWhoIsWatchingMenu"));
-  armAutoSelectOnLaunch();
+  if (!armAutoSelectOnLaunch()) {
+    // When Profile Picker is explicitly disabled, YouTube TV can still force
+    // WEB_PAGE_TYPE_ACCOUNT_SELECTOR on direct video URLs (#/watch?v=...).
+    // Dismiss it cleanly with bounded Enter retries so playback starts directly.
+    if (
+      configRead("enableWhoIsWatchingMenu") === false &&
+      configRead("permanentlyEnableWhoIsWatchingMenu") !== true &&
+      hasDeepLinkOrCastTarget()
+    ) {
+      let dismissAttempts = 0;
+      function dismissStep() {
+        autoSelectTimer = null;
+        if (configRead("enableWhoIsWatchingMenu") === true) return;
+        dismissAttempts += 1;
+        if (selectFirstProfile()) {
+          autoSelectDone = true;
+          return;
+        }
+        if (dismissAttempts < AUTO_SELECT_MAX_ATTEMPTS && typeof scheduleTimeout === "function") {
+          autoSelectTimer = scheduleTimeout(dismissStep, AUTO_SELECT_RETRY_MS);
+        }
+      }
+      dismissStep();
+    }
+  }
 }
 
 export function destroyDisableWhosWatching() {
