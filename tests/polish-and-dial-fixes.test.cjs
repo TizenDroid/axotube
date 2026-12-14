@@ -32,20 +32,25 @@ test("ui.css gates FixedUI pills behind body.app-quality-root, preserves watch l
     /body\.app-quality-root ytlr-player-actions-container > div yt-icon-button/,
     "app-quality-root inner-child transparent resets should cover > div button children"
   );
-  assert.match(
+  assert.doesNotMatch(
     css,
-    /body\.app-quality-root ytlr-player-actions-container \.zylon-focus yt-icon-shape/,
-    "app-quality-root focus icon contrast should cover yt-icon-shape"
+    /ytlr-player-actions-container \.zylon-focus /,
+    "must not apply bare .zylon-focus descendant selector that darkens unfocused sibling icons inside yt-focus-container"
   );
   assert.match(
     css,
-    /body\.app-quality-root ytlr-player-actions-container \.zylon-focus c3-icon/,
-    "app-quality-root focus icon contrast should cover c3-icon"
+    /body\.app-quality-root ytlr-player-actions-container ytlr-button-renderer\.zylon-focus yt-icon-shape/,
+    "app-quality-root focus icon contrast should cover focused button yt-icon-shape"
   );
   assert.match(
     css,
-    /body\.app-quality-root ytlr-player-actions-container \.zylon-focus path/,
-    "app-quality-root focus icon contrast should cover path"
+    /body\.app-quality-root ytlr-player-actions-container ytlr-button-renderer\.zylon-focus c3-icon/,
+    "app-quality-root focus icon contrast should cover focused button c3-icon"
+  );
+  assert.match(
+    css,
+    /body\.app-quality-root ytlr-player-actions-container ytlr-button-renderer\.zylon-focus path/,
+    "app-quality-root focus icon contrast should cover focused button path"
   );
   assert.doesNotMatch(
     css,

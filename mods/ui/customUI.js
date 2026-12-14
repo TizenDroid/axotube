@@ -483,6 +483,7 @@ function applyPatches() {
           const origSettingActionGroup = inst[settingActionGroup];
           if (typeof origSettingActionGroup === "function") {
             let lastSettingResult = null;
+            const settingCacheByRaw = typeof WeakMap === "function" ? new WeakMap() : null;
             inst[settingActionGroup] = function () {
               const raw = origSettingActionGroup.apply(this, arguments);
               if (!configRead("enablePatchingVideoPlayer") || !Array.isArray(raw)) return raw;
@@ -522,13 +523,22 @@ function applyPatches() {
               ) {
                 insertBeforeSettingsOrPush(res, buildSpeedButtonEntry());
               }
-              if (arguments.length === 0 && res.length === raw.length && shallowArrayEqual(raw, res)) {
+              if (res.length === raw.length && shallowArrayEqual(raw, res)) {
                 return raw;
               }
-              if (arguments.length === 0 && lastSettingResult && shallowArrayEqual(lastSettingResult, res)) {
+              if (settingCacheByRaw) {
+                const cachedByRaw = settingCacheByRaw.get(raw);
+                if (cachedByRaw && shallowArrayEqual(cachedByRaw, res)) {
+                  lastSettingResult = cachedByRaw;
+                  return cachedByRaw;
+                }
+              }
+              if (lastSettingResult && shallowArrayEqual(lastSettingResult, res)) {
+                if (settingCacheByRaw) settingCacheByRaw.set(raw, lastSettingResult);
                 return lastSettingResult;
               }
-              if (arguments.length === 0) lastSettingResult = res;
+              lastSettingResult = res;
+              if (settingCacheByRaw) settingCacheByRaw.set(raw, res);
               return res;
             };
           }
@@ -552,6 +562,7 @@ function applyPatches() {
           const origEngagementActionButton = inst[engagementActionButton];
           if (typeof origEngagementActionButton === "function") {
             let lastEngagementResult = null;
+            const engagementCacheByRaw = typeof WeakMap === "function" ? new WeakMap() : null;
             inst[engagementActionButton] = function () {
               const raw = origEngagementActionButton.apply(this, arguments);
               if (!configRead("enablePatchingVideoPlayer") || !Array.isArray(raw)) return raw;
@@ -571,13 +582,22 @@ function applyPatches() {
                     item.type !== "TRANSPORT_CONTROLS_BUTTON_TYPE_SHOPPING",
                 );
               }
-              if (arguments.length === 0 && res.length === raw.length && shallowArrayEqual(raw, res)) {
+              if (res.length === raw.length && shallowArrayEqual(raw, res)) {
                 return raw;
               }
-              if (arguments.length === 0 && lastEngagementResult && shallowArrayEqual(lastEngagementResult, res)) {
+              if (engagementCacheByRaw) {
+                const cachedByRaw = engagementCacheByRaw.get(raw);
+                if (cachedByRaw && shallowArrayEqual(cachedByRaw, res)) {
+                  lastEngagementResult = cachedByRaw;
+                  return cachedByRaw;
+                }
+              }
+              if (lastEngagementResult && shallowArrayEqual(lastEngagementResult, res)) {
+                if (engagementCacheByRaw) engagementCacheByRaw.set(raw, lastEngagementResult);
                 return lastEngagementResult;
               }
-              if (arguments.length === 0) lastEngagementResult = res;
+              lastEngagementResult = res;
+              if (engagementCacheByRaw) engagementCacheByRaw.set(raw, res);
               return res;
             };
           }
@@ -641,6 +661,11 @@ function applyPatches() {
     }
 
     YtlrPlayerActionsContainer.prototype = origMethod.prototype;
+    if (typeof Object.setPrototypeOf === "function") {
+      try {
+        Object.setPrototypeOf(YtlrPlayerActionsContainer, origMethod);
+      } catch (eProto) {}
+    }
     if (!ref.write(YtlrPlayerActionsContainer)) {
       containerRef = null;
       return false;
@@ -667,7 +692,8 @@ function schedulePatchRetry(reset) {
     if (applyPatches()) return;
     if (attempts < MAX_ATTEMPTS) schedulePatchRetry(false);
   };
-  retryTimer = typeof scheduleTimeout === "function" ? scheduleTimeout(runRetry, 500) : setTimeout(runRetry, 500);
+  var delayMs = attempts < 5 ? 150 : 500;
+  retryTimer = typeof scheduleTimeout === "function" ? scheduleTimeout(runRetry, delayMs) : setTimeout(runRetry, delayMs);
 }
 
 function startPatching() {
@@ -691,9 +717,14 @@ function retryOnWatchRoute() {
 export function initCustomUI() {
   if (customUIBooted) return;
   customUIBooted = true;
-  if (typeof document !== "undefined" && (document.readyState === "complete" || document.readyState === "interactive")) {
-    startPatching();
-  } else if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+  startPatching();
+  if (
+    !customUIInitialized &&
+    typeof document !== "undefined" &&
+    document.readyState === "loading" &&
+    typeof window !== "undefined" &&
+    typeof window.addEventListener === "function"
+  ) {
     customUIDomListener = startPatching;
     window.addEventListener("DOMContentLoaded", customUIDomListener);
   }

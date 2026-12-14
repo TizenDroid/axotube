@@ -4,7 +4,7 @@ import { configRead } from "../../config.js";
 import { registerKeyHandler, KEY_PRIORITIES } from "../../shared/keyDispatcher.js";
 import { getCurrentPlayer, getCurrentVideo } from "../../shared/playerLifecycle.js";
 import { getCurrentTime, seekTo, getStoryboardFrameAtTime } from "../../shared/player/controller.js";
-import { isWatchPageActive, hasOpenOverlayInDom, isTextInputActive } from "../../shared/ytSelectors.js";
+import { isWatchPageActive, hasOpenOverlayInDom, isTextInputActive, isPlayerControlsVisible } from "../../shared/ytSelectors.js";
 import { showToast } from "../../ui/ytUI.js";
 import { t } from "../../translations/t.js";
 import {
@@ -17,6 +17,7 @@ import {
 import { scheduleTimeout } from "../../shared/scheduler.js";
 export var CHAPTER_PILL_ID = "axo-chapter-pill";
 export var CHAPTER_STRIP_ID = "axo-chapter-strip";
+export var CHAPTER_CH_HINT_ID = "axo-chapter-ch-hint";
 export var CHAPTER_PILL_WINDOW_S = 5;
 export var CHAPTER_PILL_DURATION_MS = 5000;
 
@@ -44,13 +45,79 @@ function isEnabled(opts) {
   return readCfg("enableChapterStrip") !== false;
 }
 
+var CHAPTER_HUD_HIDE_MS = 2200;
+
+export function showChapterHud(text, opts) {
+  var o = opts || {};
+  var doc = o.document !== undefined ? o.document : typeof document !== "undefined" ? document : null;
+  if (!doc || typeof doc.createElement !== "function") return false;
+  var host = doc.body || doc.documentElement;
+  if (!host || typeof host.appendChild !== "function") return false;
+
+  var pill = typeof doc.getElementById === "function" ? doc.getElementById(CHAPTER_PILL_ID) : null;
+  if (!pill) {
+    pill = doc.createElement("div");
+    pill.id = CHAPTER_PILL_ID;
+    applyStyles(pill, {
+      position: "fixed",
+      left: "50%",
+      bottom: "164px",
+      transform: "translateX(-50%)",
+      zIndex: "999998",
+      pointerEvents: "none",
+      padding: "10px 20px",
+      borderRadius: "9999px",
+      backgroundColor: "rgba(18, 18, 20, 0.90)",
+      border: "1px solid rgba(255, 255, 255, 0.16)",
+      boxShadow: "0 8px 24px rgba(0, 0, 0, 0.55)",
+      color: "#ffffff",
+      fontFamily: '"YouTube Sans", Roboto, Arial, sans-serif',
+      fontSize: "17px",
+      fontWeight: "700",
+      whiteSpace: "nowrap",
+      maxWidth: "80%",
+      overflow: "hidden",
+      textOverflow: "ellipsis",
+    });
+    host.appendChild(pill);
+  }
+
+  pill.textContent = String(text || "");
+
+  if (pillHideTimer !== null && typeof pillHideTimer === "function") {
+    try { pillHideTimer(); } catch (e) {}
+    pillHideTimer = null;
+  }
+  if (typeof scheduleTimeout === "function") {
+    pillHideTimer = scheduleTimeout(function () {
+      hideChapterPill(doc);
+    }, o.hideMs || CHAPTER_HUD_HIDE_MS);
+  }
+  return true;
+}
+
 function showChapterToast(chapter, opts) {
-  var toastFn = opts && typeof opts.showToast === "function" ? opts.showToast : showToast;
-  if (typeof toastFn !== "function" || !chapter) return;
-  toastFn(
-    t("chapters.title", "Chapters"),
-    "Chapter: " + chapter.title + " (" + formatChapterTime(chapter.startTime) + ")"
-  );
+  if (!chapter) return;
+  var o = opts || {};
+  var timeLabel = formatChapterTime(chapter.startTime);
+  var hasIndex = typeof o.index === "number" && typeof o.total === "number" && o.total > 0;
+  var hudText = hasIndex
+    ? "Chapter " + (o.index + 1) + "/" + o.total + " • " + chapter.title + " (" + timeLabel + ")"
+    : "Chapter: " + chapter.title + " (" + timeLabel + ")";
+  if (typeof o.showToast === "function") {
+    o.showToast(
+      t("chapters.title", "Chapters"),
+      "Chapter: " + chapter.title + " (" + timeLabel + ")"
+    );
+    return;
+  }
+  if (showChapterHud(hudText, o)) return;
+  if (typeof showToast === "function") {
+    showToast(
+      t("chapters.title", "Chapters"),
+      "Chapter: " + chapter.title + " (" + timeLabel + ")"
+    );
+  }
 }
 
 function applyStyles(el, styles) {
@@ -84,7 +151,9 @@ function buildStoryboardSpriteStyles(frame) {
 
 export function hideChapterPill(docOverride) {
   if (pillHideTimer !== null) {
-    if (typeof pillHideTimer === "function") pillHideTimer();
+    if (typeof pillHideTimer === "function") {
+      try { pillHideTimer(); } catch (e) {}
+    }
     pillHideTimer = null;
   }
   var doc = docOverride !== undefined ? docOverride : typeof document !== "undefined" ? document : null;
@@ -98,6 +167,146 @@ export function hideChapterPill(docOverride) {
 
 function showChapterPill() {
   return false;
+}
+
+function createKeycapBadge(doc, keyText, descText, addMarginLeft) {
+  var wrap = doc.createElement("span");
+  wrap.className = "axo-chapter-key-hint";
+  applyStyles(wrap, {
+    display: "inline-flex",
+    alignItems: "center",
+    marginLeft: addMarginLeft ? "14px" : "0",
+    fontSize: "13px",
+    fontWeight: "600",
+    color: "rgba(255, 255, 255, 0.78)",
+  });
+  var badge = doc.createElement("span");
+  badge.className = "axo-chapter-keycap";
+  badge.textContent = keyText;
+  applyStyles(badge, {
+    display: "inline-block",
+    padding: "2px 7px",
+    marginRight: "6px",
+    borderRadius: "6px",
+    backgroundColor: "rgba(255, 255, 255, 0.14)",
+    border: "1px solid rgba(255, 255, 255, 0.28)",
+    color: "#ffffff",
+    fontSize: "12px",
+    fontWeight: "700",
+    letterSpacing: "0.02em",
+  });
+  wrap.appendChild(badge);
+  if (descText) {
+    var desc = doc.createElement("span");
+    desc.textContent = descText;
+    wrap.appendChild(desc);
+  }
+  return wrap;
+}
+
+function isProgressBarVisible(doc, win) {
+  if (!doc || typeof doc.querySelector !== "function") return null;
+  if (typeof isPlayerControlsVisible === "function" && !isPlayerControlsVisible(doc, win)) {
+    return null;
+  }
+  var bar = doc.querySelector("ytlr-progress-bar");
+  if (!bar) return null;
+  if (typeof bar.getBoundingClientRect === "function") {
+    try {
+      var rect = bar.getBoundingClientRect();
+      if (!rect || rect.width <= 0 || rect.height <= 0) return null;
+      if (win && typeof win.getComputedStyle === "function") {
+        var cs = win.getComputedStyle(bar);
+        if (cs && (cs.display === "none" || cs.visibility === "hidden" || Number(cs.opacity) === 0)) {
+          return null;
+        }
+      }
+      return { el: bar, rect: rect };
+    } catch (e) {
+      return null;
+    }
+  }
+  return null;
+}
+
+export function hideChapterChannelHint(docOverride) {
+  var doc = docOverride !== undefined ? docOverride : typeof document !== "undefined" ? document : null;
+  if (doc && typeof doc.getElementById === "function") {
+    var existing = doc.getElementById(CHAPTER_CH_HINT_ID);
+    if (existing && existing.parentNode && typeof existing.parentNode.removeChild === "function") {
+      existing.parentNode.removeChild(existing);
+    }
+  }
+}
+
+export function syncChapterChannelHint(opts) {
+  var o = opts || {};
+  var win = o.window !== undefined ? o.window : typeof window !== "undefined" ? window : null;
+  var doc =
+    o.document !== undefined
+      ? o.document
+      : win && win.document
+        ? win.document
+        : typeof document !== "undefined"
+          ? document
+          : null;
+  if (!doc || typeof doc.createElement !== "function") return false;
+  if (!isEnabled(o) || stripOpen || !isOnWatch(o)) {
+    hideChapterChannelHint(doc);
+    return false;
+  }
+  if (typeof hasOpenOverlayInDom === "function" && hasOpenOverlayInDom(doc)) {
+    hideChapterChannelHint(doc);
+    return false;
+  }
+  var vid = resolveActiveVideoId(o);
+  var chapters = vid ? getChaptersForVideo(vid, o) : [];
+  if (!chapters || chapters.length === 0) {
+    hideChapterChannelHint(doc);
+    return false;
+  }
+  var barInfo = isProgressBarVisible(doc, win);
+  if (!barInfo) {
+    hideChapterChannelHint(doc);
+    return false;
+  }
+  var vpH = win && typeof win.innerHeight === "number" ? win.innerHeight : 0;
+  var bottomPx = vpH > 0 && barInfo.rect.top > 0 && barInfo.rect.top < vpH
+    ? Math.max(12, Math.round(vpH - barInfo.rect.top) + 10)
+    : 132;
+  var host = doc.body || doc.documentElement;
+  if (!host || typeof host.appendChild !== "function") return false;
+
+  var hint = typeof doc.getElementById === "function" ? doc.getElementById(CHAPTER_CH_HINT_ID) : null;
+  if (!hint) {
+    hint = doc.createElement("div");
+    hint.id = CHAPTER_CH_HINT_ID;
+    hint.className = "axo-chapter-ch-hint";
+    if (typeof hint.setAttribute === "function") {
+      hint.setAttribute("aria-hidden", "true");
+    }
+    applyStyles(hint, {
+      position: "fixed",
+      right: "48px",
+      bottom: bottomPx + "px",
+      zIndex: "999990",
+      pointerEvents: "none",
+      display: "inline-flex",
+      alignItems: "center",
+      padding: "5px 12px",
+      borderRadius: "9999px",
+      backgroundColor: "rgba(20, 20, 22, 0.82)",
+      border: "1px solid rgba(255, 255, 255, 0.16)",
+      color: "#ffffff",
+      fontFamily: '"YouTube Sans", Roboto, Arial, sans-serif',
+    });
+    hint.appendChild(createKeycapBadge(doc, "CH-", "", false));
+    hint.appendChild(createKeycapBadge(doc, "CH+", t("chapters.title", "Chapters"), false));
+    host.appendChild(hint);
+  } else if (hint.style) {
+    hint.style.bottom = bottomPx + "px";
+  }
+  return true;
 }
 
 export function evaluateChapterPill(video, opts) {
@@ -226,7 +435,7 @@ function selectChapterAt(idx, opts) {
   if (video || (player && typeof player.seekTo === "function")) {
     seekTo(chapter.startTime, { video: video, player: player || undefined });
   }
-  showChapterToast(chapter, o);
+  showChapterToast(chapter, { document: doc, showToast: o.showToast, index: idx, total: stripChapters.length });
   closeChapterStrip(doc);
   return true;
 }
@@ -265,6 +474,7 @@ export function openChapterStrip(opts) {
   if (!host || typeof host.appendChild !== "function") return false;
 
   hideChapterPill(doc);
+  hideChapterChannelHint(doc);
   closeChapterStrip(doc);
 
   var video = typeof o.getCurrentVideo === "function" ? o.getCurrentVideo() : getCurrentVideo();
@@ -329,12 +539,34 @@ export function openChapterStrip(opts) {
   });
 
   var header = doc.createElement("div");
-  header.textContent = t("chapters.title", "Chapters") + " (" + chapters.length + ")";
+  header.className = "axo-chapter-strip-header";
   applyStyles(header, {
-    fontSize: "20px",
-    fontWeight: "700",
+    display: "flex",
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
     marginBottom: "14px",
   });
+  var headerTitle = doc.createElement("div");
+  headerTitle.className = "axo-chapter-strip-title";
+  headerTitle.textContent = t("chapters.title", "Chapters") + " (" + chapters.length + ")";
+  applyStyles(headerTitle, {
+    fontSize: "20px",
+    fontWeight: "700",
+  });
+  header.appendChild(headerTitle);
+
+  var chHints = doc.createElement("div");
+  chHints.className = "axo-chapter-ch-hints";
+  applyStyles(chHints, {
+    display: "flex",
+    flexDirection: "row",
+    alignItems: "center",
+  });
+  chHints.appendChild(createKeycapBadge(doc, "CH-", "Prev", false));
+  chHints.appendChild(createKeycapBadge(doc, "CH+", "Next", true));
+  chHints.appendChild(createKeycapBadge(doc, "OK", "Jump", true));
+  header.appendChild(chHints);
   overlay.appendChild(header);
 
   var track = doc.createElement("div");
@@ -457,14 +689,14 @@ export function openChapterStrip(opts) {
       closeChapterStrip(doc);
       return { handled: true };
     }
-    if (code === 37 || key === "ArrowLeft") {
+    if (code === 37 || key === "ArrowLeft" || code === 428 || code === 34 || key === "ChannelDown" || key === "PageDown") {
       if (stripFocusedIdx > 0) {
         stripFocusedIdx -= 1;
         updateStripFocusVisuals(doc);
       }
       return { handled: true };
     }
-    if (code === 39 || key === "ArrowRight") {
+    if (code === 39 || key === "ArrowRight" || code === 427 || code === 33 || key === "ChannelUp" || key === "PageUp") {
       if (stripFocusedIdx < stripChapters.length - 1) {
         stripFocusedIdx += 1;
         updateStripFocusVisuals(doc);

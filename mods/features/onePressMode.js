@@ -89,6 +89,7 @@ var lastDownAt = {};
 // Streak state for tap stacking.
 var streakDir = 0;
 var streakCount = 0;
+var streakDelta = 0;
 var streakEndedAt = -Infinity;
 var pendingTarget = null;
 // Progressive seek acceleration state (5 -> 15 -> 30 -> 60s).
@@ -128,6 +129,7 @@ function showActionToast(title, subtitle) {
 var SEEK_PREVIEW_ID = "axo-seek-preview";
 var SEEK_PREVIEW_HIDE_MS = 1400;
 var seekPreviewTimer = null;
+var holdSpeedPillActive = false;
 
 function formatSeekTime(seconds) {
   var total = Math.max(0, Math.floor(Number(seconds) || 0));
@@ -143,6 +145,7 @@ function formatSeekTime(seconds) {
 }
 
 function hideSeekPreview() {
+  holdSpeedPillActive = false;
   if (seekPreviewTimer !== null) {
     if (typeof seekPreviewTimer === "function") {
       try { seekPreviewTimer(); } catch (e) {}
@@ -156,25 +159,29 @@ function hideSeekPreview() {
   }
 }
 
-function showSeekPreview(targetTime, deltaLabel) {
-  if (typeof getStoryboardFrameAtTime !== "function") return false;
+function showSeekPreview(targetTime, deltaLabel, opts) {
   if (typeof document === "undefined" || !document || typeof document.createElement !== "function") return false;
   var host = document.body || document.documentElement;
   if (!host || typeof host.appendChild !== "function") return false;
+  var o = opts || {};
+  var isStatusOnly = typeof o.statusLabel === "string";
 
   var frame = null;
-  try {
-    frame = getStoryboardFrameAtTime(targetTime, { player: getCurrentPlayer() });
-  } catch (e) {
-    frame = null;
+  if (!isStatusOnly && typeof getStoryboardFrameAtTime === "function") {
+    try {
+      frame = getStoryboardFrameAtTime(targetTime, { player: getCurrentPlayer() });
+    } catch (e) {
+      frame = null;
+    }
   }
-  if (!frame || !frame.url) return false;
+  var hasFrame = !!(frame && frame.url);
 
   var container = typeof document.getElementById === "function" ? document.getElementById(SEEK_PREVIEW_ID) : null;
   var thumb = null;
   var caption = null;
   if (!container) {
     container = document.createElement("div");
+    if (!container || typeof container.appendChild !== "function") return false;
     container.id = SEEK_PREVIEW_ID;
     if (container.style) {
       container.style.position = "fixed";
@@ -183,12 +190,11 @@ function showSeekPreview(targetTime, deltaLabel) {
       container.style.transform = "translateX(-50%)";
       container.style.zIndex = "999998";
       container.style.pointerEvents = "none";
-      container.style.padding = "8px";
-      container.style.borderRadius = "10px";
-      container.style.backgroundColor = "rgba(12, 12, 12, 0.88)";
-      container.style.border = "1px solid rgba(255, 255, 255, 0.2)";
       container.style.textAlign = "center";
       container.style.color = "#ffffff";
+      container.style.backgroundColor = "rgba(18, 18, 20, 0.90)";
+      container.style.border = "1px solid rgba(255, 255, 255, 0.16)";
+      container.style.boxShadow = "0 8px 24px rgba(0, 0, 0, 0.55)";
       container.style.fontFamily = '"YouTube Sans", Roboto, Arial, sans-serif';
     }
     thumb = document.createElement("div");
@@ -203,9 +209,8 @@ function showSeekPreview(targetTime, deltaLabel) {
     caption = document.createElement("div");
     caption.className = "axo-seek-preview-caption";
     if (caption.style) {
-      caption.style.marginTop = "6px";
-      caption.style.fontSize = "14px";
       caption.style.fontWeight = "700";
+      caption.style.whiteSpace = "nowrap";
     }
     container.appendChild(thumb);
     container.appendChild(caption);
@@ -215,35 +220,85 @@ function showSeekPreview(targetTime, deltaLabel) {
     caption = container.lastChild;
   }
 
-  var cols = frame.columns > 0 ? frame.columns : 1;
-  var rows = frame.rows > 0 ? frame.rows : 1;
-  var col = Math.max(0, Math.min(cols - 1, Number(frame.column) || 0));
-  var row = Math.max(0, Math.min(rows - 1, Number(frame.row) || 0));
-  var posX = cols > 1 ? (col / (cols - 1)) * 100 : 0;
-  var posY = rows > 1 ? (row / (rows - 1)) * 100 : 0;
-  var safeUrl = String(frame.url).replace(/"/g, '\\"');
-  if (thumb && thumb.style) {
-    thumb.style.backgroundImage = 'url("' + safeUrl + '")';
-    thumb.style.backgroundSize = (cols * 100) + "% " + (rows * 100) + "%";
-    thumb.style.backgroundPosition = posX + "% " + posY + "%";
+  if (hasFrame) {
+    var cols = frame.columns > 0 ? frame.columns : 1;
+    var rows = frame.rows > 0 ? frame.rows : 1;
+    var col = Math.max(0, Math.min(cols - 1, Number(frame.column) || 0));
+    var row = Math.max(0, Math.min(rows - 1, Number(frame.row) || 0));
+    var posX = cols > 1 ? (col / (cols - 1)) * 100 : 0;
+    var posY = rows > 1 ? (row / (rows - 1)) * 100 : 0;
+    var safeUrl = String(frame.url).replace(/"/g, '\\"');
+    if (container.style) {
+      container.style.padding = "8px";
+      container.style.borderRadius = "10px";
+    }
+    if (thumb && thumb.style) {
+      thumb.style.display = "block";
+      thumb.style.backgroundImage = 'url("' + safeUrl + '")';
+      thumb.style.backgroundSize = (cols * 100) + "% " + (rows * 100) + "%";
+      thumb.style.backgroundPosition = posX + "% " + posY + "%";
+    }
+    if (caption && caption.style) {
+      caption.style.marginTop = "6px";
+      caption.style.fontSize = "14px";
+    }
+  } else {
+    if (container.style) {
+      container.style.padding = "10px 20px";
+      container.style.borderRadius = "9999px";
+    }
+    if (thumb && thumb.style) {
+      thumb.style.display = "none";
+    }
+    if (caption && caption.style) {
+      caption.style.marginTop = "0";
+      caption.style.fontSize = "18px";
+    }
   }
+
   if (caption) {
-    var ts = formatSeekTime(targetTime);
-    caption.textContent = deltaLabel ? deltaLabel + " • " + ts : ts;
+    if (isStatusOnly) {
+      caption.textContent = String(o.statusLabel || "");
+    } else {
+      var ts = formatSeekTime(targetTime);
+      caption.textContent = deltaLabel ? deltaLabel + " • " + ts : ts;
+    }
   }
 
   if (seekPreviewTimer !== null && typeof seekPreviewTimer === "function") {
     try { seekPreviewTimer(); } catch (e2) {}
+    seekPreviewTimer = null;
   }
-  if (typeof scheduleTimeout === "function") {
-    seekPreviewTimer = scheduleTimeout(hideSeekPreview, SEEK_PREVIEW_HIDE_MS);
+  if (!o.persist) {
+    holdSpeedPillActive = false;
+    if (typeof scheduleTimeout === "function") {
+      seekPreviewTimer = scheduleTimeout(hideSeekPreview, o.hideMs || SEEK_PREVIEW_HIDE_MS);
+    }
   }
   return true;
 }
 
+function showStatusPill(label, opts) {
+  var o = opts || {};
+  return showSeekPreview(0, "", {
+    statusLabel: String(label || ""),
+    persist: !!o.persist,
+    hideMs: o.hideMs || 1000,
+  });
+}
+
 function showHoldSpeedIndicator(visible) {
-  if (!visible) return;
-  showActionToast("2x", "");
+  if (!visible) {
+    if (holdSpeedPillActive) {
+      hideSeekPreview();
+    }
+    return;
+  }
+  if (showStatusPill("2x", { persist: true })) {
+    holdSpeedPillActive = true;
+  } else {
+    showActionToast("2x", "");
+  }
 }
 
 function isInsideInlinePreview(el) {
@@ -502,7 +557,7 @@ function togglePlayback(video) {
     if (player && typeof (playing ? player.pauseVideo : player.playVideo) === "function") {
       if (playing) player.pauseVideo();
       else player.playVideo();
-      showActionToast(playing ? "Paused" : "Playing", "");
+      if (!showStatusPill(playing ? "Paused" : "Playing", { hideMs: 1000 })) showActionToast(playing ? "Paused" : "Playing", "");
       return;
     }
   } catch (e) {
@@ -511,7 +566,7 @@ function togglePlayback(video) {
 
   if (playing) video.pause();
   else video.play();
-  showActionToast(playing ? "Paused" : "Playing", "");
+  if (!showStatusPill(playing ? "Paused" : "Playing", { hideMs: 1000 })) showActionToast(playing ? "Paused" : "Playing", "");
 }
 
 function setRate(video, rate) {
@@ -549,7 +604,10 @@ function tapStep(dir, now) {
   var continuing = dir === streakDir && now - streakEndedAt <= STREAK_WINDOW_MS;
   streakCount = continuing ? streakCount + 1 : 0;
   streakDir = dir;
-  if (!continuing) pendingTarget = null;
+  if (!continuing) {
+    pendingTarget = null;
+    streakDelta = 0;
+  }
   return TAP_STEPS_S[Math.min(streakCount, TAP_STEPS_S.length - 1)];
 }
 
@@ -565,10 +623,14 @@ function startProgressiveSeekTicker(entry, dir) {
     if (!v) return;
     pendingTarget = null;
     var step = nextProgressiveSeekStep(dir);
-    var nextTarget = clampTarget(v, getCurrentTime({ video: v }) + dir * step);
+    var prevTime = getCurrentTime({ video: v });
+    var nextTarget = clampTarget(v, prevTime + dir * step);
     if (nextTarget !== null) {
       seekTo(v, nextTarget);
-      showSeekPreview(nextTarget, (dir > 0 ? "+" : "-") + step + "s");
+      var appliedHoldDelta = Math.round(nextTarget - prevTime);
+      streakDelta += appliedHoldDelta;
+      var holdDeltaStr = (streakDelta > 0 ? "+" : "") + streakDelta + "s";
+      showSeekPreview(nextTarget, holdDeltaStr);
     }
   });
 }
@@ -638,7 +700,15 @@ function releaseEntry(code, entry, triggerShortOk) {
   }
   if (code !== KEY_OK) {
     resetProgressiveSeek();
-    streakEndedAt = Date.now();
+    if (entry.rateBefore !== undefined) {
+      streakDir = 0;
+      streakCount = 0;
+      streakDelta = 0;
+      streakEndedAt = -Infinity;
+      pendingTarget = null;
+    } else {
+      streakEndedAt = Date.now();
+    }
   }
 }
 
@@ -684,10 +754,11 @@ function onKeyDown(event) {
     var base = streakCount > 0 && pendingTarget !== null ? pendingTarget : getCurrentTime({ video: video });
     var target = clampTarget(video, base + step);
     if (target !== null) {
+      var appliedTapDelta = Math.round(target - base);
       pendingTarget = target;
       seekTo(video, target);
-      var deltaStr = (step > 0 ? "+" : "") + step + "s";
-      showActionToast(deltaStr, "");
+      streakDelta += appliedTapDelta;
+      var deltaStr = (streakDelta > 0 ? "+" : "") + streakDelta + "s";
       showSeekPreview(target, deltaStr);
     }
     held[code] = {
@@ -712,7 +783,6 @@ function onKeyUp(event) {
   var entry = held[code];
   delete held[code];
   releaseEntry(code, entry, true);
-  if (code === KEY_OK) showHoldSpeedIndicator(false);
   return { handled: true };
 }
 
@@ -742,6 +812,7 @@ function onBlur() {
   resetProgressiveSeek();
   streakDir = 0;
   streakCount = 0;
+  streakDelta = 0;
   pendingTarget = null;
 }
 

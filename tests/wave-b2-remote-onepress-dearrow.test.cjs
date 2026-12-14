@@ -281,22 +281,22 @@ test("1. One-Press Mode: intercepts first press on 2026 Leanback Watch DOM with 
   vm.runInContext(stripModuleSyntax(read("mods/shared/diagTelemetry.js")), ctx);
   vm.runInContext(stripModuleSyntax(read("mods/core/runtimeState.js")) + "\n" + stripModuleSyntax(read("mods/features/onePressMode.js")) + "\n;initOnePressMode();", ctx);
 
-  // First press ArrowRight seeks +10s immediately and shows toast
+  // First press ArrowRight seeks +10s immediately without spamming native top-right toasts
   const downRight = dispatchChain([win, doc], { type: "keydown", keyCode: 39 });
   assert.equal(downRight.immediatePropagationStopped, true);
   assert.equal(video.currentTime, 60);
-  assert.ok(toasts.some((t) => t.title === "+10s"));
+  assert.equal(toasts.some((t) => t.title === "+10s"), false);
   const upRight = dispatchChain([win, doc], { type: "keyup", keyCode: 39 });
   assert.equal(upRight.immediatePropagationStopped, true);
 
-  // First press Enter pauses video and shows toast
+  // First press Enter pauses video and shows in-place pill (no native toast spam)
   now += 250;
   const downOk = dispatchChain([win, doc], { type: "keydown", keyCode: 13 });
   assert.equal(downOk.immediatePropagationStopped, true);
   const upOk = dispatchChain([win, doc], { type: "keyup", keyCode: 13 });
   assert.equal(upOk.immediatePropagationStopped, true);
   assert.equal(video.paused, true);
-  assert.ok(toasts.some((t) => t.title === "Paused"));
+  assert.equal(toasts.some((t) => t.title === "Paused"), false);
 
   // Focus inside Up Next shelf (ytlr-pivot) is OUTSIDE player -> must NOT intercept
   now += 250;

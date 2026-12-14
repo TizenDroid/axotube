@@ -356,15 +356,16 @@ test("chapterStrip jumpNextChapter and jumpPrevChapter seek and show crisp toast
   h.video.currentTime = 10;
   assert.equal(h.api.jumpNextChapter(), true);
   assert.equal(h.video.currentTime, 65);
-  assert.equal(h.toasts[h.toasts.length - 1].msg, "Chapter: Setup (1:05)");
+  assert.equal(h.doc.getElementById("axo-chapter-pill").textContent, "Chapter 2/3 • Setup (1:05)");
 
   assert.equal(h.api.jumpNextChapter(), true);
   assert.equal(h.video.currentTime, 150);
-  assert.equal(h.toasts[h.toasts.length - 1].msg, "Chapter: Demo (2:30)");
+  assert.equal(h.doc.getElementById("axo-chapter-pill").textContent, "Chapter 3/3 • Demo (2:30)");
 
   assert.equal(h.api.jumpPrevChapter(), true);
   assert.equal(h.video.currentTime, 65);
-  assert.equal(h.toasts[h.toasts.length - 1].msg, "Chapter: Setup (1:05)");
+  assert.equal(h.doc.getElementById("axo-chapter-pill").textContent, "Chapter 2/3 • Setup (1:05)");
+  assert.equal(h.toasts.length, 0);
   h.api.destroyChapterStrip();
 });
 

@@ -12,6 +12,8 @@ import {
   onVideoChange,
 } from "../shared/playerLifecycle.js";
 import { getCurrentTime, seekTo } from "../shared/player/controller.js";
+import { registerKeyHandler, KEY_PRIORITIES } from "../shared/keyDispatcher.js";
+import { hasOpenOverlayInDom, isTextInputActive } from "../shared/ytSelectors.js";
 import { showToast } from "../ui/ytUI.js";
 import { t } from "../translations/t.js";
 import {
@@ -27,12 +29,16 @@ import {
 import {
   CHAPTER_PILL_ID,
   CHAPTER_STRIP_ID,
+  CHAPTER_CH_HINT_ID,
   CHAPTER_PILL_WINDOW_S,
   CHAPTER_PILL_DURATION_MS,
   isOnWatch,
   isEnabled,
   showChapterToast,
+  showChapterHud,
   hideChapterPill,
+  hideChapterChannelHint,
+  syncChapterChannelHint,
   evaluateChapterPill,
   isChapterStripOpen,
   closeChapterStrip,
@@ -45,6 +51,7 @@ export {
   MAX_CHAPTER_CACHE,
   CHAPTER_PILL_ID,
   CHAPTER_STRIP_ID,
+  CHAPTER_CH_HINT_ID,
   CHAPTER_PILL_WINDOW_S,
   CHAPTER_PILL_DURATION_MS,
   formatChapterTime,
@@ -54,6 +61,8 @@ export {
   clearChapterCache,
   getCurrentChapterIndex,
   hideChapterPill,
+  hideChapterChannelHint,
+  syncChapterChannelHint,
   evaluateChapterPill,
   isChapterStripOpen,
   closeChapterStrip,
@@ -67,6 +76,9 @@ var configListener = null;
 var hashListener = null;
 var attachedVideo = null;
 var videoTimeUpdateListener = null;
+var videoStateSyncListener = null;
+var hintKeyUpListener = null;
+var detachChannelKeys = null;
 
 function seekToChapterTime(video, targetTime, opts) {
   var player =
@@ -98,14 +110,23 @@ export function jumpNextChapter(opts) {
   var curTime = getCurrentTime({ video: video });
   var curIdx = getCurrentChapterIndex(chapters, curTime);
   if (curIdx < 0 || curIdx + 1 >= chapters.length) {
-    if (typeof toastFn === "function") {
-      toastFn(t("chapters.title", "Chapters"), t("chapters.lastChapter", "Already on last chapter"));
+    var lastMsg = t("chapters.lastChapter", "Already on last chapter");
+    if (typeof o.showToast === "function") {
+      o.showToast(t("chapters.title", "Chapters"), lastMsg);
+    } else if (!showChapterHud(lastMsg, o) && typeof toastFn === "function") {
+      toastFn(t("chapters.title", "Chapters"), lastMsg);
     }
     return false;
   }
   var target = chapters[curIdx + 1];
   seekToChapterTime(video, target.startTime, o);
-  showChapterToast(target, o);
+  var nextOpts = {
+    document: o.document,
+    showToast: o.showToast,
+    index: curIdx + 1,
+    total: chapters.length,
+  };
+  showChapterToast(target, nextOpts);
   return true;
 }
 
@@ -131,28 +152,46 @@ export function jumpPrevChapter(opts) {
   if (curIdx <= 0) {
     if (curTime > chapters[0].startTime + 1) {
       seekToChapterTime(video, chapters[0].startTime, o);
-      showChapterToast(chapters[0], o);
+      showChapterToast(chapters[0], {
+        document: o.document,
+        showToast: o.showToast,
+        index: 0,
+        total: chapters.length,
+      });
       return true;
     }
-    if (typeof toastFn === "function") {
-      toastFn(t("chapters.title", "Chapters"), t("chapters.firstChapter", "Already on first chapter"));
+    var firstMsg = t("chapters.firstChapter", "Already on first chapter");
+    if (typeof o.showToast === "function") {
+      o.showToast(t("chapters.title", "Chapters"), firstMsg);
+    } else if (!showChapterHud(firstMsg, o) && typeof toastFn === "function") {
+      toastFn(t("chapters.title", "Chapters"), firstMsg);
     }
     return false;
   }
   var target = chapters[curIdx - 1];
   seekToChapterTime(video, target.startTime, o);
-  showChapterToast(target, o);
+  showChapterToast(target, {
+    document: o.document,
+    showToast: o.showToast,
+    index: curIdx - 1,
+    total: chapters.length,
+  });
   return true;
 }
 
 function detachVideoListener() {
-  if (attachedVideo && videoTimeUpdateListener && typeof attachedVideo.removeEventListener === "function") {
+  if (attachedVideo && typeof attachedVideo.removeEventListener === "function") {
     try {
-      attachedVideo.removeEventListener("timeupdate", videoTimeUpdateListener);
+      if (videoTimeUpdateListener) attachedVideo.removeEventListener("timeupdate", videoTimeUpdateListener);
+      if (videoStateSyncListener) {
+        attachedVideo.removeEventListener("pause", videoStateSyncListener);
+        attachedVideo.removeEventListener("play", videoStateSyncListener);
+      }
     } catch (e) {}
   }
   attachedVideo = null;
   videoTimeUpdateListener = null;
+  videoStateSyncListener = null;
 }
 
 function attachVideoListener(video) {
@@ -163,8 +202,15 @@ function attachVideoListener(video) {
   videoTimeUpdateListener = function () {
     if (!initialized) return;
     evaluateChapterPill(attachedVideo);
+    syncChapterChannelHint();
+  };
+  videoStateSyncListener = function () {
+    if (!initialized) return;
+    syncChapterChannelHint();
   };
   video.addEventListener("timeupdate", videoTimeUpdateListener);
+  video.addEventListener("pause", videoStateSyncListener);
+  video.addEventListener("play", videoStateSyncListener);
 }
 
 function ensureResponseHook() {
@@ -191,13 +237,41 @@ export function initChapterStrip() {
   var onRouteChange = function () {
     resetChapterPillState();
     hideChapterPill();
+    hideChapterChannelHint();
     closeChapterStrip();
     if (isOnWatch()) {
       attachVideoListener(getCurrentVideo());
+      syncChapterChannelHint();
     } else {
       detachVideoListener();
     }
   };
+
+  if (typeof registerKeyHandler === "function" && !detachChannelKeys) {
+    detachChannelKeys = registerKeyHandler({
+      id: "chapterStripChannelKeys",
+      priority: KEY_PRIORITIES ? KEY_PRIORITIES.PLAYER_WATCH : 60,
+      events: ["keydown"],
+      allowInTextInput: false,
+      allowUntrusted: false,
+      handler: function (event) {
+        if (!initialized || !event || event.isTrusted === false) return false;
+        var doc = typeof document !== "undefined" ? document : null;
+        if (typeof isTextInputActive === "function" && isTextInputActive(event, doc)) return false;
+        if (!isEnabled() || !isOnWatch() || isChapterStripOpen()) return false;
+        if (typeof hasOpenOverlayInDom === "function" && hasOpenOverlayInDom(doc)) return false;
+        var code = typeof event.keyCode === "number" ? event.keyCode : 0;
+        var key = event.key;
+        var isChUp = code === 427 || key === "ChannelUp";
+        var isChDown = code === 428 || key === "ChannelDown";
+        if (!isChUp && !isChDown) return false;
+        if (!hasChaptersForVideo()) return false;
+        if (isChUp) jumpNextChapter();
+        else jumpPrevChapter();
+        return { handled: true, swallowKeyUp: true };
+      },
+    });
+  }
 
   if (typeof watchVideo === "function") {
     var uVid = watchVideo(function (video) {
@@ -213,6 +287,7 @@ export function initChapterStrip() {
       onWatchLeave(function () {
         resetChapterPillState();
         hideChapterPill();
+        hideChapterChannelHint();
         closeChapterStrip();
         detachVideoListener();
       })
@@ -233,6 +308,7 @@ export function initChapterStrip() {
       if (event && event.detail && event.detail.key === "enableChapterStrip") {
         if (!configRead("enableChapterStrip")) {
           hideChapterPill();
+          hideChapterChannelHint();
           closeChapterStrip();
         }
       }
@@ -240,6 +316,13 @@ export function initChapterStrip() {
     configChangeEmitter.addEventListener("configChange", configListener);
   }
 
+  if (!hintKeyUpListener && typeof window !== "undefined" && window && typeof window.addEventListener === "function") {
+    hintKeyUpListener = function () {
+      if (!initialized || !isOnWatch()) return;
+      syncChapterChannelHint();
+    };
+    window.addEventListener("keyup", hintKeyUpListener, false);
+  }
   attachVideoListener(getCurrentVideo());
 }
 
@@ -248,7 +331,20 @@ export function destroyChapterStrip() {
   resetChapterPillState();
   detachVideoListener();
   hideChapterPill();
+  hideChapterChannelHint();
   closeChapterStrip();
+  if (typeof detachChannelKeys === "function") {
+    try {
+      detachChannelKeys();
+    } catch (e) {}
+    detachChannelKeys = null;
+  }
+  if (hintKeyUpListener && typeof window !== "undefined" && window && typeof window.removeEventListener === "function") {
+    try {
+      window.removeEventListener("keyup", hintKeyUpListener, false);
+    } catch (e) {}
+    hintKeyUpListener = null;
+  }
 
   for (var i = 0; i < unsubscribers.length; i++) {
     try {

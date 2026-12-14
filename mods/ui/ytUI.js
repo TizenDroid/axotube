@@ -110,49 +110,127 @@ function canDispatch() {
   return hasNativeResolver();
 }
 
-function showToast(title, subtitle, thumbnails) {
-  const safeTitle =
-    typeof title === "string" && title.trim()
-      ? title.trim().toLowerCase() === "axotube"
-        ? "AxoTube"
-        : title
-      : "AxoTube";
-  const overlayToastRenderer = {
+var TOAST_DEDUP_MS = 900;
+var TOAST_COALESCE_MS = 450;
+var lastToastTitle = "";
+var lastToastSubtitle = "";
+var lastToastAt = 0;
+var pendingToastTimer = null;
+var pendingToastPayload = null;
+
+function dispatchToastNow(safeTitle, safeSubtitle, thumbnails) {
+  var overlayToastRenderer = {
     title: {
       simpleText: safeTitle,
     },
     subtitle: {
-      simpleText: subtitle,
+      simpleText: safeSubtitle,
     },
     accessibilityData: {
       accessibilityData: {
-        label: subtitle ? `${safeTitle} - ${subtitle}` : safeTitle,
+        label: safeSubtitle ? safeTitle + " - " + safeSubtitle : safeTitle,
       },
     },
     trackingParams: "CAEQlYkGGhMI",
   };
 
   if (thumbnails && thumbnails.length > 0) {
-    overlayToastRenderer.image = { thumbnails };
+    overlayToastRenderer.image = { thumbnails: thumbnails };
   }
 
-  const toastCmd = {
+  var toastCmd = {
     openPopupAction: {
       popupType: "TOAST",
       popup: {
-        overlayToastRenderer,
+        overlayToastRenderer: overlayToastRenderer,
       },
     },
   };
   try {
     if (typeof configRead === "function" && configRead("enableWebosNativeToasts") && typeof getHostBridge === "function") {
-      const bridge = getHostBridge();
+      var bridge = getHostBridge();
       if (bridge && typeof bridge.showNativeToast === "function") {
-        bridge.showNativeToast(subtitle ? safeTitle + " - " + subtitle : safeTitle);
+        bridge.showNativeToast(safeSubtitle ? safeTitle + " - " + safeSubtitle : safeTitle);
       }
     }
   } catch (e) {}
+  lastToastTitle = safeTitle;
+  lastToastSubtitle = safeSubtitle;
+  lastToastAt = Date.now();
   dispatchCommand(toastCmd);
+}
+
+function resetToastCoalescerForTests() {
+  if (pendingToastTimer !== null && typeof clearTimeout === "function") {
+    try { clearTimeout(pendingToastTimer); } catch (e) {}
+  }
+  pendingToastTimer = null;
+  pendingToastPayload = null;
+  lastToastTitle = "";
+  lastToastSubtitle = "";
+  lastToastAt = 0;
+}
+
+function showToast(title, subtitle, thumbnails) {
+  var safeTitle =
+    typeof title === "string" && title.trim()
+      ? title.trim().toLowerCase() === "axotube"
+        ? "AxoTube"
+        : title
+      : "AxoTube";
+  var safeSubtitle = subtitle === undefined || subtitle === null ? "" : String(subtitle);
+  var now = Date.now();
+  var elapsed = now - lastToastAt;
+
+  // Suppress identical back-to-back toasts within the dedup window.
+  // Also cancel any pending trailing toast for this title so cycling back to
+  // the original subtitle (e.g. A -> B -> A) never dispatches stale B later.
+  if (safeTitle === lastToastTitle && safeSubtitle === lastToastSubtitle && elapsed >= 0 && elapsed < TOAST_DEDUP_MS) {
+    if (pendingToastTimer !== null && typeof clearTimeout === "function") {
+      try { clearTimeout(pendingToastTimer); } catch (e) {}
+    }
+    pendingToastTimer = null;
+    pendingToastPayload = null;
+    return;
+  }
+
+  // Coalesce rapid updates for the same toast title (e.g. cycling speed/zoom/seek)
+  // so YouTube TV's FIFO toast queue does not build a multi-second backlog.
+  if (safeTitle === lastToastTitle && elapsed >= 0 && elapsed < TOAST_COALESCE_MS && typeof setTimeout === "function") {
+    pendingToastPayload = {
+      title: safeTitle,
+      subtitle: safeSubtitle,
+      thumbnails: thumbnails,
+    };
+    if (pendingToastTimer !== null && typeof clearTimeout === "function") {
+      try { clearTimeout(pendingToastTimer); } catch (e) {}
+    }
+    pendingToastTimer = setTimeout(function () {
+      pendingToastTimer = null;
+      var payload = pendingToastPayload;
+      pendingToastPayload = null;
+      if (!payload) return;
+      if (payload.title === lastToastTitle && payload.subtitle === lastToastSubtitle) return;
+      dispatchToastNow(payload.title, payload.subtitle, payload.thumbnails);
+    }, TOAST_COALESCE_MS);
+    return;
+  }
+
+  var pendingToFlush = pendingToastPayload;
+  if (pendingToastTimer !== null && typeof clearTimeout === "function") {
+    try { clearTimeout(pendingToastTimer); } catch (e) {}
+  }
+  pendingToastTimer = null;
+  pendingToastPayload = null;
+  if (
+    pendingToFlush &&
+    pendingToFlush.title !== safeTitle &&
+    (pendingToFlush.title !== lastToastTitle || pendingToFlush.subtitle !== lastToastSubtitle)
+  ) {
+    dispatchToastNow(pendingToFlush.title, pendingToFlush.subtitle, pendingToFlush.thumbnails);
+  }
+
+  dispatchToastNow(safeTitle, safeSubtitle, thumbnails);
 }
 
 function OverlayPanelHeaderRenderer(title, subtitle, thumbnails) {
@@ -574,6 +652,7 @@ function ButtonRenderer(disabled, text, iconType, command) {
 
 export {
   showToast,
+  resetToastCoalescerForTests,
   canDispatch,
   Modal,
   OverlayPanelHeaderRenderer,
