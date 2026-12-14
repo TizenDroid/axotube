@@ -77,6 +77,7 @@ import { applyPlayerNotices, applySigninPromptFilter } from "./playerNotices.js"
 import { applySponsorBlockActions } from "./sponsorBlockActions.js";
 import { injectQueuedVideosShelf } from "./queuedVideosShelf.js";
 import { applySeparateWatchedShelf } from "./hideWatchedVideos.js";
+import { injectContinueWatchingShelf } from "./continueWatchingShelf.js";
 import { installPlaybackStringifyFix } from "./playbackContextStringify.js";
 import { installTelemetryHooks } from "./telemetry/hooks.js";
 
@@ -228,6 +229,7 @@ function filterYoutubeResponse(r, text) {
       if (adsOn) browseList.contents = removeBrowseAdSlots(browseList.contents);
       applySeparateWatchedShelf(browseList.contents, r);
       processShelves(browseList.contents, shelfOptions(flags, adsOn, true));
+      injectContinueWatchingShelf(browseList.contents, r);
     });
   }
 

@@ -384,6 +384,25 @@ function getDomTileWatchedPercent(tileEl) {
   return 0;
 }
 
+function isInsideRewatchShelf(tile) {
+  var cur = tile ? tile.parentNode : null;
+  var depth = 0;
+  while (cur && depth < 12) {
+    var tag = cur.tagName ? String(cur.tagName).toUpperCase() : "";
+    if (tag === "YTLR-SHELF-RENDERER") {
+      if (typeof cur.querySelector === "function") {
+        var header = cur.querySelector("ytlr-shelf-header-renderer, yt-formatted-string, yt-core-attributed-string");
+        var txt = header && header.textContent ? String(header.textContent).trim() : "";
+        if (txt && REWATCH_TITLE_RE.test(txt)) return true;
+      }
+      return false;
+    }
+    cur = cur.parentNode;
+    depth++;
+  }
+  return false;
+}
+
 export function scanWatchedTiles(rootEl) {
   var ctx = getHideContext();
   var isDim = !!(ctx && ctx.mode === "dim");
@@ -404,6 +423,10 @@ export function scanWatchedTiles(rootEl) {
         if (tile.style.filter) tile.style.filter = "";
         if (tile.style.webkitFilter) tile.style.webkitFilter = "";
       }
+      continue;
+    }
+    if (isInsideRewatchShelf(tile)) {
+      if (!canCheck || hasClass) tile.classList.remove("axo-watched-tile");
       continue;
     }
     var pct = getDomTileWatchedPercent(tile);

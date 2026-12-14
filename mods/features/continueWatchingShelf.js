@@ -1,25 +1,27 @@
 /**
- * Continue Watching Horizontal Shelf for YouTube TV Home Feed.
+ * Native Continue Watching Shelf for YouTube TV Home Feed.
  *
  * - Records watch progress for non-short videos (duration >= 90s, 5%..92% watched)
  *   into a bounded LRU list (max 20 entries) persisted in
  *   localStorage["axotube:continueWatching:v1"].
- * - Auto-removes videos once watched past 92% or explicitly dismissed.
- * - Injects a D-pad navigable TV-style "Continue Watching" horizontal shelf at
- *   the top of the Home feed when `enableContinueWatchingShelf` is true.
+ * - Auto-removes videos once watched past 92% or explicitly removed/cleared.
+ * - Injects a native YouTube TV `shelfRenderer` row (matching Recommendations /
+ *   Recently Uploaded 1:1 with `tileRenderer` cards, native resume progress bar,
+ *   D-pad navigation, `watchEndpoint.startTimeSeconds` resume, and native
+ *   long-press Remove/Clear actions) into the Home `/youtubei/v1/browse`
+ *   `sectionListRenderer.contents` when `enableContinueWatchingShelf` is true.
  *
+ * Zero floating HTML overlays or custom fixed DOM bars.
  * Strictly ES5 / Chromium 47+ safe.
  */
-import { configRead, configChangeEmitter, nativeJSONParse, nativeJSONStringify } from "../config.js";
+import { configRead, nativeJSONParse, nativeJSONStringify } from "../config.js";
 import { PlayerController, getCurrentPlayer } from "../shared/playerLifecycle.js";
-import { subscribeRoute } from "../shared/eventBus.js";
 import { registerResponseHook } from "../shared/responsePipeline.js";
-import { tryDispatchNativeCommand } from "../shared/nativeCommand.js";
-import { setStyle, removeStyle } from "../shared/styleManager.js";
+import { ShelfRenderer } from "../ui/ytUI.js";
 
 export var CONTINUE_WATCHING_STORAGE_KEY = "axotube:continueWatching:v1";
 export var CONTINUE_WATCHING_SHELF_ID = "axotube-continue-watching-shelf";
-export var CONTINUE_WATCHING_STYLE_ID = "axotube-continue-watching-style";
+export var CONTINUE_WATCHING_SHELF_TITLE = "Continue Watching";
 export var MAX_CONTINUE_WATCHING_ENTRIES = 20;
 export var MIN_DURATION_SEC = 90;
 export var MIN_PROGRESS_RATIO = 0.05;
@@ -28,11 +30,8 @@ var RECORD_THROTTLE_MS = 5000;
 
 var initialized = false;
 var playerUnsubs = [];
-var unsubRoute = null;
-var configListener = null;
 var lastRecordAt = 0;
 var unsubResponseHook = null;
-var shelfDismissed = false;
 var videoMetaCache = {};
 var videoMetaOrder = [];
 var MAX_VIDEO_META_CACHE = 40;
@@ -253,424 +252,6 @@ export function clearContinueWatching(storageOverride) {
   return persistList([], storageOverride);
 }
 
-var SHELF_CSS = [
-  "#axotube-continue-watching-shelf {",
-  "  position: fixed;",
-  "  left: 108px;",
-  "  right: 48px;",
-  "  bottom: 24px;",
-  "  padding: 16px 24px 14px 24px;",
-  "  background-color: rgba(15, 15, 15, 0.94);",
-  "  border: 1px solid rgba(255, 255, 255, 0.14);",
-  "  border-radius: 12px;",
-  "  color: #f1f1f1;",
-  "  font-family: Roboto, Arial, sans-serif;",
-  "  z-index: 950;",
-  "}",
-  ".axo-cw-header {",
-  "  display: block;",
-  "  margin-bottom: 12px;",
-  "  overflow: hidden;",
-  "}",
-  ".axo-cw-title {",
-  "  float: left;",
-  "  font-size: 22px;",
-  "  font-weight: 700;",
-  "  line-height: 32px;",
-  "  color: #ffffff;",
-  "}",
-  ".axo-cw-clear-btn, .axo-cw-hide-btn {",
-  "  float: right;",
-  "  margin-left: 8px;",
-  "  background-color: rgba(255, 255, 255, 0.12);",
-  "  color: #ffffff;",
-  "  border: 2px solid transparent;",
-  "  border-radius: 6px;",
-  "  padding: 4px 14px;",
-  "  font-size: 14px;",
-  "  cursor: pointer;",
-  "}",
-  ".axo-cw-clear-btn:focus, .axo-cw-hide-btn:focus {",
-  "  background-color: #ffffff;",
-  "  color: #0f0f0f;",
-  "  border-color: #3ea6ff;",
-  "  outline: none;",
-  "}",
-  ".axo-cw-row {",
-  "  display: block;",
-  "  overflow-x: auto;",
-  "  white-space: nowrap;",
-  "  padding-bottom: 6px;",
-  "}",
-  ".axo-cw-card {",
-  "  display: inline-block;",
-  "  vertical-align: top;",
-  "  width: 260px;",
-  "  margin-right: 16px;",
-  "  background-color: rgba(255, 255, 255, 0.06);",
-  "  border: 2px solid transparent;",
-  "  border-radius: 8px;",
-  "  overflow: hidden;",
-  "  white-space: normal;",
-  "  cursor: pointer;",
-  "}",
-  ".axo-cw-card:last-child {",
-  "  margin-right: 0;",
-  "}",
-  ".axo-cw-card:focus {",
-  "  border-color: #ffffff;",
-  "  background-color: rgba(255, 255, 255, 0.14);",
-  "  outline: none;",
-  "}",
-  ".axo-cw-thumb-wrap {",
-  "  position: relative;",
-  "  width: 260px;",
-  "  height: 146px;",
-  "  background-color: #181818;",
-  "}",
-  ".axo-cw-thumb {",
-  "  display: block;",
-  "  width: 100%;",
-  "  height: 100%;",
-  "  object-fit: cover;",
-  "}",
-  ".axo-cw-progress-track {",
-  "  position: absolute;",
-  "  left: 0;",
-  "  right: 0;",
-  "  bottom: 0;",
-  "  height: 4px;",
-  "  background-color: rgba(255, 255, 255, 0.28);",
-  "}",
-  ".axo-cw-progress-fill {",
-  "  position: absolute;",
-  "  left: 0;",
-  "  top: 0;",
-  "  bottom: 0;",
-  "  background-color: #ff0000;",
-  "}",
-  ".axo-cw-time-badge {",
-  "  position: absolute;",
-  "  right: 6px;",
-  "  bottom: 8px;",
-  "  padding: 2px 6px;",
-  "  border-radius: 4px;",
-  "  background-color: rgba(0, 0, 0, 0.82);",
-  "  color: #ffffff;",
-  "  font-size: 12px;",
-  "}",
-  ".axo-cw-meta {",
-  "  padding: 10px 10px 8px 10px;",
-  "}",
-  ".axo-cw-card-title {",
-  "  font-size: 15px;",
-  "  font-weight: 500;",
-  "  line-height: 20px;",
-  "  color: #ffffff;",
-  "  overflow: hidden;",
-  "  text-overflow: ellipsis;",
-  "  white-space: nowrap;",
-  "  margin-bottom: 4px;",
-  "}",
-  ".axo-cw-card-channel {",
-  "  font-size: 13px;",
-  "  color: #aaaaaa;",
-  "  overflow: hidden;",
-  "  text-overflow: ellipsis;",
-  "  white-space: nowrap;",
-  "}",
-  ".axo-cw-remove-btn {",
-  "  margin-top: 6px;",
-  "  background-color: rgba(255, 255, 255, 0.1);",
-  "  color: #cccccc;",
-  "  border: 1px solid transparent;",
-  "  border-radius: 4px;",
-  "  padding: 2px 8px;",
-  "  font-size: 12px;",
-  "}",
-].join("\n");
-
-export function buildContinueWatchingShelfElement(entries, docOverride, handlers) {
-  var doc = getDoc(docOverride);
-  var h = handlers || {};
-  if (!doc || typeof doc.createElement !== "function" || !Array.isArray(entries) || entries.length === 0) {
-    return null;
-  }
-
-  var shelf = doc.createElement("section");
-  shelf.id = CONTINUE_WATCHING_SHELF_ID;
-  shelf.className = "axo-cw-shelf";
-  if (typeof shelf.setAttribute === "function") {
-    shelf.setAttribute("role", "region");
-    shelf.setAttribute("aria-label", "Continue Watching");
-  }
-
-  var header = doc.createElement("div");
-  header.className = "axo-cw-header";
-
-  var titleEl = doc.createElement("div");
-  titleEl.className = "axo-cw-title";
-  titleEl.textContent = "Continue Watching";
-  header.appendChild(titleEl);
-
-  var clearBtn = doc.createElement("button");
-  clearBtn.className = "axo-cw-clear-btn";
-  clearBtn.textContent = "Clear";
-  if (typeof clearBtn.setAttribute === "function") {
-    clearBtn.setAttribute("type", "button");
-    clearBtn.setAttribute("data-action", "clear-all");
-    clearBtn.setAttribute("tabindex", "0");
-  }
-  if (typeof clearBtn.addEventListener === "function") {
-    clearBtn.addEventListener("click", function () {
-      if (typeof h.onClear === "function") h.onClear();
-    });
-  }
-  header.appendChild(clearBtn);
-
-  if (typeof h.onHide === "function") {
-    var hideBtn = doc.createElement("button");
-    hideBtn.className = "axo-cw-hide-btn";
-    hideBtn.textContent = "Hide";
-    if (typeof hideBtn.setAttribute === "function") {
-      hideBtn.setAttribute("type", "button");
-      hideBtn.setAttribute("data-action", "hide");
-      hideBtn.setAttribute("tabindex", "0");
-    }
-    if (typeof hideBtn.addEventListener === "function") {
-      hideBtn.addEventListener("click", function () {
-        h.onHide();
-      });
-    }
-    header.appendChild(hideBtn);
-  }
-  shelf.appendChild(header);
-
-  var row = doc.createElement("div");
-  row.className = "axo-cw-row";
-
-  var cardEls = [];
-  for (var i = 0; i < entries.length; i++) {
-    (function (entry, idx) {
-      var card = doc.createElement("div");
-      card.className = "axo-cw-card";
-      if (typeof card.setAttribute === "function") {
-        card.setAttribute("tabindex", "0");
-        card.setAttribute("role", "button");
-        card.setAttribute("data-video-id", entry.videoId);
-        card.setAttribute("data-resume-time", String(Math.floor(entry.currentTime)));
-      }
-
-      var thumbWrap = doc.createElement("div");
-      thumbWrap.className = "axo-cw-thumb-wrap";
-
-      var img = doc.createElement("img");
-      img.className = "axo-cw-thumb";
-      img.src = entry.thumbnail;
-      img.alt = entry.title;
-      thumbWrap.appendChild(img);
-
-      var pct = Math.max(0, Math.min(100, Math.round((entry.currentTime / entry.duration) * 100)));
-      var track = doc.createElement("div");
-      track.className = "axo-cw-progress-track";
-      var fill = doc.createElement("div");
-      fill.className = "axo-cw-progress-fill";
-      if (fill.style) fill.style.width = pct + "%";
-      if (typeof fill.setAttribute === "function") fill.setAttribute("data-progress-pct", String(pct));
-      track.appendChild(fill);
-      thumbWrap.appendChild(track);
-
-      var badge = doc.createElement("span");
-      badge.className = "axo-cw-time-badge";
-      badge.textContent = formatTime(entry.currentTime) + " / " + formatTime(entry.duration);
-      thumbWrap.appendChild(badge);
-      card.appendChild(thumbWrap);
-
-      var meta = doc.createElement("div");
-      meta.className = "axo-cw-meta";
-
-      var cardTitle = doc.createElement("div");
-      cardTitle.className = "axo-cw-card-title";
-      cardTitle.textContent = entry.title;
-      meta.appendChild(cardTitle);
-
-      if (entry.channel) {
-        var chEl = doc.createElement("div");
-        chEl.className = "axo-cw-card-channel";
-        chEl.textContent = entry.channel;
-        meta.appendChild(chEl);
-      }
-
-      var removeBtn = doc.createElement("button");
-      removeBtn.className = "axo-cw-remove-btn";
-      removeBtn.textContent = "Remove";
-      if (typeof removeBtn.setAttribute === "function") {
-        removeBtn.setAttribute("type", "button");
-        removeBtn.setAttribute("data-action", "remove");
-        removeBtn.setAttribute("data-video-id", entry.videoId);
-      }
-      if (typeof removeBtn.addEventListener === "function") {
-        removeBtn.addEventListener("click", function (ev) {
-          if (ev && typeof ev.stopPropagation === "function") ev.stopPropagation();
-          if (typeof h.onRemove === "function") h.onRemove(entry.videoId);
-        });
-      }
-      meta.appendChild(removeBtn);
-      card.appendChild(meta);
-
-      if (typeof card.addEventListener === "function") {
-        card.addEventListener("click", function () {
-          if (typeof h.onResume === "function") h.onResume(entry);
-        });
-        card.addEventListener("keydown", function (ev) {
-          var code = ev ? (ev.keyCode || ev.which || 0) : 0;
-          var key = ev && ev.key ? ev.key : "";
-          if (code === 13 || key === "Enter") {
-            if (typeof ev.preventDefault === "function") ev.preventDefault();
-            if (typeof h.onResume === "function") h.onResume(entry);
-          } else if (code === 37 || key === "ArrowLeft") {
-            if (idx > 0 && cardEls[idx - 1] && typeof cardEls[idx - 1].focus === "function") {
-              cardEls[idx - 1].focus();
-            }
-          } else if (code === 39 || key === "ArrowRight") {
-            if (idx < cardEls.length - 1 && cardEls[idx + 1] && typeof cardEls[idx + 1].focus === "function") {
-              cardEls[idx + 1].focus();
-            }
-          } else if (code === 46 || key === "Delete") {
-            if (typeof h.onRemove === "function") h.onRemove(entry.videoId);
-          }
-        });
-      }
-
-      cardEls.push(card);
-      row.appendChild(card);
-    })(entries[i], i);
-  }
-
-  shelf.appendChild(row);
-  return shelf;
-}
-
-export function isHomeRoute(winOverride, docOverride) {
-  var win = getWin(winOverride);
-  var doc = getDoc(docOverride);
-  if (!win || !win.location) return false;
-  var search = String(win.location.search || "").toLowerCase();
-  if (/(?:^|[?&])v=/.test(search)) return false;
-  if (doc && doc.body && typeof doc.body.className === "string") {
-    if (doc.body.className.indexOf("WEB_PAGE_TYPE_WATCH") !== -1 || doc.body.className.indexOf("WEB_PAGE_TYPE_ACCOUNT_SELECTOR") !== -1) return false;
-  }
-  if (doc && typeof doc.querySelector === "function") {
-    if (
-      doc.querySelector(
-        "ytlr-who-is-watching-renderer, ytlr-account-picker-renderer, ytlr-profile-picker-renderer, ytlr-account-selector, ytlr-carousel-account"
-      )
-    ) {
-      return false;
-    }
-  }
-  var hash = String(win.location.hash || "").toLowerCase();
-  if (!hash || hash === "#" || hash === "#/" || hash === "#/home") {
-    return true;
-  }
-  if (hash.indexOf("#/browse") === 0) {
-    if (hash.indexOf("c=") === -1 || hash.indexOf("c=fewhat_to_watch") !== -1) {
-      return true;
-    }
-    return false;
-  }
-  return false;
-}
-
-export function unmountContinueWatchingShelf(docOverride) {
-  var doc = getDoc(docOverride);
-  if (!doc) return false;
-  removeStyle(CONTINUE_WATCHING_STYLE_ID, doc);
-  if (typeof doc.getElementById !== "function") return false;
-  var existing = doc.getElementById(CONTINUE_WATCHING_SHELF_ID);
-  if (existing && existing.parentNode && typeof existing.parentNode.removeChild === "function") {
-    existing.parentNode.removeChild(existing);
-    return true;
-  }
-  return false;
-}
-
-export function mountContinueWatchingShelf(docOverride, winOverride, storageOverride, readCfg) {
-  var doc = getDoc(docOverride);
-  var win = getWin(winOverride);
-
-  if (
-    !doc ||
-    shelfDismissed ||
-    !readBoolConfig("enableContinueWatchingShelf", true, readCfg) ||
-    !isHomeRoute(win, doc)
-  ) {
-    unmountContinueWatchingShelf(doc);
-    return null;
-  }
-
-  var container =
-    typeof doc.querySelector === "function"
-      ? doc.querySelector("ytlr-browse-renderer") || doc.querySelector("ytlr-tv-browse-renderer")
-      : null;
-  if (!container) {
-    unmountContinueWatchingShelf(doc);
-    return null;
-  }
-
-  var entries = getContinueWatchingList(storageOverride);
-  if (entries.length === 0) {
-    unmountContinueWatchingShelf(doc);
-    return null;
-  }
-
-  unmountContinueWatchingShelf(doc);
-  setStyle(CONTINUE_WATCHING_STYLE_ID, SHELF_CSS, doc);
-
-  var shelf = buildContinueWatchingShelfElement(entries, doc, {
-    onResume: function (entry) {
-      var startSec = Math.floor(entry.currentTime);
-      var dispatched = false;
-      if (typeof tryDispatchNativeCommand === "function") {
-        try {
-          dispatched = !!tryDispatchNativeCommand({
-            watchEndpoint: {
-              videoId: entry.videoId,
-              startTimeSeconds: startSec,
-            },
-          });
-        } catch (e) {
-          dispatched = false;
-        }
-      }
-      if (!dispatched && win && win.location) {
-        win.location.hash = "#/watch?v=" + encodeURIComponent(entry.videoId) + "&t=" + startSec + "s";
-      }
-    },
-    onRemove: function (videoId) {
-      removeContinueWatchingEntry(videoId, storageOverride);
-      mountContinueWatchingShelf(doc, win, storageOverride, readCfg);
-    },
-    onClear: function () {
-      clearContinueWatching(storageOverride);
-      unmountContinueWatchingShelf(doc);
-    },
-    onHide: function () {
-      shelfDismissed = true;
-      unmountContinueWatchingShelf(doc);
-    },
-  });
-
-  if (!shelf) return null;
-
-  if (container.firstChild && typeof container.insertBefore === "function") {
-    container.insertBefore(shelf, container.firstChild);
-  } else if (typeof container.appendChild === "function") {
-    container.appendChild(shelf);
-  }
-  return shelf;
-}
-
 export function cacheVideoMetadata(videoId, title, channel) {
   if (!videoId || typeof videoId !== "string") return;
   var t = typeof title === "string" ? title.trim() : "";
@@ -735,9 +316,326 @@ export function readCurrentWatchMetadata(docOverride, videoId) {
   return { title: title, channel: channel };
 }
 
+function markNonEnumerableFlag(obj, key) {
+  if (!obj || typeof obj !== "object") return;
+  try {
+    Object.defineProperty(obj, key, {
+      value: true,
+      configurable: true,
+      enumerable: false,
+    });
+  } catch (e) {
+    obj[key] = true;
+  }
+}
+
+function extractShelfTitleText(shelf) {
+  var sr = shelf && (shelf.shelfRenderer || shelf.clusterShelfRenderer || shelf.clusterShelfViewModel);
+  if (!sr || typeof sr !== "object") return "";
+  var title =
+    (sr.headerRenderer && sr.headerRenderer.shelfHeaderRenderer && sr.headerRenderer.shelfHeaderRenderer.title) ||
+    (sr.headerRenderer && sr.headerRenderer.tvHeaderRenderer && sr.headerRenderer.tvHeaderRenderer.title) ||
+    (sr.shelfHeaderRenderer && sr.shelfHeaderRenderer.title) ||
+    (sr.header && sr.header.shelfHeaderViewModel && sr.header.shelfHeaderViewModel.title) ||
+    (sr.header && sr.header.title) ||
+    sr.title;
+  if (!title) return "";
+  if (typeof title === "string") return title;
+  if (typeof title.simpleText === "string") return title.simpleText;
+  if (typeof title.content === "string") return title.content;
+  if (Array.isArray(title.runs)) {
+    var out = "";
+    for (var i = 0; i < title.runs.length; i++) {
+      if (title.runs[i] && typeof title.runs[i].text === "string") out += title.runs[i].text;
+    }
+    return out;
+  }
+  return "";
+}
+
+export function isHomeBrowseResponse(response, opts, winOverride) {
+  if (opts && typeof opts.isHome === "boolean") return opts.isHome;
+  var tvBrowse = response && response.contents && response.contents.tvBrowseRenderer;
+  if (!tvBrowse) return false;
+
+  var surfaceBrowseId =
+    (tvBrowse.content &&
+      tvBrowse.content.tvSurfaceContentRenderer &&
+      tvBrowse.content.tvSurfaceContentRenderer.browseId) ||
+    response.browseId ||
+    "";
+  if (typeof surfaceBrowseId === "string" && surfaceBrowseId) {
+    return surfaceBrowseId === "FEwhat_to_watch" || surfaceBrowseId === "FEtopics";
+  }
+
+  var foundBrowseId = "";
+  var params = response.responseContext && response.responseContext.serviceTrackingParams;
+  if (Array.isArray(params)) {
+    for (var i = 0; i < params.length; i++) {
+      var list = params[i] && params[i].params;
+      if (!Array.isArray(list)) continue;
+      for (var j = 0; j < list.length; j++) {
+        var entry = list[j];
+        if (!entry) continue;
+        var val = entry.value;
+        if (val === "FEwhat_to_watch" || val === "FEtopics") return true;
+        if (entry.key === "browse_id" && typeof val === "string" && val) {
+          foundBrowseId = val;
+        } else if (typeof val === "string" && val.indexOf("FE") === 0) {
+          foundBrowseId = val;
+        }
+      }
+    }
+  }
+  if (foundBrowseId) return false;
+
+  var doc = getDoc(opts && opts.document);
+  var bodyCls = doc && doc.body && typeof doc.body.className === "string" ? doc.body.className : "";
+  if (bodyCls.indexOf("WEB_PAGE_TYPE_ACCOUNT_SELECTOR") !== -1 || bodyCls.indexOf("WEB_PAGE_TYPE_WATCH") !== -1) {
+    return false;
+  }
+
+  var win = getWin(winOverride);
+  var search = win && win.location && typeof win.location.search === "string" ? win.location.search : "";
+  if (/(?:^|[?&])v=/.test(search)) return false;
+
+  var hash = win && win.location && typeof win.location.hash === "string" ? win.location.hash : "";
+  if (!hash || hash === "#" || hash === "#/" || hash === "#!/" || /^#\/(?:home|browse)$/i.test(hash)) {
+    return true;
+  }
+  if (/[?&]c=(?:FEwhat_to_watch|FEtopics)(?:&|$)/i.test(hash)) return true;
+  return false;
+}
+
+export function buildContinueWatchingTile(entry) {
+  var clean = sanitizeEntry(entry);
+  if (!clean) return null;
+
+  var startSeconds = Math.floor(clean.currentTime);
+  var percent = Math.max(1, Math.min(100, Math.round((clean.currentTime / clean.duration) * 100)));
+  var progressText = formatTime(clean.currentTime) + " / " + formatTime(clean.duration);
+  var subtitleText = clean.channel ? clean.channel + " \u2022 " + progressText : progressText;
+
+  var tile = {
+    tileRenderer: {
+      contentId: clean.videoId,
+      contentType: "TILE_CONTENT_TYPE_VIDEO",
+      style: "TILE_STYLE_YTLR_DEFAULT",
+      header: {
+        tileHeaderRenderer: {
+          thumbnail: {
+            thumbnails: [
+              {
+                url: clean.thumbnail,
+                width: 480,
+                height: 360,
+              },
+            ],
+          },
+          thumbnailOverlays: [
+            {
+              thumbnailOverlayResumePlaybackRenderer: {
+                percentDurationWatched: percent,
+              },
+            },
+            {
+              thumbnailOverlayTimeStatusRenderer: {
+                text: {
+                  simpleText: formatTime(clean.duration),
+                },
+                style: "DEFAULT",
+              },
+            },
+          ],
+          movingThumbnailDetails: null,
+        },
+      },
+      metadata: {
+        tileMetadataRenderer: {
+          title: {
+            simpleText: clean.title,
+          },
+          lines: [
+            {
+              lineRenderer: {
+                items: [
+                  {
+                    lineItemRenderer: {
+                      text: {
+                        simpleText: subtitleText,
+                      },
+                    },
+                  },
+                ],
+              },
+            },
+          ],
+        },
+      },
+      onSelectCommand: {
+        clickTrackingParams: null,
+        watchEndpoint: {
+          videoId: clean.videoId,
+          startTimeSeconds: startSeconds,
+        },
+      },
+      onLongPressCommand: {
+        clickTrackingParams: null,
+        showMenuCommand: {
+          contentId: clean.videoId,
+          thumbnail: {
+            thumbnails: [{ url: clean.thumbnail }],
+          },
+          title: {
+            simpleText: clean.title,
+          },
+          subtitle: {
+            simpleText: clean.channel || progressText,
+          },
+          menu: {
+            menuRenderer: {
+              items: [
+                {
+                  menuNavigationItemRenderer: {
+                    text: { runs: [{ text: "Resume (" + formatTime(clean.currentTime) + ")" }] },
+                    navigationEndpoint: {
+                      clickTrackingParams: null,
+                      watchEndpoint: {
+                        videoId: clean.videoId,
+                        startTimeSeconds: startSeconds,
+                      },
+                    },
+                    trackingParams: null,
+                  },
+                },
+                {
+                  menuNavigationItemRenderer: {
+                    text: { runs: [{ text: "Play from beginning" }] },
+                    navigationEndpoint: {
+                      clickTrackingParams: null,
+                      watchEndpoint: {
+                        videoId: clean.videoId,
+                        startTimeSeconds: 0,
+                      },
+                    },
+                    trackingParams: null,
+                  },
+                },
+                {
+                  menuServiceItemRenderer: {
+                    text: { runs: [{ text: "Remove from Continue Watching" }] },
+                    serviceEndpoint: {
+                      clickTrackingParams: null,
+                      signalAction: {
+                        customAction: {
+                          action: "REMOVE_CONTINUE_WATCHING",
+                          parameters: clean.videoId,
+                        },
+                      },
+                    },
+                    trackingParams: null,
+                  },
+                },
+                {
+                  menuServiceItemRenderer: {
+                    text: { runs: [{ text: "Clear Continue Watching" }] },
+                    serviceEndpoint: {
+                      clickTrackingParams: null,
+                      signalAction: {
+                        customAction: {
+                          action: "CLEAR_CONTINUE_WATCHING",
+                        },
+                      },
+                    },
+                    trackingParams: null,
+                  },
+                },
+              ],
+              trackingParams: null,
+              accessibility: {
+                accessibilityData: {
+                  label: "Video options",
+                },
+              },
+            },
+          },
+        },
+      },
+    },
+  };
+
+  markNonEnumerableFlag(tile.tileRenderer, "__axoRewatchTile");
+  markNonEnumerableFlag(tile.tileRenderer, "__axoContinueWatchingTile");
+  return tile;
+}
+
+export function buildContinueWatchingShelf(entries) {
+  if (!Array.isArray(entries) || entries.length === 0) return null;
+  var tiles = [];
+  for (var i = 0; i < entries.length; i++) {
+    var tile = buildContinueWatchingTile(entries[i]);
+    if (tile) tiles.push(tile);
+  }
+  if (!tiles.length) return null;
+
+  var shelf =
+    typeof ShelfRenderer === "function"
+      ? ShelfRenderer(CONTINUE_WATCHING_SHELF_TITLE, tiles, 0)
+      : {
+          shelfRenderer: {
+            shelfHeaderRenderer: {
+              title: { simpleText: CONTINUE_WATCHING_SHELF_TITLE },
+            },
+            tvhtml5ShelfRendererType: "TVHTML5_SHELF_RENDERER_TYPE_GRID",
+            content: {
+              horizontalListRenderer: {
+                items: tiles,
+                selectedIndex: 0,
+                visibleItemCount: 3,
+              },
+            },
+          },
+        };
+  if (shelf && shelf.shelfRenderer) {
+    markNonEnumerableFlag(shelf.shelfRenderer, "__axoContinueWatchingShelf");
+  }
+  return shelf;
+}
+
+export function injectContinueWatchingShelf(shelves, response, opts) {
+  if (!Array.isArray(shelves)) return false;
+  var o = opts || {};
+  if (!readBoolConfig("enableContinueWatchingShelf", true, o.configRead)) return false;
+  if (!isHomeBrowseResponse(response, o, o.window)) return false;
+
+  for (var i = 0; i < shelves.length; i++) {
+    var s = shelves[i];
+    if (s && s.shelfRenderer && s.shelfRenderer.__axoContinueWatchingShelf) return false;
+    var existingTitle = extractShelfTitleText(s).trim().toLowerCase();
+    if (existingTitle === "continue watching") return false;
+  }
+
+  var entries = getContinueWatchingList(o.storage);
+  if (!entries.length) return false;
+
+  var shelf = buildContinueWatchingShelf(entries);
+  if (!shelf) return false;
+
+  shelves.unshift(shelf);
+  return true;
+}
+
+export function unmountContinueWatchingShelf(docOverride) {
+  var doc = getDoc(docOverride);
+  if (!doc || typeof doc.getElementById !== "function") return;
+  var existing = doc.getElementById(CONTINUE_WATCHING_SHELF_ID);
+  if (existing && existing.parentNode && typeof existing.parentNode.removeChild === "function") {
+    existing.parentNode.removeChild(existing);
+  }
+}
+
 function handlePlaybackPayload(payload, force) {
   if (!payload || !payload.videoId) return;
-  shelfDismissed = false;
   var now = Date.now();
   if (!force && now - lastRecordAt < RECORD_THROTTLE_MS) return;
   lastRecordAt = now;
@@ -756,7 +654,7 @@ function handlePlaybackPayload(payload, force) {
 export function initContinueWatchingShelf() {
   if (initialized) return;
   initialized = true;
-  shelfDismissed = false;
+  unmountContinueWatchingShelf();
 
   if (typeof registerResponseHook === "function") {
     try {
@@ -778,7 +676,7 @@ export function initContinueWatchingShelf() {
 
   if (PlayerController && typeof PlayerController.on === "function") {
     playerUnsubs.push(
-      PlayerController.on("timeupdate", function (payload) {
+      PlayerController.on("timeTick", function (payload) {
         handlePlaybackPayload(payload, false);
       })
     );
@@ -789,49 +687,37 @@ export function initContinueWatchingShelf() {
     );
     playerUnsubs.push(
       PlayerController.on("ended", function (payload) {
-        if (payload && payload.videoId && payload.duration) {
+        var dur =
+          payload && typeof payload.duration === "number" && isFinite(payload.duration) && payload.duration > 0
+            ? payload.duration
+            : payload && payload.video && typeof payload.video.duration === "number" && isFinite(payload.video.duration)
+              ? payload.video.duration
+              : 0;
+        if (payload && payload.videoId && dur > 0) {
           handlePlaybackPayload(
             {
               videoId: payload.videoId,
-              currentTime: payload.duration,
-              duration: payload.duration,
+              currentTime: dur,
+              duration: dur,
             },
             true
           );
         }
       })
     );
+  }
+  if (PlayerController && typeof PlayerController.onWatchLeave === "function") {
     playerUnsubs.push(
-      PlayerController.on("watchLeave", function (payload) {
+      PlayerController.onWatchLeave(function (payload) {
         handlePlaybackPayload(payload, true);
       })
     );
   }
-
-  if (typeof subscribeRoute === "function") {
-    unsubRoute = subscribeRoute(function () {
-      mountContinueWatchingShelf();
-    });
-  }
-
-  if (configChangeEmitter && typeof configChangeEmitter.addEventListener === "function") {
-    configListener = function (event) {
-      var key = event && event.detail ? event.detail.key : "";
-      if (key === "enableContinueWatchingShelf") {
-        shelfDismissed = false;
-        mountContinueWatchingShelf();
-      }
-    };
-    configChangeEmitter.addEventListener("configChange", configListener);
-  }
-
-  mountContinueWatchingShelf();
 }
 
 export function destroyContinueWatchingShelf() {
   initialized = false;
   lastRecordAt = 0;
-  shelfDismissed = false;
   videoMetaCache = {};
   videoMetaOrder = [];
   if (typeof unsubResponseHook === "function") {
@@ -846,16 +732,6 @@ export function destroyContinueWatchingShelf() {
     } catch (e) {}
   }
   playerUnsubs = [];
-  if (typeof unsubRoute === "function") {
-    try {
-      unsubRoute();
-    } catch (e) {}
-    unsubRoute = null;
-  }
-  if (configListener && configChangeEmitter && typeof configChangeEmitter.removeEventListener === "function") {
-    configChangeEmitter.removeEventListener("configChange", configListener);
-    configListener = null;
-  }
   unmountContinueWatchingShelf();
 }
 

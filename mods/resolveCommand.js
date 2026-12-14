@@ -5,6 +5,7 @@ import { configWrite, configRead } from "./config.js";
 import { enablePip, cleanupPipStyles } from "./features/pictureInPicture.js";
 import { handleOverlayCommand } from "./features/pauseOnBlur.js";
 import { applyDeArrowPeek } from "./features/deArrowPeek.js";
+import { removeContinueWatchingEntry, clearContinueWatching } from "./features/continueWatchingShelf.js";
 import { showVideoDetailsModal, dismissVideoDetailsModal, VIDEO_DETAILS_MODAL_ID, openShareQrModal, dismissShareQrModal } from "./chunks/modalsLazy.js";
 import { toggleAudioMode, cycleSleepTimer, getSleepTimerLabel } from "./chunks/audioModeLazy.js";
 import {
@@ -590,6 +591,20 @@ function customAction(action, parameters) {
       queue.currentIndex = -1;
       queue.lastVideoId = null;
       showToast(t("app.name"), t("toasts.queueCleared"));
+      break;
+    case "REMOVE_CONTINUE_WATCHING":
+      if (typeof parameters === "string" && parameters) {
+        removeContinueWatchingEntry(parameters);
+        showToast(t("app.name"), "Removed from Continue Watching");
+        dispatchNativeCommand({ signalAction: { signal: "POPUP_BACK" } });
+        dispatchNativeCommand({ browseEndpoint: { browseId: "FEwhat_to_watch" } });
+      }
+      break;
+    case "CLEAR_CONTINUE_WATCHING":
+      clearContinueWatching();
+      showToast(t("app.name"), "Cleared Continue Watching");
+      dispatchNativeCommand({ signalAction: { signal: "POPUP_BACK" } });
+      dispatchNativeCommand({ browseEndpoint: { browseId: "FEwhat_to_watch" } });
       break;
     case "CHECK_FOR_UPDATES":
       checkForUpdates(true);

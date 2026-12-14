@@ -746,20 +746,34 @@ test("Task 3.3a: Continue Watching 5%-92% bounds, auto-prune >92%, max 20 LRU, p
   assert.equal(list[0].videoId, "vid_0000025"); // newest first
   assert.equal(list[19].videoId, "vid_0000006"); // oldest 5 evicted
 
-  // Mount shelf at top of Home feed
-  const shelf = mod.mountContinueWatchingShelf(doc, win, storage);
-  assert.ok(shelf);
-  assert.equal(browse.firstChild, shelf);
-  const cards = shelf.querySelectorAll(".axo-cw-card");
-  assert.equal(cards.length, 20);
-  assert.equal(cards[0].getAttribute("data-video-id"), "vid_0000025");
-  assert.equal(cards[0].getAttribute("data-resume-time"), "100");
-  const progressFill = cards[0].querySelector(".axo-cw-progress-fill");
-  assert.equal(progressFill.style.width, "25%");
+  // Inject native shelfRenderer at top of Home browse feed (zero floating HTML DOM)
+  const homeShelves = [{ shelfRenderer: { shelfHeaderRenderer: { title: { simpleText: "Recommended" } } } }];
+  const homeResp = {
+    contents: { tvBrowseRenderer: {} },
+    responseContext: { serviceTrackingParams: [{ params: [{ key: "browse_id", value: "FEwhat_to_watch" }] }] },
+  };
+  assert.equal(mod.injectContinueWatchingShelf(homeShelves, homeResp, { storage, window: win }), true);
+  assert.equal(homeShelves.length, 2);
+  assert.equal(doc.getElementById("axotube-continue-watching-shelf"), null, "must NOT create floating DOM overlay");
 
-  // Pressing Enter on first card resumes at saved currentTime
-  cards[0].dispatchEvent({ type: "keydown", keyCode: 13, key: "Enter", preventDefault() {} });
-  assert.equal(win.location.hash, "#/watch?v=vid_0000025&t=100s");
+  const cwShelf = homeShelves[0].shelfRenderer;
+  assert.equal(cwShelf.shelfHeaderRenderer.title.simpleText, "Continue Watching");
+  const items = cwShelf.content.horizontalListRenderer.items;
+  assert.equal(items.length, 20);
+  const firstTile = items[0].tileRenderer;
+  assert.equal(firstTile.contentId, "vid_0000025");
+  assert.equal(firstTile.onSelectCommand.watchEndpoint.videoId, "vid_0000025");
+  assert.equal(firstTile.onSelectCommand.watchEndpoint.startTimeSeconds, 100);
+  assert.equal(firstTile.header.tileHeaderRenderer.thumbnailOverlays[0].thumbnailOverlayResumePlaybackRenderer.percentDurationWatched, 25);
+
+  // Must NOT inject on non-Home browse feeds (e.g. Subscriptions or profile picker)
+  const subShelves = [];
+  const subResp = {
+    contents: { tvBrowseRenderer: {} },
+    responseContext: { serviceTrackingParams: [{ params: [{ key: "browse_id", value: "FEsubscriptions" }] }] },
+  };
+  assert.equal(mod.injectContinueWatchingShelf(subShelves, subResp, { storage, window: win }), false);
+  assert.equal(subShelves.length, 0);
 
   // Clear removes all entries
   mod.clearContinueWatching(storage);

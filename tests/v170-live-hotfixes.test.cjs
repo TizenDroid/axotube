@@ -438,7 +438,8 @@ test("3. continueWatchingShelf: resolves real title/channel, preserves metadata,
       "readCurrentWatchMetadata",
       "recordWatchProgress",
       "getContinueWatchingList",
-      "mountContinueWatchingShelf",
+      "injectContinueWatchingShelf",
+      "buildContinueWatchingTile",
     ]
   );
 
@@ -480,75 +481,54 @@ test("3. continueWatchingShelf: resolves real title/channel, preserves metadata,
   assert.equal(list[0].channel, "Real Channel");
   assert.equal(list[0].currentTime, 120);
 
-  // Mounting shelf wires native watchEndpoint dispatch on card click
-  const cards = [];
-  const makeEl = (tag) => {
-    const listeners = {};
-    const attrs = {};
-    const el = {
-      tagName: tag.toUpperCase(),
-      id: "",
-      className: "",
-      style: {},
-      children: [],
-      setAttribute(k, v) {
-        attrs[k] = v;
-      },
-      getAttribute(k) {
-        return attrs[k];
-      },
-      addEventListener(type, fn) {
-        listeners[type] = fn;
-      },
-      click() {
-        if (listeners.click) listeners.click({ stopPropagation() {} });
-      },
-      appendChild(c) {
-        c.parentNode = el;
-        el.children.push(c);
-        if (c.className === "axo-cw-card") cards.push(c);
-        return c;
-      },
-      insertBefore(c) {
-        return el.appendChild(c);
-      },
-      removeChild(c) {
-        const idx = el.children.indexOf(c);
-        if (idx !== -1) el.children.splice(idx, 1);
-      },
-    };
-    return el;
-  };
-  const body = makeEl("body");
-  const browseEl = makeEl("ytlr-browse-renderer");
-  body.appendChild(browseEl);
-  // Must NOT mount when no Home browse container exists (e.g. Profile Picker or direct video URL boot)
-  const pickerDoc = {
-    body,
-    querySelector: (sel) => (sel.includes("who-is-watching") ? makeEl("ytlr-who-is-watching-renderer") : null),
-    getElementById: () => null,
-    createElement: makeEl,
-  };
-  assert.equal(mod.mountContinueWatchingShelf(pickerDoc, { location: { hash: "" } }, storage, () => true), null);
-  assert.equal(mod.mountContinueWatchingShelf({ body, querySelector: (sel) => (sel.includes("browse") ? browseEl : null), getElementById: () => null, createElement: makeEl }, { location: { search: "?v=7hl7fTCKE5s", hash: "" } }, storage, () => true), null);
+  // Injecting native Home shelf wires native watchEndpoint + long-press Remove/Clear
+  const nonHomeShelves = [];
+  assert.equal(
+    mod.injectContinueWatchingShelf(nonHomeShelves, { contents: {} }, { storage, configRead: () => true }),
+    false
+  );
+  assert.equal(nonHomeShelves.length, 0);
 
-  const mountDoc = {
-    body,
-    querySelector: (sel) => (sel === "ytlr-browse-renderer" ? browseEl : null),
-    getElementById: () => null,
-    createElement: makeEl,
+  const homeShelves = [];
+  const homeResp = {
+    contents: { tvBrowseRenderer: {} },
+    responseContext: { serviceTrackingParams: [{ params: [{ key: "browse_id", value: "FEwhat_to_watch" }] }] },
   };
-  const mountWin = { location: { hash: "#/" } };
-  const shelf = mod.mountContinueWatchingShelf(mountDoc, mountWin, storage, () => true);
-  assert.ok(shelf);
-  assert.equal(cards.length, 1);
-  cards[0].click();
-  assert.equal(dispatchedCommands.length, 1);
-  assert.deepEqual(JSON.parse(JSON.stringify(dispatchedCommands[0])), {
-    watchEndpoint: { videoId: "7hl7fTCKE5s", startTimeSeconds: 120 },
+  assert.equal(
+    mod.injectContinueWatchingShelf(homeShelves, homeResp, { storage, configRead: () => true }),
+    true
+  );
+  assert.equal(homeShelves.length, 1);
+  const tile = homeShelves[0].shelfRenderer.content.horizontalListRenderer.items[0].tileRenderer;
+  assert.deepEqual(JSON.parse(JSON.stringify(tile.onSelectCommand.watchEndpoint)), {
+    videoId: "7hl7fTCKE5s",
+    startTimeSeconds: 120,
   });
-  // Since native command succeeded, hash wasn't mutated
-  assert.equal(mountWin.location.hash, "#/");
+  const menuItems = tile.onLongPressCommand.showMenuCommand.menu.menuRenderer.items;
+  assert.ok(
+    menuItems.some((m) => m.menuServiceItemRenderer && m.menuServiceItemRenderer.serviceEndpoint.signalAction && m.menuServiceItemRenderer.serviceEndpoint.signalAction.customAction.action === "REMOVE_CONTINUE_WATCHING")
+  );
+  assert.ok(
+    menuItems.some((m) => m.menuServiceItemRenderer && m.menuServiceItemRenderer.serviceEndpoint.signalAction && m.menuServiceItemRenderer.serviceEndpoint.signalAction.customAction.action === "CLEAR_CONTINUE_WATCHING")
+  );
+  // Reject Channel (UC*) and sub-topic (FEtopics_music) browse responses
+  const chanShelves = [];
+  assert.equal(
+    mod.injectContinueWatchingShelf(
+      chanShelves,
+      { contents: { tvBrowseRenderer: {} }, responseContext: { serviceTrackingParams: [{ params: [{ key: "browse_id", value: "UC_x5XG1OV2P6uZZ5FSM9Ttw" }] }] } },
+      { storage, configRead: () => true, window: { location: { hash: "#/browse?c=UC_x5XG1OV2P6uZZ5FSM9Ttw" } } }
+    ),
+    false
+  );
+  assert.equal(
+    mod.injectContinueWatchingShelf(
+      chanShelves,
+      { contents: { tvBrowseRenderer: {} }, responseContext: { serviceTrackingParams: [{ params: [{ key: "browse_id", value: "FEtopics_music" }] }] } },
+      { storage, configRead: () => true, window: { location: { hash: "#/browse?c=FEtopics_music" } } }
+    ),
+    false
+  );
 });
 
 // =========================================================================
