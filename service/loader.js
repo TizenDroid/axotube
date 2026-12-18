@@ -1,10 +1,11 @@
 // Entry point of the standalone service (service/dist/index.js in the WGT).
 //
 // This file only decides which service to run. The service itself is core.js,
-// shipped in the WGT, or a newer copy the service updater downloaded into the
-// service cache. A newer copy is kept only once it proves it works: its content
-// proxy must answer on 127.0.0.1:8081. A copy that fails to load, crashes, or
-// never answers is rolled back, and the shipped core runs instead.
+// shipped in the WGT, or a newer version-stamped copy (service-core-<ver>-<hash>.js)
+// the service updater downloaded into the service cache. A newer copy is kept only
+// once it proves it works: its content proxy must answer on 127.0.0.1:8081. A copy
+// that fails to load, crashes, or never answers is rolled back to the previous
+// valid copy or the shipped core.
 //
 // Written in ES5 on purpose. It runs on the TV's Node 4 runtime, the same as the
 // service, and it must keep working even when the code it starts is broken.
@@ -62,9 +63,12 @@ var SHIPPED_META = path.join(SHIPPED_DIR, "version.json");
 var CACHE_DIR_NAME = "service-cache";
 var FALLBACK_CACHE_NAME = "axotube-service-cache";
 var STATE_NAME = "state.json";
+var CACHE_CORE_META_NAME = "service-core.json";
 var CACHE_META_NAME = "meta.json";
 var VERSION_RE = /^[0-9]+\.[0-9]+\.[0-9]+$/;
-var CORE_FILE_RE = /^core-[0-9]+\.[0-9]+\.[0-9]+\.js$/;
+var VERSIONED_CORE_FILE_RE = /^service-core-[0-9]+\.[0-9]+\.[0-9]+-[0-9a-f]{8,16}\.js$/;
+var LEGACY_CORE_FILE_RE = /^core-[0-9]+\.[0-9]+\.[0-9]+\.js$/;
+var CORE_CACHE_PURGE_RE = /^(?:service-)?core(?:-[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9a-f]{8,16})?)?\.js$/i;
 
 // Starts allowed without the service answering before a cached copy is rolled back.
 var MAX_STARTS_WITHOUT_HEALTH = 2;
@@ -79,6 +83,41 @@ var CRASH_LIMIT = 3;
 // Listen errors that say another instance still holds the ports.
 var PORT_BUSY_ERRORS = ["EADDRINUSE"];
 var MODERN_CHROMIUM_MIN = 88;
+
+function isValidCoreFilename(name) {
+  return typeof name === "string" && (VERSIONED_CORE_FILE_RE.test(name) || LEGACY_CORE_FILE_RE.test(name));
+}
+
+// Purges prior service-core*.js / core*.js entries and the target path from
+// require.cache so Tizen 6.5-9.0's shared Node host always loads the newly
+// selected core instead of reusing a stale cached module.
+function purgeCoreRequireCache(targetFile, cacheObj) {
+  var cache = cacheObj || (typeof require !== "undefined" && require.cache ? require.cache : null);
+  var removed = [];
+  if (!cache || typeof cache !== "object") return removed;
+  var resolvedTarget = null;
+  if (targetFile) {
+    try {
+      resolvedTarget = require.resolve(targetFile);
+    } catch (err) {
+      resolvedTarget = path.resolve(targetFile);
+    }
+  }
+  var keys = Object.keys(cache);
+  for (var i = 0; i < keys.length; i++) {
+    var key = keys[i];
+    var base = path.basename(key);
+    var isTarget = false;
+    if (resolvedTarget) {
+      isTarget = key === resolvedTarget || path.resolve(key) === resolvedTarget;
+    }
+    if (isTarget || CORE_CACHE_PURGE_RE.test(base)) {
+      delete cache[key];
+      removed.push(key);
+    }
+  }
+  return removed;
+}
 
 function selectUserScriptBundle(userAgent, availableFiles) {
   var ua = String(userAgent || "");
@@ -115,6 +154,7 @@ function getWatchdogStatus(state, safeMode) {
   return {
     safeMode: !!safeMode,
     pending: st.pending || null,
+    activeFile: st.activeFile || null,
     attempts: st.attempts || 0,
     maxStartsWithoutHealth: MAX_STARTS_WITHOUT_HEALTH,
     crashCount: Array.isArray(st.crashes) ? st.crashes.length : 0,
@@ -262,6 +302,7 @@ function chooseCacheDir(dataDir, options) {
 function emptyState() {
   return {
     pending: null,
+    activeFile: null,
     attempts: 0,
     bad: [],
     crashes: [],
@@ -276,6 +317,7 @@ function loadState(dir) {
   var state = emptyState();
   if (!raw || typeof raw !== "object") return state;
   if (isVersion(raw.pending)) state.pending = raw.pending;
+  if (typeof raw.activeFile === "string") state.activeFile = raw.activeFile;
   if (typeof raw.attempts === "number" && isFinite(raw.attempts) && raw.attempts >= 0) {
     state.attempts = Math.floor(raw.attempts);
   }
@@ -290,34 +332,73 @@ function saveState(dir, state) {
   writeJson(path.join(dir, STATE_NAME), state);
 }
 
-// Removes the cached copy for one version, and only that version, so a newer
-// download that landed meanwhile is left alone.
-function removeCache(dir, version) {
-  var meta = readJson(path.join(dir, CACHE_META_NAME));
-  if (!meta || meta.version !== version) return;
+function readCacheMeta(dir) {
+  var primary = readJson(path.join(dir, CACHE_CORE_META_NAME));
+  if (primary && typeof primary === "object") return primary;
+  var legacy = readJson(path.join(dir, CACHE_META_NAME));
+  if (legacy && typeof legacy === "object") return legacy;
+  return null;
+}
+
+function unlinkQuiet(filePath) {
   try {
-    fs.unlinkSync(path.join(dir, CACHE_META_NAME));
+    fs.unlinkSync(filePath);
   } catch (err) {
     // Already gone.
   }
-  if (typeof meta.file === "string" && CORE_FILE_RE.test(meta.file)) {
-    try {
-      fs.unlinkSync(path.join(dir, meta.file));
-    } catch (err) {
-      // Already gone.
-    }
+}
+
+function verifyCoreFile(dir, fileName, expectedSha256) {
+  if (!isValidCoreFilename(fileName) || typeof expectedSha256 !== "string") return null;
+  var fullPath = path.join(dir, fileName);
+  var data;
+  try {
+    data = fs.readFileSync(fullPath);
+  } catch (err) {
+    return null;
   }
+  var digest = crypto.createHash("sha256").update(data).digest("hex");
+  if (digest !== expectedSha256) return null;
+  return fullPath;
+}
+
+// Removes the cached copy for one version, and only that version, so a newer
+// download that landed meanwhile is left alone. If a verified previous rollback
+// core was retained in metadata, promotes it to active; otherwise clears meta.
+function removeCache(dir, version) {
+  var meta = readCacheMeta(dir);
+  if (!meta || meta.version !== version) return;
+  if (isValidCoreFilename(meta.file)) {
+    unlinkQuiet(path.join(dir, meta.file));
+  }
+  if (
+    isVersion(meta.previousVersion) &&
+    meta.previousVersion !== version &&
+    isValidCoreFilename(meta.previousFile) &&
+    typeof meta.previousSha256 === "string" &&
+    verifyCoreFile(dir, meta.previousFile, meta.previousSha256)
+  ) {
+    var promoted = {
+      version: meta.previousVersion,
+      sha256: meta.previousSha256,
+      file: meta.previousFile
+    };
+    writeJson(path.join(dir, CACHE_CORE_META_NAME), promoted);
+    writeJson(path.join(dir, CACHE_META_NAME), promoted);
+    return;
+  }
+  unlinkQuiet(path.join(dir, CACHE_CORE_META_NAME));
+  unlinkQuiet(path.join(dir, CACHE_META_NAME));
 }
 
 // Returns the cached copy only if its bytes match the checksum recorded for it.
-function readCache(dir) {
-  var meta = readJson(path.join(dir, CACHE_META_NAME));
+function readCache(dir, isRetry) {
+  var meta = readCacheMeta(dir);
   if (
     !meta ||
     !isVersion(meta.version) ||
     typeof meta.sha256 !== "string" ||
-    typeof meta.file !== "string" ||
-    !CORE_FILE_RE.test(meta.file)
+    !isValidCoreFilename(meta.file)
   ) {
     return null;
   }
@@ -326,15 +407,17 @@ function readCache(dir) {
   try {
     data = fs.readFileSync(file);
   } catch (err) {
-    return null;
+    warn("cached service " + meta.version + " is unreadable; discarding it");
+    removeCache(dir, meta.version);
+    return !isRetry ? readCache(dir, true) : null;
   }
   var digest = crypto.createHash("sha256").update(data).digest("hex");
   if (digest !== meta.sha256) {
     warn("cached service " + meta.version + " failed its checksum; discarding it");
     removeCache(dir, meta.version);
-    return null;
+    return !isRetry ? readCache(dir, true) : null;
   }
-  return { version: meta.version, file: file };
+  return { version: meta.version, file: file, fileName: meta.file };
 }
 
 function rejectVersion(dir, state, version) {
@@ -346,7 +429,7 @@ function rejectVersion(dir, state, version) {
     saveState(dir, state);
     removeCache(dir, version);
   }
-  warn("service " + version + " was rolled back; the shipped core will run");
+  warn("service " + version + " was rolled back; falling back to previous or shipped core");
 }
 
 function decide(shippedVersion, cacheDir, state) {
@@ -383,6 +466,16 @@ function decide(shippedVersion, cacheDir, state) {
   if (state.attempts > MAX_STARTS_WITHOUT_HEALTH) {
     warn("service " + cached.version + " did not answer on " + (state.attempts - 1) + " starts");
     rejectVersion(cacheDir, state, cached.version);
+    var promoted = readCache(cacheDir);
+    if (
+      promoted &&
+      compareSemver(promoted.version, shippedVersion) > 0 &&
+      state.bad.indexOf(promoted.version) === -1
+    ) {
+      state.pending = promoted.version;
+      state.attempts = 1;
+      return { version: promoted.version, file: promoted.file, cached: true };
+    }
     return shipped;
   }
   return { version: cached.version, file: cached.file, cached: true };
@@ -405,6 +498,7 @@ function start() {
     cacheDir = chooseCacheDir(dataDir);
     if (cacheDir) state = loadState(cacheDir);
     choice = decide(shippedVersion, cacheDir, state);
+    state.activeFile = path.basename(choice.file);
     if (cacheDir) saveState(cacheDir, state);
   } catch (err) {
     // Any surprise while deciding: run the shipped core and skip the cache.
@@ -427,6 +521,7 @@ function start() {
     return getWatchdogStatus(state, global.axotubeSafeMode);
   };
   global.axotubeServiceVersion = choice.version;
+  global.axotubeServiceActiveFile = path.basename(choice.file);
   global.axotubeServiceShippedVersion = shippedVersion;
   global.axotubeServiceCacheDir = cacheDir;
   global.axotubeServiceIsRejected = function (version) {
@@ -441,6 +536,7 @@ function start() {
       state.pending = null;
       state.attempts = 0;
       state.lastHealthy = choice.version;
+      state.activeFile = path.basename(choice.file);
       state.lastListenError = null;
       saveState(cacheDir, state);
     }
@@ -487,6 +583,7 @@ function start() {
   }
 
   try {
+    purgeCoreRequireCache(choice.file);
     require(choice.file);
   } catch (err) {
     warn("service " + choice.version + " failed to load: " + (err && err.message));
@@ -496,10 +593,38 @@ function start() {
     if (global.axotubeListenStarted) {
       process.exit(1);
     }
-    choice = { version: shippedVersion, file: SHIPPED_CORE, cached: false };
-    global.axotubeServiceVersion = shippedVersion;
-    log("starting the shipped core in its place");
-    require(SHIPPED_CORE);
+    var fallbackChoice = { version: shippedVersion, file: SHIPPED_CORE, cached: false };
+    if (cacheDir) {
+      var promoted = readCache(cacheDir);
+      if (
+        promoted &&
+        compareSemver(promoted.version, shippedVersion) > 0 &&
+        state.bad.indexOf(promoted.version) === -1
+      ) {
+        fallbackChoice = { version: promoted.version, file: promoted.file, cached: true };
+      }
+    }
+    choice = fallbackChoice;
+    global.axotubeServiceVersion = choice.version;
+    global.axotubeServiceActiveFile = path.basename(choice.file);
+    state.activeFile = path.basename(choice.file);
+    if (cacheDir) saveState(cacheDir, state);
+    log("starting " + (choice.cached ? ("previous core " + choice.version) : "the shipped core") + " in its place");
+    try {
+      purgeCoreRequireCache(choice.file);
+      require(choice.file);
+    } catch (fallbackErr) {
+      if (!choice.cached) throw fallbackErr;
+      warn("rollback core " + choice.version + " also failed to load: " + (fallbackErr && fallbackErr.message));
+      rejectVersion(cacheDir, state, choice.version);
+      choice = { version: shippedVersion, file: SHIPPED_CORE, cached: false };
+      global.axotubeServiceVersion = shippedVersion;
+      global.axotubeServiceActiveFile = path.basename(SHIPPED_CORE);
+      state.activeFile = path.basename(SHIPPED_CORE);
+      if (cacheDir) saveState(cacheDir, state);
+      purgeCoreRequireCache(SHIPPED_CORE);
+      require(SHIPPED_CORE);
+    }
   }
 }
 
@@ -515,6 +640,14 @@ module.exports = {
   detectPackageId: detectPackageId,
   chooseDataDir: chooseDataDir,
   chooseCacheDir: chooseCacheDir,
+  isValidCoreFilename: isValidCoreFilename,
+  purgeCoreRequireCache: purgeCoreRequireCache,
+  readCacheMeta: readCacheMeta,
+  readCache: readCache,
+  removeCache: removeCache,
+  decide: decide,
+  loadState: loadState,
+  emptyState: emptyState,
   start: start,
   onStart: start
 };

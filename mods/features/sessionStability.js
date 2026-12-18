@@ -10,12 +10,20 @@
 import { configRead, configChangeEmitter } from "../config.js";
 import { scheduleInterval } from "../shared/scheduler.js";
 import { subscribeRoute, subscribeVisibility } from "../shared/eventBus.js";
-import { onVideoChange, onWatchLeave } from "../shared/playerLifecycle.js";
+import { onVideoChange, onWatchLeave, getCurrentPlayer, getCurrentVideo, getPlayerVideoId } from "../shared/playerLifecycle.js";
 import { isWatchPageActive } from "../shared/ytSelectors.js";
+import { getServiceUrl, getProxyUrl } from "../core/runtimeState.js";
 
 export var DEFAULT_MAX_RETAINED_SHELVES = 12;
 export var DEFAULT_IDLE_TRIM_INTERVAL_MS = 60000;
 export var DEFAULT_MEMORY_PRESSURE_RATIO = 0.8;
+export var HEARTBEAT_INTERVAL_MS = 3000;
+export var STANDBY_GAP_THRESHOLD_MS = 15000;
+export var LONG_SLEEP_THRESHOLD_MS = 300000; // 5 minutes
+export var WAKE_RELOAD_COOLDOWN_MS = 60000;
+export var WAKE_READY_MAX_WAIT_MS = 60000;
+export var WAKE_READY_MAX_ATTEMPTS = 15;
+export var WAKE_RELOAD_STORAGE_KEY = "axotube_wake_reload_ts";
 
 var SHELF_SELECTORS = [
   "ytlr-browse-renderer ytlr-shelf-renderer",
@@ -42,6 +50,18 @@ var totalShelvesTrimmed = 0;
 var totalOverlaysPruned = 0;
 var totalCacheFlushes = 0;
 var totalPressureEvents = 0;
+
+// Smart Wake-Up & Standby Recovery state
+var heartbeatTimerId = null;
+var lastHeartbeatTick = 0;
+var wakeRecoverySeq = 0;
+var wakeRetryTimerId = null;
+var wakeOnlineListener = null;
+var wakeOnlineTarget = null;
+var lastWakeReloadAt = 0;
+var totalStandbyWakes = 0;
+var lastWakeGapMs = 0;
+var lastWakeAction = null;
 
 function isMemoryGuardEnabled(readCfg) {
   var reader = typeof readCfg === "function" ? readCfg : configRead;
@@ -565,7 +585,538 @@ export function getSessionStabilityStats() {
     totalOverlaysPruned: totalOverlaysPruned,
     totalCacheFlushes: totalCacheFlushes,
     totalPressureEvents: totalPressureEvents,
+    totalStandbyWakes: totalStandbyWakes,
+    lastWakeGapMs: lastWakeGapMs,
+    lastWakeAction: lastWakeAction,
   };
+}
+
+// ---------------------------------------------------------------------------
+// Smart Wake-Up & Standby Recovery (3-second wall-clock heartbeat)
+// Detects silent TV standby wakes (gap > 15s even without visibilitychange),
+// waits for BOTH navigator.onLine and local AxoTube service reachability
+// (/api/health or /health) with bounded backoff, then softly rebuilds the
+// player for < 5m sleeps or performs a reload-loop-guarded reload for >= 5m.
+// ---------------------------------------------------------------------------
+
+function resolveWakeBaseUrls(opts) {
+  var options = opts || {};
+  if (Array.isArray(options.healthUrls) && options.healthUrls.length > 0) {
+    return options.healthUrls;
+  }
+  var urls = [];
+  var svc = null;
+  var proxy = null;
+  try {
+    if (typeof options.serviceUrl === "string" && options.serviceUrl) svc = options.serviceUrl;
+    else if (typeof getServiceUrl === "function") svc = getServiceUrl(options.window);
+  } catch (e) {}
+  try {
+    if (typeof options.proxyUrl === "string" && options.proxyUrl) proxy = options.proxyUrl;
+    else if (typeof getProxyUrl === "function") proxy = getProxyUrl(options.window);
+  } catch (e2) {}
+
+  if (svc) {
+    var cleanSvc = String(svc).replace(/\/+$/, "");
+    urls.push(cleanSvc + "/api/health");
+    urls.push(cleanSvc + "/health");
+  }
+  if (proxy && proxy !== svc) {
+    var cleanProxy = String(proxy).replace(/\/+$/, "");
+    urls.push(cleanProxy + "/api/health");
+    urls.push(cleanProxy + "/health");
+  }
+  if (urls.length === 0) {
+    urls.push("/api/health");
+    urls.push("/health");
+  }
+  return urls;
+}
+
+function isNavigatorOnline(opts) {
+  var options = opts || {};
+  var nav =
+    options.navigator ||
+    (options.window && options.window.navigator) ||
+    (typeof navigator !== "undefined" ? navigator : null);
+  if (!nav || typeof nav.onLine === "undefined") return true;
+  return nav.onLine !== false;
+}
+
+function probeSingleUrl(url, opts, cb) {
+  var options = opts || {};
+  var fetchFn =
+    typeof options.fetch === "function"
+      ? options.fetch
+      : typeof fetch === "function"
+        ? fetch
+        : null;
+  var done = false;
+  function finish(ok) {
+    if (done) return;
+    done = true;
+    cb(!!ok);
+  }
+  if (fetchFn) {
+    try {
+      var p = fetchFn(url, { method: "GET", cache: "no-store" });
+      if (p && typeof p.then === "function") {
+        p.then(
+          function (res) {
+            finish(!!(res && (res.ok || (typeof res.status === "number" && res.status >= 200 && res.status < 300))));
+          },
+          function () {
+            finish(false);
+          }
+        );
+        return;
+      }
+    } catch (e) {
+      finish(false);
+      return;
+    }
+  }
+  var XhrCtor =
+    (options.window && options.window.XMLHttpRequest) ||
+    (typeof XMLHttpRequest !== "undefined" ? XMLHttpRequest : null);
+  if (XhrCtor) {
+    try {
+      var xhr = new XhrCtor();
+      xhr.open("GET", url, true);
+      xhr.timeout = 2500;
+      xhr.onload = function () {
+        finish(xhr.status >= 200 && xhr.status < 300);
+      };
+      xhr.onerror = function () { finish(false); };
+      xhr.ontimeout = function () { finish(false); };
+      xhr.send();
+      return;
+    } catch (e2) {}
+  }
+  finish(false);
+}
+
+function probeHealthEndpoints(opts, cb) {
+  var options = opts || {};
+  if (typeof options.probeHealth === "function") {
+    try {
+      var r = options.probeHealth();
+      if (r && typeof r.then === "function") {
+        r.then(
+          function (ok) { cb(!!ok); },
+          function () { cb(false); }
+        );
+      } else {
+        cb(!!r);
+      }
+    } catch (e) {
+      cb(false);
+    }
+    return;
+  }
+  var urls = resolveWakeBaseUrls(options);
+  var idx = 0;
+  function tryNext() {
+    if (idx >= urls.length) {
+      cb(false);
+      return;
+    }
+    var url = urls[idx++];
+    probeSingleUrl(url, options, function (ok) {
+      if (ok) cb(true);
+      else tryNext();
+    });
+  }
+  tryNext();
+}
+
+function clearPendingWakeWait() {
+  if (wakeRetryTimerId !== null) {
+    try {
+      if (typeof clearTimeout === "function") clearTimeout(wakeRetryTimerId);
+    } catch (e) {}
+    wakeRetryTimerId = null;
+  }
+  if (wakeOnlineListener && wakeOnlineTarget && typeof wakeOnlineTarget.removeEventListener === "function") {
+    try {
+      wakeOnlineTarget.removeEventListener("online", wakeOnlineListener, false);
+    } catch (e2) {}
+  }
+  wakeOnlineListener = null;
+  wakeOnlineTarget = null;
+}
+
+export function waitForNetworkAndServiceReady(opts, callback) {
+  var options = opts || {};
+  var cb = typeof callback === "function" ? callback : function () {};
+  var clock = typeof options.now === "function" ? options.now : defaultNow;
+  var setFn = typeof options.setTimeout === "function" ? options.setTimeout : typeof setTimeout === "function" ? setTimeout : null;
+  var clearFn = typeof options.clearTimeout === "function" ? options.clearTimeout : typeof clearTimeout === "function" ? clearTimeout : null;
+  var maxWaitMs = typeof options.maxWaitMs === "number" && options.maxWaitMs > 0 ? options.maxWaitMs : WAKE_READY_MAX_WAIT_MS;
+  var maxAttempts = typeof options.maxAttempts === "number" && options.maxAttempts > 0 ? options.maxAttempts : WAKE_READY_MAX_ATTEMPTS;
+  var baseDelayMs = typeof options.baseDelayMs === "number" && options.baseDelayMs >= 0 ? options.baseDelayMs : 1000;
+  var maxDelayMs = typeof options.maxDelayMs === "number" && options.maxDelayMs >= baseDelayMs ? options.maxDelayMs : 5000;
+  var startedAt = clock();
+  var attempts = 0;
+  var cancelled = false;
+  var localTimer = null;
+  var seq = ++wakeRecoverySeq;
+
+  clearPendingWakeWait();
+
+  function cleanup() {
+    if (localTimer !== null && clearFn) {
+      try { clearFn(localTimer); } catch (e) {}
+      localTimer = null;
+    }
+    if (wakeRetryTimerId === localTimer) wakeRetryTimerId = null;
+    if (wakeOnlineListener && wakeOnlineTarget && typeof wakeOnlineTarget.removeEventListener === "function") {
+      try { wakeOnlineTarget.removeEventListener("online", wakeOnlineListener, false); } catch (e2) {}
+    }
+    wakeOnlineListener = null;
+    wakeOnlineTarget = null;
+  }
+
+  function finish(ready, reason) {
+    if (cancelled) return;
+    cancelled = true;
+    cleanup();
+    cb({ ready: !!ready, reason: reason || (ready ? "ready" : "timeout"), attempts: attempts });
+  }
+
+  function scheduleRetry() {
+    if (cancelled || seq !== wakeRecoverySeq) return;
+    var elapsed = clock() - startedAt;
+    if (attempts >= maxAttempts || elapsed >= maxWaitMs) {
+      finish(false, isNavigatorOnline(options) ? "service-unreachable" : "offline");
+      return;
+    }
+    var expDelay = baseDelayMs * Math.pow(2, Math.min(attempts - 1, 3));
+    var delay = Math.min(maxDelayMs, Math.max(baseDelayMs, expDelay));
+    if (!setFn) {
+      finish(false, "no-timer");
+      return;
+    }
+    localTimer = setFn(function () {
+      localTimer = null;
+      wakeRetryTimerId = null;
+      attempt();
+    }, delay);
+    wakeRetryTimerId = localTimer;
+  }
+
+  function attempt() {
+    if (cancelled || seq !== wakeRecoverySeq) return;
+    attempts++;
+    if (!isNavigatorOnline(options)) {
+      scheduleRetry();
+      return;
+    }
+    probeHealthEndpoints(options, function (ok) {
+      if (cancelled || seq !== wakeRecoverySeq) return;
+      if (ok) {
+        finish(true, "ready");
+      } else {
+        scheduleRetry();
+      }
+    });
+  }
+
+  var win = options.window || (typeof window !== "undefined" ? window : null);
+  if (win && typeof win.addEventListener === "function") {
+    wakeOnlineTarget = win;
+    wakeOnlineListener = function () {
+      if (cancelled || seq !== wakeRecoverySeq) return;
+      if (localTimer !== null && clearFn) {
+        try { clearFn(localTimer); } catch (e) {}
+        localTimer = null;
+        wakeRetryTimerId = null;
+      }
+      attempt();
+    };
+    try {
+      win.addEventListener("online", wakeOnlineListener, false);
+    } catch (e) {}
+  }
+
+  attempt();
+
+  return function cancel() {
+    cancelled = true;
+    cleanup();
+  };
+}
+
+function getLastWakeReloadTimestamp(opts) {
+  var ts = lastWakeReloadAt || 0;
+  var storage =
+    (opts && opts.sessionStorage) ||
+    (opts && opts.window && opts.window.sessionStorage) ||
+    (typeof sessionStorage !== "undefined" ? sessionStorage : null);
+  try {
+    if (storage && typeof storage.getItem === "function") {
+      var raw = storage.getItem(WAKE_RELOAD_STORAGE_KEY);
+      if (raw) {
+        var parsed = Number(raw);
+        if (isFinite(parsed) && parsed > ts) ts = parsed;
+      }
+    }
+  } catch (e) {}
+  return ts;
+}
+
+function recordWakeReloadTimestamp(now, opts) {
+  lastWakeReloadAt = now;
+  var storage =
+    (opts && opts.sessionStorage) ||
+    (opts && opts.window && opts.window.sessionStorage) ||
+    (typeof sessionStorage !== "undefined" ? sessionStorage : null);
+  try {
+    if (storage && typeof storage.setItem === "function") {
+      storage.setItem(WAKE_RELOAD_STORAGE_KEY, String(now));
+    }
+  } catch (e) {}
+}
+
+function softRebuildPlayerAfterWake(opts) {
+  var options = opts || {};
+  var win = options.window || (typeof window !== "undefined" ? window : null);
+  var doc = options.document || (win && win.document) || (typeof document !== "undefined" ? document : null);
+  var player =
+    typeof options.getPlayer === "function"
+      ? options.getPlayer()
+      : typeof getCurrentPlayer === "function"
+        ? getCurrentPlayer()
+        : null;
+  var video =
+    typeof options.getVideo === "function"
+      ? options.getVideo()
+      : typeof getCurrentVideo === "function"
+        ? getCurrentVideo()
+        : (doc && typeof doc.querySelector === "function" ? doc.querySelector("video") : null);
+
+  var savedTime = 0;
+  if (video && typeof video.currentTime === "number" && isFinite(video.currentTime) && video.currentTime >= 0) {
+    savedTime = video.currentTime;
+  } else if (player && typeof player.getCurrentTime === "function") {
+    try {
+      var pt = player.getCurrentTime();
+      if (typeof pt === "number" && isFinite(pt) && pt >= 0) savedTime = pt;
+    } catch (e) {}
+  }
+
+  var videoId = null;
+  if (typeof options.getVideoId === "function") {
+    videoId = options.getVideoId();
+  } else if (typeof getPlayerVideoId === "function" && player) {
+    try { videoId = getPlayerVideoId(player); } catch (e2) {}
+  }
+  if (!videoId && player && typeof player.getVideoData === "function") {
+    try {
+      var vd = player.getVideoData();
+      if (vd && vd.video_id) videoId = vd.video_id;
+    } catch (e3) {}
+  }
+  if (!videoId) {
+    var loc = (options.location) || (win && win.location) || (typeof location !== "undefined" ? location : null);
+    var hash = loc ? String(loc.hash || "") : "";
+    var m = /[?&]v=([^&]+)/.exec(hash);
+    if (m) videoId = m[1];
+  }
+
+  var isActiveOrStalled = false;
+  if (video && !video.ended) {
+    isActiveOrStalled = !video.paused || video.readyState < 3;
+  } else if (player && videoId) {
+    isActiveOrStalled = true;
+  }
+
+  flushManagedCaches({ reason: "standbyWake", aggressive: false, now: options.now ? options.now() : defaultNow() });
+
+  if (!isActiveOrStalled) {
+    return { action: "soft-idle", savedTime: savedTime, videoId: videoId };
+  }
+
+  var sec = Math.max(0, Math.floor(savedTime));
+  if (player && videoId && typeof player.loadVideoById === "function") {
+    try {
+      player.loadVideoById(videoId, sec);
+      return { action: "soft-rebuild-loadVideoById", savedTime: savedTime, videoId: videoId };
+    } catch (e4) {}
+  }
+
+  if (video) {
+    try {
+      if (typeof video.load === "function" && video.readyState < 2) {
+        video.load();
+      }
+      if (savedTime > 0) {
+        video.currentTime = savedTime;
+      }
+      if (typeof video.play === "function") {
+        var playRes = video.play();
+        if (playRes && typeof playRes.catch === "function") playRes.catch(function () {});
+      }
+      return { action: "soft-rebuild-video", savedTime: savedTime, videoId: videoId };
+    } catch (e5) {}
+  }
+
+  return { action: "soft-noop", savedTime: savedTime, videoId: videoId };
+}
+
+function dispatchStandbyWakeEvent(gapMs, action, opts) {
+  var win = (opts && opts.window) || (typeof window !== "undefined" ? window : null);
+  if (!win || typeof win.dispatchEvent !== "function") return;
+  var detail = { gapMs: gapMs, action: action };
+  try {
+    var ev;
+    if (typeof win.CustomEvent === "function") {
+      ev = new win.CustomEvent("axotube:standbywake", { detail: detail });
+    } else if (typeof CustomEvent === "function") {
+      ev = new CustomEvent("axotube:standbywake", { detail: detail });
+    } else {
+      ev = { type: "axotube:standbywake", detail: detail };
+    }
+    win.dispatchEvent(ev);
+  } catch (e) {}
+}
+
+export function recoverFromStandbyWake(gapMs, opts, callback) {
+  var options = opts || {};
+  var cb = typeof callback === "function" ? callback : function () {};
+  var clock = typeof options.now === "function" ? options.now : defaultNow;
+  var longSleepMs =
+    typeof options.longSleepThresholdMs === "number" && options.longSleepThresholdMs > 0
+      ? options.longSleepThresholdMs
+      : LONG_SLEEP_THRESHOLD_MS;
+
+  return waitForNetworkAndServiceReady(options, function (status) {
+    if (!status || !status.ready) {
+      lastWakeAction = "aborted-" + ((status && status.reason) || "not-ready");
+      cb({ action: lastWakeAction, gapMs: gapMs, ready: false });
+      return;
+    }
+
+    if (gapMs >= longSleepMs) {
+      var now = clock();
+      var lastReload = getLastWakeReloadTimestamp(options);
+      var cooldownMs =
+        typeof options.reloadCooldownMs === "number" && options.reloadCooldownMs >= 0
+          ? options.reloadCooldownMs
+          : WAKE_RELOAD_COOLDOWN_MS;
+      if (lastReload > 0 && now - lastReload < cooldownMs) {
+        lastWakeAction = "reload-guarded";
+        dispatchStandbyWakeEvent(gapMs, lastWakeAction, options);
+        cb({ action: lastWakeAction, gapMs: gapMs, ready: true, reloaded: false });
+        return;
+      }
+      recordWakeReloadTimestamp(now, options);
+      lastWakeAction = "reload";
+      dispatchStandbyWakeEvent(gapMs, lastWakeAction, options);
+      var loc =
+        options.location ||
+        (options.window && options.window.location) ||
+        (typeof location !== "undefined" ? location : null);
+      try {
+        if (loc && typeof loc.reload === "function") loc.reload();
+      } catch (e) {}
+      cb({ action: lastWakeAction, gapMs: gapMs, ready: true, reloaded: true });
+      return;
+    }
+
+    var softResult = softRebuildPlayerAfterWake(options);
+    lastWakeAction = softResult.action;
+    dispatchStandbyWakeEvent(gapMs, lastWakeAction, options);
+    cb({
+      action: softResult.action,
+      gapMs: gapMs,
+      ready: true,
+      reloaded: false,
+      savedTime: softResult.savedTime,
+      videoId: softResult.videoId,
+    });
+  });
+}
+
+export function checkStandbyHeartbeatTick(nowOverride, opts, callback) {
+  var options = opts || {};
+  var now = typeof nowOverride === "number" && isFinite(nowOverride) ? nowOverride : defaultNow();
+  var threshold =
+    typeof options.standbyGapThresholdMs === "number" && options.standbyGapThresholdMs > 0
+      ? options.standbyGapThresholdMs
+      : STANDBY_GAP_THRESHOLD_MS;
+
+  if (!lastHeartbeatTick) {
+    lastHeartbeatTick = now;
+    return { wakeDetected: false, gapMs: 0 };
+  }
+
+  var gap = now - lastHeartbeatTick;
+  lastHeartbeatTick = now;
+
+  if (gap > threshold) {
+    totalStandbyWakes++;
+    lastWakeGapMs = gap;
+    recoverFromStandbyWake(gap, options, callback);
+    return { wakeDetected: true, gapMs: gap };
+  }
+
+  return { wakeDetected: false, gapMs: gap };
+}
+
+function startStandbyHeartbeat(opts) {
+  stopStandbyHeartbeat();
+  var options = opts || {};
+  var intervalMs =
+    typeof options.heartbeatIntervalMs === "number" && isFinite(options.heartbeatIntervalMs) && options.heartbeatIntervalMs > 0
+      ? options.heartbeatIntervalMs
+      : HEARTBEAT_INTERVAL_MS;
+  var setInt =
+    typeof options.setInterval === "function"
+      ? options.setInterval
+      : typeof setInterval === "function"
+        ? setInterval
+        : null;
+  if (!setInt) return;
+  lastHeartbeatTick = defaultNow();
+  heartbeatTimerId = setInt(function () {
+    if (!initialized) return;
+    checkStandbyHeartbeatTick(undefined, options);
+  }, intervalMs);
+}
+
+function stopStandbyHeartbeat(opts) {
+  clearPendingWakeWait();
+  if (heartbeatTimerId !== null) {
+    var clearInt =
+      (opts && typeof opts.clearInterval === "function")
+        ? opts.clearInterval
+        : typeof clearInterval === "function"
+          ? clearInterval
+          : null;
+    if (clearInt) {
+      try { clearInt(heartbeatTimerId); } catch (e) {}
+    }
+    heartbeatTimerId = null;
+  }
+}
+
+export function resetStandbyWakeStateForTests(opts) {
+  stopStandbyHeartbeat(opts);
+  lastHeartbeatTick = 0;
+  wakeRecoverySeq = 0;
+  lastWakeReloadAt = 0;
+  totalStandbyWakes = 0;
+  lastWakeGapMs = 0;
+  lastWakeAction = null;
+  var storage =
+    (opts && opts.sessionStorage) ||
+    (typeof sessionStorage !== "undefined" ? sessionStorage : null);
+  try {
+    if (storage && typeof storage.removeItem === "function") {
+      storage.removeItem(WAKE_RELOAD_STORAGE_KEY);
+    }
+  } catch (e) {}
 }
 
 export function resetSessionStabilityRegistry() {
@@ -653,11 +1204,16 @@ export function initSessionStability(opts) {
     };
     configChangeEmitter.addEventListener("configChange", configListener);
   }
+
+  if (options.enableStandbyHeartbeat !== false) {
+    startStandbyHeartbeat(options);
+  }
 }
 
 export function destroySessionStability() {
   if (!initialized) return;
   initialized = false;
+  stopStandbyHeartbeat();
 
   if (typeof stopIdleInterval === "function") {
     try { stopIdleInterval(); } catch (e) {}

@@ -7,6 +7,10 @@
 // When enableAutoResumeOnMenuClose is also enabled, playback resumes automatically
 // after the overlay closes or the page returns to the foreground, ONLY if AxoTube
 // was the one that paused an actively playing video and the same video is still loaded.
+// On Tizen 4/5 where early.js spoofs document.hidden to prevent YouTube TV from
+// tearing down <video> on Home press, pauseOnBlur listens to the real visibility
+// bridge (window.__AXOTUBE_REAL_HIDDEN__ / axotube:realvisibilitychange) to
+// cleanly pause on Home and resume on return without freezing.
 import { configRead, configChangeEmitter } from "../config.js";
 import {
   getCurrentPlayer,
@@ -24,6 +28,7 @@ import { subscribeVisibility } from "../shared/eventBus.js";
 import { scheduleTimeout } from "../shared/scheduler.js";
 var RESUME_DELAY_MS = 120;
 var KEY_RESUME_DELAY_MS = 150;
+var REAL_VISIBILITY_EVENT = "axotube:realvisibilitychange";
 
 var pausedByAxoTube = false;
 var pausedForVisibility = false;
@@ -35,10 +40,30 @@ var initialized = false;
 var onConfigChange = null;
 var onPlaying = null;
 var onVisibilityChange = null;
+var onRealVisibilityChange = null;
 var onWindowBlur = null;
 var onKeyDown = null;
 var unregisterKeys = null;
 var controllerUnsubs = [];
+
+export function isRealDocumentHidden(event) {
+  if (event && event.detail && typeof event.detail.hidden === "boolean") {
+    return event.detail.hidden;
+  }
+  try {
+    if (typeof window !== "undefined" && window) {
+      if (typeof window.__AXOTUBE_GET_REAL_HIDDEN__ === "function") {
+        return !!window.__AXOTUBE_GET_REAL_HIDDEN__();
+      }
+      if ("__AXOTUBE_REAL_HIDDEN__" in window) {
+        var val = window.__AXOTUBE_REAL_HIDDEN__;
+        if (typeof val === "function") return !!val();
+        if (typeof val === "boolean") return val;
+      }
+    }
+  } catch (e) {}
+  return typeof document !== "undefined" && !!document && !!document.hidden;
+}
 
 function activeVideoId() {
   try {
@@ -153,7 +178,7 @@ function scheduleVisibilityUnstickCheck() {
   var timeBefore = videoBefore && typeof videoBefore.currentTime === "number" ? videoBefore.currentTime : -1;
   stalledCheckTimer = scheduleTimeout(function () {
     stalledCheckTimer = null;
-    if (typeof document !== "undefined" && document && document.hidden) return;
+    if (isRealDocumentHidden()) return;
     if (!isWatchActive()) return;
     var video = getCurrentVideo();
     if (!video || video.ended) return;
@@ -222,7 +247,7 @@ function scheduleAutoResume(delayMs, runUnstick) {
     resumeTimer = null;
     if (!configRead("enableAutoResumeOnMenuClose") || !pausedByAxoTube) return;
     if (isOverlayTransitionActive()) return;
-    if (typeof document !== "undefined" && document && document.hidden) return;
+    if (isRealDocumentHidden()) return;
     if (!isWatchActive()) {
       clearAutoPauseState();
       return;
@@ -298,7 +323,7 @@ export function initPauseOnBlur() {
     controllerUnsubs.push(
       PlayerController.on("play", function () {
         clearAutoPauseState();
-      }),
+      })
     );
     controllerUnsubs.push(
       PlayerController.on("videoChange", function (evt) {
@@ -306,14 +331,14 @@ export function initPauseOnBlur() {
         if (pausedByAxoTube && (pausedVideoId ? videoId !== pausedVideoId : !!videoId)) {
           clearAutoPauseState();
         }
-      }),
+      })
     );
     controllerUnsubs.push(
       PlayerController.on("overlayClose", function (evt) {
         if (evt && evt.source === "dom" && pausedByAxoTube && configRead("enableAutoResumeOnMenuClose")) {
           scheduleAutoResume(RESUME_DELAY_MS);
         }
-      }),
+      })
     );
   } else {
     if (typeof document !== "undefined" && document && typeof document.addEventListener === "function") {
@@ -336,12 +361,18 @@ export function initPauseOnBlur() {
   }
 
   var visibilityHandler = function (event) {
-    if (typeof document !== "undefined" && document && document.hidden) {
+    var realHidden = isRealDocumentHidden(event);
+    if (realHidden) {
       var pauseOnBlurOn = !!configRead("enablePauseOnBlur");
-      if (pauseOnBlurOn && event && typeof event.stopImmediatePropagation === "function") {
+      if (
+        pauseOnBlurOn &&
+        event &&
+        event.type !== REAL_VISIBILITY_EVENT &&
+        typeof event.stopImmediatePropagation === "function"
+      ) {
         event.stopImmediatePropagation();
       }
-      // Tizen 5 Home-button freeze guard: cleanly pause active <video> on hidden
+      // Tizen 4/5 Home-button freeze guard: cleanly pause active <video> on real hidden
       // so the hardware decoder does not lock up when returning to foreground.
       if (pauseOnBlurOn) {
         if (markPausedByAxoTube()) {
@@ -362,7 +393,7 @@ export function initPauseOnBlur() {
           pausedVideoId = null;
           resumeTimer = scheduleTimeout(function () {
             resumeTimer = null;
-            if (typeof document !== "undefined" && document && document.hidden) return;
+            if (isRealDocumentHidden()) return;
             if (!isWatchActive() || isDomOverlayOpen()) return;
             var curId = activeVideoId();
             if (expectedId && curId && curId !== expectedId) return;
@@ -385,6 +416,11 @@ export function initPauseOnBlur() {
       document: docTarget,
       capture: true,
     });
+  }
+
+  if (typeof document !== "undefined" && document && typeof document.addEventListener === "function") {
+    onRealVisibilityChange = visibilityHandler;
+    document.addEventListener(REAL_VISIBILITY_EVENT, onRealVisibilityChange, false);
   }
 
   if (configRead("enablePauseOnBlur")) {
@@ -457,6 +493,10 @@ export function destroyPauseOnBlur() {
   if (onPlaying && typeof document !== "undefined" && document && typeof document.removeEventListener === "function") {
     document.removeEventListener("playing", onPlaying, true);
     onPlaying = null;
+  }
+  if (onRealVisibilityChange && typeof document !== "undefined" && document && typeof document.removeEventListener === "function") {
+    document.removeEventListener(REAL_VISIBILITY_EVENT, onRealVisibilityChange, false);
+    onRealVisibilityChange = null;
   }
   if (typeof unregisterKeys === "function") {
     try {

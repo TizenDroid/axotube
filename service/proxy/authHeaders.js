@@ -11,6 +11,7 @@ var CORS_HEADERS = httpUtils.CORS_HEADERS;
 var EXACT_CORS_HOSTS = {
   "www.gstatic.com": true,
   "fonts.gstatic.com": true,
+  "i.ytimg.com": true,
   "yt3.ggpht.com": true,
   "clients1.google.com": true,
   "s.youtube.com": true,
@@ -21,6 +22,7 @@ var EXACT_CORS_HOSTS = {
   "youtubei-att.googleapis.com": true,
   "youtubei.googleapis.com": true,
   "yt3.googleusercontent.com": true,
+  "lh3.googleusercontent.com": true,
   "redirector.googlevideo.com": true,
   "www.youtube.com": true,
   "youtube.com": true
@@ -33,6 +35,7 @@ var BASE_BLOCKED_HEADERS = {
   "content-length": true,
   "transfer-encoding": true,
   "accept-encoding": true,
+  "x-axotube-token": true,
   "x-axotube-proxy-token": true,
   "x-axotube-handshake": true
 };
@@ -236,7 +239,8 @@ var DEFAULT_EXPOSE_HEADERS = [
   "X-Bandwidth-Est",
   "X-Bandwidth-Est3",
   "X-Response-Itag",
-  "X-Restrict-Formats-Hint"
+  "X-Restrict-Formats-Hint",
+  "X-AxoTube-Dns-Fallback"
 ];
 
 function mergeExposeHeaders(existingHeader, extraHeader) {
@@ -285,7 +289,7 @@ function createCorsMiddleware() {
   return function corsMiddleware(req, res, next) {
     applyCors(req, res);
     res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS, PUT, PATCH, DELETE");
-    var allowHeaders = "Content-Type, Range, Accept, Origin, Referer";
+    var allowHeaders = "Content-Type, Range, Accept, Origin, Referer, X-AxoTube-Token, X-AxoTube-Proxy-Token";
     var requested = req && typeof req.get === "function" ? req.get("Access-Control-Request-Headers") : "";
     if (requested && /^[A-Za-z0-9,\- ]{1,512}$/.test(requested)) {
       allowHeaders += ", " + requested;
@@ -359,7 +363,7 @@ function createAuthHeaderTracker() {
 
     if (sendCookies && reqHeaders.cookie) {
       var cleanedCookie = reqHeaders.cookie
-        .replace(/(?:^|;\s*)axotube_proxy_token=[^;]*/g, "")
+        .replace(/(?:^|;\s*)(?:axo_session|axotube_proxy_token)=[^;]*/g, "")
         .replace(/^;\s*/, "")
         .replace(/__LocalSecure-/g, "__Secure-")
         .replace(/__LocalHost-/g, "__Host-");

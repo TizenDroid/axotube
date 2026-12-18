@@ -17,6 +17,215 @@ function getCleanBootModule() {
   return cachedCleanBoot;
 }
 
+var cachedHttpClient = null;
+function getDefaultDnsStatus() {
+  try {
+    if (!cachedHttpClient) {
+      cachedHttpClient = require("../httpClient.js");
+    }
+    if (cachedHttpClient && typeof cachedHttpClient.getDnsStatus === "function") {
+      return cachedHttpClient.getDnsStatus();
+    }
+  } catch (e) {}
+  return {
+    degraded: false,
+    reason: null,
+    fallbackActive: false,
+    fallbackServer: null,
+    lastFailureAt: null,
+    failureCount: 0
+  };
+}
+
+function createModsPingStore() {
+  var state = {
+    loaded: false,
+    version: null,
+    ts: null,
+    ua: "",
+    receivedAt: null,
+    count: 0
+  };
+
+  function record(payload, fallbackUa) {
+    var data = payload && typeof payload === "object" ? payload : {};
+    var now = Date.now();
+    var tsVal = typeof data.ts === "number" && isFinite(data.ts) ? data.ts : Number(data.ts);
+    state.loaded = true;
+    state.version = data.version !== undefined && data.version !== null && String(data.version).trim()
+      ? String(data.version).trim()
+      : "unknown";
+    state.ts = isFinite(tsVal) && tsVal > 0 ? tsVal : now;
+    state.ua = typeof data.ua === "string" && data.ua.trim()
+      ? data.ua.trim()
+      : String(fallbackUa || "");
+    state.receivedAt = now;
+    state.count += 1;
+    return getStatus();
+  }
+
+  function getStatus() {
+    return {
+      loaded: state.loaded,
+      version: state.version,
+      ts: state.ts,
+      ua: state.ua,
+      receivedAt: state.receivedAt,
+      count: state.count
+    };
+  }
+
+  function reset() {
+    state.loaded = false;
+    state.version = null;
+    state.ts = null;
+    state.ua = "";
+    state.receivedAt = null;
+    state.count = 0;
+  }
+
+  return {
+    record: record,
+    getStatus: getStatus,
+    reset: reset
+  };
+}
+
+var defaultModsPingStore = createModsPingStore();
+
+function readJsonRequestBody(req, limitBytes, callback) {
+  if (req.body && typeof req.body === "object" && !Buffer.isBuffer(req.body)) {
+    var keys = Object.keys(req.body);
+    if (keys.length > 0 || !req.rawBody) {
+      callback(null, req.body);
+      return;
+    }
+  }
+  if (Buffer.isBuffer(req.rawBody)) {
+    if (req.rawBody.length > limitBytes) {
+      var rawOverflowErr = new Error("Payload too large");
+      rawOverflowErr.status = 413;
+      callback(rawOverflowErr);
+      return;
+    }
+    var rawText = req.rawBody.toString("utf8").trim();
+    if (!rawText) {
+      callback(null, {});
+      return;
+    }
+    try {
+      callback(null, JSON.parse(rawText));
+    } catch (e) {
+      var rawParseErr = new Error("Invalid JSON");
+      rawParseErr.status = 400;
+      callback(rawParseErr);
+    }
+    return;
+  }
+  var chunks = [];
+  var total = 0;
+  var overflow = false;
+  req.on("data", function (chunk) {
+    total += chunk.length;
+    if (total > limitBytes) {
+      overflow = true;
+      return;
+    }
+    chunks.push(chunk);
+  });
+  req.on("end", function () {
+    if (overflow) {
+      var err = new Error("Payload too large");
+      err.status = 413;
+      callback(err);
+      return;
+    }
+    var raw = Buffer.concat(chunks).toString("utf8").trim();
+    if (!raw) {
+      callback(null, {});
+      return;
+    }
+    try {
+      callback(null, JSON.parse(raw));
+    } catch (e) {
+      var parseErr = new Error("Invalid JSON");
+      parseErr.status = 400;
+      callback(parseErr);
+    }
+  });
+  req.on("error", function () {
+    var readErr = new Error("Read error");
+    readErr.status = 400;
+    callback(readErr);
+  });
+}
+
+function mountDnsAndModsPingRoutes(app, deps) {
+  var d = deps || {};
+  var diagnostics = d.diagnostics;
+  var getDnsStatus = typeof d.getDnsStatus === "function" ? d.getDnsStatus : getDefaultDnsStatus;
+  var modsPingStore = d.modsPingStore || defaultModsPingStore;
+
+  app.get("/api/dns-status", function (_req, res) {
+    var status = getDnsStatus() || {};
+    var payload = {
+      ok: true,
+      degraded: !!status.degraded,
+      reason: status.reason || null,
+      fallbackActive: !!status.fallbackActive,
+      fallbackServer: status.fallbackServer || null,
+      lastFailureAt: status.lastFailureAt || null,
+      failureCount: typeof status.failureCount === "number" ? status.failureCount : 0
+    };
+    if (payload.degraded) {
+      res.setHeader("X-AxoTube-Dns-Fallback", "1");
+    }
+    res.status(200).json(payload);
+  });
+
+  app.get("/api/mods-ping", function (_req, res) {
+    var status = modsPingStore.getStatus();
+    res.status(200).json({
+      ok: true,
+      loaded: status.loaded,
+      version: status.version,
+      ts: status.ts,
+      ua: status.ua,
+      receivedAt: status.receivedAt,
+      count: status.count
+    });
+  });
+
+  app.post("/api/mods-ping", function (req, res) {
+    readJsonRequestBody(req, 8192, function (err, parsed) {
+      if (err) {
+        if (!res.headersSent) {
+          res.status(err.status || 400).json({ ok: false, error: err.message || "Bad request" });
+        }
+        return;
+      }
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+        res.status(400).json({ ok: false, error: "Invalid payload" });
+        return;
+      }
+      var fallbackUa = req && req.headers ? req.headers["user-agent"] : "";
+      var updated = modsPingStore.record(parsed, fallbackUa);
+      if (diagnostics && typeof diagnostics.record === "function") {
+        diagnostics.record("info", "mods-ping version=" + updated.version);
+      }
+      res.status(200).json({
+        ok: true,
+        loaded: updated.loaded,
+        version: updated.version,
+        ts: updated.ts,
+        ua: updated.ua,
+        receivedAt: updated.receivedAt,
+        count: updated.count
+      });
+    });
+  });
+}
+
 function handleCleanBootRequest(req, res, diagnostics, storeDir) {
   var dataDir = storeDir || global.axotubeDataDir || os.tmpdir();
   function executeRecovery(body) {
@@ -42,36 +251,14 @@ function handleCleanBootRequest(req, res, diagnostics, storeDir) {
     }
   }
 
-  if (req.body && typeof req.body === "object") {
-    executeRecovery(req.body);
-    return;
-  }
-  var chunks = [];
-  var total = 0;
-  var overflow = false;
-  req.on("data", function (chunk) {
-    total += chunk.length;
-    if (total > 4096) {
-      overflow = true;
+  readJsonRequestBody(req, 4096, function (err, parsed) {
+    if (err) {
+      if (!res.headersSent) {
+        res.status(err.status || 400).json({ ok: false, error: err.message || "Bad request" });
+      }
       return;
     }
-    chunks.push(chunk);
-  });
-  req.on("end", function () {
-    if (overflow) return res.status(413).json({ ok: false, error: "Payload too large" });
-    var raw = Buffer.concat(chunks).toString("utf8").trim();
-    if (!raw) {
-      executeRecovery({});
-      return;
-    }
-    try {
-      executeRecovery(JSON.parse(raw));
-    } catch (e) {
-      res.status(400).json({ ok: false, error: "Invalid JSON" });
-    }
-  });
-  req.on("error", function () {
-    if (!res.headersSent) res.status(400).json({ ok: false, error: "Read error" });
+    executeRecovery(parsed || {});
   });
 }
 
@@ -100,6 +287,8 @@ function mountControlDiagnosticsRoutes(app, deps) {
   app.post("/api/diagnostics/clean-boot", function (req, res) {
     handleCleanBootRequest(req, res, diagnostics, deps.storeDir);
   });
+
+  mountDnsAndModsPingRoutes(app, deps);
 }
 
 function mountProxyDiagnosticsRoutes(app, deps) {
@@ -127,6 +316,8 @@ function mountProxyDiagnosticsRoutes(app, deps) {
     var summary = diagnostics.summary();
     // The phone-readable report and its QR code. Null when the TV has no LAN address.
     summary.exportUrl = diagnostics.exportUrl();
+    summary.dns = (typeof deps.getDnsStatus === "function" ? deps.getDnsStatus : getDefaultDnsStatus)();
+    summary.modsPing = (deps.modsPingStore || defaultModsPingStore).getStatus();
     res.json(summary);
   });
 
@@ -150,45 +341,33 @@ function mountProxyDiagnosticsRoutes(app, deps) {
   // Lightweight fire-and-forget third-party API latency & status telemetry from
   // the TV userscript (SponsorBlock, DeArrow, Return YouTube Dislike).
   app.post("/axotube/diagnostics/apis", function (req, res) {
-    var chunks = [];
-    var total = 0;
-    var limit = 8192;
-    var overflow = false;
-    req.on("data", function (chunk) {
-      total += chunk.length;
-      if (total > limit) {
-        overflow = true;
+    readJsonRequestBody(req, 8192, function (err, parsed) {
+      if (err) {
+        if (!res.headersSent) {
+          res.status(err.status || 400).json({ ok: false, error: err.message || "Bad request" });
+        }
         return;
       }
-      chunks.push(chunk);
-    });
-    req.on("end", function () {
-      if (overflow) return res.status(413).json({ ok: false, error: "Payload too large" });
-      var raw = Buffer.concat(chunks).toString("utf8").trim();
-      if (!raw) return res.status(400).json({ ok: false, error: "Empty body" });
-      var parsed;
-      try {
-        parsed = JSON.parse(raw);
-      } catch (err) {
-        return res.status(400).json({ ok: false, error: "Invalid JSON" });
-      }
-      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed) || Object.keys(parsed).length === 0) {
         return res.status(400).json({ ok: false, error: "Invalid payload" });
       }
       diagnostics.setApiStats(parsed);
       res.json({ ok: true, apis: diagnostics.getApiStats() });
-    });
-    req.on("error", function () {
-      if (!res.headersSent) res.status(400).json({ ok: false, error: "Read error" });
     });
   });
 
   app.post("/api/diagnostics/clean-boot", function (req, res) {
     handleCleanBootRequest(req, res, diagnostics, deps.storeDir);
   });
+
+  mountDnsAndModsPingRoutes(app, deps);
 }
 
 module.exports = {
+  createModsPingStore: createModsPingStore,
+  recordModsPing: function (payload, ua) { return defaultModsPingStore.record(payload, ua); },
+  getModsPingStatus: function () { return defaultModsPingStore.getStatus(); },
+  resetModsPingStatus: function () { return defaultModsPingStore.reset(); },
   mountControlDiagnosticsRoutes: mountControlDiagnosticsRoutes,
   mountProxyDiagnosticsRoutes: mountProxyDiagnosticsRoutes
 };

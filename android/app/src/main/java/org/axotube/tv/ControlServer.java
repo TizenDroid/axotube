@@ -72,6 +72,7 @@ final class ControlServer {
     }
 
     private Object nowPlaying = Json.NULL;
+    private Object lastModsPing = Json.NULL;
 
     /** A parsed request. */
     private static final class Request {
@@ -255,6 +256,22 @@ final class ControlServer {
             } catch (Exception e) {
                 return json(500, Json.write(obj("ok", Boolean.FALSE, "restarted", Boolean.FALSE,
                         "error", String.valueOf(e.getMessage()))));
+            }
+        }
+        if ("/api/dns-status".equals(path) && "GET".equals(req.method)) {
+            return json(200, "{\"ok\":true,\"degraded\":false,\"fallbackActive\":false,\"reason\":null,\"failureCount\":0}");
+        }
+        if ("/api/mods-ping".equals(path) && "POST".equals(req.method)) {
+            Object body = parseBody(req);
+            synchronized (this) {
+                lastModsPing = body instanceof Map ? body : Json.NULL;
+            }
+            return json(200, "{\"ok\":true,\"received\":true}");
+        }
+        if ("/api/mods-ping".equals(path) && "GET".equals(req.method)) {
+            synchronized (this) {
+                return json(200, Json.write(obj("ok", Boolean.TRUE, "received", Boolean.valueOf(lastModsPing != Json.NULL),
+                        "lastPing", lastModsPing)));
             }
         }
         return json(404, "{\"ok\":false,\"error\":\"Not found\"}");

@@ -31,8 +31,11 @@ import { initCodecPreference } from "./features/codecPreference.js";
 // Core config & FeatureRegistry
 import { initConfig, configRead, configChangeEmitter } from "./config.js";
 import { initPerformanceMode, shouldAllowFocusPrefetch, shouldAllowIdlePrewarm } from "./shared/performanceMode.js";
+import AXOTUBE_VERSION from "./version.js";
 import { registerFeature, bootFeatures } from "./core/featureRegistry.js";
 import { installRuntimeBridge } from "./core/runtimeBridge.js";
+import { getServiceUrl, getProxyUrl } from "./core/runtimeState.js";
+import { initPreviewTeardown, destroyPreviewTeardown } from "./features/videoPreviews.js";
 import { scheduleIdlePrewarm } from "./core/chunkLoader.js";
 
 // Boot-stage modules
@@ -235,6 +238,12 @@ registerFeature({
   enabledWhen: "enableKeylessOriginalTitles",
   init: initOriginalTitles,
   destroy: destroyOriginalTitles,
+});
+registerFeature({
+  id: "previewTeardown",
+  stage: "boot",
+  init: initPreviewTeardown,
+  destroy: destroyPreviewTeardown,
 });
 
 // 3. Player stage
@@ -444,6 +453,68 @@ registerFeature({
   destroy: destroyAndroidTvUpgrades,
 });
 
+function resolveModsPingUrl(win) {
+  var base = null;
+  try {
+    if (typeof getServiceUrl === "function") base = getServiceUrl(win);
+  } catch (e) {}
+  if (!base) {
+    try {
+      if (typeof getProxyUrl === "function") base = getProxyUrl(win);
+    } catch (e2) {}
+  }
+  if (base) return String(base).replace(/\/+$/, "") + "/api/mods-ping";
+  return "/api/mods-ping";
+}
+
+function markModsLoadedAndPing(win) {
+  var w = win || (typeof window !== "undefined" ? window : null);
+  var ts = Date.now ? Date.now() : new Date().getTime();
+  var payload = {
+    ready: true,
+    version: typeof AXOTUBE_VERSION === "string" ? AXOTUBE_VERSION : "unknown",
+    ts: ts,
+  };
+  if (w) {
+    try {
+      w.__AXOTUBE_MODS_LOADED__ = payload;
+    } catch (e) {}
+  }
+  var url = resolveModsPingUrl(w);
+  var body = "";
+  try {
+    body = JSON.stringify(payload);
+  } catch (e2) {
+    body = '{"ready":true}';
+  }
+  try {
+    var fetchFn = (w && typeof w.fetch === "function" && w.fetch) || (typeof fetch === "function" && fetch) || null;
+    if (fetchFn) {
+      var p = fetchFn(url, {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: body,
+      });
+      if (p && typeof p.catch === "function") p.catch(function () {});
+      return;
+    }
+  } catch (e3) {}
+  try {
+    var XhrCtor = (w && w.XMLHttpRequest) || (typeof XMLHttpRequest !== "undefined" ? XMLHttpRequest : null);
+    if (XhrCtor) {
+      var xhr = new XhrCtor();
+      xhr.open("POST", url, true);
+      if (typeof xhr.setRequestHeader === "function") {
+        xhr.setRequestHeader("Content-Type", "application/json");
+      }
+      xhr.onerror = function () {};
+      xhr.ontimeout = function () {};
+      xhr.send(body);
+    }
+  } catch (e4) {}
+}
+
 // Boot all stages
 bootFeatures({
   capabilities: getPlatformCapabilities(),
@@ -451,6 +522,8 @@ bootFeatures({
   configChangeEmitter: configChangeEmitter,
   safeMode: safeModeActive,
 });
+
+markModsLoadedAndPing(typeof window !== "undefined" ? window : null);
 
 scheduleBootHealthy();
 if (!safeModeActive && shouldAllowIdlePrewarm()) {

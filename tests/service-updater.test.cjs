@@ -122,9 +122,10 @@ test("downloads a newer core, checks it, writes it, and tells the user once", as
   assert.equal(status.state, "ready");
   assert.equal(status.latest, "1.32.0");
 
+  const expectedFile = "service-core-1.32.0-" + sha256(bytes).slice(0, 8) + ".js";
   const meta = JSON.parse(fs.readFileSync(path.join(cache, "meta.json"), "utf8"));
-  assert.deepEqual(meta, { version: "1.32.0", sha256: sha256(bytes), file: "core-1.32.0.js" });
-  assert.deepEqual(fs.readFileSync(path.join(cache, "core-1.32.0.js")), bytes);
+  assert.deepEqual(meta, { version: "1.32.0", sha256: sha256(bytes), file: expectedFile });
+  assert.deepEqual(fs.readFileSync(path.join(cache, expectedFile)), bytes);
   assert.equal(notes.length, 1);
   assert.match(notes[0], /1\.32\.0/);
   fs.rmSync(dir, { recursive: true, force: true });
@@ -264,8 +265,10 @@ test("installing a newer core removes the older downloaded copies", async () => 
   const cdn = fakeCdn(remoteRoutes("1.32.0"));
   const { updater } = updaterFor(cache, cdn);
   await updater.check();
+  const meta = JSON.parse(fs.readFileSync(path.join(cache, "meta.json"), "utf8"));
   assert.equal(fs.existsSync(path.join(cache, "core-1.31.5.js")), false);
-  assert.equal(fs.existsSync(path.join(cache, "core-1.32.0.js")), true);
+  assert.match(meta.file, /^service-core-1\.32\.0-[a-f0-9]{8}\.js$/);
+  assert.equal(fs.existsSync(path.join(cache, meta.file)), true);
   fs.rmSync(dir, { recursive: true, force: true });
 });
 

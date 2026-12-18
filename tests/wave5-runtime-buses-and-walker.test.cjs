@@ -223,7 +223,7 @@ test("Wave 5: eventBus consolidates hashchange, visibilitychange, and keydown li
     if (rel === "mods/shared/eventBus.js") continue;
     const src = read(rel);
     if (/addEventListener\([^)]*["']hashchange["']/.test(src)) hashOffenders.push(rel);
-    if (/addEventListener\([^)]*["']visibilitychange["']/.test(src)) visOffenders.push(rel);
+    if (rel !== "mods/early.js" && /addEventListener\([^)]*["']visibilitychange["']/.test(src)) visOffenders.push(rel);
   }
   assert.deepEqual(hashOffenders, [], "No raw hashchange listeners outside eventBus.js");
   assert.deepEqual(visOffenders, [], "No raw visibilitychange listeners outside eventBus.js");

@@ -6,16 +6,20 @@
 // dual-stage zero-race script injection (addScriptToEvaluateOnNewDocument ->
 // addScriptToEvaluateOnLoad fallback + immediate Runtime.evaluate with
 // idempotency guard + frameNavigated/executionContextCreated re-injection),
-// and keep-alive WebSocket pings without timer leaks.
+// post-navigation mods health ping (!!window.__AXOTUBE_MODS_LOADED__),
+// strict 3-5s timeouts, and keep-alive WebSocket pings without timer leaks.
 //
 // Strictly Node 4 ES5.
 
 var http = require("http");
 var websocket = require("./websocket.js");
 
-var CALL_TIMEOUT_MS = 10000;
+var CALL_TIMEOUT_MS = 5000;
 var DISCOVERY_TIMEOUT_MS = 3000;
+var HANDSHAKE_TIMEOUT_MS = 4000;
 var DEFAULT_KEEPALIVE_MS = 25000;
+var HEALTH_PING_ATTEMPTS = 3;
+var HEALTH_PING_INTERVAL_MS = 1200;
 
 function once(fn) {
   var called = false;
@@ -154,10 +158,13 @@ function isMethodNotFoundError(err) {
   return msg.indexOf("wasn't found") !== -1 ||
     msg.indexOf("not found") !== -1 ||
     msg.indexOf("unknown method") !== -1 ||
-    msg.indexOf("method not found") !== -1;
+    msg.indexOf("method not found") !== -1 ||
+    msg.indexOf("does not exist") !== -1 ||
+    msg.indexOf("unimplemented") !== -1 ||
+    msg.indexOf("not implemented") !== -1;
 }
 
-// options: { host, port, requireYouTube, ignoreBlank, keepAliveMs, fetchVersion }.
+// options: { host, port, requireYouTube, ignoreBlank, keepAliveMs, fetchVersion, callTimeoutMs, handshakeTimeoutMs }.
 // callback(err, session). The session has:
 //   send(method, params, cb)    cb(err, result)
 //   onEvent(fn)                 fn(method, params)
@@ -171,6 +178,9 @@ function attach(options, callback) {
   var keepAliveMs = opts.keepAliveMs === false || opts.keepAliveMs === 0
     ? 0
     : (typeof opts.keepAliveMs === "number" ? opts.keepAliveMs : DEFAULT_KEEPALIVE_MS);
+  var handshakeTimeoutMs = typeof opts.handshakeTimeoutMs === "number"
+    ? opts.handshakeTimeoutMs
+    : HANDSHAKE_TIMEOUT_MS;
 
   discoverTargets(opts.host, opts.port, function (err, list, discoveryPath) {
     if (err) return done(err);
@@ -245,7 +255,7 @@ function attach(options, callback) {
         host: opts.host,
         port: opts.port,
         path: path,
-        handshakeTimeoutMs: opts.handshakeTimeoutMs,
+        handshakeTimeoutMs: handshakeTimeoutMs,
       }, {
         onOpen: function () {
           if (keepAliveMs > 0 && typeof socket.ping === "function") {
@@ -280,7 +290,9 @@ function attach(options, callback) {
         var timer = setTimeout(function () {
           if (!pending[id]) return;
           delete pending[id];
-          cb(new Error(method + " timed out"), null);
+          var timeoutErr = new Error(method + " timed out");
+          timeoutErr.code = "CDP_COMMAND_TIMEOUT";
+          cb(timeoutErr, null);
         }, typeof opts.callTimeoutMs === "number" ? opts.callTimeoutMs : CALL_TIMEOUT_MS);
         pending[id] = function (callErr, result) {
           clearTimeout(timer);
@@ -346,11 +358,12 @@ function registerPersistentScript(session, source, callback) {
   });
 }
 
-// Evaluates a probe expression and returns { injected, readyState, bootMetrics }.
+// Evaluates a probe expression and returns { injected, modsLoaded, readyState, bootMetrics }.
 function probeInjectionState(session, callback) {
   var expr = "(function () {" +
     " return {" +
     "   injected: !!(window.__AXOTUBE_INJECTED__ || window.__axotubeCdp)," +
+    "   modsLoaded: !!window.__AXOTUBE_MODS_LOADED__," +
     "   readyState: typeof document !== 'undefined' ? String(document.readyState || '') : ''," +
     "   bootMetrics: (typeof window.__AXOTUBE__ !== 'undefined' && window.__AXOTUBE__ && window.__AXOTUBE__.bootMetrics) ? window.__AXOTUBE__.bootMetrics : (typeof window.__AXOTUBE_BOOT_METRICS__ !== 'undefined' ? window.__AXOTUBE_BOOT_METRICS__ : null)" +
     " };" +
@@ -359,9 +372,100 @@ function probeInjectionState(session, callback) {
     if (err) return callback(err, null);
     var val = res && res.result && res.result.value && typeof res.result.value === "object"
       ? res.result.value
-      : { injected: false, readyState: "", bootMetrics: null };
+      : { injected: false, modsLoaded: false, readyState: "", bootMetrics: null };
     callback(null, val);
   });
+}
+
+// Post-navigation health ping: polls Runtime.evaluate("!!window.__AXOTUBE_MODS_LOADED__")
+// for maxAttempts (default 3) spaced by intervalMs (default 1200ms). If mods are still
+// not detected and retrySource is provided, retries injection once and checks again.
+// callback(err, { loaded, attempts, retriedInjection })
+function verifyModsLoaded(session, options, callback) {
+  var opts = options || {};
+  var done = once(callback);
+  var maxAttempts = typeof opts.maxAttempts === "number" && opts.maxAttempts > 0
+    ? Math.floor(opts.maxAttempts)
+    : HEALTH_PING_ATTEMPTS;
+  var intervalMs = typeof opts.intervalMs === "number" && opts.intervalMs >= 0
+    ? opts.intervalMs
+    : HEALTH_PING_INTERVAL_MS;
+  var initialDelayMs = typeof opts.initialDelayMs === "number" && opts.initialDelayMs >= 0
+    ? opts.initialDelayMs
+    : intervalMs;
+  var retrySource = typeof opts.retrySource === "string" && opts.retrySource.length ? opts.retrySource : null;
+  var schedule = typeof opts.schedule === "function"
+    ? opts.schedule
+    : function (fn, ms) {
+        return setTimeout(fn, ms);
+      };
+
+  var attempts = 0;
+  var retriedInjection = false;
+
+  function failPing(reason) {
+    var err = new Error("mods health ping failed: " + reason);
+    err.code = "MODS_HEALTH_PING_FAILED";
+    done(err, { loaded: false, attempts: attempts, retriedInjection: retriedInjection });
+  }
+
+  function evaluateFlag(cb) {
+    if (!session || session.closed) {
+      return cb(new Error("CDP session closed during mods health ping"), false);
+    }
+    session.send("Runtime.evaluate", {
+      expression: "!!window.__AXOTUBE_MODS_LOADED__",
+      returnByValue: true,
+    }, function (err, res) {
+      if (err) return cb(err, false);
+      var loaded = !!(res && res.result && res.result.value === true);
+      cb(null, loaded);
+    });
+  }
+
+  function step() {
+    if (!session || session.closed) {
+      return failPing("session closed");
+    }
+    attempts += 1;
+    evaluateFlag(function (err, loaded) {
+      if (!err && loaded) {
+        return done(null, { loaded: true, attempts: attempts, retriedInjection: retriedInjection });
+      }
+      if (attempts < maxAttempts) {
+        return schedule(step, intervalMs);
+      }
+      if (retrySource && !retriedInjection) {
+        retriedInjection = true;
+        var resetAndInject = "try { window.__axotubeCdp = false; window.__AXOTUBE_INJECTED__ = false; } catch (e) {}\n" + retrySource;
+        session.send("Runtime.evaluate", {
+          expression: resetAndInject,
+          returnByValue: false,
+        }, function (injectErr) {
+          if (injectErr) {
+            return failPing("retry injection failed: " + injectErr.message);
+          }
+          schedule(function () {
+            attempts += 1;
+            evaluateFlag(function (verifyErr, verifyLoaded) {
+              if (!verifyErr && verifyLoaded) {
+                return done(null, { loaded: true, attempts: attempts, retriedInjection: true });
+              }
+              failPing(verifyErr ? verifyErr.message : "window.__AXOTUBE_MODS_LOADED__ remained false after retry");
+            });
+          }, intervalMs);
+        });
+        return;
+      }
+      failPing(err ? err.message : "window.__AXOTUBE_MODS_LOADED__ not detected after " + attempts + " checks");
+    });
+  }
+
+  if (initialDelayMs > 0) {
+    schedule(step, initialDelayMs);
+  } else {
+    step();
+  }
 }
 
 // Dual-stage guaranteed injection (zero-race) for an already-attached page session:
@@ -481,5 +585,11 @@ module.exports = {
   isMethodNotFoundError: isMethodNotFoundError,
   registerPersistentScript: registerPersistentScript,
   probeInjectionState: probeInjectionState,
+  verifyModsLoaded: verifyModsLoaded,
   injectIntoSession: injectIntoSession,
+  CALL_TIMEOUT_MS: CALL_TIMEOUT_MS,
+  DISCOVERY_TIMEOUT_MS: DISCOVERY_TIMEOUT_MS,
+  HANDSHAKE_TIMEOUT_MS: HANDSHAKE_TIMEOUT_MS,
+  HEALTH_PING_ATTEMPTS: HEALTH_PING_ATTEMPTS,
+  HEALTH_PING_INTERVAL_MS: HEALTH_PING_INTERVAL_MS,
 };

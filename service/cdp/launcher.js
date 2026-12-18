@@ -6,14 +6,16 @@
 //
 // Hardened dual-stage injection pipeline:
 //   - Binary SDB (port 26101) with automatic fallback & Tizen 3-9 port parsing.
+//   - Post-close 1000ms stabilization delay before requesting a fresh debug port.
+//   - Samsung App Lock PIN loop / silent SDB detection with clean proxy fallback.
 //   - Target discovery polling with backoff (/json/list + /json fallback).
 //   - UA/Chromium-version-aware bundle selection (userScript.modern.js for
 //     Chromium >= 88, userScript.legacy.js for Chromium < 88, fallback userScript.js).
 //   - Page.addScriptToEvaluateOnNewDocument with automatic fallback to
 //     Page.addScriptToEvaluateOnLoad on Chromium 47-56 (Tizen 3/4/5).
 //   - Idempotent guard (window.__AXOTUBE_INJECTED__ + window.__axotubeCdp) +
-//     post-navigation event watchers (Page.frameNavigated / Runtime.executionContextCreated)
-//     so SPA reloads or context swaps never lose injection and never double-inject.
+//     post-navigation mods-loaded health ping (window.__AXOTUBE_MODS_LOADED__)
+//     with one-time injection retry and clean fallback to proxy mode.
 //   - Structured injection telemetry exposed via status() and diagnostics.record().
 //
 // Strictly Node 4 ES5.
@@ -36,6 +38,7 @@ var APP_SUFFIX = ".AxoTubeStandalone";
 var DEFAULT_APP_ID = "axotubeapp.AxoTubeStandalone";
 var EXIT_WAIT_MS = 6000;
 var EXIT_POLL_MS = 100;
+var POST_CLOSE_DELAY_MS = 1000;
 var ATTACH_DEADLINE_MS = 15000;
 var ATTACH_RETRY_MS = 250;
 var ATTACH_RETRY_MAX_MS = 1000;
@@ -77,11 +80,16 @@ function classifyFailure(err, info) {
     return "DEV_MODE_OFF";
   }
   if (!err) return null;
+  if (err.code === "SDB_APP_LOCK" || err.appLock) return "SDB_APP_LOCK";
+  if (err.code === "MODS_HEALTH_PING_FAILED") return "MODS_HEALTH_PING_FAILED";
   if (err.code === "SDB_AUTH_REQUIRED") return "SDB_AUTH_REQUIRED";
   if (err.code === "ECONNREFUSED") return "SDB_UNREACHABLE";
   if (err.code === "SDB_TIMEOUT") return "SDB_TIMEOUT";
+  if (err.code === "SDB_SILENT") return "SDB_SILENT";
   if (err.code === "SDB_REFUSED") return "SDB_REFUSED";
   var msg = String(err.message || err).toLowerCase();
+  if (msg.indexOf("app lock") !== -1 || msg.indexOf("pin prompt") !== -1) return "SDB_APP_LOCK";
+  if (msg.indexOf("mods health ping") !== -1) return "MODS_HEALTH_PING_FAILED";
   if (msg.indexOf("rsa authentication") !== -1 || msg.indexOf("auth") !== -1) return "SDB_AUTH_REQUIRED";
   if (msg.indexOf("developer mode is off") !== -1) return "DEV_MODE_OFF";
   if (msg.indexOf("developer ip is") !== -1) return "DEV_IP_MISMATCH";
@@ -127,6 +135,7 @@ function literal(text) {
 // main bundle waits for DOMContentLoaded, as the end-of-body script tag does.
 // Protected by dual idempotency flags (__AXOTUBE_INJECTED__ and __axotubeCdp) so
 // late-attach Runtime.evaluate or frameNavigated watchers can never double-inject.
+// Sets window.__AXOTUBE_MODS_LOADED__ = true once the main bundle finishes executing.
 function buildInjectedSource(early, main) {
   return "(function () {\n" +
     "  if (window.top !== window || window.__axotubeCdp || window.__AXOTUBE_INJECTED__) return;\n" +
@@ -142,7 +151,7 @@ function buildInjectedSource(early, main) {
     "  }\n" +
     "  try { (0, eval)(early); } catch (e) { report('early', e); }\n" +
     "  function runMain() {\n" +
-    "    try { (0, eval)(main); } catch (e) { report('userscript', e); }\n" +
+    "    try { (0, eval)(main); if (!window.__AXOTUBE_MODS_LOADED__) window.__AXOTUBE_MODS_LOADED__ = true; } catch (e) { report('userscript', e); }\n" +
     "  }\n" +
     "  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', runMain);\n" +
     "  else runMain();\n" +
@@ -195,6 +204,8 @@ function emptyTelemetry() {
     method: null,
     immediateInjected: false,
     verified: false,
+    healthPingAttempts: 0,
+    healthPingRetried: false,
     reinjectionCount: 0,
     retries: 0,
     failureClass: null,
@@ -213,6 +224,8 @@ function cloneTelemetry(t) {
     method: t.method,
     immediateInjected: t.immediateInjected,
     verified: t.verified,
+    healthPingAttempts: t.healthPingAttempts,
+    healthPingRetried: t.healthPingRetried,
     reinjectionCount: t.reinjectionCount,
     retries: t.retries,
     failureClass: t.failureClass,
@@ -230,6 +243,8 @@ function cloneTelemetry(t) {
 //   launchNormal(appId)          starts the WGT without the debugger
 //   readBundle(name)             returns the bundle text
 //   schedule(fn, ms), now()
+//   postCloseDelayMs             optional delay after app exit before SDB debug launch (default 1000ms)
+//   healthPing                   optional boolean/object to configure post-navigation mods health ping
 function createLauncher(deps) {
   var state = "idle";
   var args = "";
@@ -245,6 +260,7 @@ function createLauncher(deps) {
   var telemetry = emptyTelemetry();
   var stopped = false;
   var scheduledTimers = [];
+  var postCloseDelayMs = typeof deps.postCloseDelayMs === "number" ? deps.postCloseDelayMs : POST_CLOSE_DELAY_MS;
   // Debugger launches that failed in a row. A failed launch keeps the proxy for that
   // WGT start only; the next start tries the debugger again, up to this many times.
   var MAX_FAILED_ATTEMPTS = 3;
@@ -288,9 +304,14 @@ function createLauncher(deps) {
     var failureClass = classifyFailure(err || new Error(message), info);
     telemetry.failureClass = failureClass;
     telemetry.failureReason = message;
-    log("using the proxy path: " + message);
+    log("using the proxy path (" + (failureClass || "ERROR") + "): " + message);
     state = "failed";
-    failedAttempts += 1;
+    if (failureClass === "SDB_APP_LOCK") {
+      // Stop immediately so we never loop on a Samsung App Lock PIN prompt.
+      failedAttempts = MAX_FAILED_ATTEMPTS;
+    } else {
+      failedAttempts += 1;
+    }
     serveProxyOnce = true;
     reason = message;
     publish();
@@ -303,9 +324,17 @@ function createLauncher(deps) {
 
   function waitForExit() {
     var started = deps.now();
+    var sawRunning = false;
+    var hasExplicitDelay = typeof deps.postCloseDelayMs === "number";
     (function poll() {
       deps.appRunning(deps.appId(), function (err, running) {
-        if (err || !running) return launchDebug();
+        if (err || !running) {
+          if (postCloseDelayMs > 0 && (sawRunning || hasExplicitDelay)) {
+            return scheduleNext(launchDebug, postCloseDelayMs);
+          }
+          return launchDebug();
+        }
+        sawRunning = true;
         if (deps.now() - started >= EXIT_WAIT_MS) return fail("the app did not exit");
         scheduleNext(poll, EXIT_POLL_MS);
       });
@@ -451,6 +480,46 @@ function createLauncher(deps) {
     });
   }
 
+  function runPostNavHealthPing(session, source) {
+    var hpCfg = deps.healthPing;
+    if (hpCfg === false) return;
+    var isRealSession = typeof session.addEventListener === "function" || typeof session.onEvent === "function";
+    if (!hpCfg && !isRealSession) return;
+    var pingOpts = typeof hpCfg === "object" && hpCfg ? {
+      maxAttempts: hpCfg.maxAttempts,
+      intervalMs: hpCfg.intervalMs,
+      initialDelayMs: hpCfg.initialDelayMs,
+      retrySource: source,
+      schedule: function (fn, ms) { return scheduleNext(fn, ms); },
+    } : {
+      maxAttempts: cdp.HEALTH_PING_ATTEMPTS,
+      intervalMs: cdp.HEALTH_PING_INTERVAL_MS,
+      initialDelayMs: cdp.HEALTH_PING_INTERVAL_MS,
+      retrySource: source,
+      schedule: function (fn, ms) { return scheduleNext(fn, ms); },
+    };
+
+    cdp.verifyModsLoaded(session, pingOpts, function (pingErr, pingRes) {
+      if (stopped || attachedSession !== session) return;
+      if (pingRes) {
+        telemetry.healthPingAttempts = pingRes.attempts || 0;
+        telemetry.healthPingRetried = !!pingRes.retriedInjection;
+      }
+      if (!pingErr && pingRes && pingRes.loaded) {
+        telemetry.verified = true;
+        publish();
+        log("mods health ping passed (attempts=" + telemetry.healthPingAttempts + (telemetry.healthPingRetried ? ", retried=true" : "") + ")");
+        return;
+      }
+      log("mods health ping failed; redirecting page to proxy fallback");
+      attachedSession = null;
+      pendingSession = session;
+      session.send("Page.navigate", { url: fallbackUrl(args) }, function () {
+        fail((pingErr && pingErr.message) || "mods health ping failed", pingErr);
+      });
+    });
+  }
+
   function setUpSession(session, port) {
     pendingSession = session;
     if (session && session.browserVersion) {
@@ -517,6 +586,7 @@ function createLauncher(deps) {
               ", bundle=" + (telemetry.bundle || "userScript.js") +
               (telemetry.chromiumMajor ? ", chromium=" + telemetry.chromiumMajor : "") + ")"
             );
+            runPostNavHealthPing(session, source);
           });
         });
       });
@@ -661,6 +731,7 @@ function defaultDeps(readBundle) {
         protocol: "auto",
         retries: 1,
         killIfRunning: true,
+        postCloseDelayMs: POST_CLOSE_DELAY_MS,
       }, cb);
     },
     checkDeveloperMode: function (cb) {
@@ -687,6 +758,7 @@ function defaultDeps(readBundle) {
       return t;
     },
     now: function () { return Date.now(); },
+    postCloseDelayMs: POST_CLOSE_DELAY_MS,
   };
 }
 
@@ -714,7 +786,9 @@ module.exports = {
   classifyFailure: classifyFailure,
   sanitizeArgs: sanitizeArgs,
   youtubeUrl: youtubeUrl,
+  fallbackUrl: fallbackUrl,
   PROXY_URL: PROXY_URL,
+  POST_CLOSE_DELAY_MS: POST_CLOSE_DELAY_MS,
   developerModeMessage: developerModeMessage,
   setTestOverrides: setTestOverrides,
 };

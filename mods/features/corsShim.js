@@ -27,6 +27,8 @@ var SHIM_HOSTS = {
   "youtubei.googleapis.com": true,
   "yt3.googleusercontent.com": true,
   "redirector.googlevideo.com": true,
+  "i.ytimg.com": true,
+  "lh3.googleusercontent.com": true,
   "www.youtube.com": true,
   "youtube.com": true,
 };

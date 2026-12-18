@@ -57,6 +57,7 @@ final class LocalProxy {
             "youtubetoken-pa.googleapis.com", "oauthdelegation-pa.googleapis.com",
             "youtubei-att.googleapis.com", "youtubei.googleapis.com",
             "yt3.googleusercontent.com", "redirector.googlevideo.com",
+            "i.ytimg.com", "lh3.googleusercontent.com",
             "www.youtube.com", "youtube.com"));
     private static final Set<String> DROP_RESPONSE = new HashSet<>(Arrays.asList(
             "content-encoding", "content-length", "transfer-encoding",

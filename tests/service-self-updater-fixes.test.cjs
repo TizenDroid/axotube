@@ -131,7 +131,9 @@ test("serviceUpdater downloads newer version when remote > runningVersion > ship
   assert.equal(status.state, "ready");
   assert.equal(status.current, "1.32.0");
   assert.equal(status.latest, "1.33.0");
-  assert.equal(fs.existsSync(path.join(cache, "core-1.33.0.js")), true);
+  const updatedMeta = JSON.parse(fs.readFileSync(path.join(cache, "meta.json"), "utf8"));
+  assert.match(updatedMeta.file, /^service-core-1\.33\.0-[a-f0-9]{8}\.js$/);
+  assert.equal(fs.existsSync(path.join(cache, updatedMeta.file)), true);
   assert.equal(statusEvents.length, 1);
   assert.equal(statusEvents[0].state, "ready");
 

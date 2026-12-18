@@ -137,10 +137,26 @@ function createPairRateLimiter() {
   };
 }
 
+function isLocalTvHealthPath(req) {
+  var raw = String((req && (req.originalUrl || req.url || req.path)) || "");
+  var q = raw.indexOf("?");
+  var pathname = q !== -1 ? raw.slice(0, q) : raw;
+  return (
+    pathname === "/api/dns-status" ||
+    pathname === "/dns-status" ||
+    pathname === "/api/mods-ping" ||
+    pathname === "/mods-ping"
+  );
+}
+
 function createAuthMiddleware(getAuthToken) {
   return function requireApiAuth(req, res, next) {
     var expected = typeof getAuthToken === "function" ? getAuthToken() : String(getAuthToken || "");
-    if (isLoopback(req) || safeTokenEqual(suppliedToken(req), expected)) {
+    if (
+      isLoopback(req) ||
+      (isLocalTvHealthPath(req) && isLocalInterfaceAddress(req)) ||
+      safeTokenEqual(suppliedToken(req), expected)
+    ) {
       return next();
     }
     res.status(401).json({

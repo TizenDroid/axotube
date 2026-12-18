@@ -144,11 +144,13 @@ fs.writeFileSync(
 );
 
 // 5. The checksum manifest published beside service-core.js.
+const coreDigest = sha256(coreBytes);
 const manifest = {
   version: VERSION,
   file: "service-core.js",
+  versionedFile: "service-core-" + VERSION + "-" + coreDigest.slice(0, 8) + ".js",
   bytes: coreBytes.length,
-  sha256: sha256(coreBytes),
+  sha256: coreDigest,
 };
 fs.writeFileSync(path.join(SERVICE_DIST, "service-core.json"), JSON.stringify(manifest, null, 2) + "\n");
 

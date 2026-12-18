@@ -1,4 +1,5 @@
-// Video previews (inline playback on focus).
+import { subscribeRoute } from "../shared/eventBus.js";
+// Video previews (inline playback on focus) + Tizen 5.0 hover-preview <video> teardown.
 import { configRead, cloneJSON } from "../config.js";
 import { previewsEnabled } from "../shared/performanceMode.js";
 import { isBootHeld } from "../shared/bootState.js";
@@ -9,8 +10,9 @@ import { getLockupInlinePlayback } from "../shared/lockupHelper.js";
 // Watch-page suggestions (including the continuation pages loaded while you
 // scroll) must not preview: a preview starting over the suggestions takes over
 // the video that is still playing.
-function onWatchPage() {
-  return /#\/watch/.test(location.hash || "");
+function onWatchPage(win) {
+  var loc = (win && win.location) || (typeof location !== "undefined" ? location : null);
+  return /#\/watch/.test((loc && loc.hash) || "");
 }
 
 var initialFocusHandled = false;
@@ -110,4 +112,369 @@ export function addPreviews(items) {
       },
     };
   }
+}
+
+// ---------------------------------------------------------------------------
+// Tizen 5.0 Hover-Preview <video> Teardown
+// On Tizen (especially Tizen 5.0), leaving 4-5 hover-preview <video> elements
+// alive exhausts the hardware video decoder pool. Forcibly reclaim preview
+// <video> elements on focus blur, tile leave, and route navigation.
+// ---------------------------------------------------------------------------
+
+var PREVIEW_TILE_SELECTOR =
+  "ytlr-tile-renderer, ytlr-lockup-view-model, ytlr-inline-playback-renderer, [data-video-id], [data-axo-preview]";
+var teardownInitialized = false;
+var teardownDoc = null;
+var teardownWin = null;
+var onFocusOutHandler = null;
+var onFocusInHandler = null;
+var onRouteHandler = null;
+var unsubscribeRoute = null;
+var lastFocusedTile = null;
+var trackedPreviewVideos = [];
+var totalPrevsTornDown = 0;
+
+export function isTizenPreviewTeardownTarget(win, opts) {
+  if (opts && opts.force === true) return true;
+  var w = win || (typeof window !== "undefined" ? window : null);
+  var ua = "";
+  try {
+    ua = String((w && w.navigator && w.navigator.userAgent) || "");
+  } catch (e) {}
+  if (/Tizen/i.test(ua)) return true;
+  try {
+    if (w && typeof w.tizen !== "undefined" && w.tizen) return true;
+  } catch (e2) {}
+  return false;
+}
+
+function isInsideElement(ancestor, node) {
+  if (!ancestor || !node) return false;
+  if (ancestor === node) return true;
+  if (typeof ancestor.contains === "function") {
+    try {
+      return !!ancestor.contains(node);
+    } catch (e) {}
+  }
+  var cur = node;
+  var guard = 0;
+  while (cur && guard < 40) {
+    if (cur === ancestor) return true;
+    cur = cur.parentNode || cur.parentElement || null;
+    guard++;
+  }
+  return false;
+}
+
+function hasPreviewAncestor(node) {
+  var cur = node;
+  var guard = 0;
+  while (cur && guard < 20) {
+    var tag = String(cur.tagName || "").toUpperCase();
+    var cls = String(cur.className || "");
+    if (
+      tag === "YTLR-TILE-RENDERER" ||
+      tag === "YTLR-LOCKUP-VIEW-MODEL" ||
+      tag === "YTLR-INLINE-PLAYBACK-RENDERER" ||
+      tag === "YTLR-THUMBNAIL-DETAILS-RENDERER" ||
+      cls.indexOf("inline-preview") !== -1 ||
+      cls.indexOf("hover-preview") !== -1 ||
+      (typeof cur.getAttribute === "function" && cur.getAttribute("data-axo-preview") !== null)
+    ) {
+      return true;
+    }
+    cur = cur.parentNode || cur.parentElement || null;
+    guard++;
+  }
+  return false;
+}
+
+function isMainWatchVideo(video, win) {
+  if (!video) return false;
+  if (hasPreviewAncestor(video)) return false;
+  if (!onWatchPage(win)) return false;
+  var cur = video;
+  var guard = 0;
+  while (cur && guard < 20) {
+    var id = String(cur.id || "");
+    var tag = String(cur.tagName || "").toUpperCase();
+    var cls = String(cur.className || "");
+    if (
+      id === "movie_player" ||
+      cls.indexOf("html5-video-player") !== -1 ||
+      tag === "YTLR-WATCH-PAGE" ||
+      tag === "YTLR-PLAYER-MICROFORMAT-RENDERER"
+    ) {
+      return true;
+    }
+    cur = cur.parentNode || cur.parentElement || null;
+    guard++;
+  }
+  return true;
+}
+
+function findTileRoot(node) {
+  if (!node) return null;
+  if (typeof node.closest === "function") {
+    try {
+      var found = node.closest(PREVIEW_TILE_SELECTOR);
+      if (found) return found;
+    } catch (e) {}
+  }
+  var cur = node;
+  var guard = 0;
+  while (cur && guard < 15) {
+    var tag = String(cur.tagName || "").toUpperCase();
+    if (
+      tag === "YTLR-TILE-RENDERER" ||
+      tag === "YTLR-LOCKUP-VIEW-MODEL" ||
+      tag === "YTLR-INLINE-PLAYBACK-RENDERER" ||
+      (typeof cur.getAttribute === "function" &&
+        (cur.getAttribute("data-video-id") !== null || cur.getAttribute("data-axo-preview") !== null))
+    ) {
+      return cur;
+    }
+    cur = cur.parentNode || cur.parentElement || null;
+    guard++;
+  }
+  return null;
+}
+
+function removeTrackedVideo(video) {
+  var idx = trackedPreviewVideos.indexOf(video);
+  if (idx !== -1) {
+    trackedPreviewVideos.splice(idx, 1);
+  }
+}
+
+export function teardownPreviewVideo(video, opts) {
+  if (!video || typeof video !== "object") return false;
+  var options = opts || {};
+  if (!options.force && isMainWatchVideo(video, options.win || teardownWin)) {
+    return false;
+  }
+
+  try {
+    if (typeof video.pause === "function") video.pause();
+  } catch (e) {}
+
+  try {
+    if (typeof video.removeAttribute === "function") video.removeAttribute("src");
+  } catch (e2) {}
+
+  try {
+    if ("srcObject" in video && video.srcObject !== null) {
+      video.srcObject = null;
+    }
+  } catch (e3) {}
+
+  // Clear all <source> child elements so no decoder stream reference lingers.
+  var sources = [];
+  try {
+    if (typeof video.querySelectorAll === "function") {
+      var list = video.querySelectorAll("source");
+      if (list && list.length) {
+        for (var i = 0; i < list.length; i++) sources.push(list[i]);
+      }
+    } else if (video.childNodes && video.childNodes.length) {
+      for (var j = 0; j < video.childNodes.length; j++) {
+        var child = video.childNodes[j];
+        if (child && String(child.tagName || "").toUpperCase() === "SOURCE") {
+          sources.push(child);
+        }
+      }
+    }
+  } catch (e4) {}
+
+  for (var k = 0; k < sources.length; k++) {
+    var srcEl = sources[k];
+    try {
+      if (typeof srcEl.removeAttribute === "function") srcEl.removeAttribute("src");
+      if (srcEl.parentNode && typeof srcEl.parentNode.removeChild === "function") {
+        srcEl.parentNode.removeChild(srcEl);
+      } else if (typeof video.removeChild === "function") {
+        video.removeChild(srcEl);
+      }
+    } catch (e5) {}
+  }
+
+  try {
+    if (typeof video.load === "function") video.load();
+  } catch (e6) {}
+
+  if (options.detach !== false) {
+    try {
+      if (video.parentNode && typeof video.parentNode.removeChild === "function") {
+        video.parentNode.removeChild(video);
+      }
+    } catch (e7) {}
+  }
+
+  removeTrackedVideo(video);
+  totalPrevsTornDown++;
+  return true;
+}
+
+function collectVideos(root) {
+  var out = [];
+  if (!root) return out;
+  if (String(root.tagName || "").toUpperCase() === "VIDEO") {
+    out.push(root);
+  }
+  if (typeof root.querySelectorAll === "function") {
+    try {
+      var list = root.querySelectorAll("video");
+      if (list && list.length) {
+        for (var i = 0; i < list.length; i++) {
+          if (out.indexOf(list[i]) === -1) out.push(list[i]);
+        }
+      }
+    } catch (e) {}
+  }
+  return out;
+}
+
+export function teardownPreviewVideosInNode(root, opts) {
+  var options = opts || {};
+  var videos = collectVideos(root);
+  var count = 0;
+  for (var i = 0; i < videos.length; i++) {
+    var v = videos[i];
+    if (options.excludeRoot && isInsideElement(options.excludeRoot, v)) continue;
+    if (teardownPreviewVideo(v, options)) count++;
+  }
+  return count;
+}
+
+export function teardownAllPreviewVideos(doc, opts) {
+  var d = doc || teardownDoc || (typeof document !== "undefined" ? document : null);
+  var options = opts || {};
+  var count = 0;
+  var seen = [];
+
+  if (d) {
+    var domVideos = collectVideos(d);
+    for (var i = 0; i < domVideos.length; i++) {
+      var dv = domVideos[i];
+      if (options.excludeRoot && isInsideElement(options.excludeRoot, dv)) continue;
+      seen.push(dv);
+      if (teardownPreviewVideo(dv, options)) count++;
+    }
+  }
+
+  // Also reclaim any previously tracked preview <video> references.
+  var snapshot = trackedPreviewVideos.slice();
+  for (var j = 0; j < snapshot.length; j++) {
+    var tv = snapshot[j];
+    if (seen.indexOf(tv) !== -1) continue;
+    if (options.excludeRoot && isInsideElement(options.excludeRoot, tv)) continue;
+    if (teardownPreviewVideo(tv, options)) count++;
+  }
+
+  return count;
+}
+
+export function getPreviewTeardownStats() {
+  return {
+    initialized: teardownInitialized,
+    trackedCount: trackedPreviewVideos.length,
+    totalTornDown: totalPrevsTornDown,
+  };
+}
+
+export function initPreviewTeardown(opts) {
+  if (teardownInitialized) return true;
+  var options = opts || {};
+  var w = options.window || (typeof window !== "undefined" ? window : null);
+  var d = options.document || (w && w.document) || (typeof document !== "undefined" ? document : null);
+  if (!w || !d) return false;
+  if (!isTizenPreviewTeardownTarget(w, options)) return false;
+
+  teardownInitialized = true;
+  teardownWin = w;
+  teardownDoc = d;
+  lastFocusedTile = null;
+
+  onFocusOutHandler = function (event) {
+    if (!teardownInitialized) return;
+    var target = event && event.target;
+    var related = event && event.relatedTarget;
+    var leavingTile = findTileRoot(target) || lastFocusedTile;
+    if (leavingTile && related && isInsideElement(leavingTile, related)) {
+      return;
+    }
+    if (leavingTile) {
+      teardownPreviewVideosInNode(leavingTile, { win: w, excludeRoot: findTileRoot(related) });
+    }
+    // Reclaim any lingering tracked preview videos outside the newly focused tile.
+    var nextTile = findTileRoot(related);
+    if (trackedPreviewVideos.length > 0) {
+      teardownAllPreviewVideos(d, { win: w, excludeRoot: nextTile });
+    }
+  };
+
+  onFocusInHandler = function (event) {
+    if (!teardownInitialized) return;
+    var target = event && event.target;
+    var nextTile = findTileRoot(target);
+    if (lastFocusedTile && lastFocusedTile !== nextTile) {
+      teardownPreviewVideosInNode(lastFocusedTile, { win: w, excludeRoot: nextTile });
+    }
+    lastFocusedTile = nextTile;
+    if (nextTile) {
+      var vids = collectVideos(nextTile);
+      for (var i = 0; i < vids.length; i++) {
+        if (trackedPreviewVideos.indexOf(vids[i]) === -1) {
+          trackedPreviewVideos.push(vids[i]);
+        }
+      }
+    }
+  };
+
+  onRouteHandler = function () {
+    if (!teardownInitialized) return;
+    lastFocusedTile = null;
+    teardownAllPreviewVideos(d, { win: w });
+  };
+
+  if (typeof d.addEventListener === "function") {
+    d.addEventListener("focusout", onFocusOutHandler, true);
+    d.addEventListener("focusin", onFocusInHandler, true);
+  }
+  if (typeof subscribeRoute === "function" && typeof window !== "undefined" && w === window) {
+    unsubscribeRoute = subscribeRoute(onRouteHandler);
+  } else if (typeof w.addEventListener === "function") {
+    w.addEventListener("popstate", onRouteHandler, false);
+  }
+  return true;
+}
+
+export function destroyPreviewTeardown() {
+  if (!teardownInitialized) return;
+  teardownInitialized = false;
+  if (teardownDoc && typeof teardownDoc.removeEventListener === "function") {
+    if (onFocusOutHandler) teardownDoc.removeEventListener("focusout", onFocusOutHandler, true);
+    if (onFocusInHandler) teardownDoc.removeEventListener("focusin", onFocusInHandler, true);
+  }
+  if (typeof unsubscribeRoute === "function") {
+    try { unsubscribeRoute(); } catch (eRoute) {}
+    unsubscribeRoute = null;
+  }
+  if (teardownWin && typeof teardownWin.removeEventListener === "function") {
+    if (onRouteHandler) {
+      teardownWin.removeEventListener("popstate", onRouteHandler, false);
+    }
+  }
+  onFocusOutHandler = null;
+  onFocusInHandler = null;
+  onRouteHandler = null;
+  lastFocusedTile = null;
+  trackedPreviewVideos = [];
+  teardownDoc = null;
+  teardownWin = null;
+}
+
+export function resetPreviewTeardownForTests() {
+  destroyPreviewTeardown();
+  totalPrevsTornDown = 0;
 }

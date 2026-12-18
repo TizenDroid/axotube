@@ -36,6 +36,8 @@ export var AUTO_UNSTALL_RELOAD_MS = 15000;
 export var AUTO_UNSTALL_COOLDOWN_MS = 60000;
 export var SABR_SILENT_NUDGE_MS = 6000;
 export var SABR_SILENT_RELOAD_MS = 12000;
+export var SABR_SILENT_FALLBACK_MS = 20000;
+export var AUTO_UNSTALL_FALLBACK_MS = 24000;
 export var LONG_SESSION_REFRESH_MS = 330 * 60 * 1000; // 5.5 hours (330 min)
 export var IPV6_TIP_COOLDOWN_MS = 600000; // 10 minutes
 
@@ -62,6 +64,10 @@ var lastObservedVideoId = null;
 var lastObservedTime = null;
 var stallStartedAt = null;
 var nudgedThisStall = false;
+var softReinitThisStall = false;
+var unstuckLadderStep = 0;
+var unstuckLadderLastAction = null;
+var unstuckLadderHistory = [];
 var lastReloadAtByVideo = {};
 var sabrStallCountByVideo = {};
 var lastIpv6TipAt = 0;
@@ -442,10 +448,55 @@ export function checkLongSessionRefresh(nowOverride, ctx) {
   return false;
 }
 
+function recordLadderStep(step, action, vid, time, now) {
+  unstuckLadderStep = step;
+  unstuckLadderLastAction = action;
+  unstuckLadderHistory.push({
+    step: step,
+    action: action,
+    videoId: vid || null,
+    time: time,
+    at: now,
+  });
+  if (unstuckLadderHistory.length > 20) {
+    unstuckLadderHistory.shift();
+  }
+}
+
+export function getUnstuckLadderState() {
+  return {
+    step: unstuckLadderStep,
+    lastAction: unstuckLadderLastAction,
+    videoId: lastObservedVideoId,
+    stallStartedAt: stallStartedAt,
+    nudged: nudgedThisStall,
+    softReinit: softReinitThisStall,
+    history: unstuckLadderHistory.slice(),
+  };
+}
+
+function computeBoundedNudgeTarget(ct, video, player) {
+  var dur = NaN;
+  if (video && typeof video.duration === "number" && isFinite(video.duration) && video.duration > 0) {
+    dur = video.duration;
+  } else if (player && typeof player.getDuration === "function") {
+    try {
+      var pd = player.getDuration();
+      if (typeof pd === "number" && isFinite(pd) && pd > 0) dur = pd;
+    } catch (e) {}
+  }
+  if (isFinite(dur) && dur > 0 && ct + 0.25 >= dur - 0.05) {
+    return Math.max(0, Math.round((ct - 0.1) * 100) / 100);
+  }
+  return ct + 0.25;
+}
+
 function resetStallState() {
   lastObservedTime = null;
   stallStartedAt = null;
   nudgedThisStall = false;
+  softReinitThisStall = false;
+  unstuckLadderStep = 0;
 }
 
 function stopUnstallPoll() {
@@ -583,17 +634,29 @@ export function checkAutoUnstallTick(nowOverride) {
     return "session-refreshed";
   }
 
-  // Normal forward playback: reset stall trackers.
+  // Normal forward playback: reset stall trackers & unstuck ladder.
   if (rs >= 3 && (lastObservedTime === null || ct !== lastObservedTime)) {
     lastObservedTime = ct;
-    stallStartedAt = rs >= 3 ? null : now;
+    stallStartedAt = null;
     nudgedThisStall = false;
+    softReinitThisStall = false;
+    unstuckLadderStep = 0;
     return "playing";
   }
 
-  // Silent freeze detection: readyState >= 3 but currentTime did NOT advance.
+  // Progress after a ladder action at readyState >= 2 also resets the ladder cleanly.
+  if (rs >= 2 && unstuckLadderStep > 0 && lastObservedTime !== null && ct > lastObservedTime + 0.05) {
+    lastObservedTime = ct;
+    stallStartedAt = null;
+    nudgedThisStall = false;
+    softReinitThisStall = false;
+    unstuckLadderStep = 0;
+    return "playing";
+  }
+
+  // Silent freeze detection: readyState >= 2 with currentTime frozen while SABR/HTTP-200 or buffer is present.
   var isSilentFreeze =
-    rs >= 3 &&
+    rs >= 2 &&
     lastObservedTime !== null &&
     ct === lastObservedTime &&
     (sabrInfo.isSabr || sabrNet.count > 0 || bufferedAhead > 0.5);
@@ -602,6 +665,8 @@ export function checkAutoUnstallTick(nowOverride) {
     lastObservedTime = ct;
     stallStartedAt = null;
     nudgedThisStall = false;
+    softReinitThisStall = false;
+    unstuckLadderStep = 0;
     return "playing";
   }
 
@@ -609,6 +674,8 @@ export function checkAutoUnstallTick(nowOverride) {
     lastObservedTime = ct;
     stallStartedAt = now;
     nudgedThisStall = false;
+    softReinitThisStall = false;
+    unstuckLadderStep = 0;
     return "stalling";
   }
 
@@ -619,15 +686,20 @@ export function checkAutoUnstallTick(nowOverride) {
 
   var isSabrSilent = isSilentFreeze && (sabrInfo.isSabr || sabrNet.count > 0);
   var nudgeThreshold = isSabrSilent ? SABR_SILENT_NUDGE_MS : AUTO_UNSTALL_NUDGE_MS;
-  var reloadThreshold = isSabrSilent ? SABR_SILENT_RELOAD_MS : AUTO_UNSTALL_RELOAD_MS;
+  var softReinitThreshold = isSabrSilent ? SABR_SILENT_RELOAD_MS : AUTO_UNSTALL_RELOAD_MS;
+  var fallbackThreshold = isSabrSilent ? SABR_SILENT_FALLBACK_MS : AUTO_UNSTALL_FALLBACK_MS;
 
   var stalledMs = now - stallStartedAt;
+
+  // Step 1: Micro-seek nudge (+0.25s or -0.1s bounded within duration) to kick decoder/MSE.
   if (stalledMs >= nudgeThreshold && !nudgedThisStall) {
     nudgedThisStall = true;
+    var nudgeTarget = computeBoundedNudgeTarget(ct, video, player);
     try {
-      seekTo(ct + 0.25, { video: video });
-      lastObservedTime = ct + 0.25;
+      seekTo(nudgeTarget, { video: video });
+      lastObservedTime = nudgeTarget;
     } catch (e) {}
+    recordLadderStep(1, "micro-seek-nudge", vid, nudgeTarget, now);
     try {
       var appName = typeof t === "function" ? t("app.name") : "AxoTube";
       showToast(appName, "Unstalling playback...", null);
@@ -635,43 +707,70 @@ export function checkAutoUnstallTick(nowOverride) {
     return "nudged";
   }
 
-  if (stalledMs >= reloadThreshold) {
+  // Step 2: Soft player re-init / loadVideoById at saved currentTime (when player API is available).
+  var sec = Math.max(0, Math.floor(ct));
+  if (stalledMs >= softReinitThreshold && !softReinitThisStall) {
+    var canSoftReinit = !!(player && vid && vid !== "__watch__" && typeof player.loadVideoById === "function");
+    var isAttestation = detectAttestationOrWebOs457(player, doc);
+    var fallbackMode = getSabrFallbackMode();
+
+    if (canSoftReinit) {
+      softReinitThisStall = true;
+      var stallCount = (sabrStallCountByVideo[vid] || 0) + 1;
+      sabrStallCountByVideo[vid] = stallCount;
+      recordLadderStep(2, "soft-reinit", vid, sec, now);
+
+      if (
+        (isSabrSilent || isAttestation || stallCount >= 2) &&
+        fallbackMode !== "off" &&
+        (fallbackMode === "progressive360p" || fallbackMode === "guestHandoff" || isAttestation || stallCount >= 2)
+      ) {
+        applySabrFallbackMode(fallbackMode, {
+          player: player,
+          videoId: vid,
+          seconds: sec,
+          hash: hash,
+          loc: loc,
+          now: now,
+          isAttestation: isAttestation,
+          stallCount: stallCount,
+          reason: isAttestation ? "ATTESTATION_REQUIRED" : "SABR",
+        });
+        return "reloaded";
+      }
+
+      try {
+        player.loadVideoById(vid, sec);
+        lastObservedTime = ct;
+        return "reloaded";
+      } catch (e2) {
+        // Soft re-init failed: fall through to Step 3 clean recovery fallback.
+      }
+    }
+  }
+
+  // Step 3: Clean recovery fallback (reload/re-navigate to current video with timestamp) with strict cooldown.
+  var shouldFallback =
+    (softReinitThisStall && stalledMs >= fallbackThreshold) ||
+    (!softReinitThisStall && stalledMs >= softReinitThreshold);
+
+  if (shouldFallback) {
     var lastTs = getLastReloadTimestamp(vid);
     if (lastTs > 0 && now - lastTs < AUTO_UNSTALL_COOLDOWN_MS) {
       return "cooldown";
     }
+    var escalatedFromStep2 = softReinitThisStall;
     recordReloadTimestamp(vid, now);
+    recordLadderStep(3, "fallback-reload", vid, sec, now);
     resetStallState();
-    var sec = Math.max(0, Math.floor(ct));
-    var stallCount = (sabrStallCountByVideo[vid] || 0) + 1;
-    sabrStallCountByVideo[vid] = stallCount;
+    sabrStallCountByVideo[vid] = (sabrStallCountByVideo[vid] || 0) + 1;
 
-    var isAttestation = detectAttestationOrWebOs457(player, doc);
-    var fallbackMode = getSabrFallbackMode();
-    if (
-      (isSabrSilent || isAttestation || stallCount >= 2) &&
-      fallbackMode !== "off" &&
-      (fallbackMode === "progressive360p" || fallbackMode === "guestHandoff" || isAttestation || stallCount >= 2)
-    ) {
-      applySabrFallbackMode(fallbackMode, {
-        player: player,
-        videoId: vid,
-        seconds: sec,
-        hash: hash,
-        loc: loc,
-        now: now,
-        isAttestation: isAttestation,
-        stallCount: stallCount,
-        reason: isAttestation ? "ATTESTATION_REQUIRED" : "SABR",
-      });
-      return "reloaded";
-    }
-
-    var reloadMethod = reloadAtTimestamp(player, vid, sec, hash, loc, {});
+    var reloadMethod = reloadAtTimestamp(null, vid, sec, hash, loc, { forcePageReload: true });
     if (reloadMethod === "pageReload") {
       stopUnstallPoll();
     }
-    return "reloaded";
+    unstuckLadderStep = 3;
+    return escalatedFromStep2 ? "fallback-reloaded" : "reloaded";
   }
 
   return "stalling";
@@ -704,6 +803,8 @@ export function resetAutoUnstallStateForTests() {
   stopUnstallPoll();
   detachVideoListeners();
   lastObservedVideoId = null;
+  unstuckLadderLastAction = null;
+  unstuckLadderHistory = [];
   lastReloadAtByVideo = {};
   sabrStallCountByVideo = {};
   lastIpv6TipAt = 0;

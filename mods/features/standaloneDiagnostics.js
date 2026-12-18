@@ -1,13 +1,24 @@
 // The red key opens the standalone app's diagnostics page on the proxy. It does
 // nothing in the normal Tizen module, where there is no proxy to ask.
 // Also surfaces per-feature boot timings, error summaries, Safe Mode watchdog state,
-// non-fatal diagnostic telemetry, and YouTube TV DOM selector health.
+// non-fatal diagnostic telemetry, YouTube TV DOM selector health, and an on-screen
+// DNS fallback warning banner when /api/dns-status reports degraded TV DNS.
 import { configRead } from "../config.js";
+import { scheduleInterval } from "../shared/scheduler.js";
 import { checkSelectorHealth, hasOpenOverlayInDom, isTextInputActive } from "../shared/ytSelectors.js";
 import { isAudioModeActive } from "../chunks/audioModeLazy.js";
 import { registerKeyHandler, KEY_PRIORITIES } from "../shared/keyDispatcher.js";
 import { getDiagErrors } from "../shared/diagTelemetry.js";
-import { getProxyUrl, getBootMetrics, getDiagErrors as getRuntimeDiagErrors, getSafeMode, setDiagnosticsSummaryFn, getSelectorHealthState, getBootWatchdog } from "../core/runtimeState.js";
+import {
+  getProxyUrl,
+  getServiceUrl,
+  getBootMetrics,
+  getDiagErrors as getRuntimeDiagErrors,
+  getSafeMode,
+  setDiagnosticsSummaryFn,
+  getSelectorHealthState,
+  getBootWatchdog,
+} from "../core/runtimeState.js";
 import { getVideoId, getBandwidthEstimate, getPlaybackQuality, getMaxPlaybackQuality } from "../shared/player/controller.js";
 import { getResolutionClampInfo } from "./preferredVideoQuality.js";
 
@@ -16,11 +27,250 @@ var initialized = false;
 var unregisterKeys = null;
 var fallbackKeyDown = null;
 
+// DNS status check & on-screen warning banner state
+export var DNS_STATUS_POLL_MS = 60000;
+export var DNS_WARNING_COOLDOWN_MS = 120000;
+export var DNS_BANNER_AUTO_HIDE_MS = 8000;
+export var DNS_BANNER_ID = "axo-dns-warning-banner";
+
+var dnsPollTimer = null;
+var dnsBannerHideTimer = null;
+var dnsOnlineListener = null;
+var dnsWakeListener = null;
+var lastDnsWarningAt = 0;
+var lastDnsStatus = null;
+
 function proxyBase() {
   var proxyUrl = typeof getProxyUrl === "function" ? getProxyUrl() : (typeof window !== "undefined" ? window.__axotubeProxyUrl : null);
   if (proxyUrl) return proxyUrl;
-  if (location.port === "8081") return location.protocol + "//" + location.hostname + ":8081";
+  if (typeof location !== "undefined" && location && location.port === "8081") {
+    return location.protocol + "//" + location.hostname + ":8081";
+  }
   return null;
+}
+
+function dnsStatusUrl(opts) {
+  var options = opts || {};
+  if (typeof options.url === "string" && options.url) return options.url;
+  var base = null;
+  try {
+    if (typeof options.serviceUrl === "string" && options.serviceUrl) base = options.serviceUrl;
+    else if (typeof getServiceUrl === "function") base = getServiceUrl(options.window);
+  } catch (e) {}
+  if (!base) {
+    try {
+      base = proxyBase();
+    } catch (e2) {}
+  }
+  if (base) return String(base).replace(/\/+$/, "") + "/api/dns-status";
+  return "/api/dns-status";
+}
+
+function formatFallbackServers(info) {
+  if (info && Array.isArray(info.fallbackServers) && info.fallbackServers.length > 0) {
+    return info.fallbackServers.join(" / ");
+  }
+  if (info && typeof info.fallbackServer === "string" && info.fallbackServer) {
+    return info.fallbackServer;
+  }
+  if (info && typeof info.fallbackDns === "string" && info.fallbackDns) {
+    return info.fallbackDns;
+  }
+  return "1.1.1.1 / 8.8.8.8";
+}
+
+export function dismissDnsWarningBanner(doc) {
+  var d = doc || (typeof document !== "undefined" ? document : null);
+  if (dnsBannerHideTimer !== null) {
+    try {
+      if (typeof clearTimeout === "function") clearTimeout(dnsBannerHideTimer);
+    } catch (e) {}
+    dnsBannerHideTimer = null;
+  }
+  if (!d || typeof d.getElementById !== "function") return false;
+  try {
+    var el = d.getElementById(DNS_BANNER_ID);
+    if (el && el.parentNode && typeof el.parentNode.removeChild === "function") {
+      el.parentNode.removeChild(el);
+      return true;
+    }
+  } catch (e2) {}
+  return false;
+}
+
+export function showDnsWarningBanner(info, opts) {
+  var options = opts || {};
+  var now = typeof options.now === "number" && isFinite(options.now) ? options.now : (Date.now ? Date.now() : new Date().getTime());
+  var cooldownMs =
+    typeof options.cooldownMs === "number" && isFinite(options.cooldownMs) && options.cooldownMs >= 0
+      ? options.cooldownMs
+      : DNS_WARNING_COOLDOWN_MS;
+
+  if (!options.force && lastDnsWarningAt > 0 && now - lastDnsWarningAt < cooldownMs) {
+    return { shown: false, reason: "debounced" };
+  }
+
+  var d = options.document || (options.window && options.window.document) || (typeof document !== "undefined" ? document : null);
+  if (!d || typeof d.createElement !== "function") {
+    return { shown: false, reason: "no-document" };
+  }
+  var parent = d.body || d.documentElement || null;
+  if (!parent || typeof parent.appendChild !== "function") {
+    return { shown: false, reason: "no-body" };
+  }
+
+  dismissDnsWarningBanner(d);
+
+  var servers = formatFallbackServers(info);
+  var message = "TV DNS stalled. AxoTube switched to fallback DNS (" + servers + ").";
+
+  var banner = d.createElement("div");
+  banner.id = DNS_BANNER_ID;
+  if (typeof banner.setAttribute === "function") {
+    banner.setAttribute("role", "status");
+    banner.setAttribute("aria-live", "polite");
+    banner.setAttribute("data-axo-dns-banner", "1");
+  }
+  if (banner.style) {
+    banner.style.position = "fixed";
+    banner.style.top = "24px";
+    banner.style.right = "24px";
+    banner.style.maxWidth = "460px";
+    banner.style.zIndex = "2147483647";
+    banner.style.backgroundColor = "rgba(24, 24, 28, 0.94)";
+    banner.style.color = "#ffffff";
+    banner.style.borderLeft = "4px solid #f59e0b";
+    banner.style.borderRadius = "6px";
+    banner.style.padding = "12px 16px";
+    banner.style.fontFamily = "Roboto, Arial, sans-serif";
+    banner.style.fontSize = "16px";
+    banner.style.lineHeight = "1.35";
+    banner.style.boxShadow = "0 6px 20px rgba(0, 0, 0, 0.45)";
+    banner.style.pointerEvents = "none";
+  }
+  banner.textContent = message;
+  parent.appendChild(banner);
+
+  lastDnsWarningAt = now;
+
+  var autoHideMs =
+    typeof options.autoHideMs === "number" && isFinite(options.autoHideMs)
+      ? options.autoHideMs
+      : DNS_BANNER_AUTO_HIDE_MS;
+  var setFn =
+    typeof options.setTimeout === "function"
+      ? options.setTimeout
+      : typeof setTimeout === "function"
+        ? setTimeout
+        : null;
+  if (autoHideMs > 0 && setFn) {
+    dnsBannerHideTimer = setFn(function () {
+      dnsBannerHideTimer = null;
+      dismissDnsWarningBanner(d);
+    }, autoHideMs);
+  }
+
+  return { shown: true, message: message, element: banner };
+}
+
+function isDnsDegradedPayload(data) {
+  if (!data || typeof data !== "object") return false;
+  return data.degraded === true || data.fallbackActive === true || data.status === "degraded";
+}
+
+export function checkDnsStatus(opts, callback) {
+  var options = opts || {};
+  var cb = typeof callback === "function" ? callback : function () {};
+  var url = dnsStatusUrl(options);
+
+  function handlePayload(data) {
+    lastDnsStatus = data || null;
+    if (isDnsDegradedPayload(data)) {
+      var bannerRes = showDnsWarningBanner(data, options);
+      cb({ ok: true, degraded: true, banner: bannerRes, data: data });
+      return;
+    }
+    cb({ ok: true, degraded: false, banner: { shown: false, reason: "healthy" }, data: data });
+  }
+
+  var fetchFn =
+    typeof options.fetch === "function"
+      ? options.fetch
+      : (options.window && typeof options.window.fetch === "function" && options.window.fetch) ||
+        (typeof fetch === "function" && fetch) ||
+        null;
+
+  if (fetchFn) {
+    try {
+      var p = fetchFn(url, { method: "GET", cache: "no-store" });
+      if (p && typeof p.then === "function") {
+        return p.then(
+          function (res) {
+            if (!res || (res.ok === false && !(typeof res.status === "number" && res.status >= 200 && res.status < 300))) {
+              cb({ ok: false, degraded: false, reason: "http-error" });
+              return null;
+            }
+            if (typeof res.json === "function") {
+              return res.json().then(
+                function (json) {
+                  handlePayload(json);
+                  return json;
+                },
+                function () {
+                  cb({ ok: false, degraded: false, reason: "parse-error" });
+                  return null;
+                }
+              );
+            }
+            handlePayload(res.data || null);
+            return res.data || null;
+          },
+          function () {
+            cb({ ok: false, degraded: false, reason: "network-error" });
+            return null;
+          }
+        );
+      }
+    } catch (e) {
+      cb({ ok: false, degraded: false, reason: "fetch-exception" });
+      return null;
+    }
+  }
+
+  var XhrCtor =
+    (options.window && options.window.XMLHttpRequest) ||
+    (typeof XMLHttpRequest !== "undefined" ? XMLHttpRequest : null);
+  if (XhrCtor) {
+    try {
+      var xhr = new XhrCtor();
+      xhr.open("GET", url, true);
+      xhr.timeout = 4000;
+      xhr.onload = function () {
+        if (xhr.status >= 200 && xhr.status < 300) {
+          try {
+            handlePayload(JSON.parse(xhr.responseText || "{}"));
+          } catch (e2) {
+            cb({ ok: false, degraded: false, reason: "parse-error" });
+          }
+        } else {
+          cb({ ok: false, degraded: false, reason: "http-error" });
+        }
+      };
+      xhr.onerror = function () { cb({ ok: false, degraded: false, reason: "network-error" }); };
+      xhr.ontimeout = function () { cb({ ok: false, degraded: false, reason: "timeout" }); };
+      xhr.send();
+      return null;
+    } catch (e3) {}
+  }
+
+  cb({ ok: false, degraded: false, reason: "no-transport" });
+  return null;
+}
+
+export function resetDnsWarningStateForTests(doc) {
+  dismissDnsWarningBanner(doc);
+  lastDnsWarningAt = 0;
+  lastDnsStatus = null;
 }
 
 function getPlaybackTelemetry() {
@@ -90,6 +340,7 @@ function getBootMetricsSummary() {
       ? watchdogApi.getWatchdogState()
       : null,
     playback: getPlaybackTelemetry(),
+    dnsStatus: lastDnsStatus,
   };
   for (var i = 0; i < list.length; i++) {
     var m = list[i];
@@ -121,9 +372,10 @@ function onDiagnosticsKeyDown(event) {
   return { handled: true };
 }
 
-export function initStandaloneDiagnostics() {
+export function initStandaloneDiagnostics(opts) {
   if (initialized) return;
   initialized = true;
+  var options = opts || {};
   if (typeof setDiagnosticsSummaryFn === "function") {
     setDiagnosticsSummaryFn(getBootMetricsSummary);
   }
@@ -137,6 +389,38 @@ export function initStandaloneDiagnostics() {
   } else if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
     fallbackKeyDown = onDiagnosticsKeyDown;
     window.addEventListener("keydown", fallbackKeyDown, true);
+  }
+
+  // Startup, periodic, and wake/online DNS health check for on-screen fallback warning banner.
+  if (options.enableDnsMonitor !== false) {
+    checkDnsStatus(options);
+    var pollMs =
+      typeof options.dnsPollMs === "number" && isFinite(options.dnsPollMs) && options.dnsPollMs > 0
+        ? options.dnsPollMs
+        : DNS_STATUS_POLL_MS;
+    if (typeof scheduleInterval === "function") {
+      dnsPollTimer = scheduleInterval(
+        function () {
+          if (!initialized) return;
+          checkDnsStatus(options);
+        },
+        pollMs,
+        { label: "standaloneDiagnostics:dnsPoll" }
+      );
+    }
+    var w = options.window || (typeof window !== "undefined" ? window : null);
+    if (w && typeof w.addEventListener === "function") {
+      dnsOnlineListener = function () {
+        if (!initialized) return;
+        checkDnsStatus(options);
+      };
+      dnsWakeListener = function () {
+        if (!initialized) return;
+        checkDnsStatus(options);
+      };
+      w.addEventListener("online", dnsOnlineListener, false);
+      w.addEventListener("axotube:standbywake", dnsWakeListener, false);
+    }
   }
 }
 
@@ -153,6 +437,23 @@ export function destroyStandaloneDiagnostics() {
     window.removeEventListener("keydown", fallbackKeyDown, true);
     fallbackKeyDown = null;
   }
+  if (typeof dnsPollTimer === "function") {
+    try {
+      dnsPollTimer();
+    } catch (e2) {}
+    dnsPollTimer = null;
+  }
+  if (typeof window !== "undefined" && window && typeof window.removeEventListener === "function") {
+    if (dnsOnlineListener) {
+      window.removeEventListener("online", dnsOnlineListener, false);
+      dnsOnlineListener = null;
+    }
+    if (dnsWakeListener) {
+      window.removeEventListener("axotube:standbywake", dnsWakeListener, false);
+      dnsWakeListener = null;
+    }
+  }
+  dismissDnsWarningBanner();
 }
 
 export function getDiagnosticsSummary() {
@@ -160,4 +461,3 @@ export function getDiagnosticsSummary() {
 }
 
 export var destroy = destroyStandaloneDiagnostics;
-

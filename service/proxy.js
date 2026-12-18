@@ -12,6 +12,7 @@ var TIMEDTEXT_CACHE_TTL_MS = 5 * 60 * 1000;
 var TIMEDTEXT_BACKOFF_STEPS_MS = [10000, 30000, 60000];
 var UPSTREAM_TIMEOUT_MS = 10000;
 var fetch = require("./httpClient.js");
+var crypto = require("crypto");
 var http = require("http");
 var https = require("https");
 var zlib = require("zlib");
@@ -22,6 +23,7 @@ var os = require("os");
 
 var httpUtils = require("./shared/httpUtils.cjs");
 var toBuffer = httpUtils.toBuffer;
+var legacyTlsProxyLib = require("./shared/legacyTlsProxy.cjs");
 
 var dohResolverInstance = null;
 var dohResolverTimeoutMs = 3000;
@@ -36,14 +38,30 @@ function getDohResolver(timeoutMs) {
 }
 
 var legacyTlsProxyHelper = null;
-function getLegacyTlsProxyHelper() {
+function getLegacyTlsProxyHelper(forceCreate) {
   var cfg = readProxyConfigSnapshot();
-  if (!cfg || cfg.enableLegacyTlsProxy !== true) return null;
+  if (!forceCreate && (!cfg || cfg.enableLegacyTlsProxy !== true)) return null;
   if (!legacyTlsProxyHelper) {
-    var legacyTlsLib = require("./shared/legacyTlsProxy.cjs");
-    legacyTlsProxyHelper = legacyTlsLib.createLegacyTlsProxyHelper({});
+    legacyTlsProxyHelper = legacyTlsProxyLib.createLegacyTlsProxyHelper({
+      enabled: !!(cfg && cfg.enableLegacyTlsProxy === true),
+      lookup: proxyDnsLookup
+    });
   }
   return legacyTlsProxyHelper;
+}
+
+function getDnsStatus() {
+  if (fetch && typeof fetch.getDnsStatus === "function") {
+    return fetch.getDnsStatus();
+  }
+  return {
+    degraded: false,
+    reason: null,
+    fallbackActive: false,
+    fallbackServer: null,
+    lastFailureAt: null,
+    failureCount: 0
+  };
 }
 
 function proxyDnsLookup(hostname, options, callback) {
@@ -83,6 +101,33 @@ var upstreamHttpAgent = new http.Agent({
   maxSockets: 24,
   lookup: proxyDnsLookup
 });
+
+// Dedicated separate socket pool for thumbnail/image/static asset hosts so slow
+// thumbnail fetches can never starve YouTube API or videoplayback sockets.
+var assetSocketPools = legacyTlsProxyLib.createAssetSocketPools({
+  maxSockets: legacyTlsProxyLib.DEFAULT_ASSET_MAX_SOCKETS,
+  keepAlive: true,
+  keepAliveMsecs: 15000,
+  lookup: proxyDnsLookup
+});
+var assetHttpsAgent = assetSocketPools.assetHttpsAgent;
+var assetHttpAgent = assetSocketPools.assetHttpAgent;
+
+function selectUpstreamAgent(parsedTarget, req) {
+  var helper = getLegacyTlsProxyHelper(false);
+  if (helper) {
+    if (req) helper.shouldAutoProxyAsset(req, parsedTarget);
+    return helper.selectAgent(parsedTarget, upstreamHttpAgent, upstreamHttpsAgent);
+  }
+  if (req && legacyTlsProxyLib.isLegacyTizenUserAgent(req.headers && req.headers["user-agent"])) {
+    var legacyHelper = getLegacyTlsProxyHelper(true);
+    if (legacyHelper) {
+      legacyHelper.shouldAutoProxyAsset(req, parsedTarget);
+      return legacyHelper.selectAgent(parsedTarget, upstreamHttpAgent, upstreamHttpsAgent);
+    }
+  }
+  return assetSocketPools.selectAgent(parsedTarget, upstreamHttpAgent, upstreamHttpsAgent);
+}
 
 var bundleUpdates = require("./bundleUpdates.cjs");
 var diagnostics = require("./diagnostics.js");
@@ -545,7 +590,26 @@ var bundleUpdater = bundleUpdates.createBundleUpdater({
 });
 
 var authTracker = authHeaders.createAuthHeaderTracker();
-var PROXY_SESSION_TOKEN = authRoutes.newProxySessionToken();
+var PROXY_SESSION_TOKEN = crypto.randomBytes(16).toString("hex");
+function getSessionToken() {
+  return PROXY_SESSION_TOKEN;
+}
+function validateSessionToken(req, options) {
+  return httpRouter.validateSessionToken(req, PROXY_SESSION_TOKEN, options);
+}
+function resolveProxyOrigin(options, callback) {
+  var opts = typeof options === "function" ? {} : (options || {});
+  var cb = typeof options === "function" ? options : callback;
+  var merged = {};
+  var keys = Object.keys(opts);
+  for (var i = 0; i < keys.length; i++) merged[keys[i]] = opts[keys[i]];
+  if (merged.port === undefined) merged.port = PORT;
+  return httpUtils.resolveProxyOrigin(merged, cb);
+}
+// Lazy on-demand host TLS certificate manager: zero blocking RSA work before .listen().
+var hostCertManager = certGuard.createLazyHostCertManager({
+  caDir: path.join(DATA_DIR, "certs")
+});
 var uaRotator = authHeaders.createUaRotator();
 var timedtextTranslator = timedtextFallback.createTimedtextTranslator({
   fetch: fetch,
@@ -658,7 +722,12 @@ function tryTimedtextTranslateFallback(req, res, targetUrl, timedtextKey, fetchO
 // One retry for a request that died on a reused keep-alive socket.
 function fetchUpstream(url, options, retriesLeft) {
   return fetch(url, options).catch(function (err) {
-    var stale = err && (err.code === "ECONNRESET" || err.code === "EPIPE" || /socket hang up/i.test(String(err.message || "")));
+    var stale = err && (
+      err.code === "ECONNRESET" ||
+      err.code === "EPIPE" ||
+      err.code === "ECONNABORTED" ||
+      /socket hang up/i.test(String(err.message || ""))
+    );
     var replayable = !options.body || Buffer.isBuffer(options.body);
     if (stale && retriesLeft > 0 && replayable) return fetchUpstream(url, options, retriesLeft - 1);
     throw err;
@@ -726,7 +795,14 @@ function logSuspiciousMedia(req, targetUrl, response) {
 }
 
 app.use(authHeaders.createCorsMiddleware());
-app.use(authRoutes.createProxyTokenMiddleware({ getToken: function () { return PROXY_SESSION_TOKEN; } }));
+app.use(function dnsFallbackHeaderMiddleware(_req, res, next) {
+  var dnsStatus = getDnsStatus();
+  if (dnsStatus && dnsStatus.degraded && !res.headersSent) {
+    res.setHeader("X-AxoTube-Dns-Fallback", "1");
+  }
+  next();
+});
+app.use(httpRouter.createSessionAuthMiddleware({ getToken: getSessionToken }));
 
 var SERVICE_VERSION = (function () {
   if (typeof global.axotubeServiceVersion === "string" && global.axotubeServiceVersion) {
@@ -750,14 +826,35 @@ var SERVICE_VERSION = (function () {
 diagnostics.setServiceVersion(SERVICE_VERSION);
 diagnostics.setBundle(bundleUpdater.status());
 
-app.get("/axotube/health", function (req, res) {
+function handleHealthRequest(req, res) {
   var payload = {
     ok: true,
     version: SERVICE_VERSION,
-    lanIp: authRoutes.getPrimaryLanIp(),
-    clock: certGuard.getClockDiagnostics()
+    lanIp: httpUtils.getPrimaryLanIpv4(),
+    clock: certGuard.getClockDiagnostics(),
+    dns: getDnsStatus()
   };
   if (req.axotubeProxyAuth && (req.axotubeProxyAuth.loopback || req.axotubeProxyAuth.handshake)) {
+    payload.token = PROXY_SESSION_TOKEN;
+  }
+  res.status(200).json(payload);
+}
+
+app.get("/axotube/health", handleHealthRequest);
+app.get("/health", handleHealthRequest);
+app.get("/api/health", handleHealthRequest);
+
+app.get("/api/session-info", function (req, res) {
+  var auth = req.axotubeProxyAuth || {};
+  var payload = {
+    ok: true,
+    authenticated: !!auth.authenticated,
+    loopback: !!auth.loopback,
+    lanIp: httpUtils.getPrimaryLanIpv4(),
+    port: PORT,
+    controlPort: resolveControlPort()
+  };
+  if (auth.loopback || auth.authenticated) {
     payload.token = PROXY_SESSION_TOKEN;
   }
   res.status(200).json(payload);
@@ -800,6 +897,7 @@ diagnosticsRoutes.mountProxyDiagnosticsRoutes(app, {
   bundleUpdater: bundleUpdater,
   getDiagnosticsPage: getDiagnosticsPage,
   getServiceUpdateStatus: updateRoutes.getServiceUpdateStatus,
+  getDnsStatus: getDnsStatus,
   storeDir: DATA_DIR
 });
 heatmapRoutes.mountHeatmapRoutes(app, {
@@ -1095,9 +1193,10 @@ app.all("*", function (req, res) {
     body: hasBody ? req.rawBody : undefined,
     redirect: "manual",
     timeout: UPSTREAM_TIMEOUT_MS,
-    agent: parsedTarget.protocol === "http:" ? upstreamHttpAgent : upstreamHttpsAgent,
+    agent: selectUpstreamAgent(parsedTarget, req),
     signal: upstreamAbort.signal,
-    decompress: false
+    decompress: false,
+    retryOnSocketDrop: false
   };
 
   fetchUpstream(targetUrl, fetchOptions, 1)
@@ -1142,7 +1241,15 @@ app.all("*", function (req, res) {
           if (isCorsBypass && !(authHeaders.COOKIE_CORS_HOSTS && authHeaders.COOKIE_CORS_HOSTS[corsHost])) return;
           var cookies = rawHeaders[key];
           if (Array.isArray(cookies)) {
-            res.setHeader("Set-Cookie", authHeaders.rewriteSetCookieHeader(cookies));
+            var rewrittenCookies = authHeaders.rewriteSetCookieHeader(cookies);
+            var existingSetCookie = res.getHeader ? res.getHeader("Set-Cookie") : null;
+            if (Array.isArray(existingSetCookie)) {
+              res.setHeader("Set-Cookie", existingSetCookie.concat(rewrittenCookies));
+            } else if (existingSetCookie) {
+              res.setHeader("Set-Cookie", [String(existingSetCookie)].concat(rewrittenCookies));
+            } else {
+              res.setHeader("Set-Cookie", rewrittenCookies);
+            }
           }
           return;
         }
@@ -1403,6 +1510,16 @@ function stop(callback) {
       upstreamHttpAgent.destroy();
     } catch (e) {}
   }
+  if (assetSocketPools && typeof assetSocketPools.destroy === "function") {
+    try {
+      assetSocketPools.destroy();
+    } catch (e) {}
+  }
+  if (legacyTlsProxyHelper && typeof legacyTlsProxyHelper.destroy === "function") {
+    try {
+      legacyTlsProxyHelper.destroy();
+    } catch (e) {}
+  }
   if (server && typeof server.close === "function") {
     try {
       server.close(function () {
@@ -1461,8 +1578,18 @@ module.exports = {
   createTimedtextGuard: createTimedtextGuard,
   timedtextGuard: timedtextGuard,
   PROXY_SESSION_TOKEN: PROXY_SESSION_TOKEN,
-  getProxySessionToken: function () { return PROXY_SESSION_TOKEN; },
-  getLanIp: authRoutes.getPrimaryLanIp,
+  getSessionToken: getSessionToken,
+  getProxySessionToken: getSessionToken,
+  validateSessionToken: validateSessionToken,
+  resolveProxyOrigin: resolveProxyOrigin,
+  getLanIp: httpUtils.getPrimaryLanIpv4,
+  assetHttpsAgent: assetHttpsAgent,
+  assetHttpAgent: assetHttpAgent,
+  assetAgent: assetHttpsAgent,
+  selectUpstreamAgent: selectUpstreamAgent,
+  hostCertManager: hostCertManager,
+  certGuard: certGuard,
+  getDnsStatus: getDnsStatus,
   uaRotator: uaRotator,
   timedtextTranslator: timedtextTranslator,
   filterPreBootHomeAds: rewrite.filterPreBootHomeAds,

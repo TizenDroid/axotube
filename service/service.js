@@ -456,35 +456,61 @@ app.get("/api/now-playing", function (req, res) {
 });
 
 var serviceStopped = false;
-var appContextTimer = setInterval(function () {
+var deferredBootCompleted = false;
+var appContextTimer = null;
+var wakeTimer = null;
+var DEFERRED_BOOT_DELAY_MS = (
+  typeof process !== "undefined" &&
+  process.env &&
+  process.env.AXOTUBE_DEFERRED_BOOT_MS !== undefined &&
+  Number(process.env.AXOTUBE_DEFERRED_BOOT_MS) >= 0
+) ? Number(process.env.AXOTUBE_DEFERRED_BOOT_MS) : 150;
+
+function startBackgroundWatchers() {
   if (serviceStopped) return;
-  if (typeof tizen === "undefined") return;
-  try {
-    tizen.application.getAppsContext(function (appsContext) {
-      var tbPackageId = tizenGetPackageId();
-      if (!tbPackageId) return;
-      var targetId = tbPackageId + "." + (global.isAxoTubeStandalone ? "AxoTubeStandalone" : "TizenBrewStandalone");
-      var running = null;
-      for (var i = 0; i < appsContext.length; i++) {
-        if (appsContext[i] && appsContext[i].appId === targetId) {
-          running = appsContext[i];
-          break;
-        }
+  if (appContextTimer === null) {
+    appContextTimer = setInterval(function () {
+      if (serviceStopped) return;
+      if (typeof tizen === "undefined") return;
+      try {
+        tizen.application.getAppsContext(function (appsContext) {
+          var tbPackageId = tizenGetPackageId();
+          if (!tbPackageId) return;
+          var targetId = tbPackageId + "." + (global.isAxoTubeStandalone ? "AxoTubeStandalone" : "TizenBrewStandalone");
+          var running = null;
+          for (var i = 0; i < appsContext.length; i++) {
+            if (appsContext[i] && appsContext[i].appId === targetId) {
+              running = appsContext[i];
+              break;
+            }
+          }
+          if (!running && dialServerInstance && typeof dialServerInstance.getYouTubeApp === "function") {
+            var ytApp = dialServerInstance.getYouTubeApp();
+            if (ytApp) {
+              ytApp.state = "stopped";
+              ytApp.pid = null;
+              ytApp.additionalData = {};
+            }
+          }
+        });
+      } catch (err) {
+        console.warn("App context check failed:", err.message);
       }
-      if (!running && dialServerInstance && typeof dialServerInstance.getYouTubeApp === "function") {
-        var ytApp = dialServerInstance.getYouTubeApp();
-        if (ytApp) {
-          ytApp.state = "stopped";
-          ytApp.pid = null;
-          ytApp.additionalData = {};
-        }
-      }
-    });
-  } catch (err) {
-    console.warn("App context check failed:", err.message);
+    }, 5000);
+    if (appContextTimer && typeof appContextTimer.unref === "function") appContextTimer.unref();
   }
-}, 5000);
-if (appContextTimer && typeof appContextTimer.unref === "function") appContextTimer.unref();
+  if (wakeTimer === null) {
+    lastWakeTick = Date.now();
+    wakeTimer = setInterval(function () {
+      if (serviceStopped) return;
+      var now = Date.now();
+      var gap = now - lastWakeTick;
+      lastWakeTick = now;
+      if (gap > WAKE_GAP_MS) restartCastDiscovery("wake");
+    }, WAKE_TICK_MS);
+    if (wakeTimer && typeof wakeTimer.unref === "function") wakeTimer.unref();
+  }
+}
 
 var CAST_RESTART_MIN_INTERVAL_MS = 15000;
 var CAST_RESTART_GAP_MS = 2000;
@@ -556,14 +582,6 @@ app.use(function (err, req, res, next) {
 });
 
 var lastWakeTick = Date.now();
-var wakeTimer = setInterval(function () {
-  if (serviceStopped) return;
-  var now = Date.now();
-  var gap = now - lastWakeTick;
-  lastWakeTick = now;
-  if (gap > WAKE_GAP_MS) restartCastDiscovery("wake");
-}, WAKE_TICK_MS);
-if (wakeTimer && typeof wakeTimer.unref === "function") wakeTimer.unref();
 
 var dialListener = app.listen(PORT, function () {
   var runDeferredBoot = function () {
@@ -571,6 +589,7 @@ var dialListener = app.listen(PORT, function () {
     if (certGuard && typeof certGuard.isClockValid === "function" && !certGuard.isClockValid()) {
       diagnostics.record("warn", "system clock appears invalid (pre-2024): " + certGuard.getClockDiagnostics().iso);
     }
+    startBackgroundWatchers();
     dialStarted = true;
     try {
       getDialServer().startSsdp();
@@ -578,9 +597,10 @@ var dialListener = app.listen(PORT, function () {
       console.warn("[AxoTube:service] deferred SSDP start failed:", err && err.message ? err.message : err);
     }
     syncFcastReceiver();
+    deferredBootCompleted = true;
   };
   if (typeof setTimeout === "function") {
-    bootInitTimer = setTimeout(function () { bootInitTimer = null; runDeferredBoot(); }, 0);
+    bootInitTimer = setTimeout(function () { bootInitTimer = null; runDeferredBoot(); }, DEFERRED_BOOT_DELAY_MS);
     if (bootInitTimer && typeof bootInitTimer.unref === "function") bootInitTimer.unref();
   } else {
     runDeferredBoot();
@@ -836,9 +856,8 @@ function stop(callback) {
   }
   dialStarted = false;
   try {
-    var ds = dialServerInstance || getDialServer();
-    if (ds && typeof ds.stopSsdp === "function") {
-      ds.stopSsdp();
+    if (dialServerInstance && typeof dialServerInstance.stopSsdp === "function") {
+      dialServerInstance.stopSsdp();
     }
   } catch (e) {}
   if (fcastReceiverInstance && typeof fcastReceiverInstance.stop === "function") {
@@ -892,6 +911,17 @@ module.exports = {
   restartCastDiscovery: restartCastDiscovery,
   syncFcastReceiver: syncFcastReceiver,
   extractYouTubeTarget: extractYouTubeTarget,
-  normalizeFcastCommand: normalizeFcastCommand
+  normalizeFcastCommand: normalizeFcastCommand,
+  DEFERRED_BOOT_DELAY_MS: DEFERRED_BOOT_DELAY_MS,
+  getLazySubsystemState: function () {
+    return {
+      dialLoaded: !!dialServerLib,
+      dialInstanceReady: !!dialServerInstance,
+      fcastLoaded: !!fcastReceiverLib,
+      fcastInstanceReady: !!fcastReceiverInstance,
+      webConfigLoaded: cachedWebConfigPage !== null,
+      deferredBootCompleted: deferredBootCompleted
+    };
+  }
 };
 }

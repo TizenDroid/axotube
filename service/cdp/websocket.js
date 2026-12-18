@@ -10,7 +10,7 @@
 //   - Fragmented incoming messages (FIN=0 + OP_CONTINUATION=0)
 //   - Interleaved control frames (PING -> PONG, PONG, CLOSE)
 //   - Arbitrary TCP packet splitting across frame headers, mask keys, and payloads
-//   - Handshake timeout, keep-alive ping(), and safe write error handling
+//   - Strict handshake timeout (default 4000ms), keep-alive ping(), and safe cleanup
 
 var http = require("http");
 var crypto = require("crypto");
@@ -23,7 +23,7 @@ var OP_CLOSE = 8;
 var OP_PING = 9;
 var OP_PONG = 10;
 var TWO_POW_32 = 4294967296;
-var DEFAULT_HANDSHAKE_TIMEOUT_MS = 5000;
+var DEFAULT_HANDSHAKE_TIMEOUT_MS = 4000;
 var MAX_CONTROL_PAYLOAD = 125;
 
 // Node 4.4-safe Buffer helpers (Buffer.from("x") throws on Node 4.4.4).
@@ -204,6 +204,7 @@ function connect(options, handlers) {
     frags: null,
     handshakeTimer: null,
   };
+  var req = null;
 
   function clearHandshakeTimer() {
     if (state.handshakeTimer) {
@@ -216,7 +217,12 @@ function connect(options, handlers) {
     if (state.closed) return;
     state.closed = true;
     clearHandshakeTimer();
-    if (state.socket) state.socket.destroy();
+    if (!state.open && req) {
+      try { req.abort(); } catch (e) {}
+    }
+    if (state.socket) {
+      try { state.socket.destroy(); } catch (e) {}
+    }
     if (state.open) handlers.onClose(err || null);
     else handlers.onError(err || new Error("WebSocket closed before it opened"));
   }
@@ -274,7 +280,7 @@ function connect(options, handlers) {
     }
   }
 
-  var req = http.request({
+  req = http.request({
     host: options.host,
     port: options.port,
     path: options.path || "/",
@@ -289,8 +295,9 @@ function connect(options, handlers) {
   if (handshakeTimeoutMs > 0) {
     state.handshakeTimer = setTimeout(function () {
       if (state.open || state.closed) return;
-      try { req.abort(); } catch (e) {}
-      terminate(new Error("WebSocket handshake timed out after " + handshakeTimeoutMs + " ms"));
+      var timeoutErr = new Error("WebSocket handshake timed out after " + handshakeTimeoutMs + " ms");
+      timeoutErr.code = "WS_HANDSHAKE_TIMEOUT";
+      terminate(timeoutErr);
     }, handshakeTimeoutMs);
   }
 
@@ -350,4 +357,5 @@ module.exports = {
   encodeFrame: encodeFrame,
   readFrames: readFrames,
   acceptKey: acceptKey,
+  DEFAULT_HANDSHAKE_TIMEOUT_MS: DEFAULT_HANDSHAKE_TIMEOUT_MS,
 };

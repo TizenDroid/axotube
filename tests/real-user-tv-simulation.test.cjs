@@ -888,14 +888,20 @@ test("Scenario 8: Full Teardown & Zero-Leak Re-Init clears all listeners and int
         return id;
       },
       clearInterval: (id) => createdIntervals.delete(id),
-      setTimeout: () => {
-        const id = { _id: nextTimerId++, unref() {} };
+      setTimeout: (fn) => {
+        const id = { _id: nextTimerId++, fn, unref() {} };
         createdTimeouts.add(id);
         return id;
       },
       clearTimeout: (id) => createdTimeouts.delete(id),
     });
     vm.runInContext(serviceSrc, sCtx, { filename: "service/service.js" });
+    for (const t of Array.from(createdTimeouts)) {
+      if (typeof t.fn === "function") {
+        createdTimeouts.delete(t);
+        t.fn();
+      }
+    }
 
     assert.equal(createdIntervals.size, 2, "service.js creates 2 intervals (appContextTimer + wakeTimer)");
     assert.equal(typeof mod.exports.stop, "function", "service.js exports stop()");

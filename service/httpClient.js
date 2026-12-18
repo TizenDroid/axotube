@@ -2,7 +2,9 @@
 
 // Zero-dependency strict-ES5 HTTP/HTTPS fetch client for Node 4.4.3+.
 // Supports redirects, timeouts, AbortSignal, streaming, gzip/deflate/brotli decompression,
-// keep-alive connection pooling, bounded TTL DNS caching, and .text() / .json() / .buffer() helpers.
+// keep-alive connection pooling (separate API vs thumbnail/asset pools), bounded TTL DNS caching,
+// non-blocking c-ares/DoH DNS fallback, automatic one-shot retry on premature socket drops
+// for idempotent GET/HEAD requests, and .text() / .json() / .buffer() helpers.
 
 var dns = require("dns");
 var http = require("http");
@@ -17,6 +19,8 @@ var DEFAULT_DNS_TTL_MS = 5 * 60 * 1000;
 var DEFAULT_DNS_MAX_ENTRIES = 64;
 
 var toBuffer = require("./shared/httpUtils.cjs").toBuffer;
+var dohResolver = require("./shared/dohResolver.cjs");
+var legacyTlsProxy = require("./shared/legacyTlsProxy.cjs");
 
 function createDnsLookupCache(options) {
   var opts = options || {};
@@ -153,9 +157,15 @@ function createDnsLookupCache(options) {
   return lookup;
 }
 
+var resilientDnsLookup = dohResolver.createResilientDnsLookup({
+  systemLookup: dns.lookup.bind(dns),
+  systemTimeoutMs: dohResolver.DEFAULT_SYSTEM_DNS_TIMEOUT_MS
+});
+
 var cachedDnsLookup = createDnsLookupCache({
   ttlMs: DEFAULT_DNS_TTL_MS,
-  maxEntries: DEFAULT_DNS_MAX_ENTRIES
+  maxEntries: DEFAULT_DNS_MAX_ENTRIES,
+  lookup: resilientDnsLookup
 });
 
 var defaultHttpAgent = new http.Agent({
@@ -171,6 +181,34 @@ var defaultHttpsAgent = new https.Agent({
   maxSockets: 24,
   lookup: cachedDnsLookup
 });
+
+// Dedicated separate socket pool for thumbnail/image/static asset hosts so slow
+// thumbnail fetches can never starve YouTube API or videoplayback sockets.
+var assetPools = legacyTlsProxy.createAssetSocketPools({
+  maxSockets: legacyTlsProxy.DEFAULT_ASSET_MAX_SOCKETS,
+  keepAlive: true,
+  keepAliveMsecs: 15000,
+  lookup: cachedDnsLookup
+});
+var assetHttpAgent = assetPools.assetHttpAgent;
+var assetHttpsAgent = assetPools.assetHttpsAgent;
+
+function selectAgentForUrl(targetUrl) {
+  return assetPools.selectAgent(targetUrl, defaultHttpAgent, defaultHttpsAgent);
+}
+
+function isIdempotentMethod(method) {
+  var m = String(method || "GET").toUpperCase();
+  return m === "GET" || m === "HEAD";
+}
+
+function isRetryableSocketDropError(err) {
+  if (!err) return false;
+  if (err.code === "ECONNRESET" || err.code === "EPIPE" || err.code === "ECONNABORTED") {
+    return true;
+  }
+  return /socket hang up/i.test(String(err.message || ""));
+}
 
 function createAbortError() {
   var err = new Error("The operation was aborted.");
@@ -284,8 +322,9 @@ function httpFetch(targetUrl, options) {
   var redirectMode = opts.redirect || "follow";
   var decompress = opts.decompress !== false;
   var signal = opts.signal || null;
+  var retryOnSocketDrop = opts.retryOnSocketDrop !== false;
 
-  function doRequest(currentUrl, method, headers, body, redirectsLeft) {
+  function doRequest(currentUrl, method, headers, body, redirectsLeft, socketRetriesLeft) {
     return new Promise(function (resolve, reject) {
       if (signal && signal.aborted) {
         reject(createAbortError());
@@ -334,16 +373,17 @@ function httpFetch(targetUrl, options) {
           if (!agentProto || agentProto === parsed.protocol) {
             reqOpts.agent = opts.agent;
           } else {
-            reqOpts.agent = isHttps ? defaultHttpsAgent : defaultHttpAgent;
+            reqOpts.agent = selectAgentForUrl(parsed);
           }
         } else {
           reqOpts.agent = opts.agent;
         }
       } else {
-        reqOpts.agent = isHttps ? defaultHttpsAgent : defaultHttpAgent;
+        reqOpts.agent = selectAgentForUrl(parsed);
       }
 
       var settled = false;
+      var headersReceived = false;
       var req = null;
       var incomingRef = null;
 
@@ -372,6 +412,7 @@ function httpFetch(targetUrl, options) {
       }
 
       req = transport.request(reqOpts, function (res) {
+        headersReceived = true;
         if (typeof opts.timeout === "number" && opts.timeout > 0) {
           try { req.setTimeout(0); } catch (e) {}
         }
@@ -400,7 +441,8 @@ function httpFetch(targetUrl, options) {
             nextMethod = "GET";
             nextBody = null;
           }
-          doRequest(nextUrl, nextMethod, nextHeaders, nextBody, redirectsLeft - 1).then(resolve, reject);
+          var nextRetries = retryOnSocketDrop && isIdempotentMethod(nextMethod) ? 1 : 0;
+          doRequest(nextUrl, nextMethod, nextHeaders, nextBody, redirectsLeft - 1, nextRetries).then(resolve, reject);
           return;
         }
 
@@ -464,6 +506,16 @@ function httpFetch(targetUrl, options) {
         if (settled) return;
         settled = true;
         cleanupAbort();
+        if (
+          !headersReceived &&
+          socketRetriesLeft > 0 &&
+          isIdempotentMethod(method) &&
+          isRetryableSocketDropError(err) &&
+          !(signal && signal.aborted)
+        ) {
+          doRequest(currentUrl, method, headers, body, redirectsLeft, socketRetriesLeft - 1).then(resolve, reject);
+          return;
+        }
         reject(err);
       });
 
@@ -475,7 +527,8 @@ function httpFetch(targetUrl, options) {
   }
 
   var initialMethod = String(opts.method || "GET").toUpperCase();
-  return doRequest(String(targetUrl), initialMethod, opts.headers || {}, opts.body, MAX_REDIRECTS);
+  var initialRetries = retryOnSocketDrop && isIdempotentMethod(initialMethod) ? 1 : 0;
+  return doRequest(String(targetUrl), initialMethod, opts.headers || {}, opts.body, MAX_REDIRECTS, initialRetries);
 }
 
 httpFetch.fetch = httpFetch;
@@ -483,7 +536,16 @@ httpFetch.createAbortController = createAbortController;
 httpFetch.decompressStream = decompressStream;
 httpFetch.createDnsLookupCache = createDnsLookupCache;
 httpFetch.cachedDnsLookup = cachedDnsLookup;
+httpFetch.resilientDnsLookup = resilientDnsLookup;
+httpFetch.getDnsStatus = function () { return resilientDnsLookup.getDnsStatus(); };
+httpFetch.resetDnsStatus = function () { return resilientDnsLookup.resetDnsStatus(); };
 httpFetch.httpAgent = defaultHttpAgent;
 httpFetch.httpsAgent = defaultHttpsAgent;
+httpFetch.assetHttpAgent = assetHttpAgent;
+httpFetch.assetHttpsAgent = assetHttpsAgent;
+httpFetch.assetAgent = assetHttpsAgent;
+httpFetch.selectAgentForUrl = selectAgentForUrl;
+httpFetch.isRetryableSocketDropError = isRetryableSocketDropError;
+httpFetch.isIdempotentMethod = isIdempotentMethod;
 
 module.exports = httpFetch;

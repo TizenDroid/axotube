@@ -23,7 +23,8 @@
             background-color: #0DC1E9;
             animation: indeterminate-bar 1.5s cubic-bezier(0.4, 0, 0.2, 1) infinite;
         }
-        #status { color:#aaa; margin-top:22px; font-size:22px; font-family:Roboto,Arial,sans-serif; }
+        #status { color:#aaa; margin-top:22px; font-size:22px; font-family:Roboto,Arial,sans-serif; max-width:960px; text-align:center; padding:0 32px; line-height:1.4; }
+        #status.error-state { color:#ff8a80; }
     </style>
     <script>
         "use strict";
@@ -263,7 +264,7 @@
         }
         var HEALTH_REQUEST_TIMEOUT_MS = 2000;
         var LAUNCH_RETRY_LIMIT = 3;
-        var LAUNCH_MAX_POLLS = 200; // covers the debugger path (SDB 20 s, attach 15 s); the proxy path answers at once
+        var LAUNCH_MAX_POLLS = 200; // covers the debugger path (SDB + attach); the proxy path answers at once
         var SLOW_START_ATTEMPT = 40;
         var MAX_HEALTH_ATTEMPTS = 600;
         var VERSION_NOTICE_MS = 3000;
@@ -286,9 +287,22 @@
             }
         });
 
-        function setStatus(text) {
+        function setStatus(text, isError) {
             var el = document.getElementById("status");
-            if (el) el.textContent = text;
+            if (!el) return;
+            el.textContent = text;
+            if (isError) {
+                el.className = "error-state";
+            } else {
+                el.className = "";
+            }
+        }
+
+        function hideProgress() {
+            var bars = document.getElementsByClassName("progress-container");
+            if (bars && bars[0]) {
+                bars[0].style.display = "none";
+            }
         }
 
         function wgtVersion() {
@@ -297,6 +311,47 @@
             } catch (e) {
                 return "";
             }
+        }
+
+        // Detects 2026 Tizen 10 firmware that explicitly disables web.service background services.
+        // Returns true unless tizen.systeminfo.getCapability('http://tizen.org/feature/web.service')
+        // explicitly returns false / "false".
+        function checkWebServiceSupport() {
+            try {
+                if (window.tizen && tizen.systeminfo && typeof tizen.systeminfo.getCapability === "function") {
+                    var cap = tizen.systeminfo.getCapability("http://tizen.org/feature/web.service");
+                    if (cap === false || String(cap).toLowerCase() === "false") {
+                        return false;
+                    }
+                }
+            } catch (e) {}
+            return true;
+        }
+
+        function getTizenMajorVersion() {
+            try {
+                if (window.tizen && tizen.systeminfo && typeof tizen.systeminfo.getCapability === "function") {
+                    var raw = String(tizen.systeminfo.getCapability("http://tizen.org/feature/platform.version") || "");
+                    var m = /^(\d+)/.exec(raw.trim());
+                    if (m) return parseInt(m[1], 10);
+                }
+            } catch (e) {}
+            return 0;
+        }
+
+        // Multi-generation service launch strategy order:
+        //   - Tizen 3/4: launchAppControl BEFORE launch(), with wrt:service fallback.
+        //   - Tizen 9/10+: try wrt:service path first, then launchAppControl, then launch().
+        //   - Tizen 5-8 / unknown: launchAppControl -> launch() -> wrt:service.
+        function getLaunchStrategyOrder(tizenMajor) {
+            var major = typeof tizenMajor === "number" ? tizenMajor : getTizenMajorVersion();
+            if (major >= 9) {
+                return ["wrt:service", "launchAppControl", "launch"];
+            }
+            if (major > 0 && major <= 4) {
+                return ["launchAppControl", "launch", "wrt:service"];
+            }
+            return ["launchAppControl", "launch", "wrt:service"];
         }
 
         function fetchWithDeadline(url, options, timeoutMs) {
@@ -333,7 +388,7 @@
         // red key opens the diagnostics page.
         function showRetry(message) {
             retryReady = true;
-            setStatus(message + " Press Enter to retry. Red for diagnostics.");
+            setStatus(message + " Press Enter to retry. Red for diagnostics.", false);
         }
 
         function retry() {
@@ -362,7 +417,7 @@
         function checkVersions(serviceVersion, next) {
             var app = wgtVersion();
             if (app && serviceVersion && serviceVersion !== "unknown" && isOlder(serviceVersion, app)) {
-                setStatus("Service " + serviceVersion + " is older than the app " + app + ". Reinstall the app.");
+                setStatus("Service " + serviceVersion + " is older than the app " + app + ". Reinstall the app.", false);
                 setTimeout(next, VERSION_NOTICE_MS);
             } else {
                 next();
@@ -389,6 +444,9 @@
                         if (health && health.ok) {
                             activeHealthBase = lanBase;
                             activeProxyOrigin = lanBase;
+                            if (typeof health.lanIp === "string" && health.lanIp) {
+                                detectedLanIp = health.lanIp;
+                            }
                             if (typeof health.token === "string" && health.token) {
                                 activeProxyToken = health.token;
                             }
@@ -413,8 +471,9 @@
             }
             setStatus(
                 healthAttempts < SLOW_START_ATTEMPT
-                    ? "Starting axotube service… (" + healthAttempts + ")"
-                    : "Service is slow to start. Still waiting… (" + healthAttempts + ")"
+                    ? "Starting axotube service... (" + healthAttempts + ")"
+                    : "Service is slow to start. Still waiting... (" + healthAttempts + ")",
+                false
             );
             var primaryUrl = activeHealthBase + "/axotube/health";
             fetchWithDeadline(primaryUrl, { cache: "no-store", headers: buildHealthHeaders(activeHealthBase !== "http://127.0.0.1:8081") }, HEALTH_REQUEST_TIMEOUT_MS)
@@ -424,11 +483,14 @@
                 })
                 .then(function (health) {
                     if (health && health.ok) {
+                        if (typeof health.lanIp === "string" && health.lanIp) {
+                            detectedLanIp = health.lanIp;
+                        }
                         if (typeof health.token === "string" && health.token) {
                             activeProxyToken = health.token;
                         }
                         var target = buildProxyPath("/tv?additionalDataUrl=" + getActiveDialUrl() + (args ? "&" + args : "") + deepLinkHash);
-                        setStatus("Service running. Opening YouTube…");
+                        setStatus("Service running. Opening YouTube...", false);
                         checkVersions(health.version, function () { handOff(target); });
                         return;
                     }
@@ -437,7 +499,7 @@
                         tryLanFallbackHealth(function (lanHealth) {
                             if (lanHealth && lanHealth.ok) {
                                 var lanTarget = buildProxyPath("/tv?additionalDataUrl=" + getActiveDialUrl() + (args ? "&" + args : "") + deepLinkHash);
-                                setStatus("Service running (LAN). Opening YouTube…");
+                                setStatus("Service running (LAN). Opening YouTube...", false);
                                 checkVersions(lanHealth.version, function () { handOff(lanTarget); });
                             } else {
                                 setTimeout(openYouTube, healthDelayMs());
@@ -452,7 +514,7 @@
                         tryLanFallbackHealth(function (lanHealth) {
                             if (lanHealth && lanHealth.ok) {
                                 var lanTarget = buildProxyPath("/tv?additionalDataUrl=" + getActiveDialUrl() + (args ? "&" + args : "") + deepLinkHash);
-                                setStatus("Service running (LAN). Opening YouTube…");
+                                setStatus("Service running (LAN). Opening YouTube...", false);
                                 checkVersions(lanHealth.version, function () { handOff(lanTarget); });
                             } else {
                                 setTimeout(openYouTube, healthDelayMs());
@@ -480,17 +542,17 @@
                 .then(function (r) { return r.json(); })
                 .then(function (state) {
                     if (state.action === "exit") {
-                        setStatus("Restarting under the debugger…");
+                        setStatus("Restarting under the debugger...", false);
                         try {
                             tizen.application.getCurrentApplication().exit();
                         } catch (e) {
                             location.href = fallbackUrl;
                         }
                     } else if (state.action === "wait") {
-                        setStatus("Connecting to YouTube…");
+                        setStatus("Connecting to YouTube...", false);
                         setTimeout(function () { handOff(fallbackUrl); }, 250);
                     } else if (state.action === "attached") {
-                        setStatus("Opening YouTube…");
+                        setStatus("Opening YouTube...", false);
                     } else {
                         goToProxy(fallbackUrl, state);
                     }
@@ -504,7 +566,7 @@
         // briefly, so the user knows why YouTube opened without it.
         function goToProxy(fallbackUrl, state) {
             if (state.mode === "debugger" && state.reason) {
-                setStatus("Opening YouTube without the debugger. " + state.reason);
+                setStatus("Opening YouTube without the debugger. " + state.reason, false);
                 setTimeout(function () { location.href = fallbackUrl; }, DEBUGGER_NOTICE_MS);
             } else {
                 location.href = fallbackUrl;
@@ -521,7 +583,7 @@
         }
 
         function onServiceLaunched(pkgId) {
-            setStatus("Service launched. Waiting for it to respond…");
+            setStatus("Service launched. Waiting for it to respond...", false);
             startServiceWatchdog();
             try {
                 tizen.application.launchAppControl(
@@ -542,49 +604,106 @@
             launchFailures += 1;
             var reason = e && e.message ? e.message : e;
             if (launchFailures < LAUNCH_RETRY_LIMIT) {
-                setStatus("Service launch failed (" + reason + "). Retrying…");
+                setStatus("Service launch failed (" + reason + "). Retrying...", false);
                 setTimeout(launchService, 2000);
             } else {
                 showRetry("Service launch failed (" + reason + ").");
             }
         }
 
-        function launchService() {
-            setStatus("Launching axotube service…");
-            try {
-                var pkgId = tizen.application.getCurrentApplication().appInfo.packageId;
-                var serviceId = pkgId + ".StandaloneService";
-                var fallbackToLaunch = function (controlErr) {
-                    if (tizen.application && typeof tizen.application.launch === "function") {
-                        try {
-                            tizen.application.launch(
-                                serviceId,
-                                function () { onServiceLaunched(pkgId); },
-                                function (launchErr) { onServiceLaunchFailed(launchErr || controlErr); }
-                            );
-                            return;
-                        } catch (launchThrow) {
-                            onServiceLaunchFailed(launchThrow || controlErr);
-                            return;
-                        }
-                    }
-                    onServiceLaunchFailed(controlErr);
-                };
-
+        function runLaunchStrategy(strategy, serviceId, onSuccess, onError) {
+            if (strategy === "wrt:service") {
+                if (!tizen.application || typeof tizen.application.launchAppControl !== "function") {
+                    onError(new Error("launchAppControl unavailable for wrt:service"));
+                    return;
+                }
+                try {
+                    tizen.application.launchAppControl(
+                        new tizen.ApplicationControl("http://tizen.org/appcontrol/operation/service", "wrt:service"),
+                        serviceId,
+                        onSuccess,
+                        onError
+                    );
+                } catch (wrtErr) {
+                    onError(wrtErr);
+                }
+                return;
+            }
+            if (strategy === "launchAppControl") {
+                if (!tizen.application || typeof tizen.application.launchAppControl !== "function") {
+                    onError(new Error("launchAppControl unavailable"));
+                    return;
+                }
                 try {
                     tizen.application.launchAppControl(
                         new tizen.ApplicationControl("http://tizen.org/appcontrol/operation/service"),
                         serviceId,
-                        function () { onServiceLaunched(pkgId); },
-                        fallbackToLaunch
+                        onSuccess,
+                        onError
                     );
-                } catch (controlThrow) {
-                    fallbackToLaunch(controlThrow);
+                } catch (ctrlErr) {
+                    onError(ctrlErr);
                 }
+                return;
+            }
+            if (strategy === "launch") {
+                if (!tizen.application || typeof tizen.application.launch !== "function") {
+                    onError(new Error("tizen.application.launch unavailable"));
+                    return;
+                }
+                try {
+                    tizen.application.launch(serviceId, onSuccess, onError);
+                } catch (launchErr) {
+                    onError(launchErr);
+                }
+                return;
+            }
+            onError(new Error("Unknown launch strategy: " + strategy));
+        }
+
+        function launchService() {
+            if (!checkWebServiceSupport()) {
+                hideProgress();
+                setStatus(
+                    "This TV firmware disables web.service background services (http://tizen.org/feature/web.service = false). AxoTube standalone requires background web services to run.",
+                    true
+                );
+                return;
+            }
+            setStatus("Launching axotube service...", false);
+            try {
+                var pkgId = tizen.application.getCurrentApplication().appInfo.packageId;
+                var serviceId = pkgId + ".StandaloneService";
+                var strategies = getLaunchStrategyOrder();
+                var index = 0;
+
+                function tryNext(prevErr) {
+                    if (index >= strategies.length) {
+                        onServiceLaunchFailed(prevErr || new Error("All service launch paths failed"));
+                        return;
+                    }
+                    var current = strategies[index];
+                    index += 1;
+                    runLaunchStrategy(
+                        current,
+                        serviceId,
+                        function () { onServiceLaunched(pkgId); },
+                        function (err) { tryNext(err || prevErr); }
+                    );
+                }
+
+                tryNext(null);
             } catch (e) {
                 showRetry("Launch Service failed: " + e.message + ".");
             }
         }
+
+        window.__AXOTUBE_BOOT__ = {
+            checkWebServiceSupport: checkWebServiceSupport,
+            getTizenMajorVersion: getTizenMajorVersion,
+            getLaunchStrategyOrder: getLaunchStrategyOrder,
+            launchService: launchService
+        };
 
         document.addEventListener("visibilitychange", function () {
             if (!document.hidden && retryReady) {
@@ -607,6 +726,6 @@
 <body style="background-color: #0f0f0f; display: flex; flex-direction: column; justify-content: center; align-items: center; height: 100vh; margin: 0;">
     <h1 style="color: #FFFFFF; font-size: 80px; font-family: Roboto,Noto Sans CJK ZH-HK,Noto Sans Thai,Arial,Helvetica,sans-serif; margin: 0;">axotube</h1>
     <div class="progress-container"><div class="progress-bar"></div></div>
-    <div id="status">Starting…</div>
+    <div id="status">Starting...</div>
 </body>
 </html>

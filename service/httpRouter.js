@@ -122,6 +122,9 @@ function augmentRequest(req) {
     return req.headers[key];
   };
   req.header = req.get;
+  req.getCookie = function (name) {
+    return httpUtils.parseCookieHeader(req.headers && req.headers.cookie, name);
+  };
 }
 
 function augmentResponse(res) {
@@ -377,8 +380,249 @@ function corsMiddleware(options) {
   };
 }
 
+function readReqHeader(req, name) {
+  if (!req) return "";
+  if (typeof req.get === "function") return String(req.get(name) || "");
+  if (req.headers) {
+    var val = req.headers[String(name || "").toLowerCase()];
+    if (Array.isArray(val)) return String(val[0] || "");
+    if (val !== undefined && val !== null) return String(val);
+  }
+  return "";
+}
+
+function getRemoteAddress(req) {
+  if (!req) return "";
+  if (req.socket && req.socket.remoteAddress) return String(req.socket.remoteAddress);
+  if (req.connection && req.connection.remoteAddress) return String(req.connection.remoteAddress);
+  if (req.ip) return String(req.ip);
+  return "";
+}
+
+function isSameTvYoutubeRequest(req, networkInterfacesFn) {
+  var remoteIp = getRemoteAddress(req);
+  if (!httpUtils.isLocalInterfaceIp(remoteIp, networkInterfacesFn)) return false;
+  var origin = readReqHeader(req, "origin").trim().toLowerCase();
+  if (origin === "https://www.youtube.com" || origin === "https://youtube.com") {
+    return true;
+  }
+  var referer = readReqHeader(req, "referer").trim().toLowerCase();
+  if (referer.indexOf("https://www.youtube.com/") === 0 || referer.indexOf("https://youtube.com/") === 0) {
+    return true;
+  }
+  return false;
+}
+
+function stripSessionPathPrefix(req, expectedToken) {
+  var rawUrl = String((req && req.url) || "/");
+  var m = /^\/s\/([A-Za-z0-9_-]{8,128})(\/.*|\?.*|$)/.exec(rawUrl);
+  if (!m) return { matched: false, valid: false, token: "" };
+  var tok = m[1];
+  if (!expectedToken || !httpUtils.constantTimeEqual(tok, expectedToken)) {
+    return { matched: true, valid: false, token: tok };
+  }
+  var rest = m[2] || "/";
+  if (rest.charAt(0) === "?") rest = "/" + rest;
+  if (!rest) rest = "/";
+  req.url = rest;
+  var qIdx = rest.indexOf("?");
+  req.path = qIdx !== -1 ? rest.slice(0, qIdx) : rest;
+  req.pathname = req.path;
+  return { matched: true, valid: true, token: tok };
+}
+
+function validateSessionToken(req, expectedToken, options) {
+  var opts = options || {};
+  var expected = String(expectedToken || "");
+  var cookieName = opts.cookieName || "axo_session";
+  var legacyCookieName = opts.legacyCookieName || "axotube_proxy_token";
+  var remoteIp = getRemoteAddress(req);
+
+  if (httpUtils.isLoopbackAddress(remoteIp)) {
+    return {
+      valid: true,
+      loopback: true,
+      sameTvOrigin: false,
+      source: "loopback",
+      shouldSetCookie: false,
+      prefixMatched: false
+    };
+  }
+
+  var prefixInfo = stripSessionPathPrefix(req, expected);
+  if (prefixInfo.matched && prefixInfo.valid) {
+    return {
+      valid: true,
+      loopback: false,
+      sameTvOrigin: false,
+      source: "path",
+      shouldSetCookie: true,
+      prefixMatched: true
+    };
+  }
+
+  if (expected) {
+    var headerTok = readReqHeader(req, "x-axotube-token").trim() ||
+      readReqHeader(req, "x-axotube-proxy-token").trim();
+    if (headerTok && httpUtils.constantTimeEqual(headerTok, expected)) {
+      return {
+        valid: true,
+        loopback: false,
+        sameTvOrigin: false,
+        source: "header",
+        shouldSetCookie: true,
+        prefixMatched: false
+      };
+    }
+
+    var rawUrl = String((req && req.url) || "/");
+    var queryTok = httpUtils.parseQueryParam(rawUrl, "_axo_token") ||
+      httpUtils.parseQueryParam(rawUrl, "axotube_token");
+    if (queryTok && httpUtils.constantTimeEqual(queryTok, expected)) {
+      return {
+        valid: true,
+        loopback: false,
+        sameTvOrigin: false,
+        source: "query",
+        shouldSetCookie: true,
+        prefixMatched: false
+      };
+    }
+
+    var cookieHeader = readReqHeader(req, "cookie");
+    var sessionCookie = httpUtils.parseCookieHeader(cookieHeader, cookieName) ||
+      httpUtils.parseCookieHeader(cookieHeader, legacyCookieName);
+    if (sessionCookie && httpUtils.constantTimeEqual(sessionCookie, expected)) {
+      return {
+        valid: true,
+        loopback: false,
+        sameTvOrigin: false,
+        source: "cookie",
+        shouldSetCookie: false,
+        prefixMatched: false
+      };
+    }
+  }
+
+  if (opts.allowSameTvYoutube !== false && isSameTvYoutubeRequest(req, opts.networkInterfaces)) {
+    return {
+      valid: true,
+      loopback: false,
+      sameTvOrigin: true,
+      source: "same-tv-youtube",
+      shouldSetCookie: false,
+      prefixMatched: false
+    };
+  }
+
+  return {
+    valid: false,
+    loopback: false,
+    sameTvOrigin: false,
+    source: null,
+    shouldSetCookie: false,
+    prefixMatched: prefixInfo.matched
+  };
+}
+
+function createSessionAuthMiddleware(options) {
+  var opts = options || {};
+  var getToken = typeof opts.getToken === "function"
+    ? opts.getToken
+    : function () { return String(opts.token || ""); };
+  var cookieName = opts.cookieName || "axo_session";
+  var publicPaths = Array.isArray(opts.publicPaths) ? opts.publicPaths : [
+    "/health",
+    "/api/health",
+    "/axotube/health",
+    "/config",
+    "/config/",
+    "/axotube/config",
+    "/axotube/config/",
+    "/api/session-info",
+    "/api/dns-status",
+    "/api/mods-ping"
+  ];
+
+  function isPublicPath(pathname) {
+    for (var i = 0; i < publicPaths.length; i++) {
+      if (pathname === publicPaths[i]) return true;
+    }
+    return false;
+  }
+
+  return function sessionAuthMiddleware(req, res, next) {
+    var expected = String(getToken() || "");
+    if (req.method === "OPTIONS") {
+      return next();
+    }
+
+    var result = validateSessionToken(req, expected, {
+      cookieName: cookieName,
+      legacyCookieName: "axotube_proxy_token",
+      allowSameTvYoutube: opts.allowSameTvYoutube !== false,
+      networkInterfaces: opts.networkInterfaces
+    });
+
+    if (result.valid) {
+      if (result.shouldSetCookie && expected) {
+        var cookieVal = cookieName + "=" + expected + "; Path=/; HttpOnly; SameSite=Lax";
+        httpUtils.appendSetCookieHeader(res, cookieVal);
+      }
+      req.axotubeProxyAuth = {
+        loopback: result.loopback,
+        authenticated: true,
+        sameTvOrigin: result.sameTvOrigin,
+        source: result.source
+      };
+      var acceptHeader = readReqHeader(req, "accept").toLowerCase();
+      var strippedPath = String(req.path || "/");
+      if (
+        result.prefixMatched &&
+        String(req.method || "GET").toUpperCase() === "GET" &&
+        acceptHeader.indexOf("text/html") !== -1 &&
+        (strippedPath === "/tv" || strippedPath === "/axotube/diagnostics")
+      ) {
+        res.setHeader("Location", req.url || strippedPath);
+        res.status(302).end();
+        return;
+      }
+      return next();
+    }
+
+    var rawPath = String(req.path || "");
+    if (!rawPath) {
+      var qPos = String(req.url || "").indexOf("?");
+      rawPath = qPos !== -1 ? String(req.url || "").slice(0, qPos) : String(req.url || "");
+    }
+
+    // Minimal health handshake for Tizen 9/10 same-device LAN fallback.
+    var isHandshake =
+      (rawPath === "/axotube/health" || rawPath === "/health" || rawPath === "/api/health") &&
+      readReqHeader(req, "x-axotube-handshake").trim() === "1" &&
+      httpUtils.isLocalInterfaceIp(getRemoteAddress(req), opts.networkInterfaces);
+
+    if (isHandshake) {
+      req.axotubeProxyAuth = { loopback: false, authenticated: false, handshake: true, source: "handshake" };
+      return next();
+    }
+
+    if (isPublicPath(rawPath)) {
+      req.axotubeProxyAuth = { loopback: false, authenticated: false, handshake: false, source: "public" };
+      return next();
+    }
+
+    res.status(403).json({
+      ok: false,
+      error: "Proxy session token required"
+    });
+  };
+}
+
 createApp.createApp = createApp;
 createApp.json = jsonBodyParser;
 createApp.cors = corsMiddleware;
+createApp.validateSessionToken = validateSessionToken;
+createApp.createSessionAuthMiddleware = createSessionAuthMiddleware;
 
 module.exports = createApp;

@@ -3,7 +3,8 @@
 // SDB client for Samsung Tizen TVs (Tizen 3-9) supporting BOTH:
 //   1. Binary sdbd wire protocol (port 26101 on retail TVs): 24-byte ADB-derived
 //      framing (A_CNXN, A_AUTH, A_OPEN, A_OKAY, A_WRTE, A_CLSE) with negotiated
-//      maxdata chunking, A_OKAY flow-control pacing, and RSA A_AUTH detection.
+//      maxdata chunking, A_OKAY flow-control pacing, RSA A_AUTH detection,
+//      strict per-phase 3-5s timeouts, and guaranteed CLSE + socket.destroy() cleanup.
 //   2. Legacy ASCII hex4 host-daemon protocol (OKAY / FAIL framing) for host
 //      relays and existing test mocks.
 //
@@ -17,8 +18,12 @@ var SDB_PORT = 26101;
 // Test-only seam: the real values above are used unless a test overrides them.
 var endpoints = { sdbPort: SDB_PORT, apiPort: 8001, sdbHost: SDB_HOST };
 
-var REPLY_TIMEOUT_MS = 20000;
-var STREAM_CLOSE_DELAY_MS = 1000;
+var CONNECT_TIMEOUT_MS = 4000;
+var CNXN_TIMEOUT_MS = 4000;
+var OPEN_TIMEOUT_MS = 4000;
+var REPLY_TIMEOUT_MS = 5000;
+var POST_CLOSE_DELAY_MS = 1000;
+var STREAM_CLOSE_DELAY_MS = 0;
 var PORT_MIN = 1024;
 var PORT_MAX = 65535;
 var DEFAULT_MAXDATA = 262144; // 256 KiB proposed; remote often clamps to 4096 on Tizen 3/4/5
@@ -220,14 +225,28 @@ function isAlreadyRunningReply(text) {
   return lower.indexOf("already running") !== -1 || lower.indexOf("already launched") !== -1;
 }
 
+function isAppLockPinReply(text) {
+  var lower = String(text || "").toLowerCase();
+  return lower.indexOf("app lock") !== -1 ||
+    lower.indexOf("applock") !== -1 ||
+    lower.indexOf("pin code") !== -1 ||
+    lower.indexOf("enter pin") !== -1 ||
+    lower.indexOf("locked app") !== -1 ||
+    lower.indexOf("parental lock") !== -1 ||
+    lower.indexOf("password required") !== -1;
+}
+
 // Executes a single shell command over the binary sdbd wire protocol (A_CNXN -> A_OPEN -> A_WRTE/A_OKAY -> A_CLSE).
-// Supports optional stdinChunks (array of Buffers/strings) sent with strict maxdata chunking & A_OKAY pacing.
+// Enforces strict per-phase timeouts and sends A_CLSE + socket.destroy() in cleanup on BOTH success and error.
 // callback(err, result) where result = { output, banner, maxdata, protocol: "binary", latencyMs }.
 function runBinaryCommand(command, options, callback) {
   var opts = options || {};
   var host = opts.host || endpoints.sdbHost || SDB_HOST;
   var port = opts.port || endpoints.sdbPort;
   var timeoutMs = typeof opts.timeoutMs === "number" ? opts.timeoutMs : REPLY_TIMEOUT_MS;
+  var connectTimeoutMs = typeof opts.connectTimeoutMs === "number" ? opts.connectTimeoutMs : Math.min(timeoutMs, CONNECT_TIMEOUT_MS);
+  var cnxnTimeoutMs = typeof opts.cnxnTimeoutMs === "number" ? opts.cnxnTimeoutMs : Math.min(timeoutMs, CNXN_TIMEOUT_MS);
+  var openTimeoutMs = typeof opts.openTimeoutMs === "number" ? opts.openTimeoutMs : Math.min(timeoutMs, OPEN_TIMEOUT_MS);
   var proposedMaxData = typeof opts.maxdata === "number" && opts.maxdata >= MIN_MAXDATA ? opts.maxdata : DEFAULT_MAXDATA;
   var stopWhen = typeof opts.stopWhen === "function" ? opts.stopWhen : null;
   var keepOpenMs = typeof opts.keepOpenMs === "number" ? opts.keepOpenMs : 0;
@@ -241,23 +260,73 @@ function runBinaryCommand(command, options, callback) {
   var startedAt = Date.now();
   var localId = 1;
   var remoteId = 0;
+  var clseSent = false;
   var negotiatedMaxData = 4096;
   var writeQueue = [];
   var awaitingOkay = false;
+  var phaseTimer = null;
 
   var timer = setTimeout(function () {
-    finish(sdbError("SDB binary session timed out after " + (timeoutMs / 1000) + " s", stage, startedAt, output, "SDB_TIMEOUT"));
+    var timeoutErr = sdbError("SDB binary session timed out after " + (timeoutMs / 1000) + " s", stage, startedAt, output, "SDB_TIMEOUT");
+    if (!output) timeoutErr.silent = true;
+    finish(timeoutErr);
   }, timeoutMs);
+
+  function armPhaseTimer(nextStage, ms) {
+    if (phaseTimer) {
+      clearTimeout(phaseTimer);
+      phaseTimer = null;
+    }
+    if (finished || !(ms > 0)) return;
+    phaseTimer = setTimeout(function () {
+      var phaseErr = sdbError(
+        "SDB " + nextStage + " phase timed out after " + (ms / 1000) + " s",
+        nextStage,
+        startedAt,
+        output,
+        "SDB_TIMEOUT"
+      );
+      if (!output) phaseErr.silent = true;
+      finish(phaseErr);
+    }, ms);
+  }
+
+  function sendCloseAndDestroy() {
+    if (!socket || socket.destroyed) return;
+    if (remoteId !== 0 && !clseSent) {
+      clseSent = true;
+      var killer = setTimeout(function () {
+        try { socket.destroy(); } catch (e) {}
+      }, 50);
+      if (killer && typeof killer.unref === "function") killer.unref();
+      try {
+        socket.end(encodePacket(A_CLSE, localId, remoteId, null), function () {
+          clearTimeout(killer);
+          try { socket.destroy(); } catch (e) {}
+        });
+        return;
+      } catch (e) {
+        clearTimeout(killer);
+      }
+    }
+    try {
+      socket.destroy();
+    } catch (e) {}
+  }
 
   function finish(err, result) {
     if (finished) return;
     finished = true;
     clearTimeout(timer);
+    if (phaseTimer) {
+      clearTimeout(phaseTimer);
+      phaseTimer = null;
+    }
     if (err || !keepOpenMs) {
-      socket.destroy();
+      sendCloseAndDestroy();
     } else {
       var closeTimer = setTimeout(function () {
-        if (!socket.destroyed) socket.destroy();
+        sendCloseAndDestroy();
       }, keepOpenMs);
       if (closeTimer && typeof closeTimer.unref === "function") closeTimer.unref();
     }
@@ -291,8 +360,11 @@ function runBinaryCommand(command, options, callback) {
     pumpWriteQueue();
   }
 
+  armPhaseTimer("connect", connectTimeoutMs);
+
   socket.on("connect", function () {
     stage = "cnxn";
+    armPhaseTimer("cnxn", cnxnTimeoutMs);
     safeWrite(encodePacket(A_CNXN, SDB_VERSION, proposedMaxData, "host::\0"));
   });
 
@@ -333,6 +405,7 @@ function runBinaryCommand(command, options, callback) {
           negotiatedMaxData = Math.min(proposedMaxData, 4096);
         }
         stage = "open";
+        armPhaseTimer("open", openTimeoutMs);
         safeWrite(encodePacket(A_OPEN, localId, 0, command + "\0"));
         continue;
       }
@@ -341,6 +414,7 @@ function runBinaryCommand(command, options, callback) {
         if (stage === "open") {
           remoteId = pkt.arg0;
           stage = "data";
+          armPhaseTimer("data", timeoutMs);
           if (opts.stdin) enqueueWrites(opts.stdin);
         } else if (awaitingOkay && pkt.arg1 === localId) {
           awaitingOkay = false;
@@ -404,7 +478,9 @@ function runBinaryCommand(command, options, callback) {
         latencyMs: Date.now() - startedAt,
       });
     }
-    finish(sdbError("SDB closed without a debug port", stage, startedAt, output, "SDB_CLOSED"));
+    var closedErr = sdbError("SDB closed without a debug port", stage, startedAt, output, "SDB_CLOSED");
+    if (!output) closedErr.silent = true;
+    finish(closedErr);
   });
 }
 
@@ -414,36 +490,54 @@ function runAsciiDebugLaunch(command, options, callback) {
   var host = opts.host || endpoints.sdbHost || SDB_HOST;
   var port = opts.port || endpoints.sdbPort;
   var timeoutMs = typeof opts.timeoutMs === "number" ? opts.timeoutMs : REPLY_TIMEOUT_MS;
+  var connectTimeoutMs = typeof opts.connectTimeoutMs === "number" ? opts.connectTimeoutMs : Math.min(timeoutMs, CONNECT_TIMEOUT_MS);
   var keepOpenMs = typeof opts.keepOpenMs === "number" ? opts.keepOpenMs : STREAM_CLOSE_DELAY_MS;
 
   var socket = net.connect(port, host);
   var raw = "";
-  var stage = "status";
+  var stage = "connect";
   var finished = false;
   var startedAt = Date.now();
+  var connectTimer = null;
 
   var timer = setTimeout(function () {
-    finish(sdbError("SDB sent no debug port within " + (timeoutMs / 1000) + " s", stage, startedAt, raw, "SDB_TIMEOUT"));
+    var timeoutErr = sdbError("SDB sent no debug port within " + (timeoutMs / 1000) + " s", stage, startedAt, raw, "SDB_TIMEOUT");
+    if (!raw) timeoutErr.silent = true;
+    finish(timeoutErr);
   }, timeoutMs);
+
+  connectTimer = setTimeout(function () {
+    if (stage !== "connect" || finished) return;
+    var connErr = sdbError("SDB connect timed out after " + (connectTimeoutMs / 1000) + " s", "connect", startedAt, raw, "SDB_TIMEOUT");
+    connErr.silent = true;
+    finish(connErr);
+  }, connectTimeoutMs);
 
   function finish(err, debugPort, meta) {
     if (finished) return;
     finished = true;
     clearTimeout(timer);
-    if (err) {
-      socket.destroy();
-    } else if (keepOpenMs > 0) {
+    if (connectTimer) {
+      clearTimeout(connectTimer);
+      connectTimer = null;
+    }
+    if (err || !(keepOpenMs > 0)) {
+      try { socket.destroy(); } catch (e) {}
+    } else {
       var closeTimer = setTimeout(function () {
         if (!socket.destroyed) socket.destroy();
       }, keepOpenMs);
       if (closeTimer && typeof closeTimer.unref === "function") closeTimer.unref();
-    } else {
-      socket.destroy();
     }
     callback(err || null, debugPort || null, meta || null);
   }
 
   socket.on("connect", function () {
+    if (connectTimer) {
+      clearTimeout(connectTimer);
+      connectTimer = null;
+    }
+    stage = "status";
     socket.write(hex4(command.length) + command);
   });
 
@@ -467,7 +561,13 @@ function runAsciiDebugLaunch(command, options, callback) {
         var len = parseInt(raw.slice(4, 8), 16);
         if (isNaN(len)) return finish(sdbError("SDB sent a malformed failure", "status", startedAt, raw, "SDB_PROTOCOL_ERROR"));
         if (raw.length < 8 + len) return;
-        return finish(sdbError("SDB refused the command: " + raw.slice(8, 8 + len), "status", startedAt, raw, "SDB_REFUSED"));
+        var failReason = raw.slice(8, 8 + len);
+        if (isAppLockPinReply(failReason)) {
+          var lockFailErr = sdbError("Samsung App Lock PIN prompt detected: " + failReason, "status", startedAt, raw, "SDB_APP_LOCK");
+          lockFailErr.appLock = true;
+          return finish(lockFailErr);
+        }
+        return finish(sdbError("SDB refused the command: " + failReason, "status", startedAt, raw, "SDB_REFUSED"));
       }
       if (status !== "OKAY") {
         return finish(sdbError("SDB sent an unexpected status " + excerpt(status), "status", startedAt, raw, "SDB_PROTOCOL_ERROR"));
@@ -477,11 +577,16 @@ function runAsciiDebugLaunch(command, options, callback) {
     }
     var debugPort = parseDebugPort(raw);
     if (debugPort) {
-      finish(null, debugPort, {
+      return finish(null, debugPort, {
         protocol: "ascii",
         latencyMs: Date.now() - startedAt,
         raw: raw,
       });
+    }
+    if (isAppLockPinReply(raw)) {
+      var lockErr = sdbError("Samsung App Lock PIN prompt detected; falling back to proxy mode", "data", startedAt, raw, "SDB_APP_LOCK");
+      lockErr.appLock = true;
+      return finish(lockErr);
     }
   });
 
@@ -494,7 +599,14 @@ function runAsciiDebugLaunch(command, options, callback) {
   });
 
   socket.on("close", function () {
-    finish(sdbError("SDB closed without a debug port", stage, startedAt, raw, "SDB_CLOSED"));
+    if (isAppLockPinReply(raw)) {
+      var lockErr = sdbError("Samsung App Lock PIN prompt detected; falling back to proxy mode", stage, startedAt, raw, "SDB_APP_LOCK");
+      lockErr.appLock = true;
+      return finish(lockErr);
+    }
+    var closedErr = sdbError("SDB closed without a debug port", stage, startedAt, raw, "SDB_CLOSED");
+    if (!raw) closedErr.silent = true;
+    finish(closedErr);
   });
 }
 
@@ -506,15 +618,24 @@ function runBinaryDebugLaunch(command, options, callback) {
     host: opts.host,
     port: opts.port,
     timeoutMs: opts.timeoutMs,
+    connectTimeoutMs: opts.connectTimeoutMs,
+    cnxnTimeoutMs: opts.cnxnTimeoutMs,
+    openTimeoutMs: opts.openTimeoutMs,
     maxdata: opts.maxdata,
     keepOpenMs: keepOpenMs,
-    stopWhen: function (out) { return parseDebugPort(out) !== null; },
+    stopWhen: function (out) { return parseDebugPort(out) !== null || isAppLockPinReply(out); },
   }, function (err, res) {
     if (err) return callback(err, null, null);
     var debugPort = parseDebugPort(res.output);
     if (!debugPort) {
+      if (isAppLockPinReply(res.output)) {
+        var lockErr = sdbError("Samsung App Lock PIN prompt detected; falling back to proxy mode", "data", startedAt, res.output, "SDB_APP_LOCK");
+        lockErr.appLock = true;
+        return callback(lockErr, null, res);
+      }
       var noPortErr = sdbError("SDB closed without a debug port", "data", startedAt, res.output, "SDB_NO_PORT");
       noPortErr.alreadyRunning = isAlreadyRunningReply(res.output);
+      if (!res.output) noPortErr.silent = true;
       return callback(noPortErr, null, res);
     }
     callback(null, debugPort, {
@@ -535,7 +656,10 @@ function killApp(appId, options, callback) {
   runBinaryCommand(command, {
     host: opts.host,
     port: opts.port,
-    timeoutMs: typeof opts.timeoutMs === "number" ? opts.timeoutMs : 5000,
+    timeoutMs: typeof opts.timeoutMs === "number" ? opts.timeoutMs : REPLY_TIMEOUT_MS,
+    connectTimeoutMs: opts.connectTimeoutMs,
+    cnxnTimeoutMs: opts.cnxnTimeoutMs,
+    openTimeoutMs: opts.openTimeoutMs,
     maxdata: opts.maxdata,
   }, function (err, res) {
     if (callback) callback(err || null, res || null);
@@ -545,24 +669,32 @@ function killApp(appId, options, callback) {
 function isRetryableError(err) {
   if (!err) return false;
   var code = err.code;
-  if (code === "ECONNREFUSED" || code === "SDB_AUTH_REQUIRED" || code === "SDB_REFUSED") {
+  if (
+    code === "ECONNREFUSED" ||
+    code === "SDB_AUTH_REQUIRED" ||
+    code === "SDB_REFUSED" ||
+    code === "SDB_APP_LOCK" ||
+    err.appLock
+  ) {
     return false;
   }
   return code === "ECONNRESET" || code === "ETIMEDOUT" || code === "EPIPE" ||
     code === "SDB_TIMEOUT" || code === "SDB_CLOSED";
 }
 
-// callback(err, port, meta). Ends the SDB stream a second after the port is read, as
-// the upstream standalone does.
+// callback(err, port, meta). Cleanly releases the SDB socket on both success and
+// error. When killIfRunning triggers a kill, waits postCloseDelayMs (default 1000ms)
+// before requesting a fresh debug port.
 // options:
-//   tizen3: boolean         append " 0" for Tizen 3.0
+//   tizen3: boolean            append " 0" for Tizen 3.0
 //   protocol: "auto" | "binary" | "ascii"
-//   host: string            override SDB host (e.g. TV LAN IP)
-//   port: number            override SDB port
-//   timeoutMs: number       per-attempt timeout
-//   retries: number         transient retry count (default 0 for ASCII, 1 for binary)
-//   maxdata: number         proposed binary maxdata
-//   killIfRunning: boolean  run 0 was_kill <appId> and retry once if reply says already running
+//   host: string               override SDB host (e.g. TV LAN IP)
+//   port: number               override SDB port
+//   timeoutMs: number          per-attempt timeout (default 5000ms)
+//   postCloseDelayMs: number   delay after killApp before relaunch (default 1000ms)
+//   retries: number            transient retry count (default 0 for ASCII, 1 for binary)
+//   maxdata: number            proposed binary maxdata
+//   killIfRunning: boolean     run 0 was_kill <appId> and retry once if reply says already running
 function debugLaunch(appId, options, callback) {
   var opts = options || {};
   var command = "shell:0 debug " + appId + (opts.tizen3 ? " 0" : "");
@@ -572,6 +704,7 @@ function debugLaunch(appId, options, callback) {
   // Non-26101 test endpoints default to ASCII first with automatic binary fallback.
   var preferBinary = mode === "binary" || (mode === "auto" && targetPort === SDB_PORT);
   var maxRetries = typeof opts.retries === "number" ? opts.retries : (mode === "binary" ? 1 : 0);
+  var postCloseDelayMs = typeof opts.postCloseDelayMs === "number" ? opts.postCloseDelayMs : POST_CLOSE_DELAY_MS;
 
   function executeOnce(useBinary, cb) {
     if (useBinary) {
@@ -595,10 +728,16 @@ function debugLaunch(appId, options, callback) {
         }
       }
 
-      // Optional kill + relaunch when app is reported already running.
+      // Optional kill + post-close delay + relaunch when app is reported already running.
       if (opts.killIfRunning && !triedKill && err.alreadyRunning) {
         return killApp(appId, opts, function () {
-          attempt(useBinary, retriesLeft, triedAlternate, true);
+          if (postCloseDelayMs > 0) {
+            setTimeout(function () {
+              attempt(useBinary, retriesLeft, triedAlternate, true);
+            }, postCloseDelayMs);
+          } else {
+            attempt(useBinary, retriesLeft, triedAlternate, true);
+          }
         });
       }
 
@@ -657,6 +796,13 @@ module.exports = {
   decodePackets: decodePackets,
   chunkPayload: chunkPayload,
   payloadChecksum: payloadChecksum,
+  isAppLockPinReply: isAppLockPinReply,
+  isRetryableError: isRetryableError,
   SDB_COMMANDS: SDB_COMMANDS,
   SDB_PORT: SDB_PORT,
+  CONNECT_TIMEOUT_MS: CONNECT_TIMEOUT_MS,
+  CNXN_TIMEOUT_MS: CNXN_TIMEOUT_MS,
+  OPEN_TIMEOUT_MS: OPEN_TIMEOUT_MS,
+  REPLY_TIMEOUT_MS: REPLY_TIMEOUT_MS,
+  POST_CLOSE_DELAY_MS: POST_CLOSE_DELAY_MS,
 };

@@ -1,17 +1,20 @@
 "use strict";
 
-// Pure Node 4.4.3 ES5 DNS-over-HTTPS (DoH) fallback resolver.
+// Pure Node 4.4.3 ES5 non-blocking DNS fallback resolver (c-ares 1.1.1.1/8.8.8.8 + DoH).
 // Supports Cloudflare (1.1.1.1/dns-query) and Google (8.8.8.8/resolve) JSON endpoints
 // with bounded TTL cache (max 128 hosts, TTL clamped to [30s, 3600s]), request timeout,
-// in-flight deduplication, and graceful fallback to dns.lookup.
+// in-flight deduplication, stalled system-DNS detection, c-ares fallback, and live DNS health tracking.
 
 var https = require("https");
 var dns = require("dns");
+var net = require("net");
 
 var DEFAULT_MAX_ENTRIES = 128;
 var DEFAULT_MIN_TTL_SEC = 30;
 var DEFAULT_MAX_TTL_SEC = 3600;
 var DEFAULT_TIMEOUT_MS = 3000;
+var DEFAULT_SYSTEM_DNS_TIMEOUT_MS = 2500;
+var DEFAULT_CARES_SERVERS = ["1.1.1.1", "8.8.8.8"];
 
 var DEFAULT_PROVIDERS = [
   {
@@ -21,7 +24,7 @@ var DEFAULT_PROVIDERS = [
     servername: "cloudflare-dns.com",
     buildPath: function (hostname) {
       return "/dns-query?name=" + encodeURIComponent(hostname) + "&type=A";
-    },
+    }
   },
   {
     name: "google",
@@ -30,8 +33,8 @@ var DEFAULT_PROVIDERS = [
     servername: "dns.google",
     buildPath: function (hostname) {
       return "/resolve?name=" + encodeURIComponent(hostname) + "&type=A";
-    },
-  },
+    }
+  }
 ];
 
 function isIpv4Literal(str) {
@@ -74,10 +77,87 @@ function parseDohJsonResponse(rawBody, minTtlSec, maxTtlSec) {
     if (!isIpv4Literal(ip)) continue;
     return {
       address: ip,
-      ttlSec: clampTtl(rec.TTL, minTtlSec, maxTtlSec),
+      ttlSec: clampTtl(rec.TTL, minTtlSec, maxTtlSec)
     };
   }
   return null;
+}
+
+function resolveWithCAres(hostname, options, callback) {
+  var opts = typeof options === "function" ? {} : (options || {});
+  var cb = typeof options === "function" ? options : callback;
+  var dnsMod = opts.dnsModule || dns;
+  var servers = Array.isArray(opts.servers) && opts.servers.length > 0
+    ? opts.servers.slice()
+    : DEFAULT_CARES_SERVERS.slice();
+  var timeoutMs = typeof opts.timeoutMs === "number" && opts.timeoutMs > 0
+    ? opts.timeoutMs
+    : DEFAULT_SYSTEM_DNS_TIMEOUT_MS;
+
+  var settled = false;
+  var timer = null;
+
+  function finish(err, address, family, serverUsed) {
+    if (settled) return;
+    settled = true;
+    if (timer !== null) {
+      clearTimeout(timer);
+      timer = null;
+    }
+    cb(err, address, family, serverUsed);
+  }
+
+  timer = setTimeout(function () {
+    var timeoutErr = new Error("c-ares DNS timeout for " + hostname);
+    timeoutErr.code = "ETIMEDOUT";
+    finish(timeoutErr, null, 4, null);
+  }, timeoutMs);
+
+  function onResolved(err, addresses) {
+    if (err || !Array.isArray(addresses) || addresses.length === 0) {
+      finish(err || new Error("c-ares returned no A records"), null, 4, null);
+      return;
+    }
+    var picked = null;
+    for (var i = 0; i < addresses.length; i++) {
+      var candidate = typeof addresses[i] === "string"
+        ? addresses[i]
+        : (addresses[i] && addresses[i].address ? addresses[i].address : "");
+      if (isIpv4Literal(candidate)) {
+        picked = candidate;
+        break;
+      }
+    }
+    if (!picked) {
+      finish(new Error("c-ares returned no valid IPv4 address"), null, 4, null);
+      return;
+    }
+    finish(null, picked, 4, servers[0] || "1.1.1.1");
+  }
+
+  try {
+    if (typeof dnsMod.Resolver === "function") {
+      var resolver = new dnsMod.Resolver();
+      if (typeof resolver.setServers === "function") {
+        resolver.setServers(servers);
+      }
+      resolver.resolve4(hostname, onResolved);
+      return;
+    }
+    // Node 4.4.3 fallback: configure c-ares servers globally and call dns.resolve4.
+    if (typeof dnsMod.setServers === "function") {
+      try {
+        dnsMod.setServers(servers);
+      } catch (e) {}
+    }
+    if (typeof dnsMod.resolve4 === "function") {
+      dnsMod.resolve4(hostname, onResolved);
+      return;
+    }
+    finish(new Error("c-ares resolve4 unavailable"), null, 4, null);
+  } catch (err) {
+    finish(err, null, 4, null);
+  }
 }
 
 function createDohResolver(options) {
@@ -101,7 +181,7 @@ function createDohResolver(options) {
     dohSuccess: 0,
     dohFailures: 0,
     dnsFallbacks: 0,
-    deduped: 0,
+    deduped: 0
   };
 
   function evictIfNeeded() {
@@ -140,7 +220,7 @@ function createDohResolver(options) {
       address: address,
       ttlSec: clamped,
       source: source || "doh",
-      expiresAt: nowFn() + clamped * 1000,
+      expiresAt: nowFn() + clamped * 1000
     };
     cacheOrder.push(hostname);
   }
@@ -168,8 +248,8 @@ function createDohResolver(options) {
       servername: provider.servername || provider.host,
       headers: {
         Accept: "application/dns-json",
-        "User-Agent": "AxoTube-DoH/1.0",
-      },
+        "User-Agent": "AxoTube-DoH/1.0"
+      }
     };
 
     try {
@@ -220,7 +300,7 @@ function createDohResolver(options) {
       } catch (e) {}
       finish(new Error("DoH request timeout"));
     }, timeoutMs);
-
+  
     if (req && typeof req.on === "function") {
       req.on("error", function (err) {
         finish(err || new Error("DoH request error"));
@@ -314,6 +394,23 @@ function createDohResolver(options) {
     });
   }
 
+  // Node dns.lookup-compatible wrapper (supports options.all === true).
+  function lookup(hostname, lookupOpts, callback) {
+    var opts = typeof lookupOpts === "function" ? {} : (lookupOpts || {});
+    var cb = typeof lookupOpts === "function" ? lookupOpts : callback;
+    resolve4(hostname, function (err, address, family) {
+      if (err || !address) {
+        cb(err || new Error("DoH lookup failed"));
+        return;
+      }
+      if (opts && opts.all) {
+        cb(null, [{ address: address, family: family || 4 }]);
+        return;
+      }
+      cb(null, address, family || 4);
+    });
+  }
+
   function clearCache() {
     cache = {};
     cacheOrder = [];
@@ -328,15 +425,224 @@ function createDohResolver(options) {
       dnsFallbacks: stats.dnsFallbacks,
       deduped: stats.deduped,
       cacheSize: cacheOrder.length,
-      maxEntries: maxEntries,
+      maxEntries: maxEntries
     };
   }
 
   return {
     resolve4: resolve4,
+    lookup: lookup,
     clearCache: clearCache,
-    getStats: getStats,
+    getStats: getStats
   };
+}
+
+// Resilient DNS lookup with strict timeout guard on TV system DNS, automatic fallback
+// to non-blocking c-ares (1.1.1.1 / 8.8.8.8), and secondary DoH fallback if UDP 53 is blocked.
+function createResilientDnsLookup(options) {
+  var opts = options || {};
+  var systemLookup = typeof opts.systemLookup === "function" ? opts.systemLookup : dns.lookup.bind(dns);
+  var systemTimeoutMs = typeof opts.systemTimeoutMs === "number" && opts.systemTimeoutMs > 0
+    ? opts.systemTimeoutMs
+    : DEFAULT_SYSTEM_DNS_TIMEOUT_MS;
+  var caresTimeoutMs = typeof opts.caresTimeoutMs === "number" && opts.caresTimeoutMs > 0
+    ? opts.caresTimeoutMs
+    : systemTimeoutMs;
+  var caresServers = Array.isArray(opts.caresServers) && opts.caresServers.length > 0
+    ? opts.caresServers.slice()
+    : DEFAULT_CARES_SERVERS.slice();
+  var dnsMod = opts.dnsModule || dns;
+  var nowFn = typeof opts.now === "function" ? opts.now : function () { return Date.now(); };
+  var dohResolver = opts.dohResolver || null;
+  var enableDohFallback = opts.enableDohFallback !== false;
+
+  var health = {
+    degraded: false,
+    reason: null,
+    fallbackActive: false,
+    fallbackServer: null,
+    lastFailureAt: null,
+    failureCount: 0
+  };
+
+  var stats = {
+    systemSuccess: 0,
+    systemTimeouts: 0,
+    systemErrors: 0,
+    caresSuccess: 0,
+    caresErrors: 0,
+    dohSuccess: 0,
+    dohErrors: 0
+  };
+
+  function ensureDohResolver() {
+    if (!dohResolver) {
+      dohResolver = createDohResolver({
+        timeoutMs: caresTimeoutMs,
+        httpsRequest: opts.httpsRequest,
+        dnsLookup: function (_h, _o, cb) {
+          cb(new Error("system dns unavailable"));
+        },
+        now: nowFn
+      });
+    }
+    return dohResolver;
+  }
+
+  function deliverAddress(cb, all, address, family) {
+    if (all) {
+      cb(null, [{ address: address, family: family || 4 }]);
+      return;
+    }
+    cb(null, address, family || 4);
+  }
+
+  function runSystemWithTimeout(hostname, lookupOpts, hasOpts, done) {
+    var settled = false;
+    var timer = setTimeout(function () {
+      if (settled) return;
+      settled = true;
+      var timeoutErr = new Error("System DNS lookup timed out after " + systemTimeoutMs + "ms");
+      timeoutErr.code = "EDNSTIMEOUT";
+      done(timeoutErr, null, 0, true);
+    }, systemTimeoutMs);
+  
+    function onSystemDone(err, addressOrList, family) {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      done(err, addressOrList, family, false);
+    }
+
+    try {
+      if (hasOpts) {
+        systemLookup(hostname, lookupOpts, onSystemDone);
+      } else {
+        systemLookup(hostname, onSystemDone);
+      }
+    } catch (e) {
+      onSystemDone(e);
+    }
+  }
+
+  function lookup(hostname, lookupOpts, callback) {
+    var hasOpts = typeof lookupOpts !== "function";
+    var optsArg = hasOpts ? lookupOpts : {};
+    var cb = hasOpts ? callback : lookupOpts;
+    var all = !!(optsArg && typeof optsArg === "object" && optsArg.all);
+
+    var host = String(hostname || "").trim().toLowerCase();
+    var ipFamily = net.isIP(host);
+    if (!host || ipFamily) {
+      if (ipFamily) {
+        deliverAddress(cb, all, host, ipFamily);
+        return;
+      }
+      cb(new Error("Hostname is required"));
+      return;
+    }
+
+    runSystemWithTimeout(hostname, lookupOpts, hasOpts, function (sysErr, addressOrList, family, timedOut) {
+      if (!sysErr && addressOrList) {
+        stats.systemSuccess += 1;
+        health.degraded = false;
+        health.reason = null;
+        health.fallbackActive = false;
+        health.fallbackServer = null;
+        if (all) {
+          cb(null, addressOrList);
+        } else {
+          cb(null, addressOrList, family || 4);
+        }
+        return;
+      }
+
+      if (timedOut) {
+        stats.systemTimeouts += 1;
+      } else {
+        stats.systemErrors += 1;
+      }
+      health.degraded = true;
+      health.reason = timedOut
+        ? "system_dns_timeout"
+        : String((sysErr && (sysErr.code || sysErr.message)) || "system_dns_error");
+      health.lastFailureAt = nowFn();
+      health.failureCount += 1;
+
+      resolveWithCAres(host, {
+        dnsModule: dnsMod,
+        servers: caresServers,
+        timeoutMs: caresTimeoutMs
+      }, function (caresErr, caresAddr, caresFamily, serverUsed) {
+        if (!caresErr && caresAddr) {
+          stats.caresSuccess += 1;
+          health.degraded = true;
+          health.fallbackActive = true;
+          health.fallbackServer = serverUsed || caresServers[0] || "1.1.1.1";
+          deliverAddress(cb, all, caresAddr, caresFamily || 4);
+          return;
+        }
+
+        stats.caresErrors += 1;
+        if (!enableDohFallback) {
+          cb(sysErr || caresErr);
+          return;
+        }
+
+        var doh = ensureDohResolver();
+        doh.resolve4(host, function (dohErr, dohAddr, dohFamily) {
+          if (!dohErr && dohAddr) {
+            stats.dohSuccess += 1;
+            health.degraded = true;
+            health.fallbackActive = true;
+            health.fallbackServer = "doh:1.1.1.1/8.8.8.8";
+            deliverAddress(cb, all, dohAddr, dohFamily || 4);
+            return;
+          }
+          stats.dohErrors += 1;
+          cb(sysErr || caresErr || dohErr);
+        });
+      });
+    });
+  }
+
+  function getDnsStatus() {
+    return {
+      degraded: health.degraded,
+      reason: health.reason,
+      fallbackActive: health.fallbackActive,
+      fallbackServer: health.fallbackServer,
+      lastFailureAt: health.lastFailureAt,
+      failureCount: health.failureCount
+    };
+  }
+
+  function resetDnsStatus() {
+    health.degraded = false;
+    health.reason = null;
+    health.fallbackActive = false;
+    health.fallbackServer = null;
+    health.lastFailureAt = null;
+    health.failureCount = 0;
+  }
+
+  function getStats() {
+    return {
+      systemSuccess: stats.systemSuccess,
+      systemTimeouts: stats.systemTimeouts,
+      systemErrors: stats.systemErrors,
+      caresSuccess: stats.caresSuccess,
+      caresErrors: stats.caresErrors,
+      dohSuccess: stats.dohSuccess,
+      dohErrors: stats.dohErrors
+    };
+  }
+
+  lookup.getDnsStatus = getDnsStatus;
+  lookup.resetDnsStatus = resetDnsStatus;
+  lookup.getStats = getStats;
+
+  return lookup;
 }
 
 module.exports = {
@@ -345,7 +651,11 @@ module.exports = {
   DEFAULT_MIN_TTL_SEC: DEFAULT_MIN_TTL_SEC,
   DEFAULT_MAX_TTL_SEC: DEFAULT_MAX_TTL_SEC,
   DEFAULT_TIMEOUT_MS: DEFAULT_TIMEOUT_MS,
+  DEFAULT_SYSTEM_DNS_TIMEOUT_MS: DEFAULT_SYSTEM_DNS_TIMEOUT_MS,
+  DEFAULT_CARES_SERVERS: DEFAULT_CARES_SERVERS,
   isIpv4Literal: isIpv4Literal,
   parseDohJsonResponse: parseDohJsonResponse,
+  resolveWithCAres: resolveWithCAres,
   createDohResolver: createDohResolver,
+  createResilientDnsLookup: createResilientDnsLookup
 };

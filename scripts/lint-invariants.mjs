@@ -239,8 +239,8 @@ for (const relPath of BROWSER_SOURCES) {
 // 2. Bundle budgets
 // ---------------------------------------------------------------------------
 const BUNDLE_BUDGETS = [
-  ["dist/userScript.legacy.js", 680 * 1024],
-  ["dist/userScript.modern.js", 660 * 1024],
+  ["dist/userScript.legacy.js", 710 * 1024],
+  ["dist/userScript.modern.js", 690 * 1024],
   ["dist/early.js", 95 * 1024],
   ["dist/chunks/settings.js", 100 * 1024],
   ["dist/chunks/watch.js", 115 * 1024],

@@ -12,6 +12,7 @@ import { installEarlyFlags } from "./shared/earlyFlags.js";
 import { installEarlyYoutubeTurbo } from "./features/youtubeTurbo.js";
 
 var WATCHDOG_STORAGE_KEY = "axotube:boot:watchdog";
+var REAL_VISIBILITY_EVENT = "axotube:realvisibilitychange";
 try {
   if (typeof window !== "undefined" && window && window.location) {
     if (typeof window.__axotubeInitialLaunchSearch !== "string") {
@@ -61,11 +62,225 @@ function isSafeModeActive() {
   return false;
 }
 
+function findPropertyDescriptor(obj, prop) {
+  var cur = obj;
+  while (cur) {
+    try {
+      var desc = Object.getOwnPropertyDescriptor(cur, prop);
+      if (desc) return desc;
+    } catch (e) {
+      break;
+    }
+    try {
+      cur = Object.getPrototypeOf(cur);
+    } catch (e2) {
+      break;
+    }
+  }
+  return null;
+}
+
+export function isTizenHomeShieldTarget(win, opts) {
+  if (opts && opts.force === true) return true;
+  var w = win || (typeof window !== "undefined" ? window : null);
+  var ua = "";
+  try {
+    ua = String((w && w.navigator && w.navigator.userAgent) || "");
+  } catch (e) {}
+  var verMatch = /Tizen[\s\/]*(\d+(?:\.\d+)?)/i.exec(ua);
+  if (verMatch) {
+    var major = parseFloat(verMatch[1]);
+    if (isFinite(major)) {
+      return major >= 4 && major < 6;
+    }
+    return true;
+  }
+  if (/Tizen/i.test(ua)) return true;
+  try {
+    if (w && typeof w.tizen !== "undefined" && w.tizen) return true;
+  } catch (e2) {}
+  return false;
+}
+
+function createRealVisibilityEvent(doc, win, hidden) {
+  var detail = {
+    hidden: !!hidden,
+    visibilityState: hidden ? "hidden" : "visible",
+  };
+  try {
+    if (win && typeof win.CustomEvent === "function") {
+      return new win.CustomEvent(REAL_VISIBILITY_EVENT, { bubbles: true, detail: detail });
+    }
+  } catch (e) {}
+  try {
+    if (typeof CustomEvent === "function") {
+      return new CustomEvent(REAL_VISIBILITY_EVENT, { bubbles: true, detail: detail });
+    }
+  } catch (e2) {}
+  try {
+    if (doc && typeof doc.createEvent === "function") {
+      var ev = doc.createEvent("CustomEvent");
+      if (ev && typeof ev.initCustomEvent === "function") {
+        ev.initCustomEvent(REAL_VISIBILITY_EVENT, true, false, detail);
+        return ev;
+      }
+    }
+  } catch (e3) {}
+  return {
+    type: REAL_VISIBILITY_EVENT,
+    bubbles: true,
+    detail: detail,
+  };
+}
+
+// Tizen 4/5 Home-button freeze shield:
+// Intercepts visibilitychange / webkitvisibilitychange in capture phase before
+// YouTube's tv.js attaches its listeners, and spoofs document.hidden /
+// document.visibilityState / webkitHidden / webkitVisibilityState so YouTube TV
+// never tears down the hardware <video> decoder on Home press. Real visibility
+// transitions are exposed via window.__AXOTUBE_REAL_HIDDEN__ and the custom
+// "axotube:realvisibilitychange" event for pauseOnBlur.js.
+export function installTizenVisibilityShield(win, doc, opts) {
+  var w = win || (typeof window !== "undefined" ? window : null);
+  var d = doc || (w && w.document) || (typeof document !== "undefined" ? document : null);
+  if (!w || !d) return false;
+  if (w.__AXOTUBE_TIZEN_VISIBILITY_SHIELD__) return true;
+  if (!isTizenHomeShieldTarget(w, opts)) return false;
+
+  var hiddenDesc = findPropertyDescriptor(d, "hidden");
+  var visStateDesc = findPropertyDescriptor(d, "visibilityState");
+  var webkitHiddenDesc = findPropertyDescriptor(d, "webkitHidden");
+  var webkitVisStateDesc = findPropertyDescriptor(d, "webkitVisibilityState");
+
+  var fallbackRealHidden = false;
+  try {
+    fallbackRealHidden = !!(d.hidden || d.webkitHidden || d.visibilityState === "hidden" || d.webkitVisibilityState === "hidden");
+  } catch (e) {}
+
+  function readRealHidden() {
+    try {
+      if (hiddenDesc && typeof hiddenDesc.get === "function") {
+        return !!hiddenDesc.get.call(d);
+      }
+      if (webkitHiddenDesc && typeof webkitHiddenDesc.get === "function") {
+        return !!webkitHiddenDesc.get.call(d);
+      }
+      if (visStateDesc && typeof visStateDesc.get === "function") {
+        return visStateDesc.get.call(d) === "hidden";
+      }
+      if (webkitVisStateDesc && typeof webkitVisStateDesc.get === "function") {
+        return webkitVisStateDesc.get.call(d) === "hidden";
+      }
+    } catch (e) {}
+    return fallbackRealHidden;
+  }
+
+  try {
+    Object.defineProperty(d, "hidden", {
+      configurable: true,
+      enumerable: true,
+      get: function () { return false; },
+    });
+  } catch (e1) {}
+  try {
+    Object.defineProperty(d, "visibilityState", {
+      configurable: true,
+      enumerable: true,
+      get: function () { return "visible"; },
+    });
+  } catch (e2) {}
+  try {
+    Object.defineProperty(d, "webkitHidden", {
+      configurable: true,
+      enumerable: true,
+      get: function () { return false; },
+    });
+  } catch (e3) {}
+  try {
+    Object.defineProperty(d, "webkitVisibilityState", {
+      configurable: true,
+      enumerable: true,
+      get: function () { return "visible"; },
+    });
+  } catch (e4) {}
+
+  try {
+    Object.defineProperty(w, "__AXOTUBE_REAL_HIDDEN__", {
+      configurable: true,
+      enumerable: false,
+      get: function () { return readRealHidden(); },
+    });
+  } catch (e5) {
+    w.__AXOTUBE_REAL_HIDDEN__ = readRealHidden;
+  }
+  w.__AXOTUBE_GET_REAL_HIDDEN__ = readRealHidden;
+
+  var lastDispatchedHidden = readRealHidden();
+
+  function interceptVisibilityEvent(event) {
+    if (event) {
+      if (typeof event.stopImmediatePropagation === "function") {
+        event.stopImmediatePropagation();
+      }
+      if (typeof event.stopPropagation === "function") {
+        event.stopPropagation();
+      }
+    }
+    var realHidden = readRealHidden();
+    if (event && event.detail && typeof event.detail.realHidden === "boolean") {
+      fallbackRealHidden = event.detail.realHidden;
+      realHidden = fallbackRealHidden;
+    } else if (
+      !(hiddenDesc && typeof hiddenDesc.get === "function") &&
+      !(webkitHiddenDesc && typeof webkitHiddenDesc.get === "function") &&
+      !(visStateDesc && typeof visStateDesc.get === "function") &&
+      !(webkitVisStateDesc && typeof webkitVisStateDesc.get === "function")
+    ) {
+      fallbackRealHidden = !fallbackRealHidden;
+      realHidden = fallbackRealHidden;
+    }
+
+    if (realHidden === lastDispatchedHidden) return;
+    lastDispatchedHidden = realHidden;
+
+    var customEv = createRealVisibilityEvent(d, w, realHidden);
+    try {
+      if (typeof d.dispatchEvent === "function") {
+        d.dispatchEvent(customEv);
+      } else if (typeof w.dispatchEvent === "function") {
+        w.dispatchEvent(customEv);
+      }
+    } catch (e) {}
+  }
+
+  if (typeof d.addEventListener === "function") {
+    d.addEventListener("visibilitychange", interceptVisibilityEvent, true);
+    d.addEventListener("webkitvisibilitychange", interceptVisibilityEvent, true);
+  }
+  if (typeof w.addEventListener === "function") {
+    w.addEventListener("visibilitychange", interceptVisibilityEvent, true);
+    w.addEventListener("webkitvisibilitychange", interceptVisibilityEvent, true);
+  }
+
+  w.__AXOTUBE_TIZEN_VISIBILITY_SHIELD__ = {
+    active: true,
+    eventName: REAL_VISIBILITY_EVENT,
+    getRealHidden: readRealHidden,
+  };
+  return true;
+}
+
 // Route runtime fetch/XHR to allowlisted hosts through the proxy (see corsShim.js).
 // Keep polyfills and corsShim active even in Safe Mode so YouTube can still boot on the proxy.
 installCorsShim(window);
 
 if (!isSafeModeActive()) {
+  // Install Tizen 4/5 Home-button freeze shield BEFORE YouTube's tv.js attaches
+  // visibilitychange listeners.
+  try {
+    installTizenVisibilityShield(window, typeof document !== "undefined" ? document : null);
+  } catch (e) {}
+
   // Install resolution and codec overrides BEFORE YouTube probes
   // MediaSource.isTypeSupported / h5vcc.system.
   try {
