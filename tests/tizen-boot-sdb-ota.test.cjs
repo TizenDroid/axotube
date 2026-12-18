@@ -503,10 +503,39 @@ function runIndexHtmlInVm(tizenMock, fetchMock) {
   return { sandbox, statusEl, progressBar, timers };
 }
 
-test("standalone/index.html shows immediate error and halts when web.service capability is false", () => {
-  let launchCalls = 0;
-  let fetchCalls = 0;
-  const tizenMock = {
+test("standalone/index.html attempts launch even when web.service=false (Tizen 5.5) and shows firmware error only if launch fails (Tizen 10)", () => {
+  // Case A: Tizen 5.5 falsely reports web.service=false, but service launches fine -> boots normally
+  let launchCallsA = 0;
+  let fetchCallsA = 0;
+  const tizenMock55 = {
+    systeminfo: {
+      getCapability(cap) {
+        if (cap === "http://tizen.org/feature/web.service") return false;
+        if (cap === "http://tizen.org/feature/platform.version") return "5.5";
+        return "";
+      },
+    },
+    application: {
+      getCurrentApplication: () => ({ appInfo: { packageId: "axotubeapp", version: "1.86.1" } }),
+      launchAppControl: (_ctrl, _id, onOk) => { launchCallsA += 1; if (onOk) onOk(); },
+      launch: (_id, onOk) => { launchCallsA += 1; if (onOk) onOk(); },
+    },
+    ApplicationControl: function (op, uri) { this.operation = op; this.uri = uri; },
+    ApplicationControlData: function (k, v) { this.key = k; this.value = v; },
+  };
+
+  const resA = runIndexHtmlInVm(tizenMock55, () => {
+    fetchCallsA += 1;
+    return Promise.resolve({ ok: true, json: () => Promise.resolve({ ok: true }) });
+  });
+
+  assert.ok(launchCallsA >= 1, "must still attempt to launch service when Tizen 5.5 reports web.service=false");
+  assert.ok(fetchCallsA >= 1, "must proceed to health polling once launch succeeds");
+  assert.notEqual(resA.statusEl.className, "error-state");
+
+  // Case B: Tizen 10 reports web.service=false and all launch strategies fail -> shows clear firmware error
+  let launchCallsB = 0;
+  const tizenMock10 = {
     systeminfo: {
       getCapability(cap) {
         if (cap === "http://tizen.org/feature/web.service") return false;
@@ -515,23 +544,18 @@ test("standalone/index.html shows immediate error and halts when web.service cap
       },
     },
     application: {
-      getCurrentApplication: () => ({ appInfo: { packageId: "axotubeapp", version: "1.86.0" } }),
-      launchAppControl: () => { launchCalls += 1; },
-      launch: () => { launchCalls += 1; },
+      getCurrentApplication: () => ({ appInfo: { packageId: "axotubeapp", version: "1.86.1" } }),
+      launchAppControl: (_ctrl, _id, _onOk, onErr) => { launchCallsB += 1; if (onErr) onErr(new Error("unsupported")); },
+      launch: (_id, _onOk, onErr) => { launchCallsB += 1; if (onErr) onErr(new Error("unsupported")); },
     },
     ApplicationControl: function (op, uri) { this.operation = op; this.uri = uri; },
   };
 
-  const { statusEl, progressBar } = runIndexHtmlInVm(tizenMock, () => {
-    fetchCalls += 1;
-    return Promise.resolve({ ok: true, json: () => Promise.resolve({ ok: true }) });
-  });
-
-  assert.equal(launchCalls, 0, "must not attempt to launch service when web.service is false");
-  assert.equal(fetchCalls, 0, "must not poll health when web.service is false");
-  assert.equal(progressBar.style.display, "none", "progress indicator should hide on fatal firmware error");
-  assert.equal(statusEl.className, "error-state");
-  assert.match(statusEl.textContent, /web\.service/i);
+  const resB = runIndexHtmlInVm(tizenMock10);
+  assert.equal(launchCallsB, 3, "should attempt all 3 launch strategies before reporting web.service failure");
+  assert.equal(resB.progressBar.style.display, "none", "progress indicator should hide on fatal firmware error");
+  assert.equal(resB.statusEl.className, "error-state");
+  assert.match(resB.statusEl.textContent, /web\.service/i);
 });
 
 test("standalone/index.html tries launchAppControl BEFORE launch on Tizen 3/4", () => {

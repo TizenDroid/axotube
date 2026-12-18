@@ -1,6 +1,6 @@
 # Installing AxoTube on Samsung TVs (Tizen)
 
-AxoTube supports **Tizen 4 and later** (2018+ Samsung TVs, including low-memory models).
+AxoTube supports **Tizen 3 and later** (2017+ Samsung TVs, including low-memory models).
 
 ## 1. Apps2Samsung (Recommended)
 
@@ -16,7 +16,15 @@ AxoTube supports **Tizen 4 and later** (2018+ Samsung TVs, including low-memory 
 > [!TIP]
 > The first launch starts the local service and opens YouTube TV. If the splash screen stays on "Starting axotube service" for more than a minute, close and reopen the app.
 
-## 2. Tizen Studio CLI
+## 2. TizenAppManager
+
+[TizenAppManager](https://github.com/KrX3D/TizenAppManager) (by KrX3D, a fork of TizenBrew Installer) can sign and install `AxoTube-<version>.wgt` directly on the TV without needing Tizen Studio on a PC.
+
+1. Download `AxoTube-<version>.wgt` from the [latest release](https://github.com/TizenDroid/axotube/releases/latest).
+2. Enable Developer Mode on the TV (**Apps** → `12345` → set **Host PC IP** to your PC).
+3. Install `AxoTube-<version>.wgt` through TizenAppManager and launch **AxoTube** from the TV's Apps screen.
+
+## 3. Tizen Studio CLI
 
 If you already have Tizen Studio and a Samsung signing profile set up:
 
@@ -31,7 +39,7 @@ If you already have Tizen Studio and a Samsung signing profile set up:
 
 5. Launch **AxoTube** from the TV's Apps screen.
 
-## 3. TizenBrew
+## 4. TizenBrew
 
 If you already use TizenBrew on your Samsung TV:
 

@@ -386,9 +386,9 @@
 
         // The service stopped answering or failed to start. Enter retries, and the
         // red key opens the diagnostics page.
-        function showRetry(message) {
+        function showRetry(message, isError) {
             retryReady = true;
-            setStatus(message + " Press Enter to retry. Red for diagnostics.", false);
+            setStatus(message + " Press Enter to retry. Red for diagnostics.", !!isError);
         }
 
         function retry() {
@@ -466,7 +466,12 @@
             var deepLinkHash = getSmartHubDeepLinkHash() || pendingDeepLinkHash;
             healthAttempts += 1;
             if (healthAttempts > MAX_HEALTH_ATTEMPTS) {
-                showRetry("Service did not respond.");
+                if (webServiceReportedUnsupported) {
+                    hideProgress();
+                    showRetry(WEB_SERVICE_UNSUPPORTED_MSG, true);
+                } else {
+                    showRetry("Service did not respond.");
+                }
                 return;
             }
             setStatus(
@@ -600,7 +605,16 @@
             openYouTube();
         }
 
+        var WEB_SERVICE_UNSUPPORTED_MSG =
+            "This TV firmware disables web.service background services (http://tizen.org/feature/web.service = false). AxoTube standalone requires background web services to run.";
+        var webServiceReportedUnsupported = false;
+
         function onServiceLaunchFailed(e) {
+            if (webServiceReportedUnsupported) {
+                hideProgress();
+                showRetry(WEB_SERVICE_UNSUPPORTED_MSG, true);
+                return;
+            }
             launchFailures += 1;
             var reason = e && e.message ? e.message : e;
             if (launchFailures < LAUNCH_RETRY_LIMIT) {
@@ -662,14 +676,10 @@
         }
 
         function launchService() {
-            if (!checkWebServiceSupport()) {
-                hideProgress();
-                setStatus(
-                    "This TV firmware disables web.service background services (http://tizen.org/feature/web.service = false). AxoTube standalone requires background web services to run.",
-                    true
-                );
-                return;
-            }
+            // Some Tizen 5.5 TVs falsely report web.service=false even though tizen:service
+            // launches and runs normally. Record the capability as a hint, attempt launch
+            // anyway, and only surface the firmware message if launch or health actually fails.
+            webServiceReportedUnsupported = !checkWebServiceSupport();
             setStatus("Launching axotube service...", false);
             try {
                 var pkgId = tizen.application.getCurrentApplication().appInfo.packageId;

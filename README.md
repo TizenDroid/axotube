@@ -132,9 +132,14 @@ See [docs/build-system.md](docs/build-system.md) for all targeted build and debu
 - Experimental 1440p/4K playback on a 1080p TV can stutter if your TV's video decoder can't keep up.
 - Android TV is still experimental; codec and DRM support varies by device.
 
+## Contributing
+
+Pull requests are welcome! See [CONTRIBUTING.md](CONTRIBUTING.md) for PR guidelines and version conventions, or [AGENTS.md](AGENTS.md) for the full architecture and compatibility invariants.
+
 ## Credits
 
 - **Aayu5h** — creator and maintainer of AxoTube.
+- **KrX3D** — Samsung Tizen testing, bug fixes, and feature contributions ([TizenTube fork](https://github.com/KrX3D/TizenTube), [TizenAppManager](https://github.com/KrX3D/TizenAppManager)).
 - **Peter Amir** — testing and feedback ([fork](https://github.com/peteramir/TizenTubeVancedIcon_-Pause-Play-ButtonsWorkOnTizen-4.0)).
 - **Ticklect** — fixes and feature contributions.
 - **Reis Can (reisxd)** — creator of TizenTube, which AxoTube originally grew out of.
