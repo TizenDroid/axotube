@@ -30,7 +30,9 @@ function hasRewritableToken(text) {
     text.indexOf("location.href") !== -1 ||
     text.indexOf("location.toString") !== -1 ||
     text.indexOf("euri:") !== -1 ||
-    text.indexOf("this.scheme") !== -1
+    text.indexOf("this.scheme") !== -1 ||
+    text.indexOf("js/th/") !== -1 ||
+    text.indexOf("js\\/th\\/") !== -1
   );
 }
 
@@ -175,15 +177,43 @@ function rewriteTrustedText(text, portOrOpts, contentTypeArg) {
   }
 
   if (runJsRules && !isHttps && text.indexOf("this.scheme") !== -1) {
-    text = text.replace(
-      /this\.scheme="https"/,
-      'this.scheme=(typeof location!=="undefined"&&location.protocol==="https:"?"https":"http")'
-    );
+    var hasBotGuardPath =
+      text.indexOf("www.google.com/js/th") !== -1 ||
+      text.indexOf("www.google.com\\/js\\/th") !== -1 ||
+      text.indexOf("/js/th/") !== -1;
+    if (!hasBotGuardPath) {
+      text = text.replace(
+        /this\.scheme="https"/,
+        'this.scheme=(typeof location!=="undefined"&&location.protocol==="https:"?"https":"http")'
+      );
+    }
+  }
+
+  if (runNonCssApiRules && (text.indexOf("js/th/") !== -1 || text.indexOf("js\\/th\\/") !== -1)) {
+    text = text.replace(/http:\/\/www\.google\.com\/js\/th\//g, "https://www.google.com/js/th/");
+    text = text.replace(/http:\\\/\\\/www\.google\.com\\\/js\\\/th\\\//g, "https:\\/\\/www.google.com\\/js\\/th\\/");
+    text = text.replace(/"\/\/www\.google\.com\/js\/th\//g, '"https://www.google.com/js/th/');
+    text = text.replace(/'\/\/www\.google\.com\/js\/th\//g, "'https://www.google.com/js/th/");
+    text = text.replace(/"\\\/\\\/www\.google\.com\\\/js\\\/th\\\//g, '"https:\\/\\/www.google.com\\/js\\/th\\/');
+    text = text.replace(/'\\\/\\\/www\.google\.com\\\/js\\\/th\\\//g, "'https:\\/\\/www.google.com\\/js\\/th\\/");
   }
 
   if (runNonCssApiRules && text.indexOf("googleapis.com") !== -1) {
     if (text.indexOf("jnn-pa.googleapis.com") !== -1) {
-      text = text.replace(/https\:\/\/jnn-pa\.googleapis\.com/g, proxyPrefix + "https://jnn-pa.googleapis.com");
+      text = text.replace(/https:\/\/jnn-pa\.googleapis\.com/g, function (match, offset, str) {
+        if (offset >= 13 && str.slice(offset - 13, offset) === "/cors-bypass/") return match;
+        return proxyPrefix + "https://jnn-pa.googleapis.com";
+      });
+      text = text.replace(/http:\/\/jnn-pa\.googleapis\.com/g, function (match, offset, str) {
+        if (offset >= 13 && str.slice(offset - 13, offset) === "/cors-bypass/") return match;
+        return proxyPrefix + "https://jnn-pa.googleapis.com";
+      });
+      text = text.replace(/https:\\\/\\\/jnn-pa\.googleapis\.com/g, function (match, offset, str) {
+        if (offset >= 15 && str.slice(offset - 15, offset) === "\\/cors-bypass\\/") return match;
+        return escapedProxyPrefix + "https:\\/\\/jnn-pa.googleapis.com";
+      });
+      text = text.replace(/"\/\/jnn-pa\.googleapis\.com/g, '"' + proxyPrefix + "https://jnn-pa.googleapis.com");
+      text = text.replace(/'\/\/jnn-pa\.googleapis\.com/g, "'" + proxyPrefix + "https://jnn-pa.googleapis.com");
     }
     if (text.indexOf("youtubetoken-pa.googleapis.com") !== -1) {
       text = text.replace(

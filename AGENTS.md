@@ -51,7 +51,8 @@ AxoTube uses **Semantic Versioning** (`MAJOR.MINOR.PATCH`) with `v`-prefixed rel
 **Rules for contributors & agents:**
 - Do **not** bump version numbers in feature/fix PRs unless explicitly asked — maintainers bump the version at release time.
 - When cutting a release, update `"version"` in `package.json` and run `node scripts/sync-version.cjs` to sync all manifests (`standalone/config.xml`, `standalone/service/package.json`, `webos/appinfo.json`, `webos/service/package.json`, `mods/package-lock.json`), verified by `npm run check:version`.
-- Pushing a `v*` annotated tag (e.g., `git tag -a v1.86.1 -m "..." && git push origin v1.86.1`) automatically triggers `.github/workflows/release.yml`, which builds and publishes the Tizen `.wgt`, bundle tarball, webOS `.ipk`, Android `.apk`, and `SHA256SUMS.txt`.
+- **Always write release notes in `CHANGELOG.md` before tagging:** Add a `## vX.Y.Z` section at the top of `CHANGELOG.md` with clear, user-facing bullet points for every release. Keep the heading format `## vX.Y.Z` exact.
+- Pushing a `v*` annotated tag (e.g., `git tag -a v1.86.4 -m "Release v1.86.4" && git push origin v1.86.4`) triggers `.github/workflows/release.yml`, which builds and publishes the Tizen `.wgt`, bundle tarball, webOS `.ipk`, Android `.apk`, and `SHA256SUMS.txt`. The workflow automatically builds the GitHub Release body with `TBI_METADATA` on line 1 (required by TizenAppManager), followed by the matching `## vX.Y.Z` section from `CHANGELOG.md` (falling back to the annotated tag message if omitted), and then GitHub's auto-generated changelog.
 
 ## 4. Common Commands
 

@@ -276,10 +276,12 @@ test("mods/features/userAgentSpoofing.js handles webOS without reloads and prese
   assert.equal(androidRes.result.status, "applied");
   assert.equal(androidRes.reloads, 0);
 
-  // Tizen auto untouched
+  // Tizen 5.5+ / Chrome 60+ auto keeps native UA instead of downgrading to Tizen 4.0
   const tizenRes = runUA({ profile: "auto", userAgent: ANDROID_TV_UA, tizen: true });
-  assert.equal(tizenRes.set, TV_UA);
-  assert.equal(tizenRes.reloads, 1);
+  assert.equal(tizenRes.result.status, "applied");
+  assert.equal(tizenRes.result.wanted, ANDROID_TV_UA);
+  assert.equal(tizenRes.set, undefined);
+  assert.equal(tizenRes.reloads, 0);
 });
 
 test("end-to-end scripts/build-webos.js + scripts/package-ipk.py produces valid .ipk and manifest", () => {

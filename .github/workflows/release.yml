@@ -209,6 +209,50 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+      - name: Prepare release body
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+        env:
+          RELEASE_VERSION: ${{ steps.package.outputs.version }}
+          TAG_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          node - << 'NODE'
+          const fs = require('fs');
+          const { execFileSync } = require('child_process');
+
+          const version = process.env.RELEASE_VERSION;
+          const tagName = process.env.TAG_NAME || ('v' + version);
+          const metadata = 'TBI_METADATA: {"appId":"axotubeapp.AxoTubeStandalone","appName":"AxoTube"}';
+
+          let notes = '';
+          if (fs.existsSync('CHANGELOG.md')) {
+            const md = fs.readFileSync('CHANGELOG.md', 'utf8');
+            const escaped = version.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+            const headerRe = new RegExp('^##\\s+v?' + escaped + '(?:\\s|\\(|$)', 'm');
+            const match = headerRe.exec(md);
+            if (match) {
+              const afterHeader = md.slice(match.index + match[0].length);
+              const lineEnd = afterHeader.indexOf('\n');
+              const rest = lineEnd === -1 ? '' : afterHeader.slice(lineEnd + 1);
+              const nextHeader = rest.search(/^##\s+/m);
+              notes = (nextHeader === -1 ? rest : rest.slice(0, nextHeader)).trim();
+            }
+          }
+
+          if (!notes) {
+            try {
+              const tagBody = execFileSync('git', ['tag', '-l', '--format=%(contents)', tagName], { encoding: 'utf8' }).trim();
+              if (tagBody && tagBody !== tagName && tagBody !== version) {
+                notes = tagBody;
+              }
+            } catch (_) {}
+          }
+
+          const body = notes ? metadata + '\n\n' + notes + '\n' : metadata + '\n';
+          fs.writeFileSync('release/RELEASE_BODY.md', body, 'utf8');
+          NODE
+          cat release/RELEASE_BODY.md
+
       - name: Publish GitHub Release
         if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
@@ -217,10 +261,10 @@ jobs:
           name: AxoTube ${{ github.ref_name }}
           prerelease: ${{ inputs.prerelease == 'true' }}
           generate_release_notes: true
-          # TizenAppManager reads appId/appName from this line to find the
-          # installed app and offer updates; the generated notes follow it.
-          body: |
-            TBI_METADATA: {"appId":"axotubeapp.AxoTubeStandalone","appName":"AxoTube"}
+          # TizenAppManager reads appId/appName from line 1 of RELEASE_BODY.md
+          # to find the installed app and offer updates; CHANGELOG.md notes and
+          # GitHub auto-generated release notes follow it.
+          body_path: release/RELEASE_BODY.md
           fail_on_unmatched_files: true
           files: |
             release/AxoTube-${{ steps.package.outputs.version }}.wgt

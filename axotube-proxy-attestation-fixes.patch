@@ -1,0 +1,1198 @@
+diff --git a/mods/features/corsShim.js b/mods/features/corsShim.js
+index 21d3135..980d7b2 100644
+--- a/mods/features/corsShim.js
++++ b/mods/features/corsShim.js
+@@ -181,9 +181,83 @@ export function rewriteForProxy(win, raw) {
+   return origin + "/cors-bypass/" + abs;
+ }
+ 
++// Translates __LocalSecure-/__LocalHost- <-> __Secure-/__Host- on document.cookie
++// when running on an HTTP proxy origin so JS-set Secure-prefixed cookies are stored
++// by Chromium and read back under their original names. Complete no-op on HTTPS.
++export function installCookiePrefixShim(win) {
++  if (!win || win.__axotubeCookiePrefixShim) return false;
++  var loc = win.location;
++  if (!loc || loc.protocol !== "http:" || !isProxyPage(win, loc)) return false;
++
++  var doc = win.document;
++  if (!doc) return false;
++
++  var target = null;
++  var desc = null;
++  var candidates = [];
++  if (win.Document && win.Document.prototype) candidates.push(win.Document.prototype);
++  if (win.HTMLDocument && win.HTMLDocument.prototype) candidates.push(win.HTMLDocument.prototype);
++  candidates.push(doc);
++
++  for (var ci = 0; ci < candidates.length; ci++) {
++    try {
++      var candDesc = Object.getOwnPropertyDescriptor(candidates[ci], "cookie");
++      if (
++        candDesc &&
++        typeof candDesc.get === "function" &&
++        typeof candDesc.set === "function" &&
++        candDesc.configurable !== false
++      ) {
++        target = candidates[ci];
++        desc = candDesc;
++        break;
++      }
++    } catch (e) {}
++  }
++
++  if (!target || !desc) return false;
++
++  var origGet = desc.get;
++  var origSet = desc.set;
++
++  try {
++    Object.defineProperty(target, "cookie", {
++      configurable: true,
++      enumerable: desc.enumerable !== false,
++      get: function () {
++        var raw = "";
++        try {
++          raw = String(origGet.call(this) || "");
++        } catch (e) {
++          return "";
++        }
++        if (!raw) return raw;
++        return raw
++          .replace(/(^|;\s*)__LocalSecure-/g, "$1__Secure-")
++          .replace(/(^|;\s*)__LocalHost-/g, "$1__Host-");
++      },
++      set: function (val) {
++        var out = String(val || "");
++        if (out) {
++          out = out
++            .replace(/^\s*__Secure-/i, "__LocalSecure-")
++            .replace(/^\s*__Host-/i, "__LocalHost-")
++            .replace(/;\s*Secure(?=\s*(?:;|$))/gi, "");
++        }
++        return origSet.call(this, out);
++      },
++    });
++    win.__axotubeCookiePrefixShim = true;
++    return true;
++  } catch (e3) {
++    return false;
++  }
++}
++
+ export function installCorsShim(win) {
+   if (!win || win.__axotubeCorsShim) return;
+   win.__axotubeCorsShim = true;
++  installCookiePrefixShim(win);
+ 
+   // A Request is rewritten when it is constructed, before any body is attached. A
+   // body cannot be copied onto a new Request after the fact, so the fetch wrapper
+diff --git a/mods/features/userAgentSpoofing.js b/mods/features/userAgentSpoofing.js
+index eb8e423..63dd586 100644
+--- a/mods/features/userAgentSpoofing.js
++++ b/mods/features/userAgentSpoofing.js
+@@ -50,6 +50,22 @@ function setRotationIndex(idx) {
+   }
+ }
+ 
++function isModernTizenNativeUa(ua) {
++  var s = String(ua || "");
++  if (!/Tizen/i.test(s)) return false;
++  var tizenMatch = /Tizen[\s\/]+(\d+(?:\.\d+)?)/i.exec(s);
++  if (tizenMatch) {
++    var tizenVer = parseFloat(tizenMatch[1]);
++    if (isFinite(tizenVer) && tizenVer >= 5.5) return true;
++  }
++  var chromeMatch = /Chrome\/(\d+(?:\.\d+)?)/i.exec(s);
++  if (chromeMatch) {
++    var chromeVer = parseFloat(chromeMatch[1]);
++    if (isFinite(chromeVer) && chromeVer >= 60) return true;
++  }
++  return false;
++}
++
+ export function agentFor(profile) {
+   if (profile === "samsung") return TV_USER_AGENT;
+   if (profile === "ps4") return PS4_USER_AGENT;
+@@ -63,6 +79,11 @@ export function agentFor(profile) {
+     return ANDROID_TV_USER_AGENT;
+   }
+   if (profile === "android") return PHONE_USER_AGENT;
++  // Keep native UA on Tizen 5.5+ (or Tizen with Chromium 60+) so the engine version
++  // matches the UA (prevents degraded BotGuard tokens and legacy TLS agent swapping).
++  if (isModernTizenNativeUa(navigator && navigator.userAgent)) {
++    return String(navigator.userAgent);
++  }
+   return TV_USER_AGENT;
+ }
+ 
+diff --git a/service/httpClient.js b/service/httpClient.js
+index 8f1b6d8..12c0201 100644
+--- a/service/httpClient.js
++++ b/service/httpClient.js
+@@ -157,8 +157,59 @@ function createDnsLookupCache(options) {
+   return lookup;
+ }
+ 
++function createIpv4FirstLookup(baseLookup) {
++  var lookupFn = typeof baseLookup === "function" ? baseLookup : dns.lookup.bind(dns);
++  return function ipv4FirstLookup(hostname, lookupOpts, callback) {
++    var hasOpts = typeof lookupOpts !== "function";
++    var cb = hasOpts ? callback : lookupOpts;
++    var opts = {};
++    var explicitFamily = 0;
++    if (hasOpts) {
++      if (typeof lookupOpts === "number") {
++        explicitFamily = lookupOpts;
++        opts.family = lookupOpts;
++      } else if (lookupOpts && typeof lookupOpts === "object") {
++        var keys = Object.keys(lookupOpts);
++        for (var i = 0; i < keys.length; i++) {
++          opts[keys[i]] = lookupOpts[keys[i]];
++        }
++        explicitFamily = opts.family || 0;
++      }
++    }
++    var host = String(hostname || "").toLowerCase();
++    if (explicitFamily === 4 || explicitFamily === 6 || !host || net.isIP(host)) {
++      if (hasOpts) lookupFn(hostname, lookupOpts, cb);
++      else lookupFn(hostname, cb);
++      return;
++    }
++
++    var v4Opts = {};
++    var v4Keys = Object.keys(opts);
++    for (var j = 0; j < v4Keys.length; j++) v4Opts[v4Keys[j]] = opts[v4Keys[j]];
++    v4Opts.family = 4;
++
++    lookupFn(hostname, v4Opts, function (err, addressOrList, family) {
++      var hasResult = Array.isArray(addressOrList) ? addressOrList.length > 0 : !!addressOrList;
++      if (!err && hasResult) {
++        if (v4Opts.all) cb(null, addressOrList);
++        else cb(null, addressOrList, family || 4);
++        return;
++      }
++      var isNoV4 = !err || err.code === "ENOTFOUND" || err.code === "ENODATA";
++      if (!isNoV4) {
++        cb(err);
++        return;
++      }
++      var fallbackOpts = {};
++      for (var k = 0; k < v4Keys.length; k++) fallbackOpts[v4Keys[k]] = opts[v4Keys[k]];
++      fallbackOpts.family = 0;
++      lookupFn(hostname, fallbackOpts, cb);
++    });
++  };
++}
++
+ var resilientDnsLookup = dohResolver.createResilientDnsLookup({
+-  systemLookup: dns.lookup.bind(dns),
++  systemLookup: createIpv4FirstLookup(dns.lookup.bind(dns)),
+   systemTimeoutMs: dohResolver.DEFAULT_SYSTEM_DNS_TIMEOUT_MS
+ });
+ 
+@@ -535,6 +586,7 @@ httpFetch.fetch = httpFetch;
+ httpFetch.createAbortController = createAbortController;
+ httpFetch.decompressStream = decompressStream;
+ httpFetch.createDnsLookupCache = createDnsLookupCache;
++httpFetch.createIpv4FirstLookup = createIpv4FirstLookup;
+ httpFetch.cachedDnsLookup = cachedDnsLookup;
+ httpFetch.resilientDnsLookup = resilientDnsLookup;
+ httpFetch.getDnsStatus = function () { return resilientDnsLookup.getDnsStatus(); };
+diff --git a/service/proxy.js b/service/proxy.js
+index ada05cf..543aa1e 100644
+--- a/service/proxy.js
++++ b/service/proxy.js
+@@ -11,6 +11,55 @@ var TIMEDTEXT_CACHE_MAX_ENTRIES = 30;
+ var TIMEDTEXT_CACHE_TTL_MS = 5 * 60 * 1000;
+ var TIMEDTEXT_BACKOFF_STEPS_MS = [10000, 30000, 60000];
+ var UPSTREAM_TIMEOUT_MS = 10000;
++var BOTGUARD_HARD_TIMEOUT_MS = 8000;
++var GENERATE_IT_DIAG_MAX_BYTES = 16384;
++
++function isBotGuardOrAttestationRequest(parsedTarget) {
++  if (!parsedTarget) return false;
++  var host = String(parsedTarget.hostname || "").toLowerCase();
++  var pathname = String(parsedTarget.pathname || "");
++  var isGoogleHost =
++    host === "www.google.com" ||
++    host === "google.com" ||
++    host.slice(-11) === ".google.com" ||
++    host === "www.gstatic.com" ||
++    host === "gstatic.com" ||
++    host.slice(-12) === ".gstatic.com";
++  if (isGoogleHost && pathname.indexOf("/js/th/") !== -1) return true;
++  if (pathname.indexOf("/api/jnn/v1/GenerateIT") !== -1 || pathname.indexOf("Waa/GenerateIT") !== -1) return true;
++  if (pathname.indexOf("/att/get") !== -1 || pathname.indexOf("/youtubei/v1/att/get") !== -1) return true;
++  return false;
++}
++
++function isGenerateItPath(parsedTarget) {
++  if (!parsedTarget || typeof parsedTarget.pathname !== "string") return false;
++  var p = parsedTarget.pathname;
++  return p.indexOf("/api/jnn/v1/GenerateIT") !== -1 || p.indexOf("Waa/GenerateIT") !== -1;
++}
++
++function formatGenerateItDiagnostic(status, bodyText) {
++  var len = typeof bodyText === "string" ? bodyText.length : 0;
++  if (len === 0 || len >= GENERATE_IT_DIAG_MAX_BYTES) return null;
++  var parsed;
++  try {
++    parsed = JSON.parse(bodyText);
++  } catch (e) {
++    return null;
++  }
++  if (!Array.isArray(parsed)) return null;
++  var elemCount = parsed.length;
++  var tokenLen = typeof parsed[0] === "string" ? parsed[0].length : -1;
++  var hint = "unknown";
++  if (tokenLen >= 84 && tokenLen <= 88) hint = "healthy";
++  else if (tokenLen >= 92) hint = "degraded";
++  return (
++    "GenerateIT status=" + status +
++    " elements=" + elemCount +
++    " tokenLen=" + tokenLen +
++    " health=" + hint
++  );
++}
++
+ var fetch = require("./httpClient.js");
+ var crypto = require("crypto");
+ var http = require("http");
+@@ -622,7 +671,8 @@ var cachedProxyConfig = {
+   userAgentProfile: "auto",
+   enableDohFallback: true,
+   dohTimeoutMs: 3000,
+-  enableLegacyTlsProxy: false
++  enableLegacyTlsProxy: false,
++  enableDebugLogs: false
+ };
+ function readProxyConfigSnapshot() {
+   var now = Date.now();
+@@ -645,12 +695,18 @@ function readProxyConfigSnapshot() {
+       var rawDohMs = Number(cfg.dohTimeoutMs);
+       cachedProxyConfig.dohTimeoutMs = isFinite(rawDohMs) && rawDohMs >= 500 && rawDohMs <= 10000 ? rawDohMs : 3000;
+       cachedProxyConfig.enableLegacyTlsProxy = cfg.enableLegacyTlsProxy === true;
++      cachedProxyConfig.enableDebugLogs = cfg.enableDebugLogs === true;
+       return cachedProxyConfig;
+     } catch (e) {}
+   }
+   return cachedProxyConfig;
+ }
+ 
++function isProxyDebugEnabled() {
++  if (global.axotubeDebugLogs === true || process.env.AXOTUBE_DEBUG === "1") return true;
++  return readProxyConfigSnapshot().enableDebugLogs === true;
++}
++
+ function isAdBlockEnabled() {
+   return readProxyConfigSnapshot().enableAdBlock !== false;
+ }
+@@ -1163,10 +1219,22 @@ app.all("*", function (req, res) {
+   var upstreamAbort = fetch.createAbortController();
+   var activeUpstreamBody = null;
+   var clientAborted = false;
++  var isBotGuardReq = isBotGuardOrAttestationRequest(parsedTarget);
++  var effectiveTimeoutMs = isBotGuardReq ? BOTGUARD_HARD_TIMEOUT_MS : UPSTREAM_TIMEOUT_MS;
++  var botGuardTimer = null;
++  var botGuardTimedOut = false;
++
++  function clearBotGuardTimer() {
++    if (botGuardTimer !== null) {
++      clearTimeout(botGuardTimer);
++      botGuardTimer = null;
++    }
++  }
+ 
+   function onClientAbort() {
+     if (res.finished || res.writableEnded || clientAborted) return;
+     clientAborted = true;
++    clearBotGuardTimer();
+     upstreamAbort.abort();
+     if (activeUpstreamBody) {
+       try {
+@@ -1181,18 +1249,47 @@ app.all("*", function (req, res) {
+   req.on("aborted", onClientAbort);
+   res.on("close", onClientAbort);
+   res.on("error", onClientAbort);
++  res.on("finish", clearBotGuardTimer);
++
++  if (isBotGuardReq) {
++    botGuardTimer = setTimeout(function () {
++      botGuardTimer = null;
++      if (clientAborted || res.finished || res.writableEnded) return;
++      botGuardTimedOut = true;
++      upstreamAbort.abort();
++      if (activeUpstreamBody) {
++        try {
++          if (typeof activeUpstreamBody.unpipe === "function") activeUpstreamBody.unpipe(res);
++        } catch (e) {}
++        try {
++          if (typeof activeUpstreamBody.destroy === "function") activeUpstreamBody.destroy();
++        } catch (e) {}
++      }
++      if (!res.headersSent) {
++        res.status(504).send("Upstream Timeout");
++      } else if (!res.finished) {
++        try { res.end(); } catch (e) {}
++      }
++    }, effectiveTimeoutMs);
++    if (botGuardTimer && typeof botGuardTimer.unref === "function") {
++      botGuardTimer.unref();
++    }
++  }
+ 
+   var upstreamHeaders = authTracker.buildUpstreamHeaders(req, parsedTarget, isCorsBypass);
+   var cfgSnap = readProxyConfigSnapshot();
+   if (!isCorsBypass && (cfgSnap.userAgentProfile === "rotate" || cfgSnap.userAgentProfile === "ps4")) {
+     upstreamHeaders["user-agent"] = uaRotator.getUserAgent(cfgSnap.userAgentProfile);
++    if (typeof authHeaders.stripClientHintHeaders === "function") {
++      authHeaders.stripClientHintHeaders(upstreamHeaders);
++    }
+   }
+   var fetchOptions = {
+     method: req.method,
+     headers: upstreamHeaders,
+     body: hasBody ? req.rawBody : undefined,
+     redirect: "manual",
+-    timeout: UPSTREAM_TIMEOUT_MS,
++    timeout: effectiveTimeoutMs,
+     agent: selectUpstreamAgent(parsedTarget, req),
+     signal: upstreamAbort.signal,
+     decompress: false,
+@@ -1201,12 +1298,20 @@ app.all("*", function (req, res) {
+ 
+   fetchUpstream(targetUrl, fetchOptions, 1)
+     .then(function (response) {
+-      if (clientAborted || res.finished) {
++      if (clientAborted || botGuardTimedOut || res.finished) {
++        clearBotGuardTimer();
+         if (response.body && typeof response.body.destroy === "function") {
+           try { response.body.destroy(); } catch (e) {}
+         }
+         return;
+       }
++      if (response.body && typeof response.body.on === "function") {
++        response.body.on("end", clearBotGuardTimer);
++        response.body.on("close", clearBotGuardTimer);
++        response.body.on("error", clearBotGuardTimer);
++      } else {
++        clearBotGuardTimer();
++      }
+ 
+       logSuspiciousMedia(req, targetUrl, response);
+       var contentType = response.headers.get("content-type") || "";
+@@ -1372,12 +1477,15 @@ app.all("*", function (req, res) {
+           var hKeys = Object.keys(fetchOptions.headers || {});
+           for (var hi = 0; hi < hKeys.length; hi++) retryHeaders[hKeys[hi]] = fetchOptions.headers[hKeys[hi]];
+           retryHeaders["user-agent"] = rotated.ua;
++          if (typeof authHeaders.stripClientHintHeaders === "function") {
++            authHeaders.stripClientHintHeaders(retryHeaders);
++          }
+           return fetchUpstream(targetUrl, {
+             method: fetchOptions.method,
+             headers: retryHeaders,
+             body: fetchOptions.body,
+             redirect: "manual",
+-            timeout: UPSTREAM_TIMEOUT_MS,
++            timeout: effectiveTimeoutMs,
+             agent: fetchOptions.agent,
+             signal: upstreamAbort.signal,
+             decompress: false
+@@ -1412,6 +1520,13 @@ app.all("*", function (req, res) {
+             safeMode: isSafeModeRequested(req.url)
+           });
+         }
++        if (isProxyDebugEnabled() && isGenerateItPath(parsedTarget) && text.length < GENERATE_IT_DIAG_MAX_BYTES) {
++          var genDiag = formatGenerateItDiagnostic(response.status, text);
++          if (genDiag) {
++            console.log("[AxoTube:proxy] " + genDiag);
++            diagnostics.record("info", genDiag);
++          }
++        }
+         text = rewrite.rewriteTrustedText(text, { port: PORT, origin: reqOrigin, contentType: contentType });
+         var rawBuf = toBuffer(text);
+ 
+@@ -1445,7 +1560,8 @@ app.all("*", function (req, res) {
+       });
+     })
+     .catch(function (error) {
+-      if (clientAborted) return;
++      clearBotGuardTimer();
++      if (clientAborted || botGuardTimedOut) return;
+       if (error && error.name === "AbortError") {
+         if (!res.headersSent) res.status(504).send("Upstream Timeout");
+         return;
+@@ -1594,5 +1710,10 @@ module.exports = {
+   timedtextTranslator: timedtextTranslator,
+   filterPreBootHomeAds: rewrite.filterPreBootHomeAds,
+   proxyDnsLookup: proxyDnsLookup,
+-  getLegacyTlsProxyHelper: getLegacyTlsProxyHelper
++  getLegacyTlsProxyHelper: getLegacyTlsProxyHelper,
++  BOTGUARD_HARD_TIMEOUT_MS: BOTGUARD_HARD_TIMEOUT_MS,
++  isBotGuardOrAttestationRequest: isBotGuardOrAttestationRequest,
++  isGenerateItPath: isGenerateItPath,
++  formatGenerateItDiagnostic: formatGenerateItDiagnostic,
++  isProxyDebugEnabled: isProxyDebugEnabled
+ };
+diff --git a/service/proxy/authHeaders.js b/service/proxy/authHeaders.js
+index 97dab77..4df0fa3 100644
+--- a/service/proxy/authHeaders.js
++++ b/service/proxy/authHeaders.js
+@@ -310,6 +310,42 @@ function isAccountStatsPath(pathname) {
+   );
+ }
+ 
++var CLIENT_HINT_HEADERS = {
++  "sec-ch-ua": true,
++  "sec-ch-ua-mobile": true,
++  "sec-ch-ua-platform": true,
++  "sec-ch-ua-full-version": true,
++  "sec-ch-ua-full-version-list": true,
++  "sec-ch-ua-arch": true,
++  "sec-ch-ua-bitness": true,
++  "sec-ch-ua-model": true,
++  "sec-ch-ua-platform-version": true
++};
++
++function stripClientHintHeaders(headers) {
++  if (!headers) return headers;
++  var keys = Object.keys(headers);
++  for (var i = 0; i < keys.length; i++) {
++    if (CLIENT_HINT_HEADERS[keys[i].toLowerCase()]) {
++      delete headers[keys[i]];
++    }
++  }
++  return headers;
++}
++
++function isTvOrNonDesktopUserAgent(ua) {
++  var s = String(ua || "");
++  if (!s) return false;
++  return /SMART-TV|Tizen|Web0S|webOS\.TV|PlayStation|CrKey|HbbTV|NetCast|Android.*Mobile/i.test(s);
++}
++
++function computeSecFetchSite(hostname) {
++  var h = String(hostname || "").toLowerCase();
++  if (h === "www.youtube.com") return "same-origin";
++  if (h === "youtube.com" || h.slice(-12) === ".youtube.com") return "same-site";
++  return "cross-site";
++}
++
+ function createAuthHeaderTracker() {
+   var lastYoutubeAuthorization = null;
+   var lastYoutubeAuthUser = null;
+@@ -381,9 +417,34 @@ function createAuthHeaderTracker() {
+         headers["x-goog-authuser"] = lastYoutubeAuthUser;
+       }
+     }
+-    headers.origin = "https://www.youtube.com";
++
++    var method = String((req && req.method) || "GET").toUpperCase();
++    var isOriginMethod =
++      method === "POST" ||
++      method === "PUT" ||
++      method === "PATCH" ||
++      method === "DELETE" ||
++      method === "OPTIONS";
++    if (headers.origin || isOriginMethod) {
++      headers.origin = "https://www.youtube.com";
++    } else {
++      delete headers.origin;
++    }
+     if (headers["x-origin"]) headers["x-origin"] = "https://www.youtube.com";
+     if (headers.referer) headers.referer = "https://www.youtube.com/tv";
++
++    if (headers["sec-fetch-site"]) {
++      var fetchSite = computeSecFetchSite(host);
++      headers["sec-fetch-site"] = fetchSite;
++      if (fetchSite === "cross-site" && String(headers["sec-fetch-mode"] || "").toLowerCase() === "same-origin") {
++        headers["sec-fetch-mode"] = headers.origin ? "cors" : "no-cors";
++      }
++    }
++
++    if (isTvOrNonDesktopUserAgent(headers["user-agent"])) {
++      stripClientHintHeaders(headers);
++    }
++
+     headers["accept-encoding"] = "gzip, deflate";
+     return headers;
+   }
+@@ -504,6 +565,10 @@ module.exports = {
+   ACCOUNT_CORS_HOSTS: ACCOUNT_CORS_HOSTS,
+   BEARER_AUTH_CORS_HOSTS: BEARER_AUTH_CORS_HOSTS,
+   FORWARDED_HEADERS: FORWARDED_HEADERS,
++  CLIENT_HINT_HEADERS: CLIENT_HINT_HEADERS,
++  stripClientHintHeaders: stripClientHintHeaders,
++  isTvOrNonDesktopUserAgent: isTvOrNonDesktopUserAgent,
++  computeSecFetchSite: computeSecFetchSite,
+   BASE_BLOCKED_HEADERS: BASE_BLOCKED_HEADERS,
+   CORS_COOKIE_BLOCKED_HEADERS: CORS_COOKIE_BLOCKED_HEADERS,
+   CORS_NO_COOKIE_BLOCKED_HEADERS: CORS_NO_COOKIE_BLOCKED_HEADERS,
+diff --git a/service/proxy/rewrite.js b/service/proxy/rewrite.js
+index 952d156..2f1253e 100644
+--- a/service/proxy/rewrite.js
++++ b/service/proxy/rewrite.js
+@@ -30,7 +30,9 @@ function hasRewritableToken(text) {
+     text.indexOf("location.href") !== -1 ||
+     text.indexOf("location.toString") !== -1 ||
+     text.indexOf("euri:") !== -1 ||
+-    text.indexOf("this.scheme") !== -1
++    text.indexOf("this.scheme") !== -1 ||
++    text.indexOf("js/th/") !== -1 ||
++    text.indexOf("js\\/th\\/") !== -1
+   );
+ }
+ 
+@@ -175,15 +177,43 @@ function rewriteTrustedText(text, portOrOpts, contentTypeArg) {
+   }
+ 
+   if (runJsRules && !isHttps && text.indexOf("this.scheme") !== -1) {
+-    text = text.replace(
+-      /this\.scheme="https"/,
+-      'this.scheme=(typeof location!=="undefined"&&location.protocol==="https:"?"https":"http")'
+-    );
++    var hasBotGuardPath =
++      text.indexOf("www.google.com/js/th") !== -1 ||
++      text.indexOf("www.google.com\\/js\\/th") !== -1 ||
++      text.indexOf("/js/th/") !== -1;
++    if (!hasBotGuardPath) {
++      text = text.replace(
++        /this\.scheme="https"/,
++        'this.scheme=(typeof location!=="undefined"&&location.protocol==="https:"?"https":"http")'
++      );
++    }
++  }
++
++  if (runNonCssApiRules && (text.indexOf("js/th/") !== -1 || text.indexOf("js\\/th\\/") !== -1)) {
++    text = text.replace(/http:\/\/www\.google\.com\/js\/th\//g, "https://www.google.com/js/th/");
++    text = text.replace(/http:\\\/\\\/www\.google\.com\\\/js\\\/th\\\//g, "https:\\/\\/www.google.com\\/js\\/th\\/");
++    text = text.replace(/"\/\/www\.google\.com\/js\/th\//g, '"https://www.google.com/js/th/');
++    text = text.replace(/'\/\/www\.google\.com\/js\/th\//g, "'https://www.google.com/js/th/");
++    text = text.replace(/"\\\/\\\/www\.google\.com\\\/js\\\/th\\\//g, '"https:\\/\\/www.google.com\\/js\\/th\\/');
++    text = text.replace(/'\\\/\\\/www\.google\.com\\\/js\\\/th\\\//g, "'https:\\/\\/www.google.com\\/js\\/th\\/");
+   }
+ 
+   if (runNonCssApiRules && text.indexOf("googleapis.com") !== -1) {
+     if (text.indexOf("jnn-pa.googleapis.com") !== -1) {
+-      text = text.replace(/https\:\/\/jnn-pa\.googleapis\.com/g, proxyPrefix + "https://jnn-pa.googleapis.com");
++      text = text.replace(/https:\/\/jnn-pa\.googleapis\.com/g, function (match, offset, str) {
++        if (offset >= 13 && str.slice(offset - 13, offset) === "/cors-bypass/") return match;
++        return proxyPrefix + "https://jnn-pa.googleapis.com";
++      });
++      text = text.replace(/http:\/\/jnn-pa\.googleapis\.com/g, function (match, offset, str) {
++        if (offset >= 13 && str.slice(offset - 13, offset) === "/cors-bypass/") return match;
++        return proxyPrefix + "https://jnn-pa.googleapis.com";
++      });
++      text = text.replace(/https:\\\/\\\/jnn-pa\.googleapis\.com/g, function (match, offset, str) {
++        if (offset >= 15 && str.slice(offset - 15, offset) === "\\/cors-bypass\\/") return match;
++        return escapedProxyPrefix + "https:\\/\\/jnn-pa.googleapis.com";
++      });
++      text = text.replace(/"\/\/jnn-pa\.googleapis\.com/g, '"' + proxyPrefix + "https://jnn-pa.googleapis.com");
++      text = text.replace(/'\/\/jnn-pa\.googleapis\.com/g, "'" + proxyPrefix + "https://jnn-pa.googleapis.com");
+     }
+     if (text.indexOf("youtubetoken-pa.googleapis.com") !== -1) {
+       text = text.replace(
+diff --git a/tests/proxy-attestation-fixes.test.cjs b/tests/proxy-attestation-fixes.test.cjs
+new file mode 100644
+index 0000000..0e9445f
+--- /dev/null
++++ b/tests/proxy-attestation-fixes.test.cjs
+@@ -0,0 +1,578 @@
++"use strict";
++const test = require("node:test");
++const assert = require("node:assert/strict");
++const fs = require("node:fs");
++const path = require("node:path");
++const vm = require("node:vm");
++const chrome47 = require("./support/chrome47.cjs");
++const { blankSyntax, blank, BLANK_EXPORT, BLANK_EXPORT_LIST } = require("./support/module-source.cjs");
++
++const ROOT = path.resolve(__dirname, "..");
++
++const authHeaders = require(path.join(ROOT, "service/proxy/authHeaders.js"));
++const rewrite = require(path.join(ROOT, "service/proxy/rewrite.js"));
++const httpClient = require(path.join(ROOT, "service/httpClient.js"));
++
++// ============================================================================
++// Fix 1a: userAgentSpoofing.js preserves native UA on Tizen 5.5+ / Chrome 60+
++// ============================================================================
++const UA_SOURCE =
++  blankSyntax(fs.readFileSync(path.join(ROOT, "mods/core/runtimeState.js"), "utf8")) +
++  "\n" +
++  blankSyntax(fs.readFileSync(path.join(ROOT, "mods/features/userAgentSpoofing.js"), "utf8")) +
++  "\n;exposeDebugHandle(window);initUserAgentSpoofing();";
++
++const TIZEN_4_UA =
++  "Mozilla/5.0 (SMART-TV; LINUX; Tizen 4.0) AppleWebKit/537.3 (KHTML, like Gecko) SamsungBrowser/2.1 TV Safari/537.3";
++const TIZEN_5_UA =
++  "Mozilla/5.0 (SMART-TV; LINUX; Tizen 5.0) AppleWebKit/537.36 (KHTML, like Gecko) Version/5.0 Chrome/56.0.2924.0 TV Safari/537.36";
++const TIZEN_55_UA =
++  "Mozilla/5.0 (SMART-TV; LINUX; Tizen 5.5) AppleWebKit/537.36 (KHTML, like Gecko) Version/5.5 Chrome/69.0.3497.106 TV Safari/537.36";
++const TIZEN_65_UA =
++  "Mozilla/5.0 (SMART-TV; LINUX; Tizen 6.5) AppleWebKit/537.36 (KHTML, like Gecko) Version/6.5 Chrome/85.0.4183.93 TV Safari/537.36";
++const DESKTOP_UA =
++  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36";
++const ANDROID_TV_UA =
++  "Mozilla/5.0 (SMART-TV; LINUX; Tizen 7.0) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 TV Safari/537.36";
++const PHONE_UA =
++  "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36";
++
++function runUaSpoof({ profile, userAgent, tizen }) {
++  const win = {
++    tizen: tizen ? { websetting: { setUserAgentString: (ua) => { win.set = ua; } } } : undefined,
++  };
++  let reloads = 0;
++  const store = {};
++  new Function(
++    "configRead",
++    "window",
++    "navigator",
++    "location",
++    "sessionStorage",
++    "debugLogsOn",
++    "console",
++    UA_SOURCE
++  )(
++    (k) => (k === "userAgentProfile" ? profile : undefined),
++    win,
++    { userAgent },
++    { reload: () => { reloads += 1; } },
++    { getItem: (k) => store[k] || null, setItem: (k, v) => { store[k] = v; } },
++    () => false,
++    console
++  );
++  return {
++    wanted: win.__AXOTUBE__.userAgent.wanted,
++    actual: win.__AXOTUBE__.userAgent.actual,
++    status: win.__AXOTUBE__.userAgent.status,
++    reloads,
++    set: win.set,
++  };
++}
++
++test("Fix 1a: Tizen 5.5 and 6.5 keep native UA under auto profile without reloading", () => {
++  const r55 = runUaSpoof({ profile: "auto", userAgent: TIZEN_55_UA, tizen: true });
++  assert.equal(r55.wanted, TIZEN_55_UA);
++  assert.equal(r55.status, "applied");
++  assert.equal(r55.reloads, 0);
++  assert.equal(r55.set, undefined);
++
++  const r65 = runUaSpoof({ profile: "auto", userAgent: TIZEN_65_UA, tizen: true });
++  assert.equal(r65.wanted, TIZEN_65_UA);
++  assert.equal(r65.status, "applied");
++  assert.equal(r65.reloads, 0);
++  assert.equal(r65.set, undefined);
++});
++
++test("Fix 1a: Tizen 5.0 with Chromium 69+ keeps native UA under auto profile", () => {
++  const tizen50Chrome69 =
++    "Mozilla/5.0 (SMART-TV; LINUX; Tizen 5.0) AppleWebKit/537.36 (KHTML, like Gecko) Version/5.0 Chrome/69.0.3497.106 TV Safari/537.36";
++  const r = runUaSpoof({ profile: "auto", userAgent: tizen50Chrome69, tizen: true });
++  assert.equal(r.wanted, tizen50Chrome69);
++  assert.equal(r.status, "applied");
++  assert.equal(r.reloads, 0);
++});
++
++test("Fix 1a: Older Tizen 4.0 / 5.0 (Chrome 56) still target Tizen 4.0 TV_USER_AGENT", () => {
++  const r4 = runUaSpoof({ profile: "auto", userAgent: TIZEN_4_UA, tizen: true });
++  assert.equal(r4.wanted, TIZEN_4_UA);
++  assert.equal(r4.status, "applied");
++  assert.equal(r4.reloads, 0);
++
++  const r5 = runUaSpoof({ profile: "auto", userAgent: TIZEN_5_UA, tizen: true });
++  assert.equal(r5.wanted, TIZEN_4_UA);
++  assert.equal(r5.set, TIZEN_4_UA);
++  assert.equal(r5.reloads, 1);
++});
++
++test("Fix 1a: Explicit samsung/android profiles and non-Tizen desktop UA preserve existing behavior", () => {
++  const rSamsung = runUaSpoof({ profile: "samsung", userAgent: TIZEN_65_UA, tizen: true });
++  assert.equal(rSamsung.wanted, TIZEN_4_UA);
++  assert.equal(rSamsung.set, TIZEN_4_UA);
++  assert.equal(rSamsung.reloads, 1);
++
++  const rAndroid = runUaSpoof({ profile: "android", userAgent: TIZEN_65_UA, tizen: true });
++  assert.equal(rAndroid.wanted, PHONE_UA);
++  assert.equal(rAndroid.set, PHONE_UA);
++  assert.equal(rAndroid.reloads, 1);
++
++  const rDesktop = runUaSpoof({ profile: "auto", userAgent: DESKTOP_UA, tizen: false });
++  assert.equal(rDesktop.wanted, ANDROID_TV_UA);
++  assert.equal(rDesktop.status, "not-applied");
++  assert.equal(rDesktop.reloads, 0);
++});
++
++// ============================================================================
++// Fix 1b & Fix 2: Sec-CH-UA* stripping, Origin rules, Sec-Fetch-Site/Mode
++// ============================================================================
++test("Fix 1b: strips all conflicting Sec-CH-UA* headers for TV/non-desktop UAs", () => {
++  const tracker = authHeaders.createAuthHeaderTracker();
++  const chHeaders = {
++    "sec-ch-ua": '"Chromium";v="125", "Not.A/Brand";v="24"',
++    "sec-ch-ua-mobile": "?0",
++    "sec-ch-ua-platform": '"Windows"',
++    "sec-ch-ua-full-version": '"125.0.0.0"',
++    "sec-ch-ua-full-version-list": '"Chromium";v="125.0.0.0"',
++    "sec-ch-ua-arch": '"x86"',
++    "sec-ch-ua-bitness": '"64"',
++    "sec-ch-ua-model": '""',
++    "sec-ch-ua-platform-version": '"15.0.0"',
++  };
++
++  const outTv = tracker.buildUpstreamHeaders(
++    {
++      method: "GET",
++      headers: Object.assign({ "user-agent": TIZEN_65_UA }, chHeaders),
++    },
++    { host: "www.youtube.com", hostname: "www.youtube.com", pathname: "/tv" },
++    false
++  );
++  for (const key of Object.keys(chHeaders)) {
++    assert.equal(outTv[key], undefined, "expected header stripped: " + key);
++  }
++
++  const outDesktop = tracker.buildUpstreamHeaders(
++    {
++      method: "GET",
++      headers: Object.assign({ "user-agent": DESKTOP_UA }, chHeaders),
++    },
++    { host: "www.youtube.com", hostname: "www.youtube.com", pathname: "/tv" },
++    false
++  );
++  assert.equal(outDesktop["sec-ch-ua"], chHeaders["sec-ch-ua"]);
++  assert.equal(outDesktop["sec-ch-ua-platform"], chHeaders["sec-ch-ua-platform"]);
++});
++
++test("Fix 2: Origin is NOT injected on plain GET/HEAD without Origin, IS set on POST/PUT/PATCH/DELETE/OPTIONS or when incoming Origin exists", () => {
++  const tracker = authHeaders.createAuthHeaderTracker();
++  const target = { host: "www.youtube.com", hostname: "www.youtube.com", pathname: "/tv" };
++
++  const plainGet = tracker.buildUpstreamHeaders({ method: "GET", headers: {} }, target, false);
++  assert.equal(plainGet.origin, undefined);
++
++  const plainHead = tracker.buildUpstreamHeaders({ method: "HEAD", headers: {} }, target, false);
++  assert.equal(plainHead.origin, undefined);
++
++  const getWithOrigin = tracker.buildUpstreamHeaders(
++    { method: "GET", headers: { origin: "http://localhost:8081" } },
++    target,
++    false
++  );
++  assert.equal(getWithOrigin.origin, "https://www.youtube.com");
++
++  for (const method of ["POST", "PUT", "PATCH", "DELETE", "OPTIONS"]) {
++    const out = tracker.buildUpstreamHeaders({ method, headers: {} }, target, false);
++    assert.equal(out.origin, "https://www.youtube.com", "Origin expected on " + method);
++  }
++});
++
++test("Fix 2: Sec-Fetch-Site and Sec-Fetch-Mode are computed relative to https://www.youtube.com", () => {
++  const tracker = authHeaders.createAuthHeaderTracker();
++
++  const sameOrigin = tracker.buildUpstreamHeaders(
++    {
++      method: "GET",
++      headers: { "sec-fetch-site": "same-origin", "sec-fetch-mode": "same-origin" },
++    },
++    { host: "www.youtube.com", hostname: "www.youtube.com", pathname: "/tv" },
++    false
++  );
++  assert.equal(sameOrigin["sec-fetch-site"], "same-origin");
++  assert.equal(sameOrigin["sec-fetch-mode"], "same-origin");
++
++  const sameSite = tracker.buildUpstreamHeaders(
++    {
++      method: "GET",
++      headers: { "sec-fetch-site": "same-origin", "sec-fetch-mode": "cors" },
++    },
++    { host: "s.youtube.com", hostname: "s.youtube.com", pathname: "/api/stats/playback" },
++    true
++  );
++  assert.equal(sameSite["sec-fetch-site"], "same-site");
++  assert.equal(sameSite["sec-fetch-mode"], "cors");
++
++  const crossSiteNoOrigin = tracker.buildUpstreamHeaders(
++    {
++      method: "GET",
++      headers: { "sec-fetch-site": "same-origin", "sec-fetch-mode": "same-origin" },
++    },
++    { host: "rr1---sn-abc.googlevideo.com", hostname: "rr1---sn-abc.googlevideo.com", pathname: "/videoplayback" },
++    true
++  );
++  assert.equal(crossSiteNoOrigin["sec-fetch-site"], "cross-site");
++  assert.equal(crossSiteNoOrigin["sec-fetch-mode"], "no-cors");
++
++  const crossSiteWithOrigin = tracker.buildUpstreamHeaders(
++    {
++      method: "POST",
++      headers: {
++        origin: "http://localhost:8081",
++        "sec-fetch-site": "same-origin",
++        "sec-fetch-mode": "same-origin",
++      },
++    },
++    { host: "jnn-pa.googleapis.com", hostname: "jnn-pa.googleapis.com", pathname: "/$rpc/google.internal.waa.v1.Waa/GenerateIT" },
++    true
++  );
++  assert.equal(crossSiteWithOrigin["sec-fetch-site"], "cross-site");
++  assert.equal(crossSiteWithOrigin["sec-fetch-mode"], "cors");
++});
++
++// ============================================================================
++// Fix 3: this.scheme BotGuard guard + www.google.com/js/th/ + jnn-pa variants
++// ============================================================================
++test("Fix 3: this.scheme is NOT downgraded when BotGuard /js/th/ path is present, and http/protocol-relative /js/th/ upgrades to https", () => {
++  const bgSnippet =
++    'this.scheme="https";var u="http://www.google.com/js/th/abc123.js";var p="//www.google.com/js/th/def456.js";var q=\'//www.google.com/js/th/ghi789.js\';';
++  const out = rewrite.rewriteTrustedText(bgSnippet, { port: 8081, origin: "http://192.168.1.10:8081" });
++  assert.ok(out.includes('this.scheme="https"'), "must keep this.scheme=https when /js/th/ present");
++  assert.ok(out.includes('"https://www.google.com/js/th/abc123.js"'), out);
++  assert.ok(out.includes('"https://www.google.com/js/th/def456.js"'), out);
++  assert.ok(out.includes("'https://www.google.com/js/th/ghi789.js'"), out);
++
++  // Generic script without /js/th/ preserves existing rewrite behavior
++  const genericSnippet = 'this.scheme="https";';
++  const genericOut = rewrite.rewriteTrustedText(genericSnippet, 8081);
++  assert.ok(genericOut.includes('this.scheme=(typeof location!=="undefined"&&location.protocol==="https:"?"https":"http")'));
++});
++
++test("Fix 3: rewrites all 5 jnn-pa.googleapis.com URL variants", () => {
++  const origin = "http://192.168.1.10:8081";
++  const prefix = origin + "/cors-bypass/";
++  const escapedPrefix = origin.replace(/\//g, "\\/") + "\\/cors-bypass\\/";
++  const input = [
++    'a="https://jnn-pa.googleapis.com/v1";',
++    'b="http://jnn-pa.googleapis.com/v2";',
++    'c="https:\\/\\/jnn-pa.googleapis.com\\/v3";',
++    'd="//jnn-pa.googleapis.com/v4";',
++    "e='//jnn-pa.googleapis.com/v5';",
++  ].join("\n");
++
++  const out = rewrite.rewriteTrustedText(input, { port: 8081, origin });
++  assert.ok(out.includes('a="' + prefix + 'https://jnn-pa.googleapis.com/v1";'), out);
++  assert.ok(out.includes('b="' + prefix + 'https://jnn-pa.googleapis.com/v2";'), out);
++  assert.ok(out.includes('c="' + escapedPrefix + 'https:\\/\\/jnn-pa.googleapis.com\\/v3";'), out);
++  assert.ok(out.includes('d="' + prefix + 'https://jnn-pa.googleapis.com/v4";'), out);
++  assert.ok(out.includes("e='" + prefix + "https://jnn-pa.googleapis.com/v5';"), out);
++});
++
++// ============================================================================
++// Fix 4: document.cookie __LocalSecure- / __LocalHost- translation shim
++// ============================================================================
++const CORS_SHIM_SRC = fs
++  .readFileSync(path.join(ROOT, "mods/features/corsShim.js"), "utf8")
++  .replace(BLANK_EXPORT_LIST, blank)
++  .replace(BLANK_EXPORT, blank);
++
++function makeCookieWindow(origin) {
++  const parsed = new URL(origin);
++  let rawCookie = "";
++  function FakeDoc() {}
++  Object.defineProperty(FakeDoc.prototype, "cookie", {
++    configurable: true,
++    enumerable: true,
++    get: function () { return rawCookie; },
++    set: function (v) { rawCookie = String(v); },
++  });
++  const doc = new FakeDoc();
++  doc.createElement = function () {
++    const a = {};
++    Object.defineProperty(a, "href", {
++      set(v) { this._h = new URL(String(v), origin + "/tv").href; },
++      get() { return this._h; },
++    });
++    return a;
++  };
++  const win = {
++    location: { origin, protocol: parsed.protocol, hostname: parsed.hostname, host: parsed.host },
++    Document: FakeDoc,
++    document: doc,
++    getRawCookie: () => rawCookie,
++    setRawCookie: (v) => { rawCookie = v; },
++  };
++  return win;
++}
++
++test("Fix 4: document.cookie translates __LocalSecure-/__LocalHost- on HTTP proxy origins and strips ; Secure", () => {
++  const win = makeCookieWindow("http://127.0.0.1:8081");
++  const sandbox = { window: win, win, URL, Array, String, RegExp, Object, Error };
++  chrome47.createContext(sandbox);
++  vm.runInContext(CORS_SHIM_SRC + "\n;installCookiePrefixShim(win);", sandbox);
++
++  assert.equal(win.__axotubeCookiePrefixShim, true);
++
++  win.document.cookie = "__Secure-3PSID=xyz123; Path=/; Secure; SameSite=Lax";
++  assert.equal(win.getRawCookie(), "__LocalSecure-3PSID=xyz123; Path=/; SameSite=Lax");
++  assert.equal(win.document.cookie, "__Secure-3PSID=xyz123; Path=/; SameSite=Lax");
++
++  win.document.cookie = "__Host-GAPS=abc; Path=/; secure";
++  assert.equal(win.getRawCookie(), "__LocalHost-GAPS=abc; Path=/");
++  assert.equal(win.document.cookie, "__Host-GAPS=abc; Path=/");
++
++  // Translates only on cookie name boundaries, not inside values
++  win.setRawCookie("OTHER=foo__LocalSecure-bar; __LocalSecure-1PSID=tok; __LocalHost-SID=s2");
++  assert.equal(win.document.cookie, "OTHER=foo__LocalSecure-bar; __Secure-1PSID=tok; __Host-SID=s2");
++});
++
++test("Fix 4: document.cookie shim is a complete no-op on HTTPS https://www.youtube.com", () => {
++  const win = makeCookieWindow("https://www.youtube.com");
++  const origDesc = Object.getOwnPropertyDescriptor(win.Document.prototype, "cookie");
++  const sandbox = { window: win, win, URL, Array, String, RegExp, Object, Error };
++  chrome47.createContext(sandbox);
++  vm.runInContext(CORS_SHIM_SRC + "\n;installCookiePrefixShim(win);", sandbox);
++
++  assert.equal(win.__axotubeCookiePrefixShim, undefined);
++  const afterDesc = Object.getOwnPropertyDescriptor(win.Document.prototype, "cookie");
++  assert.equal(afterDesc.get, origDesc.get);
++  assert.equal(afterDesc.set, origDesc.set);
++
++  win.document.cookie = "__Secure-3PSID=keep; Secure";
++  assert.equal(win.getRawCookie(), "__Secure-3PSID=keep; Secure");
++});
++
++// ============================================================================
++// Fix 5a: IPv4-first DNS lookup + fallback to family 0
++// ============================================================================
++test("Fix 5a: createIpv4FirstLookup prefers family 4 and falls back to family 0 only on ENOTFOUND/ENODATA/empty", async () => {
++  const calls1 = [];
++  const lookup1 = httpClient.createIpv4FirstLookup((host, opts, cb) => {
++    calls1.push({ host, family: opts.family });
++    cb(null, "142.250.183.14", 4);
++  });
++  const res1 = await new Promise((resolve, reject) => {
++    lookup1("www.youtube.com", (err, addr, fam) => (err ? reject(err) : resolve({ addr, fam })));
++  });
++  assert.deepEqual(res1, { addr: "142.250.183.14", fam: 4 });
++  assert.deepEqual(calls1, [{ host: "www.youtube.com", family: 4 }]);
++
++  const calls2 = [];
++  const lookup2 = httpClient.createIpv4FirstLookup((host, opts, cb) => {
++    calls2.push({ host, family: opts.family });
++    if (opts.family === 4) {
++      const err = new Error("no A record");
++      err.code = "ENODATA";
++      return cb(err);
++    }
++    cb(null, "2404:6800:4009::200e", 6);
++  });
++  const res2 = await new Promise((resolve, reject) => {
++    lookup2("ipv6only.example", (err, addr, fam) => (err ? reject(err) : resolve({ addr, fam })));
++  });
++  assert.deepEqual(res2, { addr: "2404:6800:4009::200e", fam: 6 });
++  assert.deepEqual(calls2, [
++    { host: "ipv6only.example", family: 4 },
++    { host: "ipv6only.example", family: 0 },
++  ]);
++
++  // Non-ENOTFOUND/ENODATA errors must NOT fall back to family 0
++  const calls3 = [];
++  const lookup3 = httpClient.createIpv4FirstLookup((host, opts, cb) => {
++    calls3.push({ host, family: opts.family });
++    const err = new Error("refused");
++    err.code = "EAI_AGAIN";
++    cb(err);
++  });
++  await assert.rejects(
++    () => new Promise((resolve, reject) => {
++      lookup3("flaky.example", (err, addr) => (err ? reject(err) : resolve(addr)));
++    }),
++    /refused/
++  );
++  assert.deepEqual(calls3, [{ host: "flaky.example", family: 4 }]);
++});
++
++// ============================================================================
++// Fix 5b & Fix 6: BotGuard hard timeout predicate + GenerateIT debug diagnostic
++// ============================================================================
++test("Fix 5b & Fix 6: BotGuard predicate, 8000ms timeout constant, and safe GenerateIT diagnostic formatting", () => {
++  const proxyPath = path.resolve(ROOT, "service/proxy.js");
++  const proxyMod = require(proxyPath);
++  try {
++    assert.equal(proxyMod.BOTGUARD_HARD_TIMEOUT_MS, 8000);
++    assert.equal(
++      proxyMod.isBotGuardOrAttestationRequest({ hostname: "www.google.com", pathname: "/js/th/abc.js" }),
++      true
++    );
++    assert.equal(
++      proxyMod.isBotGuardOrAttestationRequest({ hostname: "www.gstatic.com", pathname: "/js/th/xyz.js" }),
++      true
++    );
++    assert.equal(
++      proxyMod.isBotGuardOrAttestationRequest({ hostname: "jnn-pa.googleapis.com", pathname: "/$rpc/google.internal.waa.v1.Waa/GenerateIT" }),
++      true
++    );
++    assert.equal(
++      proxyMod.isBotGuardOrAttestationRequest({ hostname: "www.youtube.com", pathname: "/api/jnn/v1/GenerateIT" }),
++      true
++    );
++    assert.equal(
++      proxyMod.isBotGuardOrAttestationRequest({ hostname: "www.youtube.com", pathname: "/youtubei/v1/att/get" }),
++      true
++    );
++    assert.equal(
++      proxyMod.isBotGuardOrAttestationRequest({ hostname: "www.youtube.com", pathname: "/tv" }),
++      false
++    );
++
++    // GenerateIT healthy token (86 chars) must NOT leak raw token string
++    const healthyToken = "H".repeat(86);
++    const healthyDiag = proxyMod.formatGenerateItDiagnostic(200, JSON.stringify([healthyToken, 43200, 3600]));
++    assert.equal(healthyDiag, "GenerateIT status=200 elements=3 tokenLen=86 health=healthy");
++    assert.equal(healthyDiag.includes(healthyToken), false);
++
++    // GenerateIT degraded token (96 chars) must NOT leak raw token string
++    const degradedToken = "D".repeat(96);
++    const degradedDiag = proxyMod.formatGenerateItDiagnostic(200, JSON.stringify([degradedToken, 3600, 300]));
++    assert.equal(degradedDiag, "GenerateIT status=200 elements=3 tokenLen=96 health=degraded");
++    assert.equal(degradedDiag.includes(degradedToken), false);
++
++    // Oversized (>= 16KB) or non-array JSON returns null
++    assert.equal(proxyMod.formatGenerateItDiagnostic(200, "x".repeat(16384)), null);
++    assert.equal(proxyMod.formatGenerateItDiagnostic(200, '{"ok":true}'), null);
++    assert.equal(proxyMod.formatGenerateItDiagnostic(200, "not-json"), null);
++  } finally {
++    proxyMod.stop();
++  }
++});
++
++// ============================================================================
++// Pass 2 Audit Edge-Case Tests
++// ============================================================================
++test("Pass 2: m.youtube.com is same-site (not same-origin) relative to https://www.youtube.com", () => {
++  assert.equal(authHeaders.computeSecFetchSite("www.youtube.com"), "same-origin");
++  assert.equal(authHeaders.computeSecFetchSite("m.youtube.com"), "same-site");
++  assert.equal(authHeaders.computeSecFetchSite("music.youtube.com"), "same-site");
++  assert.equal(authHeaders.computeSecFetchSite("s.youtube.com"), "same-site");
++  assert.equal(authHeaders.computeSecFetchSite("youtube.com"), "same-site");
++  assert.equal(authHeaders.computeSecFetchSite("jnn-pa.googleapis.com"), "cross-site");
++});
++
++test("Pass 2: att/get JSON with escaped \\/\\/www.google.com\\/js\\/th\\/ rewrites to https:\\/\\/ and jnn-pa does not double-rewrite", () => {
++  const origin = "http://192.168.1.10:8081";
++  const attGetJson = JSON.stringify({
++    interpreterUrl: {
++      privateDoNotAccessOrElseTrustedResourceUrlWrappedValue: "//www.google.com/js/th/abc123/abc123.js",
++    },
++  }).replace(/\//g, "\\/");
++
++  const outJson = rewrite.rewriteTrustedText(attGetJson, {
++    port: 8081,
++    origin,
++    contentType: "application/json; charset=UTF-8",
++  });
++  assert.ok(
++    outJson.includes('"https:\\/\\/www.google.com\\/js\\/th\\/abc123\\/abc123.js"'),
++    "expected escaped https:// /js/th/ in att/get JSON: " + outJson
++  );
++
++  // Idempotency: rewriting already-proxied jnn-pa URLs must NOT double-rewrite
++  const prefix = origin + "/cors-bypass/";
++  const once = rewrite.rewriteTrustedText(
++    'a="https://jnn-pa.googleapis.com/v1";b="https:\\/\\/jnn-pa.googleapis.com\\/v2";',
++    { port: 8081, origin }
++  );
++  const twice = rewrite.rewriteTrustedText(once, { port: 8081, origin });
++  assert.equal(twice, once);
++  assert.equal(twice.indexOf(prefix + prefix), -1, "must not double-prefix jnn-pa URL");
++});
++
++test("Pass 2: cookie shim supports HTMLDocument.prototype (Chromium 47-69) and strips ;Secure/; secure; without corrupting values", () => {
++  const origin = "http://127.0.0.1:8081";
++  const parsed = new URL(origin);
++  let rawCookie = "";
++  function FakeDocument() {}
++  function FakeHTMLDocument() {}
++  FakeHTMLDocument.prototype = Object.create(FakeDocument.prototype);
++  Object.defineProperty(FakeHTMLDocument.prototype, "cookie", {
++    configurable: true,
++    enumerable: true,
++    get: function () { return rawCookie; },
++    set: function (v) { rawCookie = String(v); },
++  });
++  const doc = new FakeHTMLDocument();
++  doc.createElement = function () {
++    const a = {};
++    Object.defineProperty(a, "href", {
++      set(v) { this._h = new URL(String(v), origin + "/tv").href; },
++      get() { return this._h; },
++    });
++    return a;
++  };
++  const win = {
++    location: { origin, protocol: parsed.protocol, hostname: parsed.hostname, host: parsed.host },
++    Document: FakeDocument,
++    HTMLDocument: FakeHTMLDocument,
++    document: doc,
++    getRawCookie: () => rawCookie,
++  };
++  const sandbox = { window: win, win, URL, Array, String, RegExp, Object, Error };
++  chrome47.createContext(sandbox);
++  vm.runInContext(CORS_SHIM_SRC + "\n;installCookiePrefixShim(win);", sandbox);
++
++  assert.equal(win.__axotubeCookiePrefixShim, true);
++
++  win.document.cookie = "__Secure-1PSID=value_is_secure; Path=/;Secure";
++  assert.equal(win.getRawCookie(), "__LocalSecure-1PSID=value_is_secure; Path=/");
++
++  win.document.cookie = "__Host-TOK=keep_secure_word; secure;";
++  assert.equal(win.getRawCookie(), "__LocalHost-TOK=keep_secure_word;");
++});
++
++test("Pass 2: createIpv4FirstLookup handles { all: true } (hit + fallback) and numeric family 4/6", async () => {
++  const callsHit = [];
++  const lookupAllHit = httpClient.createIpv4FirstLookup((host, opts, cb) => {
++    callsHit.push({ host, opts: Object.assign({}, opts) });
++    cb(null, [{ address: "142.250.183.14", family: 4 }]);
++  });
++  const allRes1 = await new Promise((resolve, reject) => {
++    lookupAllHit("www.youtube.com", { all: true }, (err, list) => (err ? reject(err) : resolve(list)));
++  });
++  assert.deepEqual(allRes1, [{ address: "142.250.183.14", family: 4 }]);
++  assert.deepEqual(callsHit, [{ host: "www.youtube.com", opts: { all: true, family: 4 } }]);
++
++  const callsEmpty = [];
++  const lookupAllFallback = httpClient.createIpv4FirstLookup((host, opts, cb) => {
++    callsEmpty.push({ host, opts: Object.assign({}, opts) });
++    if (opts.family === 4) return cb(null, []);
++    cb(null, [{ address: "2404:6800:4009::200e", family: 6 }]);
++  });
++  const allRes2 = await new Promise((resolve, reject) => {
++    lookupAllFallback("ipv6only.example", { all: true }, (err, list) => (err ? reject(err) : resolve(list)));
++  });
++  assert.deepEqual(allRes2, [{ address: "2404:6800:4009::200e", family: 6 }]);
++  assert.deepEqual(callsEmpty, [
++    { host: "ipv6only.example", opts: { all: true, family: 4 } },
++    { host: "ipv6only.example", opts: { all: true, family: 0 } },
++  ]);
++
++  const callsNum = [];
++  const lookupNum = httpClient.createIpv4FirstLookup((host, opts, cb) => {
++    callsNum.push({ host, opts });
++    cb(null, opts === 6 ? "::1" : "127.0.0.1", opts);
++  });
++  await new Promise((resolve, reject) => {
++    lookupNum("example.com", 6, (err, addr, fam) => (err ? reject(err) : resolve({ addr, fam })));
++  });
++  assert.deepEqual(callsNum, [{ host: "example.com", opts: 6 }]);
++});
++
+diff --git a/tests/webos-homebrew.test.cjs b/tests/webos-homebrew.test.cjs
+index 0af1431..729e1aa 100644
+--- a/tests/webos-homebrew.test.cjs
++++ b/tests/webos-homebrew.test.cjs
+@@ -276,10 +276,12 @@ test("mods/features/userAgentSpoofing.js handles webOS without reloads and prese
+   assert.equal(androidRes.result.status, "applied");
+   assert.equal(androidRes.reloads, 0);
+ 
+-  // Tizen auto untouched
++  // Tizen 5.5+ / Chrome 60+ auto keeps native UA instead of downgrading to Tizen 4.0
+   const tizenRes = runUA({ profile: "auto", userAgent: ANDROID_TV_UA, tizen: true });
+-  assert.equal(tizenRes.set, TV_UA);
+-  assert.equal(tizenRes.reloads, 1);
++  assert.equal(tizenRes.result.status, "applied");
++  assert.equal(tizenRes.result.wanted, ANDROID_TV_UA);
++  assert.equal(tizenRes.set, undefined);
++  assert.equal(tizenRes.reloads, 0);
+ });
+ 
+ test("end-to-end scripts/build-webos.js + scripts/package-ipk.py produces valid .ipk and manifest", () => {

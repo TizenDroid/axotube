@@ -310,6 +310,42 @@ function isAccountStatsPath(pathname) {
   );
 }
 
+var CLIENT_HINT_HEADERS = {
+  "sec-ch-ua": true,
+  "sec-ch-ua-mobile": true,
+  "sec-ch-ua-platform": true,
+  "sec-ch-ua-full-version": true,
+  "sec-ch-ua-full-version-list": true,
+  "sec-ch-ua-arch": true,
+  "sec-ch-ua-bitness": true,
+  "sec-ch-ua-model": true,
+  "sec-ch-ua-platform-version": true
+};
+
+function stripClientHintHeaders(headers) {
+  if (!headers) return headers;
+  var keys = Object.keys(headers);
+  for (var i = 0; i < keys.length; i++) {
+    if (CLIENT_HINT_HEADERS[keys[i].toLowerCase()]) {
+      delete headers[keys[i]];
+    }
+  }
+  return headers;
+}
+
+function isTvOrNonDesktopUserAgent(ua) {
+  var s = String(ua || "");
+  if (!s) return false;
+  return /SMART-TV|Tizen|Web0S|webOS\.TV|PlayStation|CrKey|HbbTV|NetCast|Android.*Mobile/i.test(s);
+}
+
+function computeSecFetchSite(hostname) {
+  var h = String(hostname || "").toLowerCase();
+  if (h === "www.youtube.com") return "same-origin";
+  if (h === "youtube.com" || h.slice(-12) === ".youtube.com") return "same-site";
+  return "cross-site";
+}
+
 function createAuthHeaderTracker() {
   var lastYoutubeAuthorization = null;
   var lastYoutubeAuthUser = null;
@@ -381,9 +417,34 @@ function createAuthHeaderTracker() {
         headers["x-goog-authuser"] = lastYoutubeAuthUser;
       }
     }
-    headers.origin = "https://www.youtube.com";
+
+    var method = String((req && req.method) || "GET").toUpperCase();
+    var isOriginMethod =
+      method === "POST" ||
+      method === "PUT" ||
+      method === "PATCH" ||
+      method === "DELETE" ||
+      method === "OPTIONS";
+    if (headers.origin || isOriginMethod) {
+      headers.origin = "https://www.youtube.com";
+    } else {
+      delete headers.origin;
+    }
     if (headers["x-origin"]) headers["x-origin"] = "https://www.youtube.com";
     if (headers.referer) headers.referer = "https://www.youtube.com/tv";
+
+    if (headers["sec-fetch-site"]) {
+      var fetchSite = computeSecFetchSite(host);
+      headers["sec-fetch-site"] = fetchSite;
+      if (fetchSite === "cross-site" && String(headers["sec-fetch-mode"] || "").toLowerCase() === "same-origin") {
+        headers["sec-fetch-mode"] = headers.origin ? "cors" : "no-cors";
+      }
+    }
+
+    if (isTvOrNonDesktopUserAgent(headers["user-agent"])) {
+      stripClientHintHeaders(headers);
+    }
+
     headers["accept-encoding"] = "gzip, deflate";
     return headers;
   }
@@ -504,6 +565,10 @@ module.exports = {
   ACCOUNT_CORS_HOSTS: ACCOUNT_CORS_HOSTS,
   BEARER_AUTH_CORS_HOSTS: BEARER_AUTH_CORS_HOSTS,
   FORWARDED_HEADERS: FORWARDED_HEADERS,
+  CLIENT_HINT_HEADERS: CLIENT_HINT_HEADERS,
+  stripClientHintHeaders: stripClientHintHeaders,
+  isTvOrNonDesktopUserAgent: isTvOrNonDesktopUserAgent,
+  computeSecFetchSite: computeSecFetchSite,
   BASE_BLOCKED_HEADERS: BASE_BLOCKED_HEADERS,
   CORS_COOKIE_BLOCKED_HEADERS: CORS_COOKIE_BLOCKED_HEADERS,
   CORS_NO_COOKIE_BLOCKED_HEADERS: CORS_NO_COOKIE_BLOCKED_HEADERS,

@@ -11,6 +11,55 @@ var TIMEDTEXT_CACHE_MAX_ENTRIES = 30;
 var TIMEDTEXT_CACHE_TTL_MS = 5 * 60 * 1000;
 var TIMEDTEXT_BACKOFF_STEPS_MS = [10000, 30000, 60000];
 var UPSTREAM_TIMEOUT_MS = 10000;
+var BOTGUARD_HARD_TIMEOUT_MS = 8000;
+var GENERATE_IT_DIAG_MAX_BYTES = 16384;
+
+function isBotGuardOrAttestationRequest(parsedTarget) {
+  if (!parsedTarget) return false;
+  var host = String(parsedTarget.hostname || "").toLowerCase();
+  var pathname = String(parsedTarget.pathname || "");
+  var isGoogleHost =
+    host === "www.google.com" ||
+    host === "google.com" ||
+    host.slice(-11) === ".google.com" ||
+    host === "www.gstatic.com" ||
+    host === "gstatic.com" ||
+    host.slice(-12) === ".gstatic.com";
+  if (isGoogleHost && pathname.indexOf("/js/th/") !== -1) return true;
+  if (pathname.indexOf("/api/jnn/v1/GenerateIT") !== -1 || pathname.indexOf("Waa/GenerateIT") !== -1) return true;
+  if (pathname.indexOf("/att/get") !== -1 || pathname.indexOf("/youtubei/v1/att/get") !== -1) return true;
+  return false;
+}
+
+function isGenerateItPath(parsedTarget) {
+  if (!parsedTarget || typeof parsedTarget.pathname !== "string") return false;
+  var p = parsedTarget.pathname;
+  return p.indexOf("/api/jnn/v1/GenerateIT") !== -1 || p.indexOf("Waa/GenerateIT") !== -1;
+}
+
+function formatGenerateItDiagnostic(status, bodyText) {
+  var len = typeof bodyText === "string" ? bodyText.length : 0;
+  if (len === 0 || len >= GENERATE_IT_DIAG_MAX_BYTES) return null;
+  var parsed;
+  try {
+    parsed = JSON.parse(bodyText);
+  } catch (e) {
+    return null;
+  }
+  if (!Array.isArray(parsed)) return null;
+  var elemCount = parsed.length;
+  var tokenLen = typeof parsed[0] === "string" ? parsed[0].length : -1;
+  var hint = "unknown";
+  if (tokenLen >= 84 && tokenLen <= 88) hint = "healthy";
+  else if (tokenLen >= 92) hint = "degraded";
+  return (
+    "GenerateIT status=" + status +
+    " elements=" + elemCount +
+    " tokenLen=" + tokenLen +
+    " health=" + hint
+  );
+}
+
 var fetch = require("./httpClient.js");
 var crypto = require("crypto");
 var http = require("http");
@@ -622,7 +671,8 @@ var cachedProxyConfig = {
   userAgentProfile: "auto",
   enableDohFallback: true,
   dohTimeoutMs: 3000,
-  enableLegacyTlsProxy: false
+  enableLegacyTlsProxy: false,
+  enableDebugLogs: false
 };
 function readProxyConfigSnapshot() {
   var now = Date.now();
@@ -645,10 +695,16 @@ function readProxyConfigSnapshot() {
       var rawDohMs = Number(cfg.dohTimeoutMs);
       cachedProxyConfig.dohTimeoutMs = isFinite(rawDohMs) && rawDohMs >= 500 && rawDohMs <= 10000 ? rawDohMs : 3000;
       cachedProxyConfig.enableLegacyTlsProxy = cfg.enableLegacyTlsProxy === true;
+      cachedProxyConfig.enableDebugLogs = cfg.enableDebugLogs === true;
       return cachedProxyConfig;
     } catch (e) {}
   }
   return cachedProxyConfig;
+}
+
+function isProxyDebugEnabled() {
+  if (global.axotubeDebugLogs === true || process.env.AXOTUBE_DEBUG === "1") return true;
+  return readProxyConfigSnapshot().enableDebugLogs === true;
 }
 
 function isAdBlockEnabled() {
@@ -1163,10 +1219,22 @@ app.all("*", function (req, res) {
   var upstreamAbort = fetch.createAbortController();
   var activeUpstreamBody = null;
   var clientAborted = false;
+  var isBotGuardReq = isBotGuardOrAttestationRequest(parsedTarget);
+  var effectiveTimeoutMs = isBotGuardReq ? BOTGUARD_HARD_TIMEOUT_MS : UPSTREAM_TIMEOUT_MS;
+  var botGuardTimer = null;
+  var botGuardTimedOut = false;
+
+  function clearBotGuardTimer() {
+    if (botGuardTimer !== null) {
+      clearTimeout(botGuardTimer);
+      botGuardTimer = null;
+    }
+  }
 
   function onClientAbort() {
     if (res.finished || res.writableEnded || clientAborted) return;
     clientAborted = true;
+    clearBotGuardTimer();
     upstreamAbort.abort();
     if (activeUpstreamBody) {
       try {
@@ -1181,18 +1249,47 @@ app.all("*", function (req, res) {
   req.on("aborted", onClientAbort);
   res.on("close", onClientAbort);
   res.on("error", onClientAbort);
+  res.on("finish", clearBotGuardTimer);
+
+  if (isBotGuardReq) {
+    botGuardTimer = setTimeout(function () {
+      botGuardTimer = null;
+      if (clientAborted || res.finished || res.writableEnded) return;
+      botGuardTimedOut = true;
+      upstreamAbort.abort();
+      if (activeUpstreamBody) {
+        try {
+          if (typeof activeUpstreamBody.unpipe === "function") activeUpstreamBody.unpipe(res);
+        } catch (e) {}
+        try {
+          if (typeof activeUpstreamBody.destroy === "function") activeUpstreamBody.destroy();
+        } catch (e) {}
+      }
+      if (!res.headersSent) {
+        res.status(504).send("Upstream Timeout");
+      } else if (!res.finished) {
+        try { res.end(); } catch (e) {}
+      }
+    }, effectiveTimeoutMs);
+    if (botGuardTimer && typeof botGuardTimer.unref === "function") {
+      botGuardTimer.unref();
+    }
+  }
 
   var upstreamHeaders = authTracker.buildUpstreamHeaders(req, parsedTarget, isCorsBypass);
   var cfgSnap = readProxyConfigSnapshot();
   if (!isCorsBypass && (cfgSnap.userAgentProfile === "rotate" || cfgSnap.userAgentProfile === "ps4")) {
     upstreamHeaders["user-agent"] = uaRotator.getUserAgent(cfgSnap.userAgentProfile);
+    if (typeof authHeaders.stripClientHintHeaders === "function") {
+      authHeaders.stripClientHintHeaders(upstreamHeaders);
+    }
   }
   var fetchOptions = {
     method: req.method,
     headers: upstreamHeaders,
     body: hasBody ? req.rawBody : undefined,
     redirect: "manual",
-    timeout: UPSTREAM_TIMEOUT_MS,
+    timeout: effectiveTimeoutMs,
     agent: selectUpstreamAgent(parsedTarget, req),
     signal: upstreamAbort.signal,
     decompress: false,
@@ -1201,11 +1298,19 @@ app.all("*", function (req, res) {
 
   fetchUpstream(targetUrl, fetchOptions, 1)
     .then(function (response) {
-      if (clientAborted || res.finished) {
+      if (clientAborted || botGuardTimedOut || res.finished) {
+        clearBotGuardTimer();
         if (response.body && typeof response.body.destroy === "function") {
           try { response.body.destroy(); } catch (e) {}
         }
         return;
+      }
+      if (response.body && typeof response.body.on === "function") {
+        response.body.on("end", clearBotGuardTimer);
+        response.body.on("close", clearBotGuardTimer);
+        response.body.on("error", clearBotGuardTimer);
+      } else {
+        clearBotGuardTimer();
       }
 
       logSuspiciousMedia(req, targetUrl, response);
@@ -1372,12 +1477,15 @@ app.all("*", function (req, res) {
           var hKeys = Object.keys(fetchOptions.headers || {});
           for (var hi = 0; hi < hKeys.length; hi++) retryHeaders[hKeys[hi]] = fetchOptions.headers[hKeys[hi]];
           retryHeaders["user-agent"] = rotated.ua;
+          if (typeof authHeaders.stripClientHintHeaders === "function") {
+            authHeaders.stripClientHintHeaders(retryHeaders);
+          }
           return fetchUpstream(targetUrl, {
             method: fetchOptions.method,
             headers: retryHeaders,
             body: fetchOptions.body,
             redirect: "manual",
-            timeout: UPSTREAM_TIMEOUT_MS,
+            timeout: effectiveTimeoutMs,
             agent: fetchOptions.agent,
             signal: upstreamAbort.signal,
             decompress: false
@@ -1412,6 +1520,13 @@ app.all("*", function (req, res) {
             safeMode: isSafeModeRequested(req.url)
           });
         }
+        if (isProxyDebugEnabled() && isGenerateItPath(parsedTarget) && text.length < GENERATE_IT_DIAG_MAX_BYTES) {
+          var genDiag = formatGenerateItDiagnostic(response.status, text);
+          if (genDiag) {
+            console.log("[AxoTube:proxy] " + genDiag);
+            diagnostics.record("info", genDiag);
+          }
+        }
         text = rewrite.rewriteTrustedText(text, { port: PORT, origin: reqOrigin, contentType: contentType });
         var rawBuf = toBuffer(text);
 
@@ -1445,7 +1560,8 @@ app.all("*", function (req, res) {
       });
     })
     .catch(function (error) {
-      if (clientAborted) return;
+      clearBotGuardTimer();
+      if (clientAborted || botGuardTimedOut) return;
       if (error && error.name === "AbortError") {
         if (!res.headersSent) res.status(504).send("Upstream Timeout");
         return;
@@ -1594,5 +1710,10 @@ module.exports = {
   timedtextTranslator: timedtextTranslator,
   filterPreBootHomeAds: rewrite.filterPreBootHomeAds,
   proxyDnsLookup: proxyDnsLookup,
-  getLegacyTlsProxyHelper: getLegacyTlsProxyHelper
+  getLegacyTlsProxyHelper: getLegacyTlsProxyHelper,
+  BOTGUARD_HARD_TIMEOUT_MS: BOTGUARD_HARD_TIMEOUT_MS,
+  isBotGuardOrAttestationRequest: isBotGuardOrAttestationRequest,
+  isGenerateItPath: isGenerateItPath,
+  formatGenerateItDiagnostic: formatGenerateItDiagnostic,
+  isProxyDebugEnabled: isProxyDebugEnabled
 };

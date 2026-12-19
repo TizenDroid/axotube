@@ -157,8 +157,59 @@ function createDnsLookupCache(options) {
   return lookup;
 }
 
+function createIpv4FirstLookup(baseLookup) {
+  var lookupFn = typeof baseLookup === "function" ? baseLookup : dns.lookup.bind(dns);
+  return function ipv4FirstLookup(hostname, lookupOpts, callback) {
+    var hasOpts = typeof lookupOpts !== "function";
+    var cb = hasOpts ? callback : lookupOpts;
+    var opts = {};
+    var explicitFamily = 0;
+    if (hasOpts) {
+      if (typeof lookupOpts === "number") {
+        explicitFamily = lookupOpts;
+        opts.family = lookupOpts;
+      } else if (lookupOpts && typeof lookupOpts === "object") {
+        var keys = Object.keys(lookupOpts);
+        for (var i = 0; i < keys.length; i++) {
+          opts[keys[i]] = lookupOpts[keys[i]];
+        }
+        explicitFamily = opts.family || 0;
+      }
+    }
+    var host = String(hostname || "").toLowerCase();
+    if (explicitFamily === 4 || explicitFamily === 6 || !host || net.isIP(host)) {
+      if (hasOpts) lookupFn(hostname, lookupOpts, cb);
+      else lookupFn(hostname, cb);
+      return;
+    }
+
+    var v4Opts = {};
+    var v4Keys = Object.keys(opts);
+    for (var j = 0; j < v4Keys.length; j++) v4Opts[v4Keys[j]] = opts[v4Keys[j]];
+    v4Opts.family = 4;
+
+    lookupFn(hostname, v4Opts, function (err, addressOrList, family) {
+      var hasResult = Array.isArray(addressOrList) ? addressOrList.length > 0 : !!addressOrList;
+      if (!err && hasResult) {
+        if (v4Opts.all) cb(null, addressOrList);
+        else cb(null, addressOrList, family || 4);
+        return;
+      }
+      var isNoV4 = !err || err.code === "ENOTFOUND" || err.code === "ENODATA";
+      if (!isNoV4) {
+        cb(err);
+        return;
+      }
+      var fallbackOpts = {};
+      for (var k = 0; k < v4Keys.length; k++) fallbackOpts[v4Keys[k]] = opts[v4Keys[k]];
+      fallbackOpts.family = 0;
+      lookupFn(hostname, fallbackOpts, cb);
+    });
+  };
+}
+
 var resilientDnsLookup = dohResolver.createResilientDnsLookup({
-  systemLookup: dns.lookup.bind(dns),
+  systemLookup: createIpv4FirstLookup(dns.lookup.bind(dns)),
   systemTimeoutMs: dohResolver.DEFAULT_SYSTEM_DNS_TIMEOUT_MS
 });
 
@@ -535,6 +586,7 @@ httpFetch.fetch = httpFetch;
 httpFetch.createAbortController = createAbortController;
 httpFetch.decompressStream = decompressStream;
 httpFetch.createDnsLookupCache = createDnsLookupCache;
+httpFetch.createIpv4FirstLookup = createIpv4FirstLookup;
 httpFetch.cachedDnsLookup = cachedDnsLookup;
 httpFetch.resilientDnsLookup = resilientDnsLookup;
 httpFetch.getDnsStatus = function () { return resilientDnsLookup.getDnsStatus(); };

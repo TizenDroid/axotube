@@ -30,12 +30,14 @@ CI runs `npm run lint` and `npm test` on every PR:
 
 For the full list of invariants and architecture details (also useful if you use an AI coding agent), see [AGENTS.md](./AGENTS.md).
 
-## Version Naming Conventions
+## Version Naming & Release Notes
 
-AxoTube follows **Semantic Versioning** (`MAJOR.MINOR.PATCH`) with `v`-prefixed tags (`v1.86.1`):
+AxoTube follows **Semantic Versioning** (`MAJOR.MINOR.PATCH`) with `v`-prefixed tags (`v1.86.4`):
 - **Patch (`1.86.x`):** Bug fixes, TV firmware quirks, and doc/test updates.
 - **Minor (`1.x.0`):** New features or larger platform reliability overhauls.
 - **Major (`x.0.0`):** Major architectural rewrites.
+
+When cutting a release, maintainers add a `## vX.Y.Z` section to `CHANGELOG.md` before pushing the `vX.Y.Z` tag. The release workflow publishes those notes in the GitHub Release body (below `TBI_METADATA` for TizenAppManager and above GitHub's auto-generated PR list).
 
 ## Local Checks
 

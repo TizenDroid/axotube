@@ -181,9 +181,83 @@ export function rewriteForProxy(win, raw) {
   return origin + "/cors-bypass/" + abs;
 }
 
+// Translates __LocalSecure-/__LocalHost- <-> __Secure-/__Host- on document.cookie
+// when running on an HTTP proxy origin so JS-set Secure-prefixed cookies are stored
+// by Chromium and read back under their original names. Complete no-op on HTTPS.
+export function installCookiePrefixShim(win) {
+  if (!win || win.__axotubeCookiePrefixShim) return false;
+  var loc = win.location;
+  if (!loc || loc.protocol !== "http:" || !isProxyPage(win, loc)) return false;
+
+  var doc = win.document;
+  if (!doc) return false;
+
+  var target = null;
+  var desc = null;
+  var candidates = [];
+  if (win.Document && win.Document.prototype) candidates.push(win.Document.prototype);
+  if (win.HTMLDocument && win.HTMLDocument.prototype) candidates.push(win.HTMLDocument.prototype);
+  candidates.push(doc);
+
+  for (var ci = 0; ci < candidates.length; ci++) {
+    try {
+      var candDesc = Object.getOwnPropertyDescriptor(candidates[ci], "cookie");
+      if (
+        candDesc &&
+        typeof candDesc.get === "function" &&
+        typeof candDesc.set === "function" &&
+        candDesc.configurable !== false
+      ) {
+        target = candidates[ci];
+        desc = candDesc;
+        break;
+      }
+    } catch (e) {}
+  }
+
+  if (!target || !desc) return false;
+
+  var origGet = desc.get;
+  var origSet = desc.set;
+
+  try {
+    Object.defineProperty(target, "cookie", {
+      configurable: true,
+      enumerable: desc.enumerable !== false,
+      get: function () {
+        var raw = "";
+        try {
+          raw = String(origGet.call(this) || "");
+        } catch (e) {
+          return "";
+        }
+        if (!raw) return raw;
+        return raw
+          .replace(/(^|;\s*)__LocalSecure-/g, "$1__Secure-")
+          .replace(/(^|;\s*)__LocalHost-/g, "$1__Host-");
+      },
+      set: function (val) {
+        var out = String(val || "");
+        if (out) {
+          out = out
+            .replace(/^\s*__Secure-/i, "__LocalSecure-")
+            .replace(/^\s*__Host-/i, "__LocalHost-")
+            .replace(/;\s*Secure(?=\s*(?:;|$))/gi, "");
+        }
+        return origSet.call(this, out);
+      },
+    });
+    win.__axotubeCookiePrefixShim = true;
+    return true;
+  } catch (e3) {
+    return false;
+  }
+}
+
 export function installCorsShim(win) {
   if (!win || win.__axotubeCorsShim) return;
   win.__axotubeCorsShim = true;
+  installCookiePrefixShim(win);
 
   // A Request is rewritten when it is constructed, before any body is attached. A
   // body cannot be copied onto a new Request after the fact, so the fetch wrapper
