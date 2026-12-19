@@ -217,6 +217,10 @@ jobs:
           name: AxoTube ${{ github.ref_name }}
           prerelease: ${{ inputs.prerelease == 'true' }}
           generate_release_notes: true
+          # TizenAppManager reads appId/appName from this line to find the
+          # installed app and offer updates; the generated notes follow it.
+          body: |
+            TBI_METADATA: {"appId":"axotubeapp.AxoTubeStandalone","appName":"AxoTube"}
           fail_on_unmatched_files: true
           files: |
             release/AxoTube-${{ steps.package.outputs.version }}.wgt
