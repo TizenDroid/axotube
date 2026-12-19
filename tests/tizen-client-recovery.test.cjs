@@ -713,6 +713,32 @@ test("4. videoPreviews Tizen 5.0 teardown calls pause(), removeAttribute('src'),
   assert.equal(tileB._video.parentNode, null, "navigation must reclaim remaining hover previews");
   assert.ok(vp.getPreviewTeardownStats().totalTornDown >= 2);
 
+  // Regression guard (v1.86.2): leaving #/watch -> #/ MUST NEVER detach YouTube TV's
+  // persistent #movie_player <video> element (which caused black video + audio only).
+  const moviePlayer = {
+    tagName: "DIV",
+    id: "movie_player",
+    className: "html5-video-player",
+    children: [],
+    removeChild(ch) {
+      this.children = this.children.filter((c) => c !== ch);
+      ch.parentNode = null;
+    },
+  };
+  const mainVideo = makePreviewVideo(moviePlayer);
+  mainVideo.className = "video-stream html5-main-video";
+  moviePlayer.children.push(mainVideo);
+  const origQuerySelectorAll = fakeDoc.querySelectorAll;
+  fakeDoc.querySelectorAll = (sel) => {
+    const base = origQuerySelectorAll(sel);
+    return sel === "video" ? [mainVideo, ...base] : base;
+  };
+
+  fakeWin.location.hash = "#/";
+  winListeners.hashchange[0]();
+  assert.equal(mainVideo.parentNode, moviePlayer, "leaving #/watch must never detach #movie_player <video>");
+  assert.equal(mainVideo.log.length, 0, "leaving #/watch must not pause or clear #movie_player <video>");
+
   vp.destroyPreviewTeardown();
 });
 

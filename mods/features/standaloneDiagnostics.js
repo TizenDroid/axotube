@@ -400,11 +400,11 @@ export function initStandaloneDiagnostics(opts) {
         : DNS_STATUS_POLL_MS;
     if (typeof scheduleInterval === "function") {
       dnsPollTimer = scheduleInterval(
+        pollMs,
         function () {
           if (!initialized) return;
           checkDnsStatus(options);
         },
-        pollMs,
         { label: "standaloneDiagnostics:dnsPoll" }
       );
     }

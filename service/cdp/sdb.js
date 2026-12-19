@@ -21,9 +21,9 @@ var endpoints = { sdbPort: SDB_PORT, apiPort: 8001, sdbHost: SDB_HOST };
 var CONNECT_TIMEOUT_MS = 4000;
 var CNXN_TIMEOUT_MS = 4000;
 var OPEN_TIMEOUT_MS = 4000;
-var REPLY_TIMEOUT_MS = 5000;
+var REPLY_TIMEOUT_MS = 12000;
 var POST_CLOSE_DELAY_MS = 1000;
-var STREAM_CLOSE_DELAY_MS = 0;
+var STREAM_CLOSE_DELAY_MS = 1000;
 var PORT_MIN = 1024;
 var PORT_MAX = 65535;
 var DEFAULT_MAXDATA = 262144; // 256 KiB proposed; remote often clamps to 4096 on Tizen 3/4/5
@@ -322,7 +322,7 @@ function runBinaryCommand(command, options, callback) {
       clearTimeout(phaseTimer);
       phaseTimer = null;
     }
-    if (err || !keepOpenMs) {
+    if (err || !keepOpenMs || (result && isAppLockPinReply(result.output))) {
       sendCloseAndDestroy();
     } else {
       var closeTimer = setTimeout(function () {
