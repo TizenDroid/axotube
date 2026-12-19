@@ -4,6 +4,9 @@ export function installPlaybackStringifyFix() {
   const origStringify = JSON.stringify;
   JSON.stringify = function (value, replacer, space) {
     try {
+      if (value && (value.attestationRequest || value.captionsRequested || value.settingItemIds)) {
+        return origStringify.apply(this, arguments);
+      }
       const playbackContext = value && value.playbackContext && value.playbackContext.contentPlaybackContext;
       if (playbackContext && !playbackContext.isInlinePlaybackNoAd) {
         const hadOwnValue = Object.prototype.hasOwnProperty.call(playbackContext, "isInlinePlaybackNoAd");

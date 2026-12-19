@@ -295,3 +295,13 @@ test("stats counters record what was removed", () => {
   filters[0](json);
   assert.equal(window.__AXOTUBE__.adblockStats.emptyShelfRemoved, 1);
 });
+
+test("playback stringify fix skips attestationRequest, captionsRequested, and settingItemIds payloads", () => {
+  const { window } = loadBundle(BASE);
+  const att = { attestationRequest: { challenge: "abc" }, playbackContext: { contentPlaybackContext: {} } };
+  const cap = { captionsRequested: true, playbackContext: { contentPlaybackContext: {} } };
+  const set = { settingItemIds: ["a"], playbackContext: { contentPlaybackContext: {} } };
+  assert.equal(window.JSON.stringify(att).indexOf("isInlinePlaybackNoAd"), -1);
+  assert.equal(window.JSON.stringify(cap).indexOf("isInlinePlaybackNoAd"), -1);
+  assert.equal(window.JSON.stringify(set).indexOf("isInlinePlaybackNoAd"), -1);
+});

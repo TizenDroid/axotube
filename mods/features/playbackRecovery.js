@@ -61,6 +61,7 @@ var configListener = null;
 var unstallTimer = null;
 var boundVideo = null;
 var lastObservedVideoId = null;
+var enforcementReloadedVideoId = null;
 var lastObservedTime = null;
 var stallStartedAt = null;
 var nudgedThisStall = false;
@@ -300,6 +301,34 @@ export function detectAttestationOrWebOs457(player, doc) {
   return false;
 }
 
+export function detectAdblockEnforcementError(player, doc) {
+  if (player && typeof player.getPlayerResponse === "function") {
+    try {
+      var resp = player.getPlayerResponse();
+      var ps = resp && resp.playabilityStatus;
+      if (ps) {
+        var psText = "";
+        if (typeof ps.reason === "string") psText += " " + ps.reason;
+        if (ps.errorScreen) {
+          try { psText += " " + JSON.stringify(ps.errorScreen); } catch (eJson) {}
+        }
+        if (psText.indexOf("answer/3037019") !== -1 || /ad\s*blockers?\s+(are\s+)?not\s+allowed|violates.*terms/i.test(psText)) {
+          return true;
+        }
+      }
+    } catch (eResp) {}
+  }
+  if (doc && typeof doc.querySelector === "function") {
+    try {
+      var el = doc.querySelector(TV_ERROR_OVERLAY_SELECTOR);
+      var txt = el ? String(el.textContent || "") : "";
+      if (txt.indexOf("answer/3037019") !== -1 || /ad\s*blockers?\s+(are\s+)?not\s+allowed/i.test(txt)) {
+        return true;
+      }
+    } catch (eDom) {}
+  }
+  return false;
+}
 export function maybeShowIpv6TipToast(reason, nowOverride) {
   var now = typeof nowOverride === "number" ? nowOverride : Date.now();
   var lastTs = lastIpv6TipAt;
@@ -606,6 +635,14 @@ export function checkAutoUnstallTick(nowOverride) {
     }
   }
 
+  // 2.3b Bounded one-shot loadVideoById fallback on adblock enforcement error.
+  if (vid && vid !== "__watch__" && enforcementReloadedVideoId !== vid && detectAdblockEnforcementError(player, doc)) {
+    enforcementReloadedVideoId = vid;
+    resetStallState();
+    var enforceSec = Math.max(0, Math.floor(getCurrentTime({ video: video }) || 0));
+    reloadAtTimestamp(player, vid, enforceSec, hash, loc, {});
+    return "enforcement-reload";
+  }
   if (isAdPlaying()) {
     resetStallState();
     return "ad";
@@ -803,6 +840,8 @@ export function resetAutoUnstallStateForTests() {
   stopUnstallPoll();
   detachVideoListeners();
   lastObservedVideoId = null;
+
+  enforcementReloadedVideoId = null;
   unstuckLadderLastAction = null;
   unstuckLadderHistory = [];
   lastReloadAtByVideo = {};
@@ -927,6 +966,8 @@ function start() {
     unsubVideoChange = PlayerController.on("videoChange", function () {
       retryArmed = false;
       lastObservedVideoId = null;
+
+      enforcementReloadedVideoId = null;
       if (typeof resetSsaiRecoveryStateForTests === "function") {
         resetSsaiRecoveryStateForTests();
       }
@@ -976,6 +1017,8 @@ export function destroyPlaybackRecovery() {
   destroyed = true;
   retryArmed = false;
   lastObservedVideoId = null;
+
+  enforcementReloadedVideoId = null;
   sabrStallCountByVideo = {};
   sessionStartedAt = 0;
   lastSessionRefreshAt = 0;
