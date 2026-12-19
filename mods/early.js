@@ -97,7 +97,20 @@ export function isTizenHomeShieldTarget(win, opts) {
   }
   if (/Tizen/i.test(ua)) return true;
   try {
-    if (w && typeof w.tizen !== "undefined" && w.tizen) return true;
+    if (
+      w &&
+      typeof w.tizen !== "undefined" &&
+      w.tizen &&
+      w.tizen.systeminfo &&
+      typeof w.tizen.systeminfo.getCapability === "function"
+    ) {
+      var platVer = String(w.tizen.systeminfo.getCapability("http://tizen.org/feature/platform.version") || "");
+      var platMatch = /^(\d+(?:\.\d+)?)/.exec(platVer.trim());
+      if (platMatch) {
+        var platMajor = parseFloat(platMatch[1]);
+        if (isFinite(platMajor)) return platMajor >= 4 && platMajor < 6;
+      }
+    }
   } catch (e2) {}
   return false;
 }

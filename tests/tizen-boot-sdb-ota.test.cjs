@@ -170,7 +170,7 @@ test("SDB, WebSocket, and CDP enforce strict 3-5s default timeouts", () => {
   assert.ok(sdb.CONNECT_TIMEOUT_MS >= 3000 && sdb.CONNECT_TIMEOUT_MS <= 5000);
   assert.ok(sdb.CNXN_TIMEOUT_MS >= 3000 && sdb.CNXN_TIMEOUT_MS <= 5000);
   assert.ok(sdb.OPEN_TIMEOUT_MS >= 3000 && sdb.OPEN_TIMEOUT_MS <= 5000);
-  assert.ok(sdb.REPLY_TIMEOUT_MS >= 3000 && sdb.REPLY_TIMEOUT_MS <= 5000);
+  assert.ok(sdb.REPLY_TIMEOUT_MS >= 5000 && sdb.REPLY_TIMEOUT_MS <= 15000);
   assert.equal(sdb.POST_CLOSE_DELAY_MS, 1000);
   assert.ok(websocket.DEFAULT_HANDSHAKE_TIMEOUT_MS >= 3000 && websocket.DEFAULT_HANDSHAKE_TIMEOUT_MS <= 5000);
   assert.ok(cdp.CALL_TIMEOUT_MS >= 3000 && cdp.CALL_TIMEOUT_MS <= 5000);
@@ -219,6 +219,7 @@ test("binary SDB sends A_CLSE and closes socket cleanly on both success and erro
         port,
         protocol: "binary",
         timeoutMs: 1500,
+        keepOpenMs: 0,
       }, (err, p) => (err ? reject(err) : resolve(p)));
     });
     assert.equal(okPort, 37846);

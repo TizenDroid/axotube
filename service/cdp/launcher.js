@@ -494,7 +494,7 @@ function createLauncher(deps) {
     } : {
       maxAttempts: cdp.HEALTH_PING_ATTEMPTS,
       intervalMs: cdp.HEALTH_PING_INTERVAL_MS,
-      initialDelayMs: cdp.HEALTH_PING_INTERVAL_MS,
+      initialDelayMs: 3000,
       retrySource: source,
       schedule: function (fn, ms) { return scheduleNext(fn, ms); },
     };
