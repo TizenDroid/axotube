@@ -37,6 +37,16 @@ function isGenerateItPath(parsedTarget) {
   return p.indexOf("/api/jnn/v1/GenerateIT") !== -1 || p.indexOf("Waa/GenerateIT") !== -1;
 }
 
+function getAttestationEndpointLabel(parsedTarget) {
+  if (!parsedTarget || typeof parsedTarget.pathname !== "string") return null;
+  var p = parsedTarget.pathname;
+  if (p.indexOf("/api/jnn/v1/GenerateIT") !== -1 || p.indexOf("Waa/GenerateIT") !== -1) return "GenerateIT";
+  if (p.indexOf("/api/jnn/v1/Create") !== -1 || p.indexOf("Waa/Create") !== -1) return "Waa/Create";
+  if (p.indexOf("/youtubei/v1/att/get") !== -1 || p.indexOf("/att/get") !== -1) return "att/get";
+  if (p.indexOf("/youtubei/v1/att/esr") !== -1 || p.indexOf("/att/esr") !== -1) return "att/esr";
+  return null;
+}
+
 function formatGenerateItDiagnostic(status, bodyText) {
   var len = typeof bodyText === "string" ? bodyText.length : 0;
   if (len === 0 || len >= GENERATE_IT_DIAG_MAX_BYTES) return null;
@@ -1418,7 +1428,13 @@ app.all("*", function (req, res) {
         }
       }
 
+      var attLabel = getAttestationEndpointLabel(parsedTarget);
       if (!needsRewrite) {
+        if (attLabel) {
+          var attMsg = attLabel + " status=" + response.status;
+          diagnostics.record(response.status >= 400 ? "warn" : "info", attMsg);
+          if (isProxyDebugEnabled()) console.log("[AxoTube:proxy] " + attMsg);
+        }
         if (response.body) {
           activeUpstreamBody = response.body;
           response.body.on("error", function () {
@@ -1520,12 +1536,15 @@ app.all("*", function (req, res) {
             safeMode: isSafeModeRequested(req.url)
           });
         }
-        if (isProxyDebugEnabled() && isGenerateItPath(parsedTarget) && text.length < GENERATE_IT_DIAG_MAX_BYTES) {
-          var genDiag = formatGenerateItDiagnostic(response.status, text);
-          if (genDiag) {
-            console.log("[AxoTube:proxy] " + genDiag);
-            diagnostics.record("info", genDiag);
-          }
+        if (attLabel === "GenerateIT") {
+          var genDiag = text.length < GENERATE_IT_DIAG_MAX_BYTES ? formatGenerateItDiagnostic(response.status, text) : null;
+          var genMsg = genDiag || ("GenerateIT status=" + response.status + " bytes=" + text.length);
+          diagnostics.record(response.status >= 400 ? "warn" : "info", genMsg);
+          if (isProxyDebugEnabled()) console.log("[AxoTube:proxy] " + genMsg);
+        } else if (attLabel) {
+          var attJsonMsg = attLabel + " status=" + response.status + " bytes=" + text.length;
+          diagnostics.record(response.status >= 400 ? "warn" : "info", attJsonMsg);
+          if (isProxyDebugEnabled()) console.log("[AxoTube:proxy] " + attJsonMsg);
         }
         text = rewrite.rewriteTrustedText(text, { port: PORT, origin: reqOrigin, contentType: contentType });
         var rawBuf = toBuffer(text);
@@ -1562,6 +1581,10 @@ app.all("*", function (req, res) {
     .catch(function (error) {
       clearBotGuardTimer();
       if (clientAborted || botGuardTimedOut) return;
+      var failedAttLabel = getAttestationEndpointLabel(parsedTarget);
+      if (failedAttLabel) {
+        diagnostics.record("warn", failedAttLabel + " error=" + (error && error.name ? error.name : "network"));
+      }
       if (error && error.name === "AbortError") {
         if (!res.headersSent) res.status(504).send("Upstream Timeout");
         return;
@@ -1714,6 +1737,7 @@ module.exports = {
   BOTGUARD_HARD_TIMEOUT_MS: BOTGUARD_HARD_TIMEOUT_MS,
   isBotGuardOrAttestationRequest: isBotGuardOrAttestationRequest,
   isGenerateItPath: isGenerateItPath,
+  getAttestationEndpointLabel: getAttestationEndpointLabel,
   formatGenerateItDiagnostic: formatGenerateItDiagnostic,
   isProxyDebugEnabled: isProxyDebugEnabled
 };

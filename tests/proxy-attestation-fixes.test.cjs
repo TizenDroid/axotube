@@ -576,3 +576,103 @@ test("Pass 2: createIpv4FirstLookup handles { all: true } (hit + fallback) and n
   assert.deepEqual(callsNum, [{ host: "example.com", opts: 6 }]);
 });
 
+test("Persisted Tizen 4.0 UA trap: Tizen 5.5+ resets WebView UA to empty string once under auto profile", () => {
+  const store = {};
+  let reloads = 0;
+  let lastSet = undefined;
+  const makeWin = () => ({
+    tizen: {
+      systeminfo: {
+        getCapability: (cap) => (cap === "http://tizen.org/feature/platform.version" ? "5.5" : ""),
+      },
+      websetting: {
+        setUserAgentString: (ua) => { lastSet = ua; },
+      },
+    },
+  });
+  const runOnce = () => {
+    const win = makeWin();
+    new Function(
+      "configRead",
+      "window",
+      "navigator",
+      "location",
+      "sessionStorage",
+      "debugLogsOn",
+      "console",
+      UA_SOURCE
+    )(
+      (k) => (k === "userAgentProfile" ? "auto" : undefined),
+      win,
+      { userAgent: TIZEN_4_UA },
+      { reload: () => { reloads += 1; } },
+      { getItem: (k) => store[k] || null, setItem: (k, v) => { store[k] = v; } },
+      () => false,
+      console
+    );
+    return win.__AXOTUBE__.userAgent;
+  };
+
+  // First boot: detects Tizen 5.5 via systeminfo, clears persisted Tizen 4.0 UA, reloads once
+  const first = runOnce();
+  assert.equal(lastSet, "");
+  assert.equal(first.status, "reset");
+  assert.equal(reloads, 1);
+
+  // Second boot if firmware ignored reset: stops without reload loop
+  const second = runOnce();
+  assert.equal(second.status, "not-applied");
+  assert.equal(reloads, 1);
+});
+
+test("Persisted Tizen 4.0 UA trap: Tizen 4.0 with polyfilled AbortController does NOT reset UA", () => {
+  let reloads = 0;
+  let lastSet = undefined;
+  const win = {
+    __axotubePolyfills: { AbortController: "installed" },
+    AbortController: function PolyfillAbortController() {},
+    tizen: {
+      systeminfo: {
+        getCapability: (cap) => (cap === "http://tizen.org/feature/platform.version" ? "4.0" : ""),
+      },
+      websetting: {
+        setUserAgentString: (ua) => { lastSet = ua; },
+      },
+    },
+  };
+  new Function(
+    "configRead",
+    "window",
+    "navigator",
+    "location",
+    "sessionStorage",
+    "debugLogsOn",
+    "console",
+    UA_SOURCE
+  )(
+    (k) => (k === "userAgentProfile" ? "auto" : undefined),
+    win,
+    { userAgent: TIZEN_4_UA },
+    { reload: () => { reloads += 1; } },
+    { getItem: () => null, setItem: () => {} },
+    () => false,
+    console
+  );
+  assert.equal(lastSet, undefined);
+  assert.equal(win.__AXOTUBE__.userAgent.status, "applied");
+  assert.equal(reloads, 0);
+});
+
+test("getAttestationEndpointLabel classifies GenerateIT, Waa/Create, att/get, att/esr", () => {
+  const proxyMod = require(path.resolve(ROOT, "service/proxy.js"));
+  try {
+    assert.equal(proxyMod.getAttestationEndpointLabel({ pathname: "/$rpc/google.internal.waa.v1.Waa/GenerateIT" }), "GenerateIT");
+    assert.equal(proxyMod.getAttestationEndpointLabel({ pathname: "/api/jnn/v1/GenerateIT" }), "GenerateIT");
+    assert.equal(proxyMod.getAttestationEndpointLabel({ pathname: "/$rpc/google.internal.waa.v1.Waa/Create" }), "Waa/Create");
+    assert.equal(proxyMod.getAttestationEndpointLabel({ pathname: "/youtubei/v1/att/get" }), "att/get");
+    assert.equal(proxyMod.getAttestationEndpointLabel({ pathname: "/youtubei/v1/att/esr" }), "att/esr");
+    assert.equal(proxyMod.getAttestationEndpointLabel({ pathname: "/youtubei/v1/player" }), null);
+  } finally {
+    proxyMod.stop();
+  }
+});
