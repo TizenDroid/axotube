@@ -48,8 +48,47 @@ function clearDeb(s) {
   if (s) s.pb = null;
 }
 
-function deliver(s, batch) {
+var OVERLAY_ROOT_TAGS = {
+  "yt-unified-overlay-stage": 1,
+  "ytlr-overlay-panel-renderer": 1,
+  "ytlr-engagement-panel-section-list-renderer": 1,
+  "ytlr-overlay-section-renderer": 1,
+  "ytlr-animated-overlay": 1,
+  "ytlr-dialog-renderer": 1,
+  "ytlr-dialog-layout-renderer": 1,
+  "ytlr-popup-container": 1,
+  "ytlr-modal-dialog-renderer": 1,
+  "ytlr-modal-overlay-renderer": 1,
+  body: 1,
+  html: 1,
+};
+function isPureFocusClassBatch(batch) {
+  if (!batch || !batch.length) return false;
+  for (var i = 0; i < batch.length; i++) {
+    var m = batch[i];
+    if (!m || m.type !== "attributes" || m.attributeName !== "class") return false;
+    var t = m.target;
+    if (!t || !t.tagName) return false;
+    if (OVERLAY_ROOT_TAGS[String(t.tagName).toLowerCase()]) return false;
+    var id = t.id;
+    if (id && (id === "axo-video-details-modal" || id === "axotube-share-qr-modal" || id === "axo-audio-mode-overlay" || id === "axo-sleep-timer-overlay")) {
+      return false;
+    }
+    if (t.classList && typeof t.classList.contains === "function") {
+      try {
+        if (t.classList.contains("axo-settings-open") || t.classList.contains("zylon-hidden") || t.classList.contains("closing")) return false;
+      } catch (e) {}
+    }
+    if (typeof t.getAttribute === "function") {
+      try { if (t.getAttribute("role") === "dialog") return false; } catch (e) {}
+    }
+  }
+  return true;
+}
+
+function deliver(s, batch, pureFocus) {
   if (!s || s.off) return;
+  if (pureFocus && s.ifc) return;
   if (s.deb > 0 && typeof setTimeout === "function") {
     s.pb = s.pb ? s.pb.concat(batch) : batch.slice();
     if (s.dt !== null) try { clearTimeout(s.dt); } catch (e) {}
@@ -89,20 +128,26 @@ function attachObs(b, target, cfg, doc, onFlush) {
         b.fh = null;
         var batch = b.pm || [];
         b.pm = null;
-        if (typeof beginOverlayCacheFlush === "function") {
-          try { beginOverlayCacheFlush(); } catch (e) {}
-        } else if (typeof invalidateOverlayCache === "function") {
-          try { invalidateOverlayCache(); } catch (e) {}
+        var pureFocus = isPureFocusClassBatch(batch);
+        if (!pureFocus) {
+          if (typeof beginOverlayCacheFlush === "function") {
+            try { beginOverlayCacheFlush(); } catch (e) {}
+          } else if (typeof invalidateOverlayCache === "function") {
+            try { invalidateOverlayCache(); } catch (e) {}
+          }
         }
         try {
-          onFlush(batch);
+          onFlush(batch, pureFocus);
         } finally {
-          if (typeof endOverlayCacheFlush === "function") {
+          if (!pureFocus && typeof endOverlayCacheFlush === "function") {
             try { endOverlayCacheFlush(); } catch (e) {}
           }
         }
       };
-      var coalesceMs = !isWatchLocation(doc) ? readCoalesceMs() : 0;
+      var baseCoalesce = readCoalesceMs();
+      var coalesceMs = !isWatchLocation(doc)
+        ? baseCoalesce
+        : (isPureFocusClassBatch(b.pm) ? (baseCoalesce > 0 ? Math.min(baseCoalesce, 32) : 32) : 0);
       if (coalesceMs > 0 && typeof setTimeout === "function") b.fh = { r: 0, id: setTimeout(run, coalesceMs) };
       else if (typeof requestAnimationFrame === "function" && !isHidden(doc)) b.fh = { r: 1, id: requestAnimationFrame(run) };
       else if (typeof setTimeout === "function") b.fh = { r: 0, id: setTimeout(run, 16) };
@@ -118,9 +163,9 @@ function ensureRoot(b) {
   var target = b.doc.body || b.doc.documentElement;
   if (!target || (b.obs && b.node === target)) return;
   if (b.obs) killBus(b);
-  attachObs(b, target, ROOT_CFG, b.doc, function (batch) {
+  attachObs(b, target, ROOT_CFG, b.doc, function (batch, pureFocus) {
     if (b.doc && b.doc.body && b.node !== b.doc.body && b.obs) ensureRoot(b);
-    if (b.cls.length) {
+    if (!pureFocus && b.cls.length) {
       var cur = bodyCls(b.doc), cs = b.cls.slice();
       for (var c = 0; c < cs.length; c++) {
         if (!cs[c].off && cur !== cs[c].last) {
@@ -131,7 +176,7 @@ function ensureRoot(b) {
       }
     }
     var ds = b.dom.slice();
-    for (var d = 0; d < ds.length; d++) deliver(ds[d], batch);
+    for (var d = 0; d < ds.length; d++) deliver(ds[d], batch, pureFocus);
   });
 }
 
@@ -151,7 +196,7 @@ export function subscribeDom(cb, opts) {
   var o = opts || {}, doc = getDoc(o.doc);
   if (!doc) return function () {};
   var b = rootFor(doc);
-  var s = { cb: cb, deb: o.debounceMs > 0 ? Number(o.debounceMs) : 0, dt: null, pb: null, off: false };
+  var s = { cb: cb, deb: o.debounceMs > 0 ? Number(o.debounceMs) : 0, ifc: !!o.ignoreFocusClass, dt: null, pb: null, off: false };
   b.dom.push(s);
   ensureRoot(b);
   return function () { if (s.off) return; s.off = true; clearDeb(s); rm(b.dom, s); pruneRoot(b); };
@@ -184,9 +229,9 @@ function syncEl(eb) {
   }
   if (!cfg.childList && !cfg.attributes && !cfg.characterData) { cfg.childList = true; cfg.subtree = true; }
   if (cfg.attributes && !allA && af.length) cfg.attributeFilter = af;
-  attachObs(eb, eb.el, cfg, (eb.el && eb.el.ownerDocument) || getDoc(), function (batch) {
+  attachObs(eb, eb.el, cfg, (eb.el && eb.el.ownerDocument) || getDoc(), function (batch, pureFocus) {
     var ss = eb.subs.slice();
-    for (var s = 0; s < ss.length; s++) deliver(ss[s], batch);
+    for (var s = 0; s < ss.length; s++) deliver(ss[s], batch, pureFocus);
   });
 }
 
@@ -199,6 +244,7 @@ export function subscribeElement(targetEl, cb, opts) {
     cb: cb,
     o: o,
     deb: o.debounceMs > 0 ? Number(o.debounceMs) : 0,
+    ifc: !!o.ignoreFocusClass,
     dt: null, pb: null, off: false,
   };
   eb.subs.push(s);

@@ -16,7 +16,7 @@ export var KEY_PRIORITIES = {
 var DEFAULT_EVENTS = ["keydown"];
 var DEFAULT_KEYUP_TTL = 1500;
 var registry = [];
-var registrySnapshot = [];
+var byEvent = {};
 var nextSeq = 1;
 var attachedByTarget = [];
 var suppressedKeyUps = [];
@@ -61,7 +61,17 @@ function hasAnyHandlersFor(target, eventType) {
 }
 
 function rebuildRegistrySnapshot() {
-  registrySnapshot = registry.slice();
+  var next = {};
+  for (var i = 0; i < registry.length; i++) {
+    var e = registry[i];
+    if (e.removed) continue;
+    for (var j = 0; j < e.events.length; j++) {
+      var ev = e.events[j];
+      if (!next[ev]) next[ev] = [];
+      next[ev].push(e);
+    }
+  }
+  byEvent = next;
 }
 
 function sortHandlers() {
@@ -117,7 +127,8 @@ function dispatchForTarget(target, eventType, event) {
     return;
   }
 
-  var snapshot = registrySnapshot;
+  var snapshot = byEvent[eventType];
+  if (!snapshot || !snapshot.length) return;
   var consumed = false;
   var defaultWin = undefined;
   var textInputChecked = false;
@@ -127,7 +138,6 @@ function dispatchForTarget(target, eventType, event) {
     var entry = snapshot[i];
     if (entry.removed) continue;
     if (entry.target !== target && entry.fallbackTarget !== target) continue;
-    if (entry.events.indexOf(eventType) === -1) continue;
     if (consumed && !entry.passive) continue;
     if (!entry.allowUntrusted && event && event.isTrusted === false) continue;
     if (entry.ignoreRepeat && eventType === "keydown" && event && event.repeat === true) continue;
@@ -302,7 +312,7 @@ export function registerKeyHandler(opts) {
 export function clearAllKeyHandlers() {
   for (var i = 0; i < registry.length; i++) registry[i].removed = true;
   registry = [];
-  registrySnapshot = [];
+  byEvent = {};
   suppressedKeyUps = [];
   lastEvent = null;
   lastType = "";

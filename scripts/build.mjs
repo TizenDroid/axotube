@@ -21,6 +21,8 @@ const VALID_CHUNKS = [
   "audio-mode",
   "watch",
   "no-translation",
+  "live-chat",
+  "gif-comments",
 ];
 const VALID_SERVICES = ["service", "standalone", "webos"];
 

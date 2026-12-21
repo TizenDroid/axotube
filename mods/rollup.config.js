@@ -635,6 +635,8 @@ const ALL_CONFIGS = [
   makeChunkConfig("audio-mode", "chunks/audioMode.entry.js"),
   makeChunkConfig("watch", "chunks/watch.entry.js"),
   makeChunkConfig("no-translation", "chunks/noTranslation.entry.js"),
+  makeChunkConfig("live-chat", "chunks/liveChat.entry.js"),
+  makeChunkConfig("gif-comments", "chunks/gifComments.entry.js"),
 ];
 
 function filterConfigs(configs) {

@@ -65,7 +65,7 @@ const verifyEs5 = (text) => {
 };
 const distChunksDir = path.join(DIST, "chunks");
 const outChunksDir = path.join(OUT, "dist", "chunks");
-const requiredChunks = ["settings.js", "subtitles.js", "modals.js", "audio-mode.js", "watch.js", "no-translation.js"];
+const requiredChunks = ["settings.js", "subtitles.js", "modals.js", "audio-mode.js", "watch.js", "no-translation.js", "live-chat.js", "gif-comments.js"];
 const optionalChunks = [];
 fs.mkdirSync(outChunksDir, { recursive: true });
 for (const chunkName of requiredChunks) {

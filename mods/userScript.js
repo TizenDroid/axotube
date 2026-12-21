@@ -86,6 +86,8 @@ import {
   destroySponsorBlockSubmitterLazy,
 } from "./chunks/watchLazy.js";
 import { initNoTranslationLazy, destroyNoTranslationLazy } from "./chunks/noTranslationLazy.js";
+import { initDesktopLiveChatLazy, destroyDesktopLiveChatLazy } from "./chunks/liveChatLazy.js";
+import { initGifCommentsLazy, destroyGifCommentsLazy } from "./chunks/gifCommentsLazy.js";
 import { initPauseOnBlur, destroyPauseOnBlur } from "./features/pauseOnBlur.js";
 import { initOnePressMode, destroyOnePressMode } from "./features/onePressMode.js";
 import { initAutoSubtitles, destroyAutoSubtitles } from "./features/autoSubtitles.js";
@@ -334,6 +336,20 @@ registerFeature({
   },
   init: initLiveTweaksLazy,
   destroy: destroyLiveTweaksLazy,
+});
+registerFeature({
+  id: "desktopLiveChat",
+  stage: "player",
+  enabledWhen: "enableDesktopLiveChat",
+  init: initDesktopLiveChatLazy,
+  destroy: destroyDesktopLiveChatLazy,
+});
+registerFeature({
+  id: "gifComments",
+  stage: "player",
+  enabledWhen: "enableGifComments",
+  init: initGifCommentsLazy,
+  destroy: destroyGifCommentsLazy,
 });
 registerFeature({
   id: "cinemaZoom",

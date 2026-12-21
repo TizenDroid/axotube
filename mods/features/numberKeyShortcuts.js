@@ -344,6 +344,9 @@ export function handleNumberKeyEvent(event, depsOverride) {
   if (event.repeat === true) return false;
   if (event.ctrlKey || event.altKey || event.metaKey) return false;
 
+  var digit = extractDigitFromEvent(event);
+  if (digit < 0 || digit > 9) return false;
+
   var mode = deps.configRead("numberKeyMode");
   if (mode !== "navigation" && mode !== "seekPercent") return false;
 
@@ -356,9 +359,6 @@ export function handleNumberKeyEvent(event, depsOverride) {
   if (isOnScreenKeyboardOpen(deps.document, deps.window)) {
     return false;
   }
-
-  var digit = extractDigitFromEvent(event);
-  if (digit < 0 || digit > 9) return false;
 
   if (mode === "navigation") {
     return handleNavigationDigit(digit, deps);

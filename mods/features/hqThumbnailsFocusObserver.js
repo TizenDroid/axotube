@@ -9,6 +9,7 @@
 
 import { configChangeEmitter, configRead } from "../config.js";
 import { subscribeDom } from "../shared/domBus.js";
+import { isWatchPageActive, hasOpenOverlayInDom } from "../shared/ytSelectors.js";
 import { hqThumbnailMode } from "../shared/performanceMode.js";
 import {
   resolveThumbnailFile,
@@ -187,14 +188,32 @@ function initFocusObserver() {
     return null;
   };
 
+  let isInsideOverlayStage = function (el) {
+    if (!el) return false;
+    if (typeof el.closest === "function") {
+      try { if (el.closest("yt-unified-overlay-stage")) return true; } catch (e) {}
+    }
+    var node = el;
+    var depth = 0;
+    while (node && depth < 8) {
+      if (node.tagName && String(node.tagName).toLowerCase() === "yt-unified-overlay-stage") return true;
+      node = node.parentNode;
+      depth += 1;
+    }
+    return false;
+  };
+
   let processMutations = function (mutations) {
     if (getHqMode() === "off") return;
+    if (typeof isWatchPageActive === "function" && isWatchPageActive()) return;
+    if (typeof hasOpenOverlayInDom === "function" && hasOpenOverlayInDom(typeof document !== "undefined" ? document : null)) return;
     try {
       let focusedEl = null;
       const preferred = currentPreference();
       for (let m = 0; m < mutations.length; m++) {
         let mutation = mutations[m];
         let element = mutation.target;
+        if (isInsideOverlayStage(element)) continue;
 
         if (mutation.type === "attributes" && mutation.attributeName === "class") {
           if (element.classList && element.classList.contains("zylon-focus")) {

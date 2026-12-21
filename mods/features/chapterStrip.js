@@ -256,15 +256,15 @@ export function initChapterStrip() {
       allowUntrusted: false,
       handler: function (event) {
         if (!initialized || !event || event.isTrusted === false) return false;
-        var doc = typeof document !== "undefined" ? document : null;
-        if (typeof isTextInputActive === "function" && isTextInputActive(event, doc)) return false;
-        if (!isEnabled() || !isOnWatch() || isChapterStripOpen()) return false;
-        if (typeof hasOpenOverlayInDom === "function" && hasOpenOverlayInDom(doc)) return false;
         var code = typeof event.keyCode === "number" ? event.keyCode : 0;
         var key = event.key;
         var isChUp = code === 427 || key === "ChannelUp";
         var isChDown = code === 428 || key === "ChannelDown";
         if (!isChUp && !isChDown) return false;
+        var doc = typeof document !== "undefined" ? document : null;
+        if (typeof isTextInputActive === "function" && isTextInputActive(event, doc)) return false;
+        if (!isEnabled() || !isOnWatch() || isChapterStripOpen()) return false;
+        if (typeof hasOpenOverlayInDom === "function" && hasOpenOverlayInDom(doc)) return false;
         if (!hasChaptersForVideo()) return false;
         if (isChUp) jumpNextChapter();
         else jumpPrevChapter();

@@ -20,6 +20,8 @@ const CHUNK_NAMES = [
   "audio-mode",
   "watch",
   "no-translation",
+  "live-chat",
+  "gif-comments",
 ];
 
 const useLegacy = process.argv.includes("--legacy");

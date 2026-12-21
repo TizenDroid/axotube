@@ -13,7 +13,7 @@ import {
   onWatchLeave,
   onVideoChange,
 } from "../shared/playerLifecycle.js";
-import { isWatchPageActive } from "../shared/ytSelectors.js";
+import { isWatchPageActive, hasOpenOverlayInDom } from "../shared/ytSelectors.js";
 import {
   MAX_NO_TRANSLATION_CACHE_ENTRIES,
   hasSwitchedAudio,
@@ -75,6 +75,12 @@ function isUltraMode() {
   return typeof isUltraPerformance === "function" ? !!isUltraPerformance() : false;
 }
 
+function isWatchOrOverlayBlocked(win, doc) {
+  try { if (typeof isWatchPageActive === "function" && isWatchPageActive(win, doc)) return true; } catch (e) {}
+  try { if (typeof hasOpenOverlayInDom === "function" && hasOpenOverlayInDom(doc, win)) return true; } catch (e) {}
+  return false;
+}
+
 function clearRetryTimers() {
   for (var i = 0; i < retryTimers.length; i++) {
     if (typeof retryTimers[i] === "function") retryTimers[i]();
@@ -109,6 +115,7 @@ function syncZylonFocusObserver() {
     zylonFocusUnsub = subscribeDom(
       function (mutations) {
         if (!initialized || !configRead("enableNoTranslationTitles") || isUltraMode()) return;
+        if (isWatchOrOverlayBlocked(typeof window !== "undefined" ? window : null, typeof document !== "undefined" ? document : null)) return;
         if (!mutations || !mutations.length) return;
         for (var i = 0; i < mutations.length; i++) {
           var m = mutations[i];
@@ -159,7 +166,7 @@ function scheduleHomeFocusCheck(target) {
   if (isUltraMode()) return;
   var win = typeof window !== "undefined" ? window : null;
   var doc = typeof document !== "undefined" ? document : null;
-  if (typeof isWatchPageActive === "function" && isWatchPageActive(win, doc)) return;
+  if (isWatchOrOverlayBlocked(win, doc)) return;
   focusDebounceTimer = scheduleTimeout(function () {
     focusDebounceTimer = null;
     if (!initialized || !configRead("enableNoTranslationTitles") || isUltraMode()) return;
@@ -247,6 +254,7 @@ export function initNoTranslation() {
 
   if (typeof document !== "undefined" && document && typeof document.addEventListener === "function") {
     focusInListener = function (event) {
+      if (isWatchOrOverlayBlocked(typeof window !== "undefined" ? window : null, typeof document !== "undefined" ? document : null)) return;
       scheduleHomeFocusCheck(event && event.target ? event.target : null);
     };
     document.addEventListener("focusin", focusInListener, true);
@@ -254,6 +262,7 @@ export function initNoTranslation() {
     keyUpListener = function (event) {
       var code = event ? event.keyCode : 0;
       if (code >= 37 && code <= 40) {
+        if (isWatchOrOverlayBlocked(typeof window !== "undefined" ? window : null, typeof document !== "undefined" ? document : null)) return;
         scheduleHomeFocusCheck(null);
       }
     };

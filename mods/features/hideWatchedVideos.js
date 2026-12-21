@@ -3,6 +3,7 @@
 // Registered on the single-pass responsePipeline visitor for tileRenderer and lockupViewModel nodes.
 import { configRead, configWrite, configChangeEmitter } from "../config.js";
 import { subscribeDom, subscribeBodyClass } from "../shared/domBus.js";
+import { isWatchPageActive } from "../shared/ytSelectors.js";
 import { registerNodeVisitor, REMOVE_NODE } from "../shared/responsePipeline.js";
 import { isUltraPerformance } from "../shared/performanceMode.js";
 import { ShelfRenderer } from "../ui/ytUI.js";
@@ -494,9 +495,10 @@ export function syncWatchedDimMode() {
     if (!dimmerObserver && typeof subscribeDom === "function") {
       dimmerObserver = subscribeDom(
         function () {
+          if (typeof isWatchPageActive === "function" && isWatchPageActive()) return;
           scanWatchedTiles();
         },
-        { debounceMs: 150 },
+        { debounceMs: 150, ignoreFocusClass: true },
       );
     }
     if (!dimmerBodyClassUnsub && typeof subscribeBodyClass === "function") {

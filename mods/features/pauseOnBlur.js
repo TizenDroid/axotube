@@ -429,6 +429,20 @@ export function initPauseOnBlur() {
 
   if (typeof window !== "undefined" && window && typeof window.addEventListener === "function") {
     var handlePauseOnBlurKeyDown = function (event) {
+      if (!pausedByAxoTube) return false;
+      var code = event ? event.keyCode || event.which : 0;
+      var key = event && event.key;
+      if (
+        code !== 27 &&
+        code !== 8 &&
+        code !== 461 &&
+        code !== 10009 &&
+        key !== "Escape" &&
+        key !== "Back" &&
+        key !== "GoBack"
+      ) {
+        return false;
+      }
       if (typeof isAudioModeActive === "function" && isAudioModeActive()) return false;
       if (
         typeof document !== "undefined" &&
@@ -438,24 +452,12 @@ export function initPauseOnBlur() {
       ) {
         return false;
       }
-      if (!pausedByAxoTube || !configRead("enableAutoResumeOnMenuClose")) return false;
+      if (!configRead("enableAutoResumeOnMenuClose")) return false;
       if (!isWatchActive()) {
         clearAutoPauseState();
         return false;
       }
-      var code = event ? event.keyCode || event.which : 0;
-      var key = event && event.key;
-      if (
-        code === 27 ||
-        code === 8 ||
-        code === 461 ||
-        code === 10009 ||
-        key === "Escape" ||
-        key === "Back" ||
-        key === "GoBack"
-      ) {
-        scheduleAutoResume(KEY_RESUME_DELAY_MS);
-      }
+      scheduleAutoResume(KEY_RESUME_DELAY_MS);
       return false;
     };
 

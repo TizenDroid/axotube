@@ -314,7 +314,7 @@ function hasZeroRect(el) {
   return false;
 }
 
-var OVERLAY_CACHE_TTL_MS = 80;
+var OVERLAY_CACHE_TTL_MS = 150;
 var overlayCacheDoc = null;
 var overlayCacheValue = false;
 var overlayCacheTime = 0;

@@ -12,7 +12,9 @@ var CHUNK_NAMES = [
   "modals.js",
   "audio-mode.js",
   "watch.js",
-  "no-translation.js"
+  "no-translation.js",
+  "live-chat.js",
+  "gif-comments.js"
 ];
 var MAX_GZIP_CACHE_ENTRIES = 32;
 var EXISTS_CACHE_TTL_MS = 5000;

@@ -192,7 +192,9 @@ function ensureStyle(scale) {
 
 var lastScale = null;
 var rootObserver = null;
+var innerObserver = null;
 var observedRoot = null;
+var observedInner = null;
 var frame = null;
 
 // Runs only while a panel can open: the watch page, with the feature on. Watching the
@@ -210,7 +212,7 @@ function syncContainerObserver(wanted) {
   containerObserver = null;
   observedContainer = container;
   if (!container || typeof subscribeDom !== "function") return;
-  containerObserver = subscribeDom(scheduleSync);
+  containerObserver = subscribeDom(scheduleSync, { debounceMs: 50, ignoreFocusClass: true });
 }
 
 function sync() {
@@ -223,7 +225,13 @@ function sync() {
       ? queryOne("overlayPanels", document)
       : document.querySelector(PANEL_SELECTOR)
     : null;
-  if (root) cleanupStrayClosingClass(root);
+  if (
+    root &&
+    ((root.classList && typeof root.classList.contains === "function" && root.classList.contains("closing")) ||
+      (typeof root.querySelector === "function" && root.querySelector(".closing")))
+  ) {
+    cleanupStrayClosingClass(root);
+  }
   attachRootObserver(root);
 
   var scale = resolveScaleString();
@@ -241,22 +249,40 @@ function scheduleSync() {
   frame = requestAnimationFrame(sync);
 }
 
-// Watches the panel root's class, style, and aria-hidden changes for closing transitions.
+// Watches the panel root and its direct inner overlay for class, style, and aria-hidden changes.
 function attachRootObserver(root) {
-  if (root === observedRoot) return;
-  if (typeof rootObserver === "function") {
-    try {
-      rootObserver();
-    } catch (e) {}
+  var inner = root && typeof root.querySelector === "function" ? root.querySelector(PANEL_INNER_SELECTOR) : null;
+  if (root === observedRoot && inner === observedInner) return;
+  if (root !== observedRoot) {
+    if (typeof rootObserver === "function") {
+      try {
+        rootObserver();
+      } catch (e) {}
+    }
+    rootObserver = null;
+    observedRoot = root;
+    if (root && typeof subscribeElement === "function") {
+      rootObserver = subscribeElement(root, scheduleSync, {
+        attributes: true,
+        attributeFilter: ["class", "style", "aria-hidden"],
+      });
+    }
   }
-  rootObserver = null;
-  observedRoot = root;
-  if (!root || typeof subscribeElement !== "function") return;
-  rootObserver = subscribeElement(root, scheduleSync, {
-    subtree: true,
-    attributes: true,
-    attributeFilter: ["class", "style", "aria-hidden"],
-  });
+  if (inner !== observedInner) {
+    if (typeof innerObserver === "function") {
+      try {
+        innerObserver();
+      } catch (e) {}
+    }
+    innerObserver = null;
+    observedInner = inner;
+    if (inner && inner !== root && typeof subscribeElement === "function") {
+      innerObserver = subscribeElement(inner, scheduleSync, {
+        attributes: true,
+        attributeFilter: ["class", "style", "aria-hidden"],
+      });
+    }
+  }
 }
 
 var panelHashUnsub = null;

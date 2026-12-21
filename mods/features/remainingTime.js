@@ -135,20 +135,33 @@ function syncDomObserver() {
   }
 
   if (!domObserver && typeof subscribeDom === "function") {
-    domObserver = subscribeDom(function () {
-      if (!initialized || !configRead("enableRemainingTime")) {
-        disconnectDomObserver();
-        return;
-      }
-      if (!label || !label.parentNode || !hasVisibleText(label)) {
-        const next = findLabel();
-        if (next) {
-          render();
+    domObserver = subscribeDom(
+      function (mutations) {
+        if (!initialized || !configRead("enableRemainingTime")) {
+          disconnectDomObserver();
+          return;
         }
-      } else {
-        disconnectDomObserver();
-      }
-    });
+        if (mutations && mutations.length) {
+          var hasChild = false;
+          for (var i = 0; i < mutations.length; i++) {
+            if (mutations[i] && mutations[i].type === "childList") {
+              hasChild = true;
+              break;
+            }
+          }
+          if (!hasChild) return;
+        }
+        if (!label || !label.parentNode || !hasVisibleText(label)) {
+          const next = findLabel();
+          if (next) {
+            render();
+          }
+        } else {
+          disconnectDomObserver();
+        }
+      },
+      { debounceMs: 250, ignoreFocusClass: true },
+    );
   }
 }
 

@@ -362,7 +362,7 @@ function ensureMetadataObserver() {
             ensureMetadataObserver();
           }
         },
-        { debounceMs: 120 },
+        { debounceMs: 200, ignoreFocusClass: true },
       );
     }
     return;

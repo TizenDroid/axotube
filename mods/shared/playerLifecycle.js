@@ -358,7 +358,7 @@ function isWatchHashNow() {
 }
 
 function onDomMutation(records) {
-  if (!lastWatchActive && !isWatchHashNow() && isPureBrowseTileFocusBatch(records)) {
+  if (isPureBrowseTileFocusBatch(records)) {
     return;
   }
   refreshPlayerLifecycle();
@@ -377,7 +377,7 @@ function attachSharedObserver() {
   var root = doc && (doc.body || doc.documentElement);
   if (!root) return;
   try {
-    sharedObserver = subscribeDom(onDomMutation, { doc: doc, debounceMs: 80 });
+    sharedObserver = subscribeDom(onDomMutation, { doc: doc, debounceMs: 80, ignoreFocusClass: true });
   } catch (e) {
     sharedObserver = null;
   }

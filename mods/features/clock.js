@@ -211,7 +211,7 @@ function syncOverlayObserver() {
       function () {
         syncClock();
       },
-      { debounceMs: 120 }
+      { debounceMs: 120, ignoreFocusClass: true }
     );
   } catch (e) {
     overlayObserver = null;

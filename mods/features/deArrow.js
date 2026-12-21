@@ -475,7 +475,23 @@ function scheduleLiveDomPatch(videoId, data, titlesEnabled, thumbnailsEnabled) {
     expiresAt: now + PENDING_DOM_TTL_MS,
   };
   if (!domBusUnsub && typeof subscribeDom === "function") {
-    domBusUnsub = subscribeDom(flushPendingDomPatches, { debounceMs: 80 });
+    domBusUnsub = subscribeDom(
+      function (mutations) {
+        if (mutations && mutations.length) {
+          var relevant = false;
+          for (var i = 0; i < mutations.length; i++) {
+            var m = mutations[i];
+            if (m && (m.type === "childList" || (m.type === "attributes" && (m.attributeName === "src" || m.attributeName === "srcset")))) {
+              relevant = true;
+              break;
+            }
+          }
+          if (!relevant) return;
+        }
+        flushPendingDomPatches();
+      },
+      { debounceMs: 80, ignoreFocusClass: true }
+    );
   }
 }
 

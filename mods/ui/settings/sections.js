@@ -260,9 +260,9 @@ export function buildSettingsTree() {
     }
   }
   var speedSub = sec("settings.submenus.speed", "SPEED_RUN", picks(["videoSpeed", "speedSettingsIncrement"]));
-  var videoBehaviorSub = sec("settings.submenus.videoBehavior", "REPLAY", picks(["enableStartFromZero", "enableGoHomeOnVideoEnd", "enableReturnDislike", "enableExactUploadDate", "enableChapterStrip", "enablePauseOnBlur", "enableAutoResumeOnMenuClose", "enableAutoUnstall", "sabrFallbackMode", "enableLongSessionRefresh", "enableMostReplayedHeatmap", "enableJumpToPeak", "preferSponsorBlockHighlight", "hidePremiumJumpAheadPrompt"]));
+  var videoBehaviorSub = sec("settings.submenus.videoBehavior", "REPLAY", picks(["enableStartFromZero", "enableGoHomeOnVideoEnd", "enableReturnDislike", "enableExactUploadDate", "enableChapterStrip", "enablePauseOnBlur", "enableAutoResumeOnMenuClose", "enableAutoUnstall", "sabrFallbackMode", "enableLongSessionRefresh", "enableMostReplayedHeatmap", "enableJumpToPeak", "preferSponsorBlockHighlight", "hidePremiumJumpAheadPrompt", "enableGifComments"]));
   var playerButtonsSub = sec("settings.submenus.playerButtons", "EQUALIZER", picks(["enablePatchingVideoPlayer", "enableSpeedControlsButton", "enableLoopButton", "enableChaptersButton", "enableCinemaZoomButton", "enablePreviousNextButtons", "enableMPButton", "enableSwapMPWithPIP", "enableSuperThanksButton", "enableRemainingTime"]));
-  var liveStreamsSub = sec("settings.submenus.liveStreams", "LIVE", picks(["enableCompactLiveChat", "hideLiveSuperChats", "hideLivePolls"]));
+  var liveStreamsSub = sec("settings.submenus.liveStreams", "LIVE", picks(["enableDesktopLiveChat", "enableCompactLiveChat", "hideLiveSuperChats", "hideLivePolls"]));
   var oledScreenOffSub = sec("settings.submenus.oledScreenOff", "HEADSET", picks(["enableAudioOnlyMode", "audioModeShowClock", "audioModeDropVideoQuality"]));
   var sleepTimerSub = sec("settings.submenus.sleepTimer", "TIMER", [sleepTimerRow(), pick("sleepTimerExitApp")]);
   var playbackSection = sec("settings.sections.playback", "VIDEO_QUALITY", [qualityFormatSub, speedSub, videoBehaviorSub, playerButtonsSub, liveStreamsSub, oledScreenOffSub, sleepTimerSub].concat(_toConsumableArray(renderSection("playback")), [resetSectionRow("playback")]));

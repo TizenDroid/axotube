@@ -19,6 +19,7 @@ import { showToast } from "../ui/ytUI.js";
 import { getSponsorBlock, getProxyUrl } from "../core/runtimeState.js";
 import { scheduleTimeout } from "../shared/scheduler.js";
 import { observeDirectChildren } from "../shared/domBus.js";
+import { hasOpenOverlayInDom } from "../shared/ytSelectors.js";
 
 export var HEATMAP_OVERLAY_ID = "axotube-most-replayed-heatmap";
 export var HEATMAP_STYLE_ID = "axotube-most-replayed-heatmap-style";
@@ -45,6 +46,35 @@ var mountedHeatmapEl = null;
 var mountedGapsEl = null;
 var anchorObserver = null;
 var intentionalClear = false;
+var heatmapPosCache = null;
+var gapsPosCache = null;
+var resizeListener = null;
+var resizeWin = null;
+
+function clearPosCaches() {
+  heatmapPosCache = null;
+  gapsPosCache = null;
+}
+
+function posCacheKey() {
+  var w = getWin();
+  var doc = getDoc();
+  var vid = typeof getCurrentVideoId === "function" ? getCurrentVideoId() : "";
+  var iw = w && typeof w.innerWidth === "number" ? w.innerWidth : 0;
+  var ih = w && typeof w.innerHeight === "number" ? w.innerHeight : 0;
+  var shrink = doc && doc.body && doc.body.classList && typeof doc.body.classList.contains === "function" && doc.body.classList.contains("axo-panel-shrink") ? "1" : "0";
+  return String(vid || "") + "|" + iw + "x" + ih + "|" + shrink;
+}
+
+function isOverlayBlockingMeasure(el) {
+  if (typeof hasOpenOverlayInDom !== "function") return false;
+  try {
+    var d = (el && el.ownerDocument) || getDoc();
+    return !!hasOpenOverlayInDom(d, getWin());
+  } catch (e) {
+    return false;
+  }
+}
 
 function disconnectAnchorObserver() {
   if (anchorObserver) {
@@ -558,10 +588,22 @@ function syncHeatmapPosition(overlay, anchor) {
   if (!overlay || !anchor || !overlay.style) return;
   var anchorTag = anchor.tagName ? String(anchor.tagName).toUpperCase() : "";
   if (anchorTag === "YTLR-PROGRESS-BAR") {
+    var key = posCacheKey();
+    if (heatmapPosCache && heatmapPosCache.anchor === anchor && heatmapPosCache.key === key) {
+      if (overlay.style.bottom !== heatmapPosCache.bottom) overlay.style.bottom = heatmapPosCache.bottom;
+      if (overlay.style.left !== heatmapPosCache.left) overlay.style.left = heatmapPosCache.left;
+      if (overlay.style.right !== heatmapPosCache.right) overlay.style.right = heatmapPosCache.right;
+      if (overlay.style.marginBottom !== "0px") overlay.style.marginBottom = "0px";
+      return;
+    }
+    if (isOverlayBlockingMeasure(overlay) && overlay.style.bottom && overlay.style.bottom !== "100%") {
+      return;
+    }
     var track = findVisualTrackElement(anchor);
     var bottomVal = "29px";
     var leftVal = "0px";
     var rightVal = "0px";
+    var measured = false;
     if (
       track &&
       typeof anchor.getBoundingClientRect === "function" &&
@@ -577,11 +619,15 @@ function syncHeatmapPosition(overlay, anchor) {
           bottomVal = gapBottom + "px";
           leftVal = leftOff + "px";
           rightVal = rightOff + "px";
+          measured = true;
         } else if (overlay.style.bottom && overlay.style.bottom !== "100%") {
           // Keep last valid measured position while controls are hidden (0x0 rect)
           return;
         }
       } catch (e) {}
+    }
+    if (measured) {
+      heatmapPosCache = { anchor: anchor, key: key, bottom: bottomVal, left: leftVal, right: rightVal };
     }
     if (overlay.style.bottom !== bottomVal) overlay.style.bottom = bottomVal;
     if (overlay.style.left !== leftVal) overlay.style.left = leftVal;
@@ -714,11 +760,23 @@ function syncChapterGapsPosition(gapsEl, anchor) {
   if (!gapsEl || !anchor || !gapsEl.style) return;
   var anchorTag = anchor.tagName ? String(anchor.tagName).toUpperCase() : "";
   if (anchorTag === "YTLR-PROGRESS-BAR") {
+    var key = posCacheKey();
+    if (gapsPosCache && gapsPosCache.anchor === anchor && gapsPosCache.key === key) {
+      if (gapsEl.style.bottom !== gapsPosCache.bottom) gapsEl.style.bottom = gapsPosCache.bottom;
+      if (gapsEl.style.height !== gapsPosCache.height) gapsEl.style.height = gapsPosCache.height;
+      if (gapsEl.style.left !== gapsPosCache.left) gapsEl.style.left = gapsPosCache.left;
+      if (gapsEl.style.right !== gapsPosCache.right) gapsEl.style.right = gapsPosCache.right;
+      return;
+    }
+    if (isOverlayBlockingMeasure(gapsEl) && gapsEl.style.bottom) {
+      return;
+    }
     var track = findVisualTrackElement(anchor);
     var bottomVal = "19px";
     var heightVal = "8px";
     var leftVal = "0px";
     var rightVal = "0px";
+    var measured = false;
     if (
       track &&
       typeof anchor.getBoundingClientRect === "function" &&
@@ -732,10 +790,14 @@ function syncChapterGapsPosition(gapsEl, anchor) {
           heightVal = Math.max(4, Math.round(trRect.height)) + "px";
           leftVal = Math.max(0, Math.round(trRect.left - pbRect.left)) + "px";
           rightVal = Math.max(0, Math.round(pbRect.right - trRect.right)) + "px";
+          measured = true;
         } else if (gapsEl.style.bottom) {
           return;
         }
       } catch (e) {}
+    }
+    if (measured) {
+      gapsPosCache = { anchor: anchor, key: key, bottom: bottomVal, height: heightVal, left: leftVal, right: rightVal };
     }
     if (gapsEl.style.bottom !== bottomVal) gapsEl.style.bottom = bottomVal;
     if (gapsEl.style.height !== heightVal) gapsEl.style.height = heightVal;
@@ -820,6 +882,7 @@ function renderChapterBarGaps(chapterStarts, duration, anchor, doc) {
 export function clearHeatmapOverlay(docOverride) {
   intentionalClear = true;
   disconnectAnchorObserver();
+  clearPosCaches();
   mountedHeatmapEl = null;
   mountedGapsEl = null;
   var doc = getDoc(docOverride);
@@ -1413,6 +1476,11 @@ export function initMostReplayedHeatmap() {
       jumpToSponsorBlockHighlight: jumpToSponsorBlockHighlight,
       jumpAheadSmart: jumpAheadSmart,
     };
+    if (typeof win.addEventListener === "function" && !resizeListener) {
+      resizeWin = win;
+      resizeListener = function () { clearPosCaches(); };
+      win.addEventListener("resize", resizeListener);
+    }
   }
 
   try {
@@ -1457,6 +1525,7 @@ export function initMostReplayedHeatmap() {
     };
     playerUnsubs.push(
       PlayerController.on("videoChange", function () {
+        clearPosCaches();
         refreshHeatmapForCurrentVideo();
       })
     );
@@ -1479,6 +1548,7 @@ export function initMostReplayedHeatmap() {
     );
     playerUnsubs.push(
       PlayerController.on("watchLeave", function () {
+        clearPosCaches();
         clearHeatmapOverlay();
       })
     );
@@ -1527,6 +1597,12 @@ export function destroyMostReplayedHeatmap() {
     configChangeEmitter.removeEventListener("configChange", configListener);
     configListener = null;
   }
+  if (resizeListener && resizeWin && typeof resizeWin.removeEventListener === "function") {
+    try { resizeWin.removeEventListener("resize", resizeListener); } catch (e) {}
+  }
+  resizeListener = null;
+  resizeWin = null;
+  clearPosCaches();
   clearHeatmapOverlay();
   removeStyle(PREMIUM_JUMP_STYLE_ID);
   removeStyle(HEATMAP_STYLE_ID);

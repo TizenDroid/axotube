@@ -308,7 +308,7 @@ function startDomSubscription(docOverride) {
       if (pendingNodes.length === 0) return;
       flushObservedNodes();
     },
-    { doc: doc },
+    { doc: doc, ignoreFocusClass: true },
   );
 }
 

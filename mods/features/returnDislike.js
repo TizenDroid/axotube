@@ -1,12 +1,9 @@
 /**
  * Return YouTube Dislike (RYD) for YouTube TV.
  *
- * Fetches dislike counts from returnyoutubedislikeapi.com using XMLHttpRequest
- * with a 5s native timeout (Chrome 38-47 safe, no AbortController required),
- * caches up to 100 entries in a bounded FIFO cache, formats compact counts
- * (1.2K, 3.4M, etc.), patches InnerTube /next dislike button tooltips when
- * cached, and updates the native Dislike label or focused tooltip pill in place
- * without mutating button children or disrupting focus/navigation.
+ * Fetches dislike counts from returnyoutubedislikeapi.com via XHR (5s timeout,
+ * bounded FIFO cache), patches InnerTube /next dislike & like metadata, and
+ * sets permanent data-* count labels (zero child-list mutation or focus disruption).
  */
 import { configRead, configChangeEmitter } from "../config.js";
 import { getJSON } from "../shared/getJSON.js";
@@ -16,6 +13,7 @@ import { watchVideoId, getCurrentVideoId } from "../shared/playerLifecycle.js";
 import { subscribeDom } from "../shared/domBus.js";
 import { scheduleTimeout } from "../shared/scheduler.js";
 import { registerResponseHook } from "../shared/responsePipeline.js";
+import { hasOpenOverlayInDom, isPlayerControlsVisible } from "../shared/ytSelectors.js";
 
 export const RYD_API_URL = "https://returnyoutubedislikeapi.com/votes?videoId=";
 export const RYD_TIMEOUT_MS = 5000;
@@ -26,47 +24,29 @@ const ORIG_LABEL_ATTR = "data-axotube-ryd-orig";
 const ORIG_ARIA_ATTR = "data-axotube-ryd-orig-aria";
 const ORIG_TITLE_ATTR = "data-axotube-ryd-orig-title";
 const APPLIED_VIDEO_ATTR = "data-axotube-ryd-vid";
+const LIKE_LABEL_ATTR = "data-axotube-like-label";
+const DISLIKE_LABEL_ATTR = "data-axotube-ryd-label";
 
 const DISLIKE_BUTTON_SELECTORS = [
   "ytlr-like-button-renderer yt-focus-container > yt-icon-button:nth-child(2)",
-  'ytlr-player-actions-container yt-icon-button[aria-label*="Dislike"]',
-  'ytlr-player-actions-container yt-icon-button[aria-label*="dislike"]',
-  'ytlr-player-actions-container yt-button-container[role="button"][aria-label*="Dislike"]',
-  'ytlr-player-actions-container yt-button-container[role="button"][aria-label*="dislike"]',
-  'ytlr-player-actions-container [role="button"][aria-label*="Dislike"]',
-  'ytlr-player-actions-container [role="button"][aria-label*="dislike"]',
-  'ytlr-toggle-button-renderer[aria-label*="Dislike"]',
-  'ytlr-toggle-button-renderer[aria-label*="dislike"]',
-  'ytlr-button-renderer[aria-label*="Dislike"]',
-  'ytlr-button-renderer[aria-label*="dislike"]',
-  'yt-button-container[aria-label*="Dislike"]',
-  'yt-button-container[aria-label*="dislike"]',
-  'button[aria-label*="Dislike"]',
-  'button[aria-label*="dislike"]',
-  '[role="button"][aria-label*="Dislike"]',
-  '[role="button"][aria-label*="dislike"]',
+  'ytlr-player-actions-container yt-icon-button[aria-label*="Dislike"],ytlr-player-actions-container yt-icon-button[aria-label*="dislike"],ytlr-player-actions-container yt-button-container[role="button"][aria-label*="Dislike"],ytlr-player-actions-container yt-button-container[role="button"][aria-label*="dislike"],ytlr-player-actions-container [role="button"][aria-label*="Dislike"],ytlr-player-actions-container [role="button"][aria-label*="dislike"]',
+  'ytlr-toggle-button-renderer[aria-label*="Dislike"],ytlr-toggle-button-renderer[aria-label*="dislike"],ytlr-button-renderer[aria-label*="Dislike"],ytlr-button-renderer[aria-label*="dislike"],yt-button-container[aria-label*="Dislike"],yt-button-container[aria-label*="dislike"],button[aria-label*="Dislike"],button[aria-label*="dislike"],[role="button"][aria-label*="Dislike"],[role="button"][aria-label*="dislike"]',
 ];
 
-const LABEL_CHILD_SELECTORS = [
-  "yt-core-attributed-string",
-  "yt-formatted-string",
-  "span",
-];
-
+const LABEL_CHILD_SELECTORS = ["yt-core-attributed-string", "yt-formatted-string", "span"];
 const TOOLTIP_SELECTORS = [
   "ytlr-tooltip",
   "yt-tooltip-renderer",
   '[role="tooltip"]',
-  'ytlr-player-actions-container [class*="tooltip"]',
-  'ytlr-player-actions-container [class*="Tooltip"]',
+  "div.TamOWc",
+  'ytlr-player-actions-container [class*="tooltip"],ytlr-player-actions-container [class*="Tooltip"]',
 ];
-
 const RETRY_DELAYS_MS = [0, 600, 1800];
 
 const dislikeCache = createBoundedCache(RYD_CACHE_MAX);
+const likeLabelCache = createBoundedCache(RYD_CACHE_MAX);
 
 let activeVideoId = null;
-let activeCount = null;
 let activeRequest = null;
 let requestSeq = 0;
 let retryTimers = [];
@@ -78,17 +58,21 @@ let initialized = false;
 let configChangeListener = null;
 let unwatchVideoId = null;
 
+const getAttr = (el, k) => (el && typeof el.getAttribute === "function" ? el.getAttribute(k) : null);
+const setAttr = (el, k, v) => { if (el && typeof el.setAttribute === "function") el.setAttribute(k, v); };
+const rmAttr = (el, k) => { if (el && typeof el.removeAttribute === "function") el.removeAttribute(k); };
+const canApply = () => !(typeof hasOpenOverlayInDom === "function" && hasOpenOverlayInDom());
+const getRespVid = (r) =>
+  (r.currentVideoEndpoint && r.currentVideoEndpoint.watchEndpoint && r.currentVideoEndpoint.watchEndpoint.videoId) ||
+  (r.videoDetails && r.videoDetails.videoId) ||
+  null;
+const validNum = (n) => typeof n === "number" && isFinite(n);
+const rydEnabled = () => configRead("enableReturnDislike");
+
 function clearDomApplyFrame() {
-  if (domApplyFrame !== null) {
-    if (typeof cancelAnimationFrame === "function") {
-      try {
-        cancelAnimationFrame(domApplyFrame);
-      } catch (e) {}
-    } else {
-      clearTimeout(domApplyFrame);
-    }
-    domApplyFrame = null;
-  }
+  if (domApplyFrame === null) return;
+  try { (typeof cancelAnimationFrame === "function" ? cancelAnimationFrame : clearTimeout)(domApplyFrame); } catch (e) {}
+  domApplyFrame = null;
 }
 
 function clearRetryTimers() {
@@ -100,84 +84,55 @@ function clearRetryTimers() {
 }
 
 function stopDomWatch() {
-  if (typeof domBusUnsub === "function") {
-    try {
-      domBusUnsub();
-    } catch (e) {}
-    domBusUnsub = null;
+  if (typeof domBusUnsub === "function") { try { domBusUnsub(); } catch (e) {} domBusUnsub = null; }
+  if (typeof focusWatchCleanup === "function") { try { focusWatchCleanup(); } catch (e) {} focusWatchCleanup = null; }
+}
+
+function resetState() {
+  const seq = ++requestSeq;
+  clearRetryTimers();
+  stopDomWatch();
+  if (activeRequest) { try { activeRequest.abort(); } catch (e) {} activeRequest = null; }
+  clearDislikeDisplay();
+  return seq;
+}
+
+function isInActions(el) {
+  for (let cur = el, d = 0; cur && d < 8; d++, cur = cur.parentNode || cur.parentElement) {
+    const tag = typeof cur.tagName === "string" ? cur.tagName.toLowerCase() : "";
+    if (tag === "ytlr-like-button-renderer" || tag === "ytlr-player-actions-container") return true;
   }
-  if (typeof focusWatchCleanup === "function") {
-    try {
-      focusWatchCleanup();
-    } catch (e) {}
-    focusWatchCleanup = null;
-  }
+  return false;
 }
 
 function startDomWatch(videoId, count, seq) {
   stopDomWatch();
-  const trigger = function () {
-    if (seq !== requestSeq || activeVideoId !== videoId || !configRead("enableReturnDislike")) {
-      stopDomWatch();
-      return;
-    }
-    runCoalescedDomApply(videoId, count, seq);
+  const trigger = () => {
+    if (seq !== requestSeq || activeVideoId !== videoId || !rydEnabled()) { stopDomWatch(); return; }
+    if (canApply()) runCoalescedDomApply(videoId, count, seq);
   };
-  if (typeof subscribeDom === "function") {
-    domBusUnsub = subscribeDom(trigger, { debounceMs: 120 });
-  }
+  if (typeof subscribeDom === "function") domBusUnsub = subscribeDom(trigger, { debounceMs: 120, ignoreFocusClass: true });
   if (typeof document !== "undefined" && document && typeof document.addEventListener === "function") {
-    const onFocusOrKey = function () {
-      trigger();
+    const onFocusIn = (e) => { if (!e || !e.target || isInActions(e.target)) trigger(); };
+    const onKeyUp = () => {
+      if (canApply() && (typeof isPlayerControlsVisible !== "function" || isPlayerControlsVisible())) trigger();
     };
     try {
-      document.addEventListener("focusin", onFocusOrKey, true);
-      document.addEventListener("keyup", onFocusOrKey, true);
-      focusWatchCleanup = function () {
-        try { document.removeEventListener("focusin", onFocusOrKey, true); } catch (e) {}
-        try { document.removeEventListener("keyup", onFocusOrKey, true); } catch (e) {}
+      document.addEventListener("focusin", onFocusIn, true);
+      document.addEventListener("keyup", onKeyUp, true);
+      focusWatchCleanup = () => {
+        try { document.removeEventListener("focusin", onFocusIn, true); } catch (e) {}
+        try { document.removeEventListener("keyup", onKeyUp, true); } catch (e) {}
       };
     } catch (e) {}
   }
 }
 
-function abortActiveRequest() {
-  if (activeRequest) {
-    try {
-      activeRequest.abort();
-    } catch (e) {}
-    activeRequest = null;
-  }
-}
-
-function requestRydUrl(videoId) {
-  const url = RYD_API_URL + encodeURIComponent(videoId);
-  if (typeof requestJsonWithRetry === "function") {
-    return requestJsonWithRetry(url, {
-      service: "ryd",
-      timeoutMs: RYD_TIMEOUT_MS,
-      maxRetries: 2,
-      backoffMs: [400, 1000],
-      requestKey: url,
-    });
-  }
-  return getJSON(url, RYD_TIMEOUT_MS);
-}
-
-/**
- * Formats a dislike count compactly: 950 -> "950", 1200 -> "1.2K", 3400000 -> "3.4M".
- */
 export function formatDislikeCount(count) {
-  if (typeof count !== "number" || !isFinite(count) || count < 0) return "";
-  if (count >= 999950000) {
-    return (count / 1e9).toFixed(1).replace(/\.0$/, "") + "B";
-  }
-  if (count >= 999950) {
-    return (count / 1e6).toFixed(1).replace(/\.0$/, "") + "M";
-  }
-  if (count >= 1000) {
-    return (count / 1e3).toFixed(1).replace(/\.0$/, "") + "K";
-  }
+  if (!validNum(count) || count < 0) return "";
+  if (count >= 999950000) return (count / 1e9).toFixed(1).replace(/\.0$/, "") + "B";
+  if (count >= 999950) return (count / 1e6).toFixed(1).replace(/\.0$/, "") + "M";
+  if (count >= 1000) return (count / 1e3).toFixed(1).replace(/\.0$/, "") + "K";
   return String(Math.round(count));
 }
 
@@ -185,15 +140,14 @@ export function getCachedVoteData(videoId, now) {
   if (!videoId) return undefined;
   const entry = dislikeCache.get(videoId);
   if (!entry) return undefined;
-  const ts = typeof now === "number" ? now : Date.now();
-  if (ts - entry.ts > RYD_CACHE_TTL_MS) {
+  if ((typeof now === "number" ? now : Date.now()) - entry.ts > RYD_CACHE_TTL_MS) {
     dislikeCache.delete(videoId);
     return undefined;
   }
   return {
-    likes: typeof entry.likes === "number" && isFinite(entry.likes) ? entry.likes : null,
+    likes: validNum(entry.likes) ? entry.likes : null,
     dislikes: entry.dislikes,
-    rating: typeof entry.rating === "number" && isFinite(entry.rating) ? entry.rating : null,
+    rating: validNum(entry.rating) ? entry.rating : null,
   };
 }
 
@@ -203,29 +157,22 @@ export function getCachedDislikeCount(videoId, now) {
 }
 
 export function setCachedVoteData(videoId, data, now) {
-  if (!videoId || !data || typeof data.dislikes !== "number" || !isFinite(data.dislikes)) return;
+  if (!videoId || !data || !validNum(data.dislikes)) return;
   dislikeCache.set(videoId, {
-    likes: typeof data.likes === "number" && isFinite(data.likes) ? data.likes : null,
+    likes: validNum(data.likes) ? data.likes : null,
     dislikes: data.dislikes,
-    rating: typeof data.rating === "number" && isFinite(data.rating) ? data.rating : null,
+    rating: validNum(data.rating) ? data.rating : null,
     ts: typeof now === "number" ? now : Date.now(),
   });
 }
 
 export function setCachedDislikeCount(videoId, dislikes, now) {
-  if (!videoId || typeof dislikes !== "number" || !isFinite(dislikes)) return;
-  const prev = dislikeCache.get(videoId);
-  dislikeCache.set(videoId, {
-    likes: prev && typeof prev.likes === "number" ? prev.likes : null,
-    dislikes: dislikes,
-    rating: prev && typeof prev.rating === "number" ? prev.rating : null,
-    ts: typeof now === "number" ? now : Date.now(),
-  });
+  if (!videoId || !validNum(dislikes)) return;
+  const prev = dislikeCache.get(videoId) || {};
+  setCachedVoteData(videoId, { likes: prev.likes, dislikes, rating: prev.rating }, now);
 }
 
-export function clearDislikeCache() {
-  dislikeCache.clear();
-}
+export function clearDislikeCache() { dislikeCache.clear(); }
 
 function extractResponseText(node) {
   if (!node) return "";
@@ -234,154 +181,134 @@ function extractResponseText(node) {
   if (Array.isArray(node.runs)) {
     let out = "";
     for (let i = 0; i < node.runs.length; i++) {
-      if (node.runs[i] && typeof node.runs[i].text === "string") {
-        out += node.runs[i].text;
-      }
+      if (node.runs[i] && typeof node.runs[i].text === "string") out += node.runs[i].text;
     }
     return out;
   }
   return "";
 }
 
-function isDislikeRenderer(obj) {
-  if (!obj || typeof obj !== "object") return false;
-  const iconType =
-    (obj.defaultIcon && obj.defaultIcon.iconType) ||
-    (obj.icon && obj.icon.iconType) ||
-    (obj.toggledIcon && obj.toggledIcon.iconType) ||
-    "";
-  if (typeof iconType === "string" && iconType.toUpperCase().indexOf("DISLIKE") !== -1) {
-    return true;
-  }
-  const epStatus =
-    (obj.defaultServiceEndpoint && obj.defaultServiceEndpoint.likeEndpoint && obj.defaultServiceEndpoint.likeEndpoint.status) ||
-    (obj.serviceEndpoint && obj.serviceEndpoint.likeEndpoint && obj.serviceEndpoint.likeEndpoint.status) ||
-    "";
-  if (epStatus === "DISLIKE") return true;
-  if (typeof obj.targetId === "string" && obj.targetId.toLowerCase().indexOf("dislike") !== -1) {
-    return true;
-  }
-  const tooltipText = extractResponseText(obj.tooltip || obj.defaultTooltip).trim().toLowerCase();
-  if (tooltipText === "dislike" || tooltipText === "i dislike this") return true;
-  const a11y =
-    (obj.accessibilityData && obj.accessibilityData.accessibilityData && obj.accessibilityData.accessibilityData.label) ||
-    (obj.accessibilityData && obj.accessibilityData.label) ||
-    (obj.accessibility && obj.accessibility.label) ||
-    "";
-  if (typeof a11y === "string" && a11y.toLowerCase().indexOf("dislike") !== -1) {
-    return true;
-  }
-  return false;
+function setAriaLabel(obj, label) {
+  const ad = obj && obj.accessibilityData;
+  if (ad && ad.accessibilityData && typeof ad.accessibilityData.label === "string") ad.accessibilityData.label = label;
+  else if (ad && typeof ad.label === "string") ad.label = label;
+}
+
+function isDislikeRenderer(o) {
+  if (!o || typeof o !== "object") return false;
+  const ic = (o.defaultIcon && o.defaultIcon.iconType) || (o.icon && o.icon.iconType) || (o.toggledIcon && o.toggledIcon.iconType) || "";
+  if (typeof ic === "string" && ic.toUpperCase().indexOf("DISLIKE") !== -1) return true;
+  const ep = (o.defaultServiceEndpoint && o.defaultServiceEndpoint.likeEndpoint) || (o.serviceEndpoint && o.serviceEndpoint.likeEndpoint);
+  if (ep && ep.status === "DISLIKE") return true;
+  if (typeof o.targetId === "string" && o.targetId.toLowerCase().indexOf("dislike") !== -1) return true;
+  const tt = extractResponseText(o.tooltip || o.defaultTooltip).trim().toLowerCase();
+  if (tt === "dislike" || tt === "i dislike this") return true;
+  const a = (o.accessibilityData && ((o.accessibilityData.accessibilityData && o.accessibilityData.accessibilityData.label) || o.accessibilityData.label)) || (o.accessibility && o.accessibility.label) || "";
+  return typeof a === "string" && a.toLowerCase().indexOf("dislike") !== -1;
 }
 
 function setTextField(obj, key, formatted) {
-  if (!obj || typeof obj !== "object") return;
-  const existing = obj[key];
-  if (typeof existing === "string") {
-    obj[key] = formatted;
-  } else if (existing && typeof existing === "object") {
-    obj[key] = { simpleText: formatted };
-  }
+  const ex = obj && obj[key];
+  if (typeof ex === "string") obj[key] = formatted;
+  else if (ex && typeof ex === "object") obj[key] = { simpleText: formatted };
 }
 
-function patchDislikeButtonRenderer(renderer, formatted) {
-  if (!renderer || typeof renderer !== "object") return false;
-  if (typeof renderer.tooltip === "string" || renderer.tooltip === undefined) {
-    renderer.tooltip = formatted;
-  } else if (typeof renderer.tooltip === "object" && renderer.tooltip !== null) {
-    renderer.tooltip = { simpleText: formatted };
-  }
-  if (renderer.defaultTooltip !== undefined) setTextField(renderer, "defaultTooltip", formatted);
-  if (renderer.toggledTooltip !== undefined) setTextField(renderer, "toggledTooltip", formatted);
-  if (renderer.defaultText !== undefined) {
-    setTextField(renderer, "defaultText", formatted);
-  } else if (renderer.defaultIcon) {
-    renderer.defaultText = { simpleText: formatted };
-  }
-  if (renderer.toggledText !== undefined) {
-    setTextField(renderer, "toggledText", formatted);
-  } else if (renderer.toggledIcon) {
-    renderer.toggledText = { simpleText: formatted };
-  }
-  if (renderer.text !== undefined) setTextField(renderer, "text", formatted);
-  if (renderer.title !== undefined) setTextField(renderer, "title", formatted);
-  if (renderer.accessibilityData && renderer.accessibilityData.accessibilityData && typeof renderer.accessibilityData.accessibilityData.label === "string") {
-    renderer.accessibilityData.accessibilityData.label = "Dislike (" + formatted + ")";
-  } else if (renderer.accessibilityData && typeof renderer.accessibilityData.label === "string") {
-    renderer.accessibilityData.label = "Dislike (" + formatted + ")";
-  }
+function patchDislikeButtonRenderer(r, formatted) {
+  if (!r || typeof r !== "object") return false;
+  if (typeof r.tooltip === "string" || r.tooltip === undefined) r.tooltip = formatted;
+  else if (r.tooltip && typeof r.tooltip === "object") r.tooltip = { simpleText: formatted };
+  const f = ["defaultTooltip", "toggledTooltip", "defaultText", "toggledText", "text", "title"];
+  for (let i = 0; i < f.length; i++) if (r[f[i]] !== undefined) setTextField(r, f[i], formatted);
+  if (r.defaultText === undefined && r.defaultIcon) r.defaultText = { simpleText: formatted };
+  if (r.toggledText === undefined && r.toggledIcon) r.toggledText = { simpleText: formatted };
+  setAriaLabel(r, "Dislike (" + formatted + ")");
   return true;
 }
 
-/**
- * Patches dislike button tooltip and label fields inside an InnerTube /next
- * response object so YouTube TV renders the cached dislike count natively.
- * Returns the number of dislike button objects patched.
- */
+function captureLikeFromRenderer(lbr, fallbackVid) {
+  const vid = (lbr.target && lbr.target.videoId) || fallbackVid;
+  if (!vid) return;
+  let lbl = validNum(lbr.likeCount) && lbr.likeCount >= 0 ? formatDislikeCount(lbr.likeCount) : "";
+  if (!lbl) {
+    const s = extractResponseText(lbr.likeCountText).trim();
+    const m = s.match(/^(\d+(?:\.\d+)?)\s*([kmb])$/i);
+    lbl = m ? m[1] + m[2].toUpperCase() : s && s.length <= 12 && /\d/.test(s) ? s.toUpperCase() : "";
+  }
+  if (lbl) likeLabelCache.set(vid, lbl);
+}
+
+function captureLikeFromNext(r, vid) {
+  const acts = r && r.transportControls && r.transportControls.transportControlsRenderer && r.transportControls.transportControlsRenderer.engagementActions;
+  if (!Array.isArray(acts)) return;
+  for (let i = 0; i < acts.length; i++) {
+    const lbr = acts[i] && acts[i].button && acts[i].button.likeButtonRenderer;
+    if (lbr && typeof lbr === "object") { captureLikeFromRenderer(lbr, vid); break; }
+  }
+}
+
+function parseLikeFromAria(aria) {
+  if (typeof aria !== "string" || !aria) return "";
+  const m = aria.match(/(?:along with\s+|like[^0-9]{0,24})([\d.,]+)\s*(thousand|million|billion|[kmb])?\b/i) || aria.match(/([\d.,]+)\s*(thousand|million|billion|[kmb])?\s+likes?\b/i);
+  if (!m) return "";
+  const n = parseFloat(m[1].replace(/,/g, ""));
+  if (!validNum(n) || n < 0) return "";
+  const u = (m[2] || "").toLowerCase();
+  return formatDislikeCount(n * (u === "billion" || u === "b" ? 1e9 : u === "million" || u === "m" ? 1e6 : u === "thousand" || u === "k" ? 1e3 : 1));
+}
+
 export function patchDislikeCountInResponse(response, count, videoId) {
   if (!response || typeof response !== "object") return 0;
   const formatted = formatDislikeCount(count);
   if (!formatted) return 0;
-  if (videoId) {
-    const respVid =
-      (response.currentVideoEndpoint && response.currentVideoEndpoint.watchEndpoint && response.currentVideoEndpoint.watchEndpoint.videoId) ||
-      (response.videoDetails && response.videoDetails.videoId) ||
-      null;
-    if (respVid && respVid !== videoId) return 0;
-  }
+  const respVid = getRespVid(response);
+  if (videoId && respVid && respVid !== videoId) return 0;
 
   let patched = 0;
   const stack = [response];
-  let steps = 0;
-
-  while (stack.length > 0 && steps < 10000) {
-    steps++;
+  for (let steps = 0; stack.length > 0 && steps < 10000; steps++) {
     const cur = stack.pop();
     if (!cur || typeof cur !== "object") continue;
 
-    if (cur.toggleButtonRenderer && isDislikeRenderer(cur.toggleButtonRenderer)) {
-      if (patchDislikeButtonRenderer(cur.toggleButtonRenderer, formatted)) patched++;
-      continue;
-    }
-    if (cur.buttonRenderer && isDislikeRenderer(cur.buttonRenderer)) {
-      if (patchDislikeButtonRenderer(cur.buttonRenderer, formatted)) patched++;
-      continue;
-    }
-    if (cur.dislikeButtonViewModel && typeof cur.dislikeButtonViewModel === "object") {
-      const tbvm =
-        cur.dislikeButtonViewModel.toggleButtonViewModel &&
-        cur.dislikeButtonViewModel.toggleButtonViewModel.toggleButtonViewModel;
-      if (tbvm && typeof tbvm === "object") {
-        const defVm = tbvm.defaultButtonViewModel && tbvm.defaultButtonViewModel.buttonViewModel;
-        const togVm = tbvm.toggledButtonViewModel && tbvm.toggledButtonViewModel.buttonViewModel;
-        if (defVm && typeof defVm === "object") {
-          defVm.title = formatted;
-          defVm.tooltip = formatted;
+    if (cur.likeButtonRenderer && typeof cur.likeButtonRenderer === "object") {
+      const lbr = cur.likeButtonRenderer;
+      if (!videoId || !lbr.target || !lbr.target.videoId || lbr.target.videoId === videoId) {
+        captureLikeFromRenderer(lbr, videoId);
+        if (!lbr.hideDislikeButton) {
+          const dk = ["dislikeCountText", "dislikeCountWithDislikeText", "dislikeCountWithUndislikeText"];
+          for (let d = 0; d < dk.length; d++) if (lbr[dk[d]] !== undefined) setTextField(lbr, dk[d], formatted);
+          if (lbr.dislikeCountText === undefined) lbr.dislikeCountText = { simpleText: formatted };
+          if (lbr.accessibilityData) setAriaLabel(lbr, "Dislike (" + formatted + ")");
+          else if (lbr.dislikeButton && lbr.dislikeButton.toggleButtonRenderer) patchDislikeButtonRenderer(lbr.dislikeButton.toggleButtonRenderer, formatted);
           patched++;
         }
-        if (togVm && typeof togVm === "object") {
-          togVm.title = formatted;
-          togVm.tooltip = formatted;
-        }
       }
+      continue;
+    }
+    const tr = cur.toggleButtonRenderer || cur.buttonRenderer;
+    if (tr && isDislikeRenderer(tr)) {
+      if (patchDislikeButtonRenderer(tr, formatted)) patched++;
+      continue;
+    }
+    const vm = cur.dislikeButtonViewModel && cur.dislikeButtonViewModel.toggleButtonViewModel && cur.dislikeButtonViewModel.toggleButtonViewModel.toggleButtonViewModel;
+    if (vm && typeof vm === "object") {
+      const d = vm.defaultButtonViewModel && vm.defaultButtonViewModel.buttonViewModel;
+      const t = vm.toggledButtonViewModel && vm.toggledButtonViewModel.buttonViewModel;
+      if (d && typeof d === "object") { d.title = d.tooltip = formatted; patched++; }
+      if (t && typeof t === "object") { t.title = t.tooltip = formatted; }
       continue;
     }
 
     if (Array.isArray(cur)) {
-      for (let i = cur.length - 1; i >= 0; i--) {
-        if (cur[i] && typeof cur[i] === "object") stack.push(cur[i]);
-      }
+      for (let i = cur.length - 1; i >= 0; i--) if (cur[i] && typeof cur[i] === "object") stack.push(cur[i]);
     } else {
       const keys = Object.keys(cur);
       for (let k = 0; k < keys.length; k++) {
         const key = keys[k];
         if (key === "streamingData" || key === "responseContext" || key === "trackingParams") continue;
-        const child = cur[key];
-        if (child && typeof child === "object") stack.push(child);
+        if (cur[key] && typeof cur[key] === "object") stack.push(cur[key]);
       }
     }
   }
-
   return patched;
 }
 
@@ -391,50 +318,29 @@ function ensureResponseHook() {
   if (typeof registerResponseHook === "function") {
     registerResponseHook(
       function returnDislikeResponseHook(r) {
-        if (!r || typeof r !== "object" || !configRead("enableReturnDislike")) return;
-        const vid =
-          (r.currentVideoEndpoint && r.currentVideoEndpoint.watchEndpoint && r.currentVideoEndpoint.watchEndpoint.videoId) ||
-          (r.videoDetails && r.videoDetails.videoId) ||
-          activeVideoId ||
-          null;
+        if (!r || typeof r !== "object" || !rydEnabled()) return;
+        const vid = getRespVid(r) || activeVideoId;
         if (!vid) return;
         const cached = getCachedDislikeCount(vid);
-        if (typeof cached === "number") {
-          patchDislikeCountInResponse(r, cached, vid);
-        }
+        if (typeof cached === "number") patchDislikeCountInResponse(r, cached, vid);
+        else captureLikeFromNext(r, vid);
       },
       { name: "returnDislike", priority: 30 },
     );
   }
 }
 
-function isOuterLikeDislikeContainer(el) {
-  if (!el) return false;
-  var tag = typeof el.tagName === "string" ? el.tagName.toLowerCase() : "";
-  if (tag === "yt-focus-container") return true;
-  return false;
-}
+const isOuterContainer = (el) => !!(el && typeof el.tagName === "string" && el.tagName.toLowerCase() === "yt-focus-container");
 
 function isDislikeCandidate(el) {
-  if (!el || typeof el.getAttribute !== "function") return false;
-  if (isOuterLikeDislikeContainer(el)) return false;
-  var attrs = ["aria-label", "title", "data-icon", "icon"];
-  for (var i = 0; i < attrs.length; i++) {
-    var val = el.getAttribute(attrs[i]);
-    if (typeof val === "string" && val.toLowerCase().indexOf("dislike") !== -1) {
-      return true;
-    }
+  if (!el || typeof el.getAttribute !== "function" || isOuterContainer(el)) return false;
+  const attrs = ["aria-label", "title", "data-icon", "icon"];
+  for (let i = 0; i < attrs.length; i++) {
+    const v = el.getAttribute(attrs[i]);
+    if (typeof v === "string" && v.toLowerCase().indexOf("dislike") !== -1) return true;
   }
-  var txt = typeof el.textContent === "string" ? el.textContent.trim().toLowerCase() : "";
-  if (txt === "dislike") return true;
-  if (typeof el.querySelector === "function") {
-    try {
-      if (el.querySelector('[aria-label*="Dislike"], [aria-label*="dislike"]')) {
-        return true;
-      }
-    } catch (e) {}
-  }
-  return false;
+  if (typeof el.textContent === "string" && el.textContent.trim().toLowerCase() === "dislike") return true;
+  try { return !!(typeof el.querySelector === "function" && el.querySelector('[aria-label*="Dislike"],[aria-label*="dislike"]')); } catch (e) { return false; }
 }
 
 function findDislikeButton(doc) {
@@ -442,264 +348,179 @@ function findDislikeButton(doc) {
   for (let i = 0; i < DISLIKE_BUTTON_SELECTORS.length; i++) {
     try {
       const el = doc.querySelector(DISLIKE_BUTTON_SELECTORS[i]);
-      if (el && !isOuterLikeDislikeContainer(el)) return el;
+      if (el && !isOuterContainer(el) && getAttr(el, "idomkey") !== "like-button") return el;
     } catch (e) {}
   }
   if (typeof doc.querySelectorAll === "function") {
     try {
-      const candidates = doc.querySelectorAll(
-        'ytlr-player-actions-container yt-icon-button, ytlr-player-actions-container ytlr-button-renderer, ytlr-player-actions-container ytlr-toggle-button-renderer, ytlr-player-actions-container yt-button-container[role="button"], ytlr-player-actions-container [role="button"]'
-      );
-      for (let j = 0; j < candidates.length; j++) {
-        if (isDislikeCandidate(candidates[j])) return candidates[j];
-      }
+      const c = doc.querySelectorAll('ytlr-player-actions-container yt-icon-button,ytlr-player-actions-container ytlr-button-renderer,ytlr-player-actions-container ytlr-toggle-button-renderer,ytlr-player-actions-container yt-button-container[role="button"],ytlr-player-actions-container [role="button"]');
+      for (let j = 0; j < c.length; j++) if (isDislikeCandidate(c[j])) return c[j];
     } catch (e) {}
   }
   return null;
 }
 
-function findLabelTarget(button) {
-  if (!button) return null;
-  if (typeof button.querySelector === "function") {
-    for (let i = 0; i < LABEL_CHILD_SELECTORS.length; i++) {
-      const child = button.querySelector(LABEL_CHILD_SELECTORS[i]);
-      if (child) return child;
+function findLikeButton(doc, dislikeBtn) {
+  const ch = dislikeBtn && dislikeBtn.parentElement && dislikeBtn.parentElement.children;
+  if (ch) {
+    for (let i = 0; i < ch.length; i++) {
+      if (ch[i] && ch[i] !== dislikeBtn && getAttr(ch[i], "idomkey") === "like-button") return ch[i];
     }
+  }
+  if (doc && typeof doc.querySelector === "function") {
+    try {
+      const el = doc.querySelector("ytlr-like-button-renderer yt-focus-container > yt-icon-button:first-child");
+      if (el && el !== dislikeBtn && !isOuterContainer(el) && getAttr(el, "idomkey") !== "dislike-button") return el;
+    } catch (e) {}
   }
   return null;
 }
 
-function isButtonFocused(button, doc) {
-  if (!button) return false;
-  if (button.classList && typeof button.classList.contains === "function") {
-    if (button.classList.contains("zylon-focus") || button.classList.contains("focused")) {
-      return true;
-    }
+function resolveLikeLabel(likeBtn, videoId) {
+  const vid = videoId || activeVideoId;
+  if (vid) {
+    const cached = likeLabelCache.get(vid);
+    if (cached) return cached;
+    const votes = getCachedVoteData(vid);
+    if (votes && validNum(votes.likes)) return formatDislikeCount(votes.likes);
   }
-  if (typeof button.className === "string") {
-    const cls = " " + button.className + " ";
-    if (cls.indexOf(" zylon-focus ") !== -1 || cls.indexOf(" focused ") !== -1) {
-      return true;
-    }
+  if (!likeBtn) return "";
+  const own = parseLikeFromAria(getAttr(likeBtn, "aria-label"));
+  if (own) return own;
+  try {
+    return typeof likeBtn.querySelector === "function"
+      ? parseLikeFromAria(getAttr(likeBtn.querySelector('yt-button-container[aria-label],[role="button"][aria-label]'), "aria-label"))
+      : "";
+  } catch (e) { return ""; }
+}
+
+function findLabelTarget(btn) {
+  if (!btn || typeof btn.querySelector !== "function") return null;
+  for (let i = 0; i < LABEL_CHILD_SELECTORS.length; i++) {
+    try { const c = btn.querySelector(LABEL_CHILD_SELECTORS[i]); if (c) return c; } catch (e) {}
   }
-  if (typeof button.getAttribute === "function") {
-    const classAttr = button.getAttribute("class");
-    if (typeof classAttr === "string") {
-      const padded = " " + classAttr + " ";
-      if (padded.indexOf(" zylon-focus ") !== -1 || padded.indexOf(" focused ") !== -1) {
-        return true;
-      }
-    }
-    if (button.getAttribute("aria-selected") === "true") return true;
-  }
+  return null;
+}
+
+function isButtonFocused(btn, doc) {
+  if (!btn) return false;
+  if (btn.classList && typeof btn.classList.contains === "function" && (btn.classList.contains("zylon-focus") || btn.classList.contains("focused"))) return true;
+  const cls = " " + (typeof btn.className === "string" ? btn.className : getAttr(btn, "class") || "") + " ";
+  if (cls.indexOf(" zylon-focus ") !== -1 || cls.indexOf(" focused ") !== -1 || getAttr(btn, "aria-selected") === "true") return true;
   if (doc && doc.activeElement) {
-    if (doc.activeElement === button) return true;
-    if (typeof button.contains === "function") {
-      try {
-        if (button.contains(doc.activeElement)) return true;
-      } catch (e) {}
-    }
+    if (doc.activeElement === btn) return true;
+    try { if (typeof btn.contains === "function" && btn.contains(doc.activeElement)) return true; } catch (e) {}
   }
   return false;
 }
 
-function findDeepestTextLeaf(el) {
-  if (!el) return null;
-  if (typeof el.querySelector === "function") {
-    for (let i = 0; i < LABEL_CHILD_SELECTORS.length; i++) {
-      try {
-        const inner = el.querySelector(LABEL_CHILD_SELECTORS[i]);
-        if (inner && typeof inner.textContent === "string" && inner.textContent.trim()) {
-          return inner;
+function findTooltipIn(root) {
+  if (!root || typeof root.querySelectorAll !== "function") return null;
+  for (let i = 0; i < TOOLTIP_SELECTORS.length; i++) {
+    try {
+      const nodes = root.querySelectorAll(TOOLTIP_SELECTORS[i]);
+      for (let j = 0; j < nodes.length; j++) {
+        let leaf = nodes[j];
+        if (leaf && typeof leaf.querySelector === "function") {
+          for (let k = 0; k < LABEL_CHILD_SELECTORS.length; k++) {
+            try {
+              const inner = leaf.querySelector(LABEL_CHILD_SELECTORS[k]);
+              if (inner && typeof inner.textContent === "string" && inner.textContent.trim()) { leaf = inner; break; }
+            } catch (e) {}
+          }
         }
-      } catch (e) {}
-    }
+        if (!leaf || typeof leaf.textContent !== "string") continue;
+        const orig = getAttr(leaf, ORIG_LABEL_ATTR);
+        if (leaf.textContent.trim().toLowerCase() === "dislike" || (typeof orig === "string" && orig.trim().toLowerCase() === "dislike")) return leaf;
+      }
+    } catch (e) {}
   }
-  return el;
-}
-
-function isDislikeTooltipLeaf(leaf) {
-  if (!leaf || typeof leaf.textContent !== "string") return false;
-  const txt = leaf.textContent.trim().toLowerCase();
-  if (txt === "dislike") return true;
-  if (typeof leaf.getAttribute === "function") {
-    const orig = leaf.getAttribute(ORIG_LABEL_ATTR);
-    if (typeof orig === "string" && orig.trim().toLowerCase() === "dislike") {
-      return true;
-    }
-  }
-  return false;
-}
-
-function findDislikeTooltipLeaf(button, doc) {
-  if (!doc) return null;
-  const focused = isButtonFocused(button, doc);
-
-  // 1. Check sibling/parent tooltip nodes directly adjacent to the dislike button
-  if (button && button.parentElement && typeof button.parentElement.querySelectorAll === "function") {
-    for (let i = 0; i < TOOLTIP_SELECTORS.length; i++) {
-      try {
-        const nodes = button.parentElement.querySelectorAll(TOOLTIP_SELECTORS[i]);
-        for (let j = 0; j < nodes.length; j++) {
-          const leaf = findDeepestTextLeaf(nodes[j]);
-          if (leaf && isDislikeTooltipLeaf(leaf)) return leaf;
-        }
-      } catch (e) {}
-    }
-  }
-
-  // 2. When the dislike button is focused, check document-level native tooltip pills
-  if (focused && typeof doc.querySelectorAll === "function") {
-    for (let i = 0; i < TOOLTIP_SELECTORS.length; i++) {
-      try {
-        const nodes = doc.querySelectorAll(TOOLTIP_SELECTORS[i]);
-        for (let j = 0; j < nodes.length; j++) {
-          const leaf = findDeepestTextLeaf(nodes[j]);
-          if (leaf && isDislikeTooltipLeaf(leaf)) return leaf;
-        }
-      } catch (e) {}
-    }
-  }
-
   return null;
 }
 
 function updateTextLeaf(leaf, formatted, videoId) {
   if (!leaf) return false;
-  if (
-    typeof leaf.getAttribute === "function" &&
-    leaf.getAttribute(ORIG_LABEL_ATTR) === null
-  ) {
-    const orig = typeof leaf.textContent === "string" ? leaf.textContent : "";
-    if (typeof leaf.setAttribute === "function") {
-      leaf.setAttribute(ORIG_LABEL_ATTR, orig);
-    }
-  }
-  if (leaf.textContent !== formatted) {
-    leaf.textContent = formatted;
-  }
-  if (typeof leaf.setAttribute === "function" && videoId) {
-    leaf.setAttribute(APPLIED_VIDEO_ATTR, videoId);
-  }
+  if (getAttr(leaf, ORIG_LABEL_ATTR) === null) setAttr(leaf, ORIG_LABEL_ATTR, typeof leaf.textContent === "string" ? leaf.textContent : "");
+  if (leaf.textContent !== formatted) leaf.textContent = formatted;
+  if (videoId) setAttr(leaf, APPLIED_VIDEO_ATTR, videoId);
   return true;
 }
 
-function updateButtonAccessibility(button, formatted, videoId) {
-  if (!button || typeof button.getAttribute !== "function" || typeof button.setAttribute !== "function") {
-    return;
-  }
-  const origAria = button.getAttribute(ORIG_ARIA_ATTR);
-  const curAria = button.getAttribute("aria-label");
-  if (origAria === null && typeof curAria === "string" && curAria) {
-    button.setAttribute(ORIG_ARIA_ATTR, curAria);
-  }
-  const baseAria = origAria !== null ? origAria : (curAria || "Dislike");
-  const nextAria = baseAria.indexOf(formatted) !== -1 ? baseAria : baseAria + " (" + formatted + ")";
-  if (curAria !== nextAria) {
-    button.setAttribute("aria-label", nextAria);
-  }
+const stripAriaCount = (s) => s.replace(/\s*\([\d,]+(?:\.\d+)?[KMB]?\)$/i, "");
 
-  const origTitle = button.getAttribute(ORIG_TITLE_ATTR);
-  const curTitle = button.getAttribute("title");
+function updateButtonAccessibility(btn, formatted, videoId) {
+  if (!btn || typeof btn.getAttribute !== "function" || typeof btn.setAttribute !== "function") return;
+  const origAria = btn.getAttribute(ORIG_ARIA_ATTR);
+  const curAria = btn.getAttribute("aria-label");
+  const cleanCur = typeof curAria === "string" ? stripAriaCount(curAria) : "";
+  if (origAria === null && cleanCur) btn.setAttribute(ORIG_ARIA_ATTR, cleanCur);
+  const baseAria = stripAriaCount(origAria !== null ? origAria : cleanCur || "Dislike");
+  const nextAria = baseAria.indexOf(formatted) !== -1 ? baseAria : baseAria + " (" + formatted + ")";
+  if (curAria !== nextAria) btn.setAttribute("aria-label", nextAria);
+  const curTitle = btn.getAttribute("title");
   if (curTitle !== null) {
-    if (origTitle === null) {
-      button.setAttribute(ORIG_TITLE_ATTR, curTitle);
-    }
-    if (curTitle !== formatted) {
-      button.setAttribute("title", formatted);
-    }
+    if (btn.getAttribute(ORIG_TITLE_ATTR) === null) btn.setAttribute(ORIG_TITLE_ATTR, curTitle);
+    if (curTitle !== formatted) btn.setAttribute("title", formatted);
   }
-  if (videoId) {
-    button.setAttribute(APPLIED_VIDEO_ATTR, videoId);
-  }
+  if (videoId) btn.setAttribute(APPLIED_VIDEO_ATTR, videoId);
 }
 
-/**
- * Updates an existing native Dislike button text leaf or focused native
- * tooltip pill in place without replacing the button element, mutating its
- * child list, or disrupting Incremental DOM focus/navigation. Also updates
- * aria-label/title cleanly. Returns true if a visible label or tooltip leaf
- * was updated, false otherwise.
- */
 export function applyDislikeCountToDom(count, videoId, docOverride) {
   const doc = docOverride || (typeof document !== "undefined" ? document : null);
   const formatted = formatDislikeCount(count);
   if (!doc || !formatted) return false;
-
   const button = findDislikeButton(doc);
   if (!button) return false;
 
   updateButtonAccessibility(button, formatted, videoId);
+  setAttr(button, DISLIKE_LABEL_ATTR, formatted);
+  const likeBtn = findLikeButton(doc, button);
+  if (likeBtn) {
+    const likeLbl = resolveLikeLabel(likeBtn, videoId);
+    if (likeLbl) setAttr(likeBtn, LIKE_LABEL_ATTR, likeLbl);
+    else rmAttr(likeBtn, LIKE_LABEL_ATTR);
+  }
 
-  let updatedVisible = false;
+  let updated = false;
   const nativeLabel = findLabelTarget(button);
-  if (nativeLabel) {
-    updatedVisible = updateTextLeaf(nativeLabel, formatted, videoId) || updatedVisible;
-  }
-
-  const tooltipLeaf = findDislikeTooltipLeaf(button, doc);
-  if (tooltipLeaf && tooltipLeaf !== nativeLabel) {
-    updatedVisible = updateTextLeaf(tooltipLeaf, formatted, videoId) || updatedVisible;
-  }
-
-  return updatedVisible;
+  if (nativeLabel) updated = updateTextLeaf(nativeLabel, formatted, videoId) || updated;
+  const tooltipLeaf = findTooltipIn(button.parentElement) || (isButtonFocused(button, doc) ? findTooltipIn(doc) : null);
+  if (tooltipLeaf && tooltipLeaf !== nativeLabel) updated = updateTextLeaf(tooltipLeaf, formatted, videoId) || updated;
+  return updated;
 }
 
-/**
- * Restores any Dislike button label, tooltip, or attribute modified by RYD.
- */
 export function clearDislikeDisplay(docOverride) {
   const doc = docOverride || (typeof document !== "undefined" ? document : null);
   if (!doc || typeof doc.querySelectorAll !== "function") return;
-  const modified = doc.querySelectorAll("[" + ORIG_LABEL_ATTR + "]");
-  for (let i = 0; i < modified.length; i++) {
-    const el = modified[i];
-    const orig = typeof el.getAttribute === "function" ? el.getAttribute(ORIG_LABEL_ATTR) : "";
-    el.textContent = orig || "";
-    if (typeof el.removeAttribute === "function") {
-      el.removeAttribute(ORIG_LABEL_ATTR);
-      el.removeAttribute(APPLIED_VIDEO_ATTR);
+  const restore = (attr, target, isText) => {
+    const nodes = doc.querySelectorAll("[" + attr + "]");
+    for (let i = 0; i < nodes.length; i++) {
+      const el = nodes[i];
+      if (target) {
+        const orig = getAttr(el, attr);
+        if (isText) el.textContent = orig || "";
+        else if (orig !== null) setAttr(el, target, orig);
+      }
+      rmAttr(el, attr);
+      rmAttr(el, APPLIED_VIDEO_ATTR);
     }
-  }
-  const ariaModified = doc.querySelectorAll("[" + ORIG_ARIA_ATTR + "]");
-  for (let j = 0; j < ariaModified.length; j++) {
-    const btn = ariaModified[j];
-    const origAria = typeof btn.getAttribute === "function" ? btn.getAttribute(ORIG_ARIA_ATTR) : null;
-    if (typeof btn.setAttribute === "function" && origAria !== null) {
-      btn.setAttribute("aria-label", origAria);
-    }
-    if (typeof btn.removeAttribute === "function") {
-      btn.removeAttribute(ORIG_ARIA_ATTR);
-      btn.removeAttribute(APPLIED_VIDEO_ATTR);
-    }
-  }
-  const titleModified = doc.querySelectorAll("[" + ORIG_TITLE_ATTR + "]");
-  for (let k = 0; k < titleModified.length; k++) {
-    const btn = titleModified[k];
-    const origTitle = typeof btn.getAttribute === "function" ? btn.getAttribute(ORIG_TITLE_ATTR) : null;
-    if (typeof btn.setAttribute === "function" && origTitle !== null) {
-      btn.setAttribute("title", origTitle);
-    }
-    if (typeof btn.removeAttribute === "function") {
-      btn.removeAttribute(ORIG_TITLE_ATTR);
-      btn.removeAttribute(APPLIED_VIDEO_ATTR);
-    }
-  }
+  };
+  restore(ORIG_LABEL_ATTR, "textContent", true);
+  restore(ORIG_ARIA_ATTR, "aria-label", false);
+  restore(ORIG_TITLE_ATTR, "title", false);
+  restore(DISLIKE_LABEL_ATTR);
+  restore(LIKE_LABEL_ATTR);
 }
 
 function runCoalescedDomApply(videoId, count, seq) {
-  if (seq !== requestSeq || activeVideoId !== videoId || !configRead("enableReturnDislike")) return;
-  if (domApplyFrame !== null) return;
-  const exec = function () {
+  if (seq !== requestSeq || activeVideoId !== videoId || !rydEnabled() || !canApply() || domApplyFrame !== null) return;
+  const exec = () => {
     domApplyFrame = null;
-    if (seq !== requestSeq || activeVideoId !== videoId || !configRead("enableReturnDislike")) return;
+    if (seq !== requestSeq || activeVideoId !== videoId || !rydEnabled() || !canApply()) return;
     if (applyDislikeCountToDom(count, videoId)) clearRetryTimers();
   };
-  if (typeof requestAnimationFrame === "function") {
-    domApplyFrame = requestAnimationFrame(exec);
-  } else {
-    exec();
-  }
+  if (typeof requestAnimationFrame === "function") domApplyFrame = requestAnimationFrame(exec);
+  else exec();
 }
 
 function scheduleDomApply(videoId, count, seq) {
@@ -707,45 +528,27 @@ function scheduleDomApply(videoId, count, seq) {
   startDomWatch(videoId, count, seq);
   for (let i = 0; i < RETRY_DELAYS_MS.length; i++) {
     const delay = RETRY_DELAYS_MS[i];
-    if (delay === 0) {
-      if (applyDislikeCountToDom(count, videoId)) return;
-    } else {
-      retryTimers.push(
-        scheduleTimeout(() => {
-          runCoalescedDomApply(videoId, count, seq);
-        }, delay),
-      );
-    }
+    if (delay === 0) { if (applyDislikeCountToDom(count, videoId)) return; }
+    else retryTimers.push(scheduleTimeout(() => runCoalescedDomApply(videoId, count, seq), delay));
   }
 }
 
-/**
- * Fetches full vote data ({ likes, dislikes, rating }) for `videoId` (using
- * bounded cache when fresh). Resolves to object or null on failure.
- */
 export function fetchVoteData(videoId, options) {
   const opts = options || {};
-  if (!videoId || (!opts.ignoreConfig && !configRead("enableReturnDislike"))) {
-    return Promise.resolve(null);
-  }
+  if (!videoId || (!opts.ignoreConfig && !rydEnabled())) return Promise.resolve(null);
   const cached = getCachedVoteData(videoId);
-  if (cached !== undefined) {
-    return Promise.resolve(cached);
-  }
+  if (cached !== undefined) return Promise.resolve(cached);
 
-  const req = requestRydUrl(videoId);
+  const url = RYD_API_URL + encodeURIComponent(videoId);
+  const req = typeof requestJsonWithRetry === "function"
+    ? requestJsonWithRetry(url, { service: "ryd", timeoutMs: RYD_TIMEOUT_MS, maxRetries: 2, backoffMs: [400, 1000], requestKey: url })
+    : getJSON(url, RYD_TIMEOUT_MS);
   if (opts.trackActive) activeRequest = req;
   return req.promise
-    .then((data) => {
+    .then((d) => {
       if (opts.trackActive && activeRequest === req) activeRequest = null;
-      if (!data || typeof data.dislikes !== "number" || !isFinite(data.dislikes)) {
-        return null;
-      }
-      const voteData = {
-        likes: typeof data.likes === "number" && isFinite(data.likes) ? data.likes : null,
-        dislikes: data.dislikes,
-        rating: typeof data.rating === "number" && isFinite(data.rating) ? data.rating : null,
-      };
+      if (!d || !validNum(d.dislikes)) return null;
+      const voteData = { likes: validNum(d.likes) ? d.likes : null, dislikes: d.dislikes, rating: validNum(d.rating) ? d.rating : null };
       setCachedVoteData(videoId, voteData);
       return voteData;
     })
@@ -755,80 +558,42 @@ export function fetchVoteData(videoId, options) {
     });
 }
 
-/**
- * Fetches dislike count for `videoId` (using bounded cache when fresh).
- * Resolves to a number, or null on failure/timeout/disabled.
- */
 export function fetchDislikes(videoId) {
-  return fetchVoteData(videoId, { trackActive: true }).then((voteData) => {
-    return voteData ? voteData.dislikes : null;
-  });
+  return fetchVoteData(videoId, { trackActive: true }).then((v) => (v ? v.dislikes : null));
 }
 
-/**
- * Lightweight background prefetch for D-pad focus dwell: populates the bounded
- * RYD cache without disturbing the currently playing watch request or DOM.
- */
 export function prefetchReturnDislike(videoId) {
-  if (!videoId || !configRead("enableReturnDislike")) {
-    return Promise.resolve(null);
-  }
+  if (!videoId || !rydEnabled()) return Promise.resolve(null);
   const cached = getCachedVoteData(videoId);
-  if (cached !== undefined) {
-    return Promise.resolve(cached);
-  }
-  return fetchVoteData(videoId, { trackActive: false });
+  return cached !== undefined ? Promise.resolve(cached) : fetchVoteData(videoId, { trackActive: false });
 }
 
 export function syncReturnDislike(videoId) {
-  const seq = ++requestSeq;
-  clearRetryTimers();
-  stopDomWatch();
-  abortActiveRequest();
-  clearDislikeDisplay();
-
+  const seq = resetState();
   activeVideoId = videoId || null;
-  activeCount = null;
-
-  if (!configRead("enableReturnDislike") || !videoId) {
-    return;
-  }
-
+  if (!rydEnabled() || !videoId) return;
   fetchDislikes(videoId).then((count) => {
-    if (seq !== requestSeq || activeVideoId !== videoId || !configRead("enableReturnDislike")) return;
-    if (count === null) return;
-    activeCount = count;
+    if (seq !== requestSeq || activeVideoId !== videoId || !rydEnabled() || count === null) return;
     scheduleDomApply(videoId, count, seq);
   });
 }
 
 export function initReturnDislike() {
   ensureResponseHook();
-  if (!activeVideoId && typeof getCurrentVideoId === "function") {
-    activeVideoId = getCurrentVideoId() || null;
-  }
+  if (!activeVideoId && typeof getCurrentVideoId === "function") activeVideoId = getCurrentVideoId() || null;
   if (!unwatchVideoId && typeof watchVideoId === "function") {
-    unwatchVideoId = watchVideoId((videoId) => {
-      activeVideoId = videoId || null;
-      if (initialized) syncReturnDislike(videoId);
+    unwatchVideoId = watchVideoId((vid) => {
+      activeVideoId = vid || null;
+      if (initialized) syncReturnDislike(vid);
     });
   }
-  if (initialized) {
-    if (activeVideoId) syncReturnDislike(activeVideoId);
-    return;
-  }
+  if (initialized) { if (activeVideoId) syncReturnDislike(activeVideoId); return; }
   initialized = true;
   if (configChangeEmitter && typeof configChangeEmitter.addEventListener === "function") {
     configChangeListener = (event) => {
       if (!event || !event.detail || event.detail.key !== "enableReturnDislike") return;
-      if (!configRead("enableReturnDislike")) {
-        requestSeq++;
-        clearRetryTimers();
-        stopDomWatch();
-        abortActiveRequest();
-        activeCount = null;
-        clearDislikeDisplay();
-      } else {
+      if (!rydEnabled()) resetState();
+      else {
         const vid = activeVideoId || (typeof getCurrentVideoId === "function" ? getCurrentVideoId() : null);
         if (vid) syncReturnDislike(vid);
       }
@@ -840,16 +605,8 @@ export function initReturnDislike() {
 
 export function destroyReturnDislike() {
   initialized = false;
-  requestSeq++;
-  clearRetryTimers();
-  stopDomWatch();
-  abortActiveRequest();
-  activeCount = null;
-  clearDislikeDisplay();
-  if (typeof unwatchVideoId === "function") {
-    try { unwatchVideoId(); } catch (e) {}
-    unwatchVideoId = null;
-  }
+  resetState();
+  if (typeof unwatchVideoId === "function") { try { unwatchVideoId(); } catch (e) {} unwatchVideoId = null; }
   if (configChangeListener && configChangeEmitter && typeof configChangeEmitter.removeEventListener === "function") {
     configChangeEmitter.removeEventListener("configChange", configChangeListener);
     configChangeListener = null;

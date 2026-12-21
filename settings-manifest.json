@@ -2870,6 +2870,40 @@
         "sponsored video"
       ]
     },
+    "enableDesktopLiveChat": {
+      "type": "boolean",
+      "default": true,
+      "section": "playback",
+      "group": "Live Streams",
+      "order": 30,
+      "label": "Live chat overlay",
+      "description": "Show Desktop-style live chat comments, SuperChats, and emojis on live streams.",
+      "control": "switch",
+      "searchAliases": [
+        "live",
+        "chat",
+        "comments",
+        "overlay",
+        "superchat"
+      ]
+    },
+    "enableGifComments": {
+      "type": "boolean",
+      "default": true,
+      "section": "playback",
+      "group": "Video Behavior",
+      "order": 21,
+      "label": "GIF comments",
+      "description": "Display animated GIF attachments inside the comments panel.",
+      "control": "switch",
+      "searchAliases": [
+        "gif",
+        "comments",
+        "animated",
+        "webp",
+        "images"
+      ]
+    },
     "enableCompactLiveChat": {
       "type": "boolean",
       "default": false,

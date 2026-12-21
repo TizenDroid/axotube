@@ -180,7 +180,7 @@ export function installThumbnailFallback(doc) {
   doc.addEventListener("load", onThumbnailImageEvent, true);
   if (!bgFallbackUnsub && typeof subscribeDom === "function" && (doc.body || doc.documentElement)) {
     try {
-      bgFallbackUnsub = subscribeDom(handleBackgroundMutations, { doc: doc, debounceMs: 50 });
+      bgFallbackUnsub = subscribeDom(handleBackgroundMutations, { doc: doc, debounceMs: 50, ignoreFocusClass: true });
     } catch (e) {
       bgFallbackUnsub = null;
     }

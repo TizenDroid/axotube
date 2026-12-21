@@ -22,6 +22,8 @@ const EXPECTED_CHUNK_NAMES = [
   "audio-mode.js",
   "watch.js",
   "no-translation.js",
+  "live-chat.js",
+  "gif-comments.js",
 ];
 
 function httpRequestRaw(port, reqPath, headers) {

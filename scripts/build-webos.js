@@ -168,6 +168,8 @@ const WEBOS_INLINE_CHUNKS = [
   "audio-mode",
   "watch",
   "no-translation",
+  "live-chat",
+  "gif-comments",
 ];
 function inlineWebosChunks(mainBundlePath) {
   const chunksDir = path.join(modsOutDir, "chunks");
@@ -245,7 +247,7 @@ assertEs5(destServiceIndex);
 assertEs5(destWebConfigPage);
 const builtChunksDir = path.join(modsOutDir, "chunks");
 const webosServiceChunksDir = path.join(WEBOS_SERVICE_DIST, "chunks");
-const EXPECTED_CHUNKS = ["settings.js", "subtitles.js", "modals.js", "audio-mode.js", "watch.js", "no-translation.js"];
+const EXPECTED_CHUNKS = ["settings.js", "subtitles.js", "modals.js", "audio-mode.js", "watch.js", "no-translation.js", "live-chat.js", "gif-comments.js"];
 fs.mkdirSync(webosServiceChunksDir, { recursive: true });
 for (const chunkName of EXPECTED_CHUNKS) {
   const srcChunk = path.join(builtChunksDir, chunkName);

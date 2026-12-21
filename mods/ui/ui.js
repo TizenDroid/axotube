@@ -433,7 +433,9 @@ function execute_once_dom_loaded() {
   applyReducedMotionFlags();
 
   var eventHandler = function (evt) {
-    if (configRead("enableScreenDimming")) armDimmingTimer();
+    if (evt && evt.type === "keydown" && evt.repeat !== true && configRead("enableScreenDimming")) {
+      armDimmingTimer();
+    }
 
     if (evt.keyCode == 404 && evt.type === "keydown") {
       if (evt.isTrusted === false) return false;

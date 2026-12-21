@@ -906,7 +906,7 @@ function syncBodyObserver() {
     }
   }
   if (onWatch && !bodyObserver && typeof subscribeDom === "function") {
-    bodyObserver = subscribeDom(scheduleCheck);
+    bodyObserver = subscribeDom(scheduleCheck, { debounceMs: 500, ignoreFocusClass: true });
   } else if (!onWatch && bodyObserver) {
     if (typeof bodyObserver === "function") {
       try {

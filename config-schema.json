@@ -124,6 +124,8 @@
     "enableTizenSmartHubPreview": true,
     "enableSponsorBlockUndoSkip": true,
     "enableSponsorBlockFullBadge": false,
+    "enableDesktopLiveChat": true,
+    "enableGifComments": true,
     "enableCompactLiveChat": false,
     "hideLiveSuperChats": false,
     "hideLivePolls": false,
