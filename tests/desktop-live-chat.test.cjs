@@ -850,6 +850,8 @@ test("liveChat detects DVR live streams via /player response hook and TVHTML5 pr
   const src = fs.readFileSync(path.join(ROOT, "mods", "features", "liveChat.js"), "utf8");
   assert.ok(src.includes("markLiveVideoFromResponse"), "must hook /player and /next responses for isLive/isLiveContent");
   assert.ok(src.includes("ytlr-live-badge-renderer"), "must check ytlr-live-badge-renderer");
-  assert.ok(src.includes("axo-lc-key-hint"), "toggle pill must show C shortcut hint");
+  assert.ok(src.includes("::-webkit-scrollbar{display:none"), "messages list must hide native OS scrollbar");
+  assert.ok(src.includes("yt4.ggpht.com"), "must rewrite yt4.ggpht.com avatars to yt3.ggpht.com for TV CSP");
+  assert.ok(src.includes("www.youtube.com"), "must allow youtube.com static gaming/custom emoji URLs");
   assert.ok(src.includes("axo-lc-live-dot"), "toggle pill must show live indicator dot");
 });
