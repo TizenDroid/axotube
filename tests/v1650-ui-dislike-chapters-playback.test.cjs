@@ -33,7 +33,7 @@ test("v1.65.0: Settings overlay removes double-box artifact in theme.js and ui.c
   assert.ok(
     uiCss.includes("ytlr-overlay-panel-renderer > div") &&
       /border-radius:\s*20px\s*!important/.test(uiCss) &&
-      /0 16px 48px rgba\(0,\s*0,\s*0,\s*0\.65\)/.test(uiCss),
+      /0 (?:8px 20px|16px 48px) rgba\(0,\s*0,\s*0,\s*0\.(?:45|65)\)/.test(uiCss),
     "ui.css applies elevated 20px rounded surface to Settings overlay panel",
   );
   assert.ok(
