@@ -1648,6 +1648,12 @@ app.all("*", function (req, res) {
 
 global.axotubeListenStarted = true;
 var server = app.listen(PORT, "0.0.0.0", function () {
+  if (proxyStopped) {
+    try {
+      server.close();
+    } catch (e) {}
+    return;
+  }
   var lanIp = authRoutes.getPrimaryLanIp();
   console.log("[AxoTube:service] listening on 0.0.0.0:" + PORT + (lanIp ? " (LAN " + lanIp + ":" + PORT + ")" : ""));
   if (typeof global.axotubeOnHealthy === "function") {
