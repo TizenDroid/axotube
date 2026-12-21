@@ -73,6 +73,8 @@ jobs:
             "dist/chunks/audio-mode.js"
             "dist/chunks/watch.js"
             "dist/chunks/no-translation.js"
+            "dist/chunks/live-chat.js"
+            "dist/chunks/gif-comments.js"
           )
 
           paths=()

@@ -345,6 +345,8 @@ jobs:
               "dist/chunks/audio-mode.js"
               "dist/chunks/watch.js"
               "dist/chunks/no-translation.js"
+              "dist/chunks/live-chat.js"
+              "dist/chunks/gif-comments.js"
             )
             failures=0
             for ver in "${version}" "latest"; do

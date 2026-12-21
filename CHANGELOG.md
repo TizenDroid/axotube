@@ -4,6 +4,18 @@ All notable changes to AxoTube are documented in this file.
 
 Each release tag (`vX.Y.Z`) automatically pulls its matching `## vX.Y.Z` section from this file into the GitHub Release body (below `TBI_METADATA` and above GitHub's auto-generated changelog).
 
+## v1.87.0
+
+### Desktop Features Brought to YouTube TV
+- **Desktop Live Chat & Replay overlay (`enableDesktopLiveChat`):** Brings live chat comments (and live chat replay for archived streams) back to YouTube TV with Top Chat / Live Chat switching, emojis, badges, SuperChats, memberships, pinned banners, 50-message ring buffer, `hideLivePolls` / `hideLiveSuperChats` / `enableCompactLiveChat` support, and TV remote D-pad / Blue-key / Channel-scroll navigation.
+- **GIF Comments on normal videos (`enableGifComments`):** Hydrates animated WebP GIF comments inside the TV comments panel via lazy `WEB` continuation replay with aspect-ratio pre-sizing, `sortFilterSubMenuRenderer` fallback, a 6-decoder concurrency cap that re-hydrates on D-pad scroll, and full `img.src` teardown on panel close or video change.
+- **Unified Desktop-style Like/Dislike segmented pill:** Redesigns the watch-page Like/Dislike buttons into YouTube Desktop's unified dark segmented pill showing both Like and Return YouTube Dislike counts permanently (`Like | Dislike`), with `aria-pressed="true"` active state styling, clean focus highlights, and live count refresh on toggle.
+
+### TV Performance & Attestation Reliability
+- **TV three-dot settings menu lag overhaul:** Eliminated hot-path forced reflows (`getComputedStyle`, `getClientRects`, `getBoundingClientRect`) during held D-pad navigation via `keyCode`-first guards, `keyDispatcher` event bucketing, `domBus` `attributeOldValue`-verified focus-class filtering, narrowed `panelShrink` observation, cached heatmap rects, and lighter default overlay shadows.
+- **Tizen 5.5+ persisted UA auto-reset & unconditional attestation diagnostics:** Automatically clears stale persisted `Tizen 4.0` UA overrides on Tizen 5.5+ / Chromium 66+ under the `auto` profile and records BotGuard / InnerTube attestation endpoint statuses unconditionally in Diagnostics.
+- **Multi-platform chunk parity:** Added `live-chat.js` and `gif-comments.js` lazy chunks across Tizen standalone/WGT packaging, webOS, Android TV, and jsDelivr CDN purge workflows.
+
 ## v1.86.4
 
 ### Proxy Mode & YouTube Attestation Fixes

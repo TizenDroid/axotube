@@ -520,3 +520,9 @@ test("focusPrefetch, hideWatchedVideos, and noTranslation skip work during /watc
   assert.equal(ntScheduled, 0, "noTranslation did not schedule focusin/keyup timer while overlay is open");
   ntCtx.destroyNoTranslation();
 });
+
+test("domBus invalidates overlay cache when closing/zylon-hidden/axo-settings-open is removed (oldValue)", () => {
+  const src = fs.readFileSync(path.join(ROOT, "mods", "shared", "domBus.js"), "utf8");
+  assert.ok(src.includes("attributeOldValue: true"), "ROOT_CFG must capture attributeOldValue");
+  assert.ok(src.includes("m.oldValue"), "isPureFocusClassBatch must inspect m.oldValue for removed overlay classes");
+});

@@ -35,6 +35,8 @@ FILES = (
     "userscript/chunks/audio-mode.js",
     "userscript/chunks/watch.js",
     "userscript/chunks/no-translation.js",
+    "userscript/chunks/live-chat.js",
+    "userscript/chunks/gif-comments.js",
 )
 
 

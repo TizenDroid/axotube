@@ -11,6 +11,7 @@ var ROOT_CFG = {
   childList: true,
   subtree: true,
   attributes: true,
+  attributeOldValue: true,
   attributeFilter: ["class", "style", "aria-hidden", "src", "srcset"],
 };
 var rootBuses = [];
@@ -78,6 +79,10 @@ function isPureFocusClassBatch(batch) {
       try {
         if (t.classList.contains("axo-settings-open") || t.classList.contains("zylon-hidden") || t.classList.contains("closing")) return false;
       } catch (e) {}
+    }
+    if (typeof m.oldValue === "string" && m.oldValue) {
+      var ov = " " + m.oldValue + " ";
+      if (ov.indexOf(" axo-settings-open ") !== -1 || ov.indexOf(" zylon-hidden ") !== -1 || ov.indexOf(" closing ") !== -1) return false;
     }
     if (typeof t.getAttribute === "function") {
       try { if (t.getAttribute("role") === "dialog") return false; } catch (e) {}

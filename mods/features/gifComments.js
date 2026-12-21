@@ -373,15 +373,27 @@ function extractInitialCommentsContinuationToken(tvResponse) {
       var secId = String(section.sectionIdentifier || section.targetId || "").toLowerCase();
       if (!isCommentsPanel && secId.indexOf("comments") === -1) continue;
       var conts = section.continuations;
-      if (!Array.isArray(conts)) continue;
-      for (var k = 0; k < conts.length; k++) {
-        var entry = conts[k];
-        if (!entry || typeof entry !== "object") continue;
-        if (entry.reloadContinuationData && typeof entry.reloadContinuationData.continuation === "string" && entry.reloadContinuationData.continuation) {
-          return entry.reloadContinuationData.continuation;
+      if (Array.isArray(conts)) {
+        for (var k = 0; k < conts.length; k++) {
+          var entry = conts[k];
+          if (!entry || typeof entry !== "object") continue;
+          if (entry.reloadContinuationData && typeof entry.reloadContinuationData.continuation === "string" && entry.reloadContinuationData.continuation) {
+            return entry.reloadContinuationData.continuation;
+          }
+          if (entry.nextContinuationData && typeof entry.nextContinuationData.continuation === "string" && entry.nextContinuationData.continuation) {
+            return entry.nextContinuationData.continuation;
+          }
         }
-        if (entry.nextContinuationData && typeof entry.nextContinuationData.continuation === "string" && entry.nextContinuationData.continuation) {
-          return entry.nextContinuationData.continuation;
+      }
+    }
+    if (isCommentsPanel) {
+      var hdr = renderer.header && renderer.header.engagementPanelTitleHeaderRenderer;
+      var menu = hdr && hdr.menu && hdr.menu.sortFilterSubMenuRenderer;
+      var items = menu && menu.subMenuItems;
+      if (Array.isArray(items)) {
+        for (var si = 0; si < items.length; si++) {
+          var sCont = items[si] && items[si].continuation && items[si].continuation.reloadContinuationData && items[si].continuation.reloadContinuationData.continuation;
+          if (typeof sCont === "string" && sCont) return sCont;
         }
       }
     }
@@ -1076,13 +1088,25 @@ function replayWebContinuation(token, stubsForBatch) {
   var reqGen = stateGeneration;
   var reqVideoId = activeVideoId;
   var url = resolveReplayUrl(win);
+  var activeHl = "en";
+  var activeGl = "US";
+  try {
+    if (win && win.ytcfg && typeof win.ytcfg.get === "function") {
+      var cfgHl = win.ytcfg.get("HL");
+      var cfgGl = win.ytcfg.get("GL");
+      if (typeof cfgHl === "string" && cfgHl) activeHl = cfgHl;
+      if (typeof cfgGl === "string" && cfgGl) activeGl = cfgGl;
+    } else if (win && win.document && win.document.documentElement && win.document.documentElement.lang) {
+      activeHl = String(win.document.documentElement.lang);
+    }
+  } catch (locErr) {}
   var body = JSON.stringify({
     context: {
       client: {
         clientName: "WEB",
         clientVersion: WEB_CLIENT_VERSION,
-        hl: "en",
-        gl: "US",
+        hl: activeHl,
+        gl: activeGl,
       },
     },
     continuation: token,
@@ -1229,7 +1253,12 @@ function attachPanelObserver(panel) {
   unsubPanel = subFn(
     panel,
     function (mutations) {
-      if (isOnlyNonPanelFocusMutation(mutations)) return;
+      if (isOnlyNonPanelFocusMutation(mutations)) {
+        if (currentVideoEntries.length > MAX_CONCURRENT_GIFS) {
+          scheduleScan();
+        }
+        return;
+      }
       scheduleScan();
     },
     {
@@ -1287,6 +1316,21 @@ function ensureGifDom(doc, slot, entry) {
   var wrap = doc.createElement("span");
   wrap.className = WRAP_CLASS;
   writeAttr(wrap, "aria-hidden", "true");
+  var ar = isFinitePositive(entry.aspectRatio)
+    ? entry.aspectRatio
+    : (isFinitePositive(entry.width) && isFinitePositive(entry.height) ? entry.width / entry.height : 0);
+  if (ar > 0 && wrap.style) {
+    var boxW = Math.round(72 * ar);
+    var boxH = 72;
+    if (boxW > 120) {
+      boxW = 120;
+      boxH = Math.max(24, Math.round(120 / ar));
+    }
+    if (boxW >= 24 && boxH >= 24) {
+      wrap.style.width = boxW + "px";
+      wrap.style.height = boxH + "px";
+    }
+  }
 
   var img = doc.createElement("img");
   img.className = IMG_CLASS;
@@ -1606,7 +1650,6 @@ function uninstallNetworkInterceptors() {
 export function clearGifCommentsCache() {
   gifCacheByImageId.clear();
   gifCacheByCommentId.clear();
-  knownUnsupportedTexts = Object.create(null);
   knownUnsupportedTexts[DEFAULT_UNSUPPORTED_TEXT] = true;
   currentVideoStubs = [];
   currentVideoEntries = [];

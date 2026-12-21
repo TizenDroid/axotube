@@ -114,7 +114,11 @@ function startDomWatch(videoId, count, seq) {
   if (typeof subscribeDom === "function") domBusUnsub = subscribeDom(trigger, { debounceMs: 120, ignoreFocusClass: true });
   if (typeof document !== "undefined" && document && typeof document.addEventListener === "function") {
     const onFocusIn = (e) => { if (!e || !e.target || isInActions(e.target)) trigger(); };
-    const onKeyUp = () => {
+    const onKeyUp = (e) => {
+      if (e && e.repeat) return;
+      if (e && (e.keyCode === 13 || e.which === 13) && isInActions(e.target) && videoId) {
+        likeLabelCache.delete(videoId);
+      }
       if (canApply() && (typeof isPlayerControlsVisible !== "function" || isPlayerControlsVisible())) trigger();
     };
     try {
@@ -172,7 +176,7 @@ export function setCachedDislikeCount(videoId, dislikes, now) {
   setCachedVoteData(videoId, { likes: prev.likes, dislikes, rating: prev.rating }, now);
 }
 
-export function clearDislikeCache() { dislikeCache.clear(); }
+export function clearDislikeCache() { dislikeCache.clear(); likeLabelCache.clear(); }
 
 function extractResponseText(node) {
   if (!node) return "";
@@ -455,7 +459,8 @@ function updateButtonAccessibility(btn, formatted, videoId) {
   const cleanCur = typeof curAria === "string" ? stripAriaCount(curAria) : "";
   if (origAria === null && cleanCur) btn.setAttribute(ORIG_ARIA_ATTR, cleanCur);
   const baseAria = stripAriaCount(origAria !== null ? origAria : cleanCur || "Dislike");
-  const nextAria = baseAria.indexOf(formatted) !== -1 ? baseAria : baseAria + " (" + formatted + ")";
+  const esc = formatted.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const nextAria = new RegExp("(?:^|[\\s(])" + esc + "(?:$|[\\s)])").test(baseAria) ? baseAria : baseAria + " (" + formatted + ")";
   if (curAria !== nextAria) btn.setAttribute("aria-label", nextAria);
   const curTitle = btn.getAttribute("title");
   if (curTitle !== null) {
@@ -479,6 +484,12 @@ export function applyDislikeCountToDom(count, videoId, docOverride) {
     const likeLbl = resolveLikeLabel(likeBtn, videoId);
     if (likeLbl) setAttr(likeBtn, LIKE_LABEL_ATTR, likeLbl);
     else rmAttr(likeBtn, LIKE_LABEL_ATTR);
+  }
+  for (let pNode = button.parentNode, d = 0; pNode && d < 4; d++, pNode = pNode.parentNode) {
+    if (typeof pNode.tagName === "string" && pNode.tagName.toLowerCase() === "ytlr-like-button-renderer") {
+      setAttr(pNode, "data-axotube-counts-visible", "1");
+      break;
+    }
   }
 
   let updated = false;
@@ -510,6 +521,7 @@ export function clearDislikeDisplay(docOverride) {
   restore(ORIG_TITLE_ATTR, "title", false);
   restore(DISLIKE_LABEL_ATTR);
   restore(LIKE_LABEL_ATTR);
+  restore("data-axotube-counts-visible");
 }
 
 function runCoalescedDomApply(videoId, count, seq) {

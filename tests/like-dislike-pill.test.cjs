@@ -274,3 +274,10 @@ test("mods/ui/ui.css implements unified segmented pill and overlay perf rules sa
   assert.equal(css.indexOf("\u2014"), -1, "no em-dashes in ui.css");
   assert.ok(css.includes(".TamOWc"), "fixes flat TamOWc focus tooltip pill");
 });
+
+test("ui.css styles aria-pressed active state, clears focus box-shadow, and allows parent group pill to expand", () => {
+  const css = fs.readFileSync(path.join(ROOT, "mods", "ui", "ui.css"), "utf8");
+  assert.ok(css.includes('aria-pressed="true"'), "ui.css must style aria-pressed active states");
+  assert.ok(css.includes("ytlr-player-actions-container > div{width:auto!important"), "parent group pill must expand for counts");
+  assert.ok(css.includes("box-shadow:none!important"), "focus state must clear native box-shadow");
+});

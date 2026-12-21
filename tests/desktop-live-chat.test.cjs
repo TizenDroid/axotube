@@ -837,3 +837,11 @@ test("hideLiveSuperChats, enableCompactLiveChat, Top/Live switch, pause/resume, 
   assert.equal(env.unsubCounts.videoChange, 1);
   assert.equal(env.unsubCounts.key, 1);
 });
+
+test("liveChat supports replay continuation, wires hasOpenOverlayInDom in default deps, and honors hideLivePolls", () => {
+  const src = fs.readFileSync(path.join(ROOT, "mods", "features", "liveChat.js"), "utf8");
+  assert.ok(src.includes("get_live_chat_replay"), "must support get_live_chat_replay endpoint");
+  assert.ok(src.includes("liveChatReplayContinuationData"), "must extract liveChatReplayContinuationData");
+  assert.ok(src.includes("hasOpenOverlayInDom: typeof hasOpenOverlayInDom"), "must wire hasOpenOverlayInDom in getDefaultDeps");
+  assert.ok(src.includes("axo-lc-hide-polls"), "must support hideLivePolls class");
+});

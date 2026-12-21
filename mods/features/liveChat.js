@@ -19,6 +19,7 @@ import {
   isElementClosingOrHidden,
   isPlayerControlsVisible,
   isWatchPageActive,
+  hasOpenOverlayInDom,
 } from "../shared/ytSelectors.js";
 import { createDepResolver } from "../shared/featureDeps.js";
 
@@ -33,6 +34,7 @@ var MESSAGES_ID = "axotube-live-chat-messages";
 var SWITCH_BTN_ID = "axotube-live-chat-switch";
 var TITLE_ID = "axotube-live-chat-title";
 var CLOSE_BTN_ID = "axotube-live-chat-close";
+var RETRY_BTN_ID = "axotube-live-chat-retry";
 
 var WEB_CLIENT_NAME = "WEB";
 var WEB_CLIENT_VERSION = "2.20261217.11.00";
@@ -46,6 +48,16 @@ var NEAR_BOTTOM_PX = 80;
 
 var KEY_C = 67;
 var KEY_ESC = 27;
+var KEY_ENTER = 13;
+var KEY_LEFT = 37;
+var KEY_UP = 38;
+var KEY_RIGHT = 39;
+var KEY_DOWN = 40;
+var KEY_PAGE_UP = 33;
+var KEY_PAGE_DOWN = 34;
+var KEY_BLUE = 406;
+var KEY_CH_UP = 427;
+var KEY_CH_DOWN = 428;
 var KEY_WEBOS_BACK = 461;
 var KEY_TIZEN_BACK = 10009;
 
@@ -192,6 +204,10 @@ var LIVE_CHAT_CSS = [
   "#" + LIVE_CHAT_OVERLAY_ID + ".axo-lc-compact .axo-lc-content{font-size:12px;line-height:15px;}",
   "#" + LIVE_CHAT_OVERLAY_ID + ".axo-lc-hide-sc ytlr-live-chat-paid-message-renderer,",
   "#" + LIVE_CHAT_OVERLAY_ID + ".axo-lc-hide-sc ytlr-live-chat-paid-sticker-renderer{display:none!important;}",
+  "#" + LIVE_CHAT_OVERLAY_ID + ".axo-lc-hide-polls ytlr-live-chat-poll-renderer,",
+  "#" + LIVE_CHAT_OVERLAY_ID + ".axo-lc-hide-polls .axo-lc-poll{display:none!important;}",
+  "#" + LIVE_CHAT_OVERLAY_ID + " .axo-lc-btn:focus,#" + LIVE_CHAT_OVERLAY_ID + " .axo-lc-btn.axo-lc-focus,#" + LIVE_CHAT_TOGGLE_ID + ":focus,#" + LIVE_CHAT_TOGGLE_ID + ".axo-lc-focus{outline:2px solid #ffffff;background-color:#f1f1f1;color:#0f0f0f;}",
+  ".axo-lc-retry-btn{margin-left:8px;padding:3px 10px;border-radius:9999px;border:1px solid rgba(255,255,255,0.28);background-color:rgba(255,255,255,0.12);color:#f1f1f1;font-size:12px;font-weight:600;cursor:pointer;}",
 ].join("\n");
 
 var initialized = false;
@@ -203,11 +219,15 @@ var bannerEl = null;
 var statusEl = null;
 var messagesEl = null;
 var switchBtnEl = null;
+var closeBtnEl = null;
+var retryBtnEl = null;
 var titleEl = null;
 
 var activeVideoId = null;
 var continuationToken = null;
+var isReplayMode = false;
 var switchTokens = [];
+var pendingSwitchIndex = -1;
 var errorCount = 0;
 var chatDisabled = false;
 var activeXhr = null;
@@ -228,6 +248,7 @@ var unsubKey = null;
 var attachedVideo = null;
 var videoPlayListener = null;
 var videoPauseListener = null;
+var videoSeekedListener = null;
 
 function getDefaultDeps() {
   return {
@@ -250,6 +271,7 @@ function getDefaultDeps() {
     isPlayerControlsVisible: isPlayerControlsVisible,
     queryOne: queryOne,
     isElementClosingOrHidden: isElementClosingOrHidden,
+    hasOpenOverlayInDom: typeof hasOpenOverlayInDom === "function" ? hasOpenOverlayInDom : null,
     createXHR: null,
   };
 }
@@ -502,12 +524,30 @@ export function extractLiveChatContinuation(nextResponse) {
       (c.reloadContinuationData && c.reloadContinuationData.continuation) ||
       (c.invalidationContinuationData && c.invalidationContinuationData.continuation) ||
       (c.timedContinuationData && c.timedContinuationData.continuation) ||
+      (c.liveChatReplayContinuationData && c.liveChatReplayContinuationData.continuation) ||
       "";
     if (typeof token === "string" && token.length > 0) {
       return token;
     }
   }
   return null;
+}
+
+function isReplayLiveChatResponse(nextResponse) {
+  if (!nextResponse || typeof nextResponse !== "object") return false;
+  var contents = nextResponse.contents;
+  var twoCol = contents && contents.twoColumnWatchNextResults;
+  var convBar = twoCol && twoCol.conversationBar;
+  var renderer = convBar && convBar.liveChatRenderer;
+  if (!renderer || typeof renderer !== "object") return false;
+  if (renderer.isReplay === true) return true;
+  var conts = renderer.continuations;
+  if (isArray(conts)) {
+    for (var i = 0; i < conts.length; i++) {
+      if (conts[i] && conts[i].liveChatReplayContinuationData) return true;
+    }
+  }
+  return false;
 }
 
 // Extracts Top chat / Live chat switch tokens from a get_live_chat response header.
@@ -557,6 +597,12 @@ function extractNextPollInfo(liveChatResponse) {
     return {
       continuation: String(c.timedContinuationData.continuation),
       timeoutMs: clampPollMs(c.timedContinuationData.timeoutMs),
+    };
+  }
+  if (c.liveChatReplayContinuationData && c.liveChatReplayContinuationData.continuation) {
+    return {
+      continuation: String(c.liveChatReplayContinuationData.continuation),
+      timeoutMs: clampPollMs(c.liveChatReplayContinuationData.timeUntilLastMessageMsec || DEFAULT_POLL_MS),
     };
   }
   if (c.reloadContinuationData && c.reloadContinuationData.continuation) {
@@ -801,14 +847,17 @@ function postJson(path, payload, cb, d) {
   }
   activeXhr = xhr;
   var done = false;
-  function finish(status, data, err) {
+  function finish(status, data, err, retryAfterMs) {
     if (done) return;
     done = true;
     if (activeXhr === xhr) activeXhr = null;
-    cb(status, data, err || null);
+    cb(status, data, err || null, retryAfterMs || 0);
   }
   try {
     xhr.open("POST", url, true);
+    if (url.charAt(0) === "/") {
+      try { xhr.withCredentials = true; } catch (wcErr) {}
+    }
     xhr.timeout = REQUEST_TIMEOUT_MS;
     if (typeof xhr.setRequestHeader === "function") {
       xhr.setRequestHeader("Content-Type", "application/json");
@@ -817,7 +866,17 @@ function postJson(path, payload, cb, d) {
       if (xhr.readyState !== 4) return;
       var status = xhr.status || 0;
       if (status < 200 || status >= 300) {
-        finish(status, null, new Error("HTTP " + status));
+        var retryMs = 0;
+        if (status === 429 && typeof xhr.getResponseHeader === "function") {
+          try {
+            var ra = xhr.getResponseHeader("Retry-After");
+            if (ra) {
+              var sec = parseInt(ra, 10);
+              if (!isNaN(sec) && sec > 0) retryMs = Math.min(sec * 1000, 60000);
+            }
+          } catch (raErr) {}
+        }
+        finish(status, null, new Error("HTTP " + status), retryMs);
         return;
       }
       var parsed = null;
@@ -1293,10 +1352,13 @@ function syncPanelConfigClasses(d) {
   if (!panelEl) return;
   var compact = typeof d.configRead === "function" && !!d.configRead("enableCompactLiveChat");
   var hideSc = typeof d.configRead === "function" && !!d.configRead("hideLiveSuperChats");
+  var hidePolls = typeof d.configRead === "function" && !!d.configRead("hideLivePolls");
   if (compact) addClass(panelEl, "axo-lc-compact");
   else removeClass(panelEl, "axo-lc-compact");
   if (hideSc) addClass(panelEl, "axo-lc-hide-sc");
   else removeClass(panelEl, "axo-lc-hide-sc");
+  if (hidePolls) addClass(panelEl, "axo-lc-hide-polls");
+  else removeClass(panelEl, "axo-lc-hide-polls");
 }
 
 function ensureDom(d) {
@@ -1313,13 +1375,17 @@ function ensureDom(d) {
       toggleEl = doc.createElement("button");
       toggleEl.id = LIVE_CHAT_TOGGLE_ID;
       toggleEl.setAttribute("type", "button");
+      toggleEl.setAttribute("tabindex", "0");
       toggleEl.setAttribute("aria-label", "Toggle live chat");
       toggleEl.textContent = "Live chat";
+      doc.body.appendChild(toggleEl);
+    }
+    if (toggleEl && !toggleEl._axoLcBound) {
+      toggleEl._axoLcBound = true;
       toggleEl.addEventListener("click", function (ev) {
         if (ev && typeof ev.stopPropagation === "function") ev.stopPropagation();
         toggleLiveChat();
       });
-      doc.body.appendChild(toggleEl);
     }
   }
   if (!panelEl) {
@@ -1328,6 +1394,7 @@ function ensureDom(d) {
       panelEl = existingPanel;
       titleEl = typeof doc.getElementById === "function" ? doc.getElementById(TITLE_ID) : null;
       switchBtnEl = typeof doc.getElementById === "function" ? doc.getElementById(SWITCH_BTN_ID) : null;
+      closeBtnEl = typeof doc.getElementById === "function" ? doc.getElementById(CLOSE_BTN_ID) : null;
       bannerEl = typeof doc.getElementById === "function" ? doc.getElementById(BANNER_ID) : null;
       statusEl = typeof doc.getElementById === "function" ? doc.getElementById(STATUS_ID) : null;
       messagesEl = typeof doc.getElementById === "function" ? doc.getElementById(MESSAGES_ID) : null;
@@ -1356,23 +1423,17 @@ function ensureDom(d) {
       switchBtnEl.className = "axo-lc-btn";
       switchBtnEl.setAttribute("type", "button");
       switchBtnEl.style.display = "none";
-      switchBtnEl.addEventListener("click", function (ev) {
-        if (ev && typeof ev.stopPropagation === "function") ev.stopPropagation();
-        switchChatMode();
-      });
+      switchBtnEl.setAttribute("tabindex", "0");
       controls.appendChild(switchBtnEl);
 
-      var closeBtn = doc.createElement("button");
-      closeBtn.id = CLOSE_BTN_ID;
-      closeBtn.className = "axo-lc-btn";
-      closeBtn.setAttribute("type", "button");
-      closeBtn.setAttribute("aria-label", "Close live chat");
-      closeBtn.textContent = "\u00d7";
-      closeBtn.addEventListener("click", function (ev) {
-        if (ev && typeof ev.stopPropagation === "function") ev.stopPropagation();
-        closeLiveChat();
-      });
-      controls.appendChild(closeBtn);
+      closeBtnEl = doc.createElement("button");
+      closeBtnEl.id = CLOSE_BTN_ID;
+      closeBtnEl.className = "axo-lc-btn";
+      closeBtnEl.setAttribute("type", "button");
+      closeBtnEl.setAttribute("tabindex", "0");
+      closeBtnEl.setAttribute("aria-label", "Close live chat");
+      closeBtnEl.textContent = "\u00d7";
+      controls.appendChild(closeBtnEl);
 
       header.appendChild(controls);
       panelEl.appendChild(header);
@@ -1390,6 +1451,20 @@ function ensureDom(d) {
       panelEl.appendChild(messagesEl);
 
       doc.body.appendChild(panelEl);
+    }
+    if (switchBtnEl && !switchBtnEl._axoLcBound) {
+      switchBtnEl._axoLcBound = true;
+      switchBtnEl.addEventListener("click", function (ev) {
+        if (ev && typeof ev.stopPropagation === "function") ev.stopPropagation();
+        switchChatMode();
+      });
+    }
+    if (closeBtnEl && !closeBtnEl._axoLcBound) {
+      closeBtnEl._axoLcBound = true;
+      closeBtnEl.addEventListener("click", function (ev) {
+        if (ev && typeof ev.stopPropagation === "function") ev.stopPropagation();
+        closeLiveChat();
+      });
     }
   }
   syncPanelConfigClasses(d);
@@ -1412,11 +1487,13 @@ function detachVideoListeners() {
     try {
       if (videoPlayListener) attachedVideo.removeEventListener("play", videoPlayListener);
       if (videoPauseListener) attachedVideo.removeEventListener("pause", videoPauseListener);
+      if (videoSeekedListener) attachedVideo.removeEventListener("seeked", videoSeekedListener);
     } catch (e) {}
   }
   attachedVideo = null;
   videoPlayListener = null;
   videoPauseListener = null;
+  videoSeekedListener = null;
 }
 
 function syncVideoListeners(d) {
@@ -1434,9 +1511,16 @@ function syncVideoListeners(d) {
     clearPollTimer();
     abortActiveRequest();
   };
+  videoSeekedListener = function () {
+    if (isReplayMode && shouldPollNow(resolveDeps()) && continuationToken) {
+      clearChatMessages();
+      scheduleNextPoll(200);
+    }
+  };
   try {
     video.addEventListener("play", videoPlayListener);
     video.addEventListener("pause", videoPauseListener);
+    video.addEventListener("seeked", videoSeekedListener);
   } catch (e) {}
 }
 
@@ -1451,19 +1535,42 @@ function scheduleNextPoll(delayMs) {
   }, clampPollMs(delayMs));
 }
 
-function handlePollError(status) {
+function renderRetryAction(d) {
+  if (!statusEl || !d || !d.document || typeof d.document.createElement !== "function") return;
+  if (retryBtnEl && retryBtnEl.parentNode === statusEl) return;
+  retryBtnEl = d.document.createElement("button");
+  retryBtnEl.id = RETRY_BTN_ID;
+  retryBtnEl.className = "axo-lc-btn axo-lc-retry-btn";
+  retryBtnEl.setAttribute("type", "button");
+  retryBtnEl.setAttribute("tabindex", "0");
+  retryBtnEl.textContent = "Retry";
+  retryBtnEl.addEventListener("click", function (ev) {
+    if (ev && typeof ev.stopPropagation === "function") ev.stopPropagation();
+    if (activeVideoId) bootstrapLiveChat(activeVideoId);
+  });
+  statusEl.appendChild(retryBtnEl);
+}
+
+function handlePollError(status, retryAfterMs) {
+  if (pendingSwitchIndex >= 0) {
+    pendingSwitchIndex = -1;
+    updateSwitchButtonUI();
+  }
   errorCount += 1;
-  if (status === 403 || status === 404 || errorCount >= MAX_CONSECUTIVE_ERRORS) {
+  var d = resolveDeps();
+  if (status === 400 || status === 403 || status === 404 || errorCount >= MAX_CONSECUTIVE_ERRORS) {
     chatDisabled = true;
     clearPollTimer();
     abortActiveRequest();
     setStatus("Live chat is unavailable for this stream.");
+    if (status !== 403 && status !== 404 && status !== 400) {
+      renderRetryAction(d);
+    }
     return;
   }
-  var backoff = DEFAULT_POLL_MS * Math.pow(2, errorCount - 1);
-  if (backoff > 20000) backoff = 20000;
+  var backoff = retryAfterMs > 0 ? retryAfterMs : DEFAULT_POLL_MS * Math.pow(2, errorCount - 1);
+  if (backoff > 60000) backoff = 60000;
   setStatus("Reconnecting to live chat...");
-  var d = resolveDeps();
   if (!shouldPollNow(d) || !continuationToken) return;
   var sched = typeof d.scheduleTimeout === "function" ? d.scheduleTimeout : scheduleTimeout;
   clearPollTimer();
@@ -1483,7 +1590,16 @@ function processLiveChatResponse(data, d) {
   }
 
   setStatus("");
+  retryBtnEl = null;
   errorCount = 0;
+
+  if (pendingSwitchIndex >= 0 && pendingSwitchIndex < switchTokens.length) {
+    for (var sj = 0; sj < switchTokens.length; sj++) {
+      switchTokens[sj].selected = sj === pendingSwitchIndex;
+    }
+    pendingSwitchIndex = -1;
+    updateSwitchButtonUI();
+  }
 
   var tokens = extractLiveChatSwitchTokens(data);
   if (tokens.length) {
@@ -1494,9 +1610,18 @@ function processLiveChatResponse(data, d) {
   var actions = lcc.actions;
   if (isArray(actions)) {
     for (var i = 0; i < actions.length; i++) {
-      var parsed = parseLiveChatAction(actions[i]);
-      if (parsed) {
-        applyParsedAction(parsed, d);
+      var act = actions[i];
+      if (act && act.replayChatItemAction && isArray(act.replayChatItemAction.actions)) {
+        var subActs = act.replayChatItemAction.actions;
+        for (var k = 0; k < subActs.length; k++) {
+          var subParsed = parseLiveChatAction(subActs[k]);
+          if (subParsed) applyParsedAction(subParsed, d);
+        }
+      } else {
+        var parsed = parseLiveChatAction(act);
+        if (parsed) {
+          applyParsedAction(parsed, d);
+        }
       }
     }
   }
@@ -1517,16 +1642,27 @@ function pollLiveChat() {
   var d = resolveDeps();
   if (!shouldPollNow(d) || !continuationToken) return;
   var reqVideoId = activeVideoId;
+  var endpoint = isReplayMode
+    ? "/youtubei/v1/live_chat/get_live_chat_replay?prettyPrint=false"
+    : "/youtubei/v1/live_chat/get_live_chat?prettyPrint=false";
+  var payload = {
+    context: buildWebContext(),
+    continuation: continuationToken,
+  };
+  if (isReplayMode) {
+    var vid = typeof d.getCurrentVideo === "function" ? d.getCurrentVideo() : null;
+    var offsetMs = vid && typeof vid.currentTime === "number" && isFinite(vid.currentTime)
+      ? Math.max(0, Math.floor(vid.currentTime * 1000))
+      : 0;
+    payload.currentPlayerState = { playerOffsetMs: String(offsetMs) };
+  }
   postJson(
-    "/youtubei/v1/live_chat/get_live_chat?prettyPrint=false",
-    {
-      context: buildWebContext(),
-      continuation: continuationToken,
-    },
-    function (status, data, err) {
+    endpoint,
+    payload,
+    function (status, data, err, retryAfterMs) {
       if (!initialized || activeVideoId !== reqVideoId || !panelOpen) return;
       if (err || !data) {
-        handlePollError(status);
+        handlePollError(status, retryAfterMs);
         return;
       }
       processLiveChatResponse(data, resolveDeps());
@@ -1543,7 +1679,9 @@ function bootstrapLiveChat(videoId) {
   }
   activeVideoId = videoId;
   continuationToken = null;
+  isReplayMode = false;
   switchTokens = [];
+  pendingSwitchIndex = -1;
   errorCount = 0;
   chatDisabled = false;
   clearPollTimer();
@@ -1558,10 +1696,10 @@ function bootstrapLiveChat(videoId) {
       context: buildWebContext(),
       videoId: videoId,
     },
-    function (status, data, err) {
+    function (status, data, err, retryAfterMs) {
       if (!initialized || activeVideoId !== reqVideoId || !panelOpen) return;
       if (err || !data) {
-        handlePollError(status);
+        handlePollError(status, retryAfterMs);
         return;
       }
       var token = extractLiveChatContinuation(data);
@@ -1570,6 +1708,7 @@ function bootstrapLiveChat(videoId) {
         setStatus("Live chat is unavailable for this stream.");
         return;
       }
+      isReplayMode = isReplayLiveChatResponse(data);
       continuationToken = token;
       if (shouldPollNow(resolveDeps())) {
         pollLiveChat();
@@ -1582,17 +1721,16 @@ function bootstrapLiveChat(videoId) {
 function switchChatMode() {
   if (!switchTokens || switchTokens.length < 2) return false;
   var target = null;
+  var targetIdx = -1;
   for (var i = 0; i < switchTokens.length; i++) {
     if (!switchTokens[i].selected) {
       target = switchTokens[i];
+      targetIdx = i;
       break;
     }
   }
   if (!target || !target.continuation) return false;
-  for (var j = 0; j < switchTokens.length; j++) {
-    switchTokens[j].selected = switchTokens[j] === target;
-  }
-  updateSwitchButtonUI();
+  pendingSwitchIndex = targetIdx;
   clearPollTimer();
   abortActiveRequest();
   clearChatMessages();
@@ -1659,7 +1797,9 @@ function resetStreamState(keepOpen) {
   clearChatMessages();
   activeVideoId = null;
   continuationToken = null;
+  isReplayMode = false;
   switchTokens = [];
+  pendingSwitchIndex = -1;
   errorCount = 0;
   chatDisabled = false;
   updateSwitchButtonUI();
@@ -1717,22 +1857,59 @@ export function toggleLiveChat() {
   return openLiveChat();
 }
 
+function getPanelFocusableButtons() {
+  var btns = [];
+  if (switchBtnEl && switchBtnEl.style && switchBtnEl.style.display !== "none") btns.push(switchBtnEl);
+  if (retryBtnEl && retryBtnEl.parentNode) btns.push(retryBtnEl);
+  if (closeBtnEl) btns.push(closeBtnEl);
+  return btns;
+}
+
 function handleKeyDown(ev) {
   if (!ev) return false;
   var code = typeof ev.keyCode === "number" ? ev.keyCode : ev.which || 0;
-  if (code !== KEY_C && code !== KEY_ESC && code !== KEY_WEBOS_BACK && code !== KEY_TIZEN_BACK) {
-    return false;
-  }
-  if (code === KEY_ESC || code === KEY_WEBOS_BACK || code === KEY_TIZEN_BACK) {
-    if (panelOpen) {
+  var d = resolveDeps();
+  if (panelOpen) {
+    if (code === KEY_ESC || code === KEY_WEBOS_BACK || code === KEY_TIZEN_BACK) {
       closeLiveChat();
       return { handled: true, swallowKeyUp: true };
     }
+    if (code === KEY_PAGE_UP || code === KEY_CH_UP) {
+      if (messagesEl) messagesEl.scrollTop = Math.max(0, (messagesEl.scrollTop || 0) - 160);
+      return { handled: true, swallowKeyUp: true };
+    }
+    if (code === KEY_PAGE_DOWN || code === KEY_CH_DOWN) {
+      if (messagesEl) messagesEl.scrollTop = (messagesEl.scrollTop || 0) + 160;
+      return { handled: true, swallowKeyUp: true };
+    }
+    var activeEl = d.document && d.document.activeElement;
+    var inPanel = activeEl && panelEl && typeof panelEl.contains === "function" && panelEl.contains(activeEl);
+    if (inPanel && (code === KEY_LEFT || code === KEY_RIGHT || code === KEY_UP || code === KEY_DOWN || code === KEY_ENTER)) {
+      if (code === KEY_UP && messagesEl) {
+        messagesEl.scrollTop = Math.max(0, (messagesEl.scrollTop || 0) - 120);
+        return { handled: true, swallowKeyUp: true };
+      }
+      if (code === KEY_DOWN && messagesEl) {
+        messagesEl.scrollTop = (messagesEl.scrollTop || 0) + 120;
+        return { handled: true, swallowKeyUp: true };
+      }
+      var btns = getPanelFocusableButtons();
+      if (btns.length && (code === KEY_LEFT || code === KEY_RIGHT)) {
+        var idx = btns.indexOf(activeEl);
+        var nextIdx = idx < 0 ? 0 : (idx + (code === KEY_RIGHT ? 1 : btns.length - 1)) % btns.length;
+        try { if (typeof btns[nextIdx].focus === "function") btns[nextIdx].focus(); } catch (fErr) {}
+        return { handled: true, swallowKeyUp: true };
+      }
+      if (code === KEY_ENTER && activeEl && typeof activeEl.click === "function") {
+        activeEl.click();
+        return { handled: true, swallowKeyUp: true };
+      }
+    }
+  }
+  if (code !== KEY_C && code !== KEY_BLUE) {
     return false;
   }
-  // KEY_C
   if (ev.ctrlKey || ev.altKey || ev.metaKey) return false;
-  var d = resolveDeps();
   if (!isLiveChatFeatureEnabled(d) || !isOnWatchPage(d)) return false;
   if (panelOpen) {
     closeLiveChat();
@@ -1808,7 +1985,7 @@ export function initDesktopLiveChat(deps) {
           ensureDom(cur);
           syncToggleVisibility(cur);
         }
-      } else if (key === "enableCompactLiveChat" || key === "hideLiveSuperChats") {
+      } else if (key === "enableCompactLiveChat" || key === "hideLiveSuperChats" || key === "hideLivePolls") {
         syncPanelConfigClasses(cur);
       }
     };

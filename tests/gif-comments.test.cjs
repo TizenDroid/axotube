@@ -848,3 +848,10 @@ test("end-to-end replay dedupe, MAX_CONCURRENT_GIFS=6 cap, and img.src unload on
   assert.equal(styles.has(mod.GIF_COMMENTS_STYLE_ID), false);
   assert.equal(win.fetch.__axoGifCommentsWrapped, undefined, "fetch wrapper must be restored");
 });
+
+test("gifComments supports sortFilterSubMenuRenderer fallback, aspect-ratio pre-sizing, and D-pad cap re-hydration", () => {
+  const src = fs.readFileSync(path.join(ROOT, "mods", "features", "gifComments.js"), "utf8");
+  assert.ok(src.includes("sortFilterSubMenuRenderer"), "must check sortFilterSubMenuRenderer fallback");
+  assert.ok(src.includes("wrap.style.width"), "must pre-size wrapper from aspectRatio");
+  assert.ok(src.includes("currentVideoEntries.length > MAX_CONCURRENT_GIFS"), "must re-hydrate evicted GIFs on D-pad focus");
+});
