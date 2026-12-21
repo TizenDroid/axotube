@@ -41,3 +41,4 @@ android/.gradle/
 android/.kotlin/
 "*.patch" 
 "*.patch" 
+*.patch
