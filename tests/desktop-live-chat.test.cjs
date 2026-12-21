@@ -845,3 +845,11 @@ test("liveChat supports replay continuation, wires hasOpenOverlayInDom in defaul
   assert.ok(src.includes("hasOpenOverlayInDom: typeof hasOpenOverlayInDom"), "must wire hasOpenOverlayInDom in getDefaultDeps");
   assert.ok(src.includes("axo-lc-hide-polls"), "must support hideLivePolls class");
 });
+
+test("liveChat detects DVR live streams via /player response hook and TVHTML5 progress-bar Live / watching text", () => {
+  const src = fs.readFileSync(path.join(ROOT, "mods", "features", "liveChat.js"), "utf8");
+  assert.ok(src.includes("markLiveVideoFromResponse"), "must hook /player and /next responses for isLive/isLiveContent");
+  assert.ok(src.includes("ytlr-live-badge-renderer"), "must check ytlr-live-badge-renderer");
+  assert.ok(src.includes("axo-lc-key-hint"), "toggle pill must show C shortcut hint");
+  assert.ok(src.includes("axo-lc-live-dot"), "toggle pill must show live indicator dot");
+});

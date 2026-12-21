@@ -27,14 +27,19 @@ var MAX_ENTRIES_PER_VIDEO = 120;
 
 var SLOT_CLASS = "axo-gif-comment-slot";
 var WRAP_CLASS = "axo-gif-comment-wrap";
+var DETAIL_WRAP_CLASS = "axo-gif-comment-detail";
 var IMG_CLASS = "axo-gif-comment-img";
 var BADGE_CLASS = "axo-gif-comment-badge";
 var ORIG_TEXT_ATTR = "data-axotube-gif-orig-text";
 var GIF_URL_ATTR = "data-axotube-gif-url";
 var GIF_SRC_ATTR = "data-axo-gif-src";
 var GIF_LOADED_ATTR = "data-axo-gif-loaded";
-var PANEL_SELECTOR = "ytlr-engagement-panel-section-list-renderer";
-var COMMENT_SELECTOR = "ytlr-comment-renderer";
+var PANEL_SELECTOR = "ytlr-engagement-panel-section-list-renderer, ytlr-overlay-panel-renderer";
+var COMMENT_SELECTOR = "ytlr-comment-renderer, ytlr-comment-detail-renderer, ytlr-comment-thread-renderer, ytlr-comment-view-model";
+var LIST_MAX_W = 72;
+var LIST_MAX_H = 40;
+var DETAIL_MAX_W = 240;
+var DETAIL_MAX_H = 148;
 
 var GIF_COMMENTS_CSS = [
   "." + SLOT_CLASS + " {",
@@ -43,46 +48,68 @@ var GIF_COMMENTS_CSS = [
   "  line-height: 0 !important;",
   "  color: transparent !important;",
   "  vertical-align: top;",
-  "  margin-top: 4px;",
-  "  margin-bottom: 2px;",
+  "  margin-top: 2px;",
+  "  margin-bottom: 0;",
   "  pointer-events: none;",
   "}",
   "." + WRAP_CLASS + " {",
   "  position: relative;",
   "  display: inline-block;",
-  "  max-width: 120px;",
-  "  max-height: 72px;",
-  "  min-width: 48px;",
-  "  min-height: 36px;",
-  "  border-radius: 8px;",
+  "  max-width: 72px;",
+  "  max-height: 40px;",
+  "  min-width: 32px;",
+  "  min-height: 24px;",
+  "  border-radius: 6px;",
   "  overflow: hidden;",
   "  background-color: rgba(255, 255, 255, 0.06);",
   "  vertical-align: top;",
   "  pointer-events: none;",
   "}",
+  "." + WRAP_CLASS + "." + DETAIL_WRAP_CLASS + " {",
+  "  max-width: 240px;",
+  "  max-height: 148px;",
+  "  min-width: 64px;",
+  "  min-height: 44px;",
+  "  margin-top: 4px;",
+  "  margin-bottom: 4px;",
+  "  border-radius: 8px;",
+  "}",
   "." + IMG_CLASS + " {",
   "  display: block;",
-  "  max-width: 120px;",
-  "  max-height: 72px;",
+  "  max-width: 72px;",
+  "  max-height: 40px;",
   "  width: auto;",
   "  height: auto;",
-  "  border-radius: 8px;",
+  "  border-radius: 6px;",
   "  object-fit: contain;",
   "  pointer-events: none;",
   "}",
+  "." + WRAP_CLASS + "." + DETAIL_WRAP_CLASS + " ." + IMG_CLASS + " {",
+  "  max-width: 240px;",
+  "  max-height: 148px;",
+  "  border-radius: 8px;",
+  "}",
   "." + BADGE_CLASS + " {",
   "  position: absolute;",
-  "  right: 4px;",
-  "  bottom: 4px;",
-  "  padding: 1px 4px;",
-  "  border-radius: 4px;",
+  "  right: 3px;",
+  "  bottom: 2px;",
+  "  padding: 1px 3px;",
+  "  border-radius: 3px;",
   "  background-color: rgba(0, 0, 0, 0.72);",
   "  color: #ffffff;",
-  "  font-size: 10px;",
+  "  font-size: 9px;",
   "  font-weight: 700;",
-  "  line-height: 12px;",
-  "  letter-spacing: 0.4px;",
+  "  line-height: 10px;",
+  "  letter-spacing: 0.3px;",
   "  pointer-events: none;",
+  "}",
+  "." + WRAP_CLASS + "." + DETAIL_WRAP_CLASS + " ." + BADGE_CLASS + " {",
+  "  right: 5px;",
+  "  bottom: 5px;",
+  "  padding: 2px 5px;",
+  "  border-radius: 4px;",
+  "  font-size: 11px;",
+  "  line-height: 13px;",
   "}",
 ].join("\n");
 
@@ -680,7 +707,8 @@ export function findDirectUnsupportedSlot(commentRendererEl) {
   var children = getDirectElementChildren(commentRendererEl);
   for (var i = 0; i < children.length; i++) {
     var child = children[i];
-    if (getTagLower(child) !== "yt-formatted-string") continue;
+    var tag = getTagLower(child);
+    if (tag !== "yt-formatted-string" && tag !== "yt-core-attributed-string") continue;
     var saved = readAttr(child, ORIG_TEXT_ATTR);
     if (typeof saved === "string" && saved) {
       if (isKnownUnsupportedText(saved)) return child;
@@ -690,6 +718,61 @@ export function findDirectUnsupportedSlot(commentRendererEl) {
     }
   }
   return null;
+}
+
+function isCommentContainerTag(tag) {
+  return (
+    tag === "ytlr-comment-renderer" ||
+    tag === "ytlr-comment-detail-renderer" ||
+    tag === "ytlr-comment-thread-renderer" ||
+    tag === "ytlr-comment-view-model"
+  );
+}
+
+function findNestedUnsupportedSlot(commentEl) {
+  if (!commentEl || typeof commentEl.querySelectorAll !== "function") return null;
+  var nodes = commentEl.querySelectorAll("yt-formatted-string, yt-core-attributed-string");
+  for (var i = 0; nodes && i < nodes.length; i++) {
+    var node = nodes[i];
+    if (!node) continue;
+    var belongsToNestedComment = false;
+    var nodeIdom = readAttr(node, "idomkey");
+    if (nodeIdom === "content-text" || nodeIdom === "author-text" || nodeIdom === "author-name") continue;
+    var cur = node.parentNode;
+    while (cur && cur !== commentEl) {
+      var curIdom = readAttr(cur, "idomkey");
+      if (
+        isCommentContainerTag(getTagLower(cur)) ||
+        curIdom === "content-text" ||
+        curIdom === "author-text" ||
+        curIdom === "author-name"
+      ) {
+        belongsToNestedComment = true;
+        break;
+      }
+      cur = cur.parentNode;
+    }
+    if (belongsToNestedComment) continue;
+    var saved = readAttr(node, ORIG_TEXT_ATTR);
+    if (typeof saved === "string" && saved) {
+      if (isKnownUnsupportedText(saved)) return node;
+    }
+    if (isKnownUnsupportedText(readSlotTextWithoutInjected(node))) {
+      return node;
+    }
+  }
+  return null;
+}
+
+function isInsideVirtualList(el) {
+  var cur = el;
+  var depth = 0;
+  while (cur && depth < 10) {
+    if (getTagLower(cur) === "yt-dynamic-virtual-list") return true;
+    cur = cur.parentNode;
+    depth += 1;
+  }
+  return false;
 }
 
 function stripAtPrefix(s) {
@@ -1270,29 +1353,50 @@ function attachPanelObserver(panel) {
   );
 }
 
-function findOpenCommentsPanel(doc, win) {
-  if (!doc || typeof doc.querySelectorAll !== "function") return null;
+function panelHasUnsupportedGifText(panel) {
+  if (!panel || typeof panel.querySelectorAll !== "function") return false;
+  var nodes = panel.querySelectorAll("yt-formatted-string, yt-core-attributed-string");
+  for (var i = 0; nodes && i < nodes.length; i++) {
+    var node = nodes[i];
+    if (!node) continue;
+    var saved = readAttr(node, ORIG_TEXT_ATTR);
+    if (typeof saved === "string" && saved && isKnownUnsupportedText(saved)) return true;
+    if (isKnownUnsupportedText(readSlotTextWithoutInjected(node))) return true;
+  }
+  return false;
+}
+
+function findOpenCommentsPanels(doc, win) {
+  var result = [];
+  if (!doc || typeof doc.querySelectorAll !== "function") return result;
   var panels = doc.querySelectorAll(PANEL_SELECTOR);
   for (var i = 0; panels && i < panels.length; i++) {
     var panel = panels[i];
     if (!panel) continue;
     if (checkIsElementClosingOrHidden(panel, win)) continue;
     if (typeof panel.querySelector === "function") {
-      if (panel.querySelector(COMMENT_SELECTOR) || panel.querySelector("yt-dynamic-virtual-list")) {
-        return panel;
+      if (
+        panel.querySelector(COMMENT_SELECTOR) ||
+        panel.querySelector("yt-dynamic-virtual-list") ||
+        panelHasUnsupportedGifText(panel)
+      ) {
+        result.push(panel);
       }
     }
   }
-  return null;
+  return result;
 }
 
-function ensureGifDom(doc, slot, entry) {
+function ensureGifDom(doc, slot, entry, isDetailView) {
   if (!doc || !slot || !entry || !entry.url) return null;
+  var wantDetail = !!isDetailView;
   var existingUrl = readAttr(slot, GIF_URL_ATTR);
   var existingWrap = typeof slot.querySelector === "function" ? slot.querySelector("." + WRAP_CLASS) : null;
   var existingImg = existingWrap && typeof existingWrap.querySelector === "function" ? existingWrap.querySelector("." + IMG_CLASS) : null;
 
   if (existingWrap && existingImg && existingUrl === entry.url) {
+    if (wantDetail) addClass(existingWrap, DETAIL_WRAP_CLASS);
+    else removeClass(existingWrap, DETAIL_WRAP_CLASS);
     if (!readAttr(existingImg, GIF_SRC_ATTR)) {
       writeAttr(existingImg, GIF_SRC_ATTR, entry.url);
     }
@@ -1314,19 +1418,22 @@ function ensureGifDom(doc, slot, entry) {
   writeAttr(slot, GIF_URL_ATTR, entry.url);
 
   var wrap = doc.createElement("span");
-  wrap.className = WRAP_CLASS;
+  wrap.className = wantDetail ? WRAP_CLASS + " " + DETAIL_WRAP_CLASS : WRAP_CLASS;
   writeAttr(wrap, "aria-hidden", "true");
+  var maxW = wantDetail ? DETAIL_MAX_W : LIST_MAX_W;
+  var maxH = wantDetail ? DETAIL_MAX_H : LIST_MAX_H;
+  var minBox = wantDetail ? 44 : 24;
   var ar = isFinitePositive(entry.aspectRatio)
     ? entry.aspectRatio
     : (isFinitePositive(entry.width) && isFinitePositive(entry.height) ? entry.width / entry.height : 0);
   if (ar > 0 && wrap.style) {
-    var boxW = Math.round(72 * ar);
-    var boxH = 72;
-    if (boxW > 120) {
-      boxW = 120;
-      boxH = Math.max(24, Math.round(120 / ar));
+    var boxW = Math.round(maxH * ar);
+    var boxH = maxH;
+    if (boxW > maxW) {
+      boxW = maxW;
+      boxH = Math.max(minBox, Math.round(maxW / ar));
     }
-    if (boxW >= 24 && boxH >= 24) {
+    if (boxW >= minBox && boxH >= minBox) {
       wrap.style.width = boxW + "px";
       wrap.style.height = boxH + "px";
     }
@@ -1417,59 +1524,115 @@ function scanCommentsPanel() {
   var win = getWin();
   if (!doc) return;
 
-  var panel = findOpenCommentsPanel(doc, win);
-  if (!panel) {
+  var openPanels = findOpenCommentsPanels(doc, win);
+  if (!openPanels.length) {
     detachPanelObserver();
     unloadAllGifs(doc);
     return;
   }
 
-  attachPanelObserver(panel);
+  attachPanelObserver(openPanels[openPanels.length - 1]);
   if (!currentVideoEntries.length) {
     unloadAllGifs(doc);
     return;
   }
 
-  var commentEls = typeof panel.querySelectorAll === "function" ? panel.querySelectorAll(COMMENT_SELECTOR) : [];
   var candidates = [];
-  var usedSingleFallback = false;
+  var handledSlots = [];
 
-  for (var i = 0; commentEls && i < commentEls.length; i++) {
-    var commentEl = commentEls[i];
-    if (!commentEl) continue;
-    var slot = findDirectUnsupportedSlot(commentEl);
-    if (!slot) {
-      var stale = findStaleSlot(commentEl);
-      if (stale) cleanupSlot(stale);
-      continue;
-    }
+  for (var p = 0; p < openPanels.length; p++) {
+    var panel = openPanels[p];
+    var usedSingleFallback = false;
+    var commentEls = typeof panel.querySelectorAll === "function" ? panel.querySelectorAll(COMMENT_SELECTOR) : [];
 
-    var fields = readCommentDomFields(commentEl, slot);
-    var entry = matchCommentGifEntry(fields.authorText, fields.bodyText, fields.timeText, currentVideoEntries);
-    if (!entry) {
-      cleanupSlot(slot);
-      continue;
-    }
+    for (var i = 0; commentEls && i < commentEls.length; i++) {
+      var commentEl = commentEls[i];
+      if (!commentEl) continue;
+      var slot = findDirectUnsupportedSlot(commentEl) || findNestedUnsupportedSlot(commentEl);
+      if (!slot) {
+        var stale = findStaleSlot(commentEl);
+        if (stale) cleanupSlot(stale);
+        continue;
+      }
+      if (handledSlots.indexOf(slot) !== -1) continue;
+      handledSlots.push(slot);
 
-    if (currentVideoEntries.length === 1 && !normalizeCommentText(fields.authorText) && !normalizeCommentText(fields.bodyText)) {
-      if (usedSingleFallback) {
+      var fields = readCommentDomFields(commentEl, slot);
+      var entry = matchCommentGifEntry(fields.authorText, fields.bodyText, fields.timeText, currentVideoEntries);
+      if (!entry) {
         cleanupSlot(slot);
         continue;
       }
-      usedSingleFallback = true;
+
+      if (currentVideoEntries.length === 1 && !normalizeCommentText(fields.authorText) && !normalizeCommentText(fields.bodyText)) {
+        if (usedSingleFallback) {
+          cleanupSlot(slot);
+          continue;
+        }
+        usedSingleFallback = true;
+      }
+
+      var isDetail = !isInsideVirtualList(slot);
+      var created = ensureGifDom(doc, slot, entry, isDetail);
+      if (created && created.img) {
+        candidates.push({
+          commentEl: commentEl,
+          wrap: created.wrap,
+          img: created.img,
+        });
+      }
     }
 
-    var created = ensureGifDom(doc, slot, entry);
-    if (created && created.img) {
-      candidates.push({
-        commentEl: commentEl,
-        wrap: created.wrap,
-        img: created.img,
-      });
+    // Fallback for Comment Details views rendered outside standard comment tags.
+    var textNodes = typeof panel.querySelectorAll === "function"
+      ? panel.querySelectorAll("yt-formatted-string, yt-core-attributed-string")
+      : [];
+    for (var t = 0; textNodes && t < textNodes.length; t++) {
+      var tNode = textNodes[t];
+      if (!tNode || handledSlots.indexOf(tNode) !== -1) continue;
+      var savedTxt = readAttr(tNode, ORIG_TEXT_ATTR);
+      var isUnsupported = (typeof savedTxt === "string" && savedTxt && isKnownUnsupportedText(savedTxt)) ||
+        isKnownUnsupportedText(readSlotTextWithoutInjected(tNode));
+      if (!isUnsupported) continue;
+      handledSlots.push(tNode);
+
+      var container = tNode.parentNode || panel;
+      if (container && container.parentNode && container.parentNode !== panel) {
+        container = container.parentNode;
+      }
+      var fallbackFields = readCommentDomFields(container, tNode);
+      var fallbackEntry = matchCommentGifEntry(
+        fallbackFields.authorText,
+        fallbackFields.bodyText,
+        fallbackFields.timeText,
+        currentVideoEntries
+      );
+      if (!fallbackEntry && container !== panel) {
+        var panelFields = readCommentDomFields(panel, tNode);
+        fallbackEntry = matchCommentGifEntry(
+          panelFields.authorText,
+          panelFields.bodyText,
+          panelFields.timeText,
+          currentVideoEntries
+        );
+      }
+      if (!fallbackEntry) {
+        cleanupSlot(tNode);
+        continue;
+      }
+      var fallbackDetail = !isInsideVirtualList(tNode);
+      var fallbackCreated = ensureGifDom(doc, tNode, fallbackEntry, fallbackDetail);
+      if (fallbackCreated && fallbackCreated.img) {
+        candidates.push({
+          commentEl: container,
+          wrap: fallbackCreated.wrap,
+          img: fallbackCreated.img,
+        });
+      }
     }
   }
 
-  enforceConcurrentGifCap(panel, win, candidates);
+  enforceConcurrentGifCap(openPanels[openPanels.length - 1], win, candidates);
 }
 
 function clearScheduledScan() {
@@ -1516,7 +1679,7 @@ function isOnlyNonPanelFocusMutation(mutations) {
     var target = m.target;
     var tag = getTagLower(target);
     if (
-      tag === PANEL_SELECTOR ||
+      tag === "ytlr-engagement-panel-section-list-renderer" ||
       tag === "ytlr-overlay-panel-renderer" ||
       tag === "ytlr-animated-overlay" ||
       tag === "yt-unified-overlay-stage" ||

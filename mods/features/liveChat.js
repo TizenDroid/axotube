@@ -22,6 +22,7 @@ import {
   hasOpenOverlayInDom,
 } from "../shared/ytSelectors.js";
 import { createDepResolver } from "../shared/featureDeps.js";
+import { registerResponseHook } from "../shared/responsePipeline.js";
 
 export var MAX_LIVE_CHAT_MESSAGES = 50;
 export var LIVE_CHAT_OVERLAY_ID = "axotube-live-chat-panel";
@@ -65,13 +66,15 @@ var LIVE_CHAT_CSS = [
   "#" + LIVE_CHAT_TOGGLE_ID + "{",
   "position:fixed;",
   "right:32px;",
-  "bottom:124px;",
+  "bottom:142px;",
   "z-index:2147483000;",
   "display:none;",
-  "padding:8px 16px;",
+  "-webkit-align-items:center;",
+  "align-items:center;",
+  "padding:8px 14px;",
   "border-radius:9999px;",
-  "border:1px solid rgba(255,255,255,0.22);",
-  "background-color:rgba(24,24,24,0.88);",
+  "border:1px solid rgba(255,255,255,0.24);",
+  "background-color:rgba(24,24,24,0.92);",
   "color:#f1f1f1;",
   "font-family:Roboto,Arial,sans-serif;",
   "font-size:14px;",
@@ -80,9 +83,11 @@ var LIVE_CHAT_CSS = [
   "cursor:pointer;",
   "pointer-events:auto;",
   "outline:none;",
-  "box-shadow:0 4px 12px rgba(0,0,0,0.45);",
+  "box-shadow:0 4px 14px rgba(0,0,0,0.5);",
   "}",
-  "#" + LIVE_CHAT_TOGGLE_ID + ".axo-lc-visible{display:block;}",
+  "#" + LIVE_CHAT_TOGGLE_ID + ".axo-lc-visible{display:-webkit-inline-flex;display:inline-flex;}",
+  ".axo-lc-live-dot{display:inline-block;width:8px;height:8px;border-radius:50%;background-color:#ff0000;margin-right:7px;}",
+  ".axo-lc-key-hint{display:inline-block;margin-left:8px;padding:1px 6px;border-radius:4px;background-color:rgba(255,255,255,0.14);font-size:11px;font-weight:700;line-height:14px;letter-spacing:0.3px;}",
   "#" + LIVE_CHAT_TOGGLE_ID + ":hover,#" + LIVE_CHAT_TOGGLE_ID + ":focus{",
   "background-color:rgba(255,255,255,0.92);",
   "color:#0f0f0f;",
@@ -237,6 +242,8 @@ var messageOrder = [];
 var messageNodesById = Object.create(null);
 var syntheticSeq = 1;
 var lastKnownLive = false;
+var liveVideoIds = Object.create(null);
+var unsubResponseHook = null;
 
 var boundConfigEmitter = null;
 var configListener = null;
@@ -909,32 +916,79 @@ function hasSeekableRange(video) {
   }
 }
 
+function markLiveVideoFromResponse(json) {
+  if (!json || typeof json !== "object") return;
+  var vd = json.videoDetails;
+  var vid = vd && typeof vd.videoId === "string" ? vd.videoId : "";
+  var isLive = !!(vd && (vd.isLive === true || vd.isLiveContent === true));
+  if (!isLive) {
+    var mf = json.microformat && json.microformat.playerMicroformatRenderer;
+    var lbd = mf && mf.liveBroadcastDetails;
+    if (lbd && (lbd.isLiveNow === true || (lbd.startTimestamp && !lbd.endTimestamp))) {
+      isLive = true;
+    }
+  }
+  if (!vid && json.currentVideoEndpoint && json.currentVideoEndpoint.watchEndpoint) {
+    vid = json.currentVideoEndpoint.watchEndpoint.videoId || "";
+  }
+  if (isLive && vid) {
+    liveVideoIds[vid] = true;
+    if (initialized) {
+      syncToggleVisibility(resolveDeps());
+    }
+  }
+}
+
+function isKnownLiveVideo(d) {
+  var vid = typeof d.getCurrentVideoId === "function" ? d.getCurrentVideoId() : null;
+  if (vid && liveVideoIds[vid]) return true;
+  return false;
+}
+
 function hasLiveBadgeInDom(doc, d) {
   if (!doc) return false;
   try {
     var root =
       (typeof d.queryOne === "function" && d.queryOne("player", doc)) ||
-      (typeof doc.querySelector === "function" && doc.querySelector("ytlr-player, #movie_player, .html5-video-player")) ||
+      (typeof doc.querySelector === "function" && doc.querySelector("ytlr-watch-default, ytlr-player, #movie_player, .html5-video-player")) ||
       doc;
     var badge =
       root && typeof root.querySelector === "function"
-        ? root.querySelector(".ytp-live-badge, ytlr-live-badge, ytlr-badge-renderer[aria-label=\"LIVE\"], ytlr-badge-renderer[aria-label=\"Live\"]")
+        ? root.querySelector(".ytp-live-badge, ytlr-live-badge, ytlr-live-badge-renderer, ytlr-badge-renderer[aria-label=\"LIVE\"], ytlr-badge-renderer[aria-label=\"Live\"], [aria-label=\"LIVE\"], [aria-label=\"Live\"]")
         : null;
-    if (!badge) return false;
-    if (typeof d.isElementClosingOrHidden === "function") {
-      return !d.isElementClosingOrHidden(badge);
+    if (badge) {
+      if (typeof d.isElementClosingOrHidden === "function") {
+        if (!d.isElementClosingOrHidden(badge)) return true;
+      } else if (!badge.style || badge.style.display !== "none") {
+        return true;
+      }
     }
-    if (badge.style && badge.style.display === "none") return false;
-    return true;
+    var searchRoot = typeof doc.querySelector === "function"
+      ? doc.querySelector("ytlr-watch-default") || root
+      : root;
+    if (searchRoot && typeof searchRoot.querySelectorAll === "function") {
+      var barNodes = searchRoot.querySelectorAll("ytlr-progress-bar yt-formatted-string, ytlr-progress-bar span, ytlr-watch-metadata yt-formatted-string, ytlr-watch-metadata yt-core-attributed-string");
+      for (var i = 0; barNodes && i < barNodes.length; i++) {
+        var n = barNodes[i];
+        if (!n || typeof n.textContent !== "string") continue;
+        var txt = n.textContent.trim();
+        if (!txt) continue;
+        if (/^(?:[•·]\s*)?live$/i.test(txt) || /watching/i.test(txt)) {
+          return true;
+        }
+      }
+    }
+    return false;
   } catch (e) {
     return false;
   }
 }
 
 function detectLiveStream(video, doc, d) {
-  if (!video) return false;
+  if (d && isKnownLiveVideo(d)) return true;
+  if (!video) return hasLiveBadgeInDom(doc, d);
   if (video.duration === Infinity) return true;
-  if (hasSeekableRange(video) && hasLiveBadgeInDom(doc, d)) return true;
+  if (hasLiveBadgeInDom(doc, d)) return true;
   return false;
 }
 
@@ -1377,7 +1431,16 @@ function ensureDom(d) {
       toggleEl.setAttribute("type", "button");
       toggleEl.setAttribute("tabindex", "0");
       toggleEl.setAttribute("aria-label", "Toggle live chat");
-      toggleEl.textContent = "Live chat";
+      var liveDot = doc.createElement("span");
+      liveDot.className = "axo-lc-live-dot";
+      liveDot.setAttribute("aria-hidden", "true");
+      toggleEl.appendChild(liveDot);
+      toggleEl.appendChild(doc.createTextNode("Live chat"));
+      var keyHint = doc.createElement("span");
+      keyHint.className = "axo-lc-key-hint";
+      keyHint.setAttribute("aria-hidden", "true");
+      keyHint.textContent = "C";
+      toggleEl.appendChild(keyHint);
       doc.body.appendChild(toggleEl);
     }
     if (toggleEl && !toggleEl._axoLcBound) {
@@ -2018,6 +2081,16 @@ export function initDesktopLiveChat(deps) {
     unsubVideoChange = d.onVideoChange(handleVideoChanged);
   }
 
+  var hookFn = typeof d.registerResponseHook === "function"
+    ? d.registerResponseHook
+    : (typeof registerResponseHook === "function" ? registerResponseHook : null);
+  if (hookFn) {
+    try {
+      var maybeUnsub = hookFn(markLiveVideoFromResponse);
+      if (typeof maybeUnsub === "function") unsubResponseHook = maybeUnsub;
+    } catch (hookErr) {}
+  }
+
   if (typeof d.registerKeyHandler === "function") {
     unsubKey = d.registerKeyHandler({
       id: "desktop-live-chat",
@@ -2051,7 +2124,7 @@ export function destroyDesktopLiveChat() {
   boundConfigEmitter = null;
   configListener = null;
 
-  var unsubs = [unsubRoute, unsubVisibility, unsubWatchLeave, unsubVideoChange, unsubKey];
+  var unsubs = [unsubRoute, unsubVisibility, unsubWatchLeave, unsubVideoChange, unsubKey, unsubResponseHook];
   for (var i = 0; i < unsubs.length; i++) {
     if (typeof unsubs[i] === "function") {
       try {
@@ -2064,6 +2137,8 @@ export function destroyDesktopLiveChat() {
   unsubWatchLeave = null;
   unsubVideoChange = null;
   unsubKey = null;
+  unsubResponseHook = null;
+  liveVideoIds = Object.create(null);
 
   if (panelEl && panelEl.parentNode && typeof panelEl.parentNode.removeChild === "function") {
     panelEl.parentNode.removeChild(panelEl);

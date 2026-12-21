@@ -855,3 +855,12 @@ test("gifComments supports sortFilterSubMenuRenderer fallback, aspect-ratio pre-
   assert.ok(src.includes("wrap.style.width"), "must pre-size wrapper from aspectRatio");
   assert.ok(src.includes("currentVideoEntries.length > MAX_CONCURRENT_GIFS"), "must re-hydrate evicted GIFs on D-pad focus");
 });
+
+test("gifComments uses compact virtual-list sizing and scans secondary Comment Details panels at detail size", () => {
+  const src = fs.readFileSync(path.join(ROOT, "mods", "features", "gifComments.js"), "utf8");
+  assert.ok(src.includes("LIST_MAX_H = 40"), "list-view GIFs must be capped at 40px height to prevent virtual-list overlap");
+  assert.ok(src.includes("DETAIL_MAX_H = 148"), "detail-view GIFs must allow larger 148px height");
+  assert.ok(src.includes("ytlr-overlay-panel-renderer"), "PANEL_SELECTOR must include overlay panels for Comment Details");
+  assert.ok(src.includes("ytlr-comment-detail-renderer"), "COMMENT_SELECTOR must include detail comment renderers");
+  assert.ok(src.includes("findOpenCommentsPanels"), "must scan all open comment/detail panels");
+});

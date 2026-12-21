@@ -281,3 +281,15 @@ test("ui.css styles aria-pressed active state, clears focus box-shadow, and allo
   assert.ok(css.includes("ytlr-player-actions-container > div{width:auto!important"), "parent group pill must expand for counts");
   assert.ok(css.includes("box-shadow:none!important"), "focus state must clear native box-shadow");
 });
+
+test("ui.css blends Like/Dislike transparently inside TVHTML5 outer group pill without nested pill overlap", () => {
+  const css = fs.readFileSync(path.join(ROOT, "mods", "ui", "ui.css"), "utf8");
+  assert.ok(
+    css.includes("ytlr-like-button-renderer{background-color:transparent!important;border-radius:9999px 0 0 9999px!important"),
+    "ytlr-like-button-renderer must use transparent background to avoid double-pill artifact",
+  );
+  assert.ok(
+    css.includes("ytlr-like-button-renderer::after{"),
+    "ytlr-like-button-renderer must render a subtle right separator before sibling buttons",
+  );
+});
