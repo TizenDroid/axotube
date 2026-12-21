@@ -215,6 +215,151 @@ function computeChapterTrackInsets(container, doc) {
   };
 }
 
+export function getChapterPieces(container, doc) {
+  var bar = null;
+  if (container && typeof container.querySelector === "function") {
+    try {
+      bar = container.querySelector('ytlr-multi-markers-player-bar-renderer div[idomkey="progress-bar"], div[idomkey="slider"]');
+    } catch (e) {}
+  }
+  if (!bar && doc && typeof doc.querySelector === "function") {
+    try {
+      bar = doc.querySelector('ytlr-multi-markers-player-bar-renderer div[idomkey="progress-bar"], div[idomkey="slider"]');
+    } catch (e) {}
+  }
+  var root = bar || container;
+  var pieces = null;
+  if (root && typeof root.querySelectorAll === "function") {
+    try {
+      pieces = root.querySelectorAll('[idomkey^="chapter-"]');
+    } catch (e) {}
+  }
+  if ((!pieces || pieces.length === 0) && container && container !== root && typeof container.querySelectorAll === "function") {
+    try {
+      pieces = container.querySelectorAll('[idomkey^="chapter-"]');
+    } catch (e) {}
+  }
+  if ((!pieces || pieces.length === 0) && doc && typeof doc.querySelectorAll === "function") {
+    try {
+      pieces = doc.querySelectorAll('ytlr-multi-markers-player-bar-renderer [idomkey^="chapter-"]');
+    } catch (e) {}
+  }
+  var list = [];
+  if (pieces && pieces.length) {
+    for (var i = 0; i < pieces.length; i++) {
+      if (pieces[i]) list.push(pieces[i]);
+    }
+  }
+  return { bar: bar || container, pieces: list };
+}
+
+function readComputedRadii(el, doc) {
+  var radii = {
+    borderTopLeftRadius: "",
+    borderTopRightRadius: "",
+    borderBottomRightRadius: "",
+    borderBottomLeftRadius: "",
+  };
+  if (!el) return radii;
+  var win = doc && doc.defaultView ? doc.defaultView : (typeof window !== "undefined" ? window : null);
+  var cs = null;
+  if (win && typeof win.getComputedStyle === "function") {
+    try {
+      cs = win.getComputedStyle(el);
+    } catch (e) {}
+  }
+  if (cs) {
+    radii.borderTopLeftRadius = cs.borderTopLeftRadius || cs["border-top-left-radius"] || "";
+    radii.borderTopRightRadius = cs.borderTopRightRadius || cs["border-top-right-radius"] || "";
+    radii.borderBottomRightRadius = cs.borderBottomRightRadius || cs["border-bottom-right-radius"] || "";
+    radii.borderBottomLeftRadius = cs.borderBottomLeftRadius || cs["border-bottom-left-radius"] || "";
+  } else if (el.style) {
+    radii.borderTopLeftRadius = el.style.borderTopLeftRadius || "";
+    radii.borderTopRightRadius = el.style.borderTopRightRadius || "";
+    radii.borderBottomRightRadius = el.style.borderBottomRightRadius || "";
+    radii.borderBottomLeftRadius = el.style.borderBottomLeftRadius || "";
+  }
+  return radii;
+}
+
+export function computeChapterRanges(bar, pieces, duration, doc) {
+  if (!Array.isArray(pieces) || pieces.length === 0 || !(duration > 0)) return [];
+  var barRect = null;
+  if (bar && typeof bar.getBoundingClientRect === "function") {
+    try {
+      barRect = bar.getBoundingClientRect();
+    } catch (e) {}
+  }
+  var barLeft = barRect && isFinite(barRect.left) ? barRect.left : 0;
+  var barWidth = barRect && barRect.width > 0 ? barRect.width : 0;
+  var ranges = [];
+
+  for (var i = 0; i < pieces.length; i++) {
+    var el = pieces[i];
+    if (!el) continue;
+    var chStart = null;
+    var chEnd = null;
+    var ch = el.__instance && el.__instance.props && el.__instance.props.chapter;
+    if (ch) {
+      if (typeof ch.start === "number" && isFinite(ch.start)) chStart = ch.start;
+      else if (typeof ch.startTimeSec === "number" && isFinite(ch.startTimeSec)) chStart = ch.startTimeSec;
+      if (typeof ch.end === "number" && isFinite(ch.end)) chEnd = ch.end;
+      else if (typeof ch.endTimeSec === "number" && isFinite(ch.endTimeSec)) chEnd = ch.endTimeSec;
+    }
+
+    var elRect = null;
+    if (typeof el.getBoundingClientRect === "function") {
+      try {
+        elRect = el.getBoundingClientRect();
+      } catch (e) {}
+    }
+
+    if (chStart === null || chEnd === null || !(chEnd > chStart)) continue;
+
+    var leftPct = null;
+    var widthPct = null;
+    if (elRect && barWidth > 0 && elRect.width > 0) {
+      leftPct = Math.max(0, Math.min(100, ((elRect.left - barLeft) / barWidth) * 100));
+      widthPct = Math.max(0, Math.min(100 - leftPct, (elRect.width / barWidth) * 100));
+    } else {
+      leftPct = Math.max(0, Math.min(100, (chStart / duration) * 100));
+      widthPct = Math.max(0, Math.min(100 - leftPct, ((chEnd - chStart) / duration) * 100));
+    }
+
+    ranges.push({
+      element: el,
+      start: chStart,
+      end: chEnd,
+      leftPct: leftPct,
+      widthPct: widthPct,
+      radii: readComputedRadii(el, doc),
+    });
+  }
+  return ranges;
+}
+
+export function clipSegmentToChapters(segStart, segEnd, chapterRanges) {
+  var clips = [];
+  if (!Array.isArray(chapterRanges) || chapterRanges.length === 0) return clips;
+  for (var i = 0; i < chapterRanges.length; i++) {
+    var ch = chapterRanges[i];
+    var chDur = ch.end - ch.start;
+    if (!(chDur > 0)) continue;
+    var overlapStart = Math.max(segStart, ch.start);
+    var overlapEnd = Math.min(segEnd, ch.end);
+    if (overlapEnd <= overlapStart) continue;
+    var relStart = (overlapStart - ch.start) / chDur;
+    var relWidth = (overlapEnd - overlapStart) / chDur;
+    clips.push({
+      chapter: ch,
+      leftPct: ch.leftPct + relStart * ch.widthPct,
+      widthPct: relWidth * ch.widthPct,
+      radii: ch.radii,
+    });
+  }
+  return clips;
+}
+
 export function clearSponsorBlockOverlay(docOverride) {
   sbIntentionalClear = true;
   disconnectSbObserver();
@@ -370,30 +515,13 @@ export function renderSponsorBlockOverlay(segments, duration, docOverride) {
     return bEnd - bStart - (aEnd - aStart);
   });
 
+  var chapterInfo = hasChapters ? getChapterPieces(container, doc) : { bar: container, pieces: [] };
+  var chapterRanges = chapterInfo.pieces.length > 0
+    ? computeChapterRanges(chapterInfo.bar, chapterInfo.pieces, duration, doc)
+    : [];
+
   var rendered = 0;
-  for (var i = 0; i < sorted.length; i++) {
-    var seg = sorted[i];
-    if (!seg || typeof seg.category !== "string") continue;
-    var start = typeof seg.start === "number" ? seg.start : seg.segment && seg.segment[0];
-    var end = typeof seg.end === "number" ? seg.end : seg.segment && seg.segment[1];
-    if (
-      typeof start !== "number" ||
-      typeof end !== "number" ||
-      !isFinite(start) ||
-      !isFinite(end)
-    ) {
-      continue;
-    }
-    if (start < 0 || end < start) continue;
-
-    var isHighlight = seg.category === "poi_highlight";
-    var isMute = !isHighlight && (seg.mode === "mute" || seg.actionType === "mute");
-    var clampedStart = Math.max(0, Math.min(duration, start));
-    var clampedEnd = Math.max(clampedStart, Math.min(duration, end));
-    var leftPct = Math.max(0, Math.min(100, (clampedStart / duration) * 100));
-    var widthPct = Math.max(0, Math.min(100 - leftPct, ((clampedEnd - clampedStart) / duration) * 100));
-    if (!isHighlight && widthPct <= 0) continue;
-
+  function appendSegmentMark(seg, leftPct, widthPct, isHighlight, isMute, radii) {
     var mark = doc.createElement("div");
     var cls = "axotube-sb-segment";
     if (isHighlight) cls += " axotube-sb-highlight";
@@ -415,6 +543,11 @@ export function renderSponsorBlockOverlay(segments, duration, docOverride) {
       mark.style.borderRadius = "2px";
       mark.style.boxShadow = "0 0 4px rgba(255, 22, 132, 0.85)";
       mark.style.zIndex = "4";
+    } else if (radii) {
+      if (radii.borderTopLeftRadius) mark.style.borderTopLeftRadius = radii.borderTopLeftRadius;
+      if (radii.borderTopRightRadius) mark.style.borderTopRightRadius = radii.borderTopRightRadius;
+      if (radii.borderBottomRightRadius) mark.style.borderBottomRightRadius = radii.borderBottomRightRadius;
+      if (radii.borderBottomLeftRadius) mark.style.borderBottomLeftRadius = radii.borderBottomLeftRadius;
     }
     mark.style.backgroundColor = SEGMENT_COLORS[seg.category] || "#00d400";
     if (isMute) {
@@ -428,6 +561,45 @@ export function renderSponsorBlockOverlay(segments, duration, docOverride) {
     mark.style.pointerEvents = "none";
     overlay.appendChild(mark);
     rendered++;
+  }
+
+  for (var i = 0; i < sorted.length; i++) {
+    var seg = sorted[i];
+    if (!seg || typeof seg.category !== "string") continue;
+    var start = typeof seg.start === "number" ? seg.start : seg.segment && seg.segment[0];
+    var end = typeof seg.end === "number" ? seg.end : seg.segment && seg.segment[1];
+    if (
+      typeof start !== "number" ||
+      typeof end !== "number" ||
+      !isFinite(start) ||
+      !isFinite(end)
+    ) {
+      continue;
+    }
+    if (start < 0 || end < start) continue;
+
+    var isHighlight = seg.category === "poi_highlight";
+    var isMute = !isHighlight && (seg.mode === "mute" || seg.actionType === "mute");
+    var clampedStart = Math.max(0, Math.min(duration, start));
+    var clampedEnd = Math.max(clampedStart, Math.min(duration, end));
+
+    if (!isHighlight && chapterRanges.length > 0) {
+      var clips = clipSegmentToChapters(clampedStart, clampedEnd, chapterRanges);
+      if (clips.length > 0) {
+        for (var k = 0; k < clips.length; k++) {
+          var clip = clips[k];
+          if (clip.widthPct <= 0) continue;
+          appendSegmentMark(seg, clip.leftPct, clip.widthPct, false, isMute, clip.radii);
+        }
+        continue;
+      }
+    }
+
+    var leftPct = Math.max(0, Math.min(100, (clampedStart / duration) * 100));
+    var widthPct = Math.max(0, Math.min(100 - leftPct, ((clampedEnd - clampedStart) / duration) * 100));
+    if (!isHighlight && widthPct <= 0) continue;
+
+    appendSegmentMark(seg, leftPct, widthPct, isHighlight, isMute, null);
   }
 
   if (rendered === 0) {

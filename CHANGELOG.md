@@ -4,6 +4,25 @@ All notable changes to AxoTube are documented in this file.
 
 Each release tag (`vX.Y.Z`) automatically pulls its matching `## vX.Y.Z` section from this file into the GitHub Release body (below `TBI_METADATA` and above GitHub's auto-generated changelog).
 
+## v1.88.0
+
+### Playback, Scrolling & TV UI
+- **Pre-stream Quality Lock (`preferredVideoQuality`):** Seeds `localStorage['yt-player-quality']` with a 30-day ceiling envelope at boot and on navigation, applies early `setPlaybackQualityRange('auto', named)` with 250ms polling and `nearestBelow` fallback, respects manual quality changes per `cpn`/`video_id`, and skips hover previews and Shorts.
+- **3x Faster Scrolling & Rapid D-pad Queue (`scrollSpeed`, `enableRapidDpadQueue`):** Adds configurable Kabuki scroll speed presets (`1x` stock default up to `3x`) and queues rapid D-pad presses on `yt-virtual-list` (16ms drain tick when idle) so fast remote navigation never drops taps.
+- **Chapter-Aligned SponsorBlock Progress Bar:** Aligns SponsorBlock segments cleanly inside YouTube TV's individual chapter segments using `__instance.props.chapter` ranges with matching rounded corners so colored blocks never spill across chapter gaps.
+- **Creator-Hearted Comments (`enableCreatorHearts`):** Fetches creator-hearted comment state via signed-out `WEB` `/youtubei/v1/next` and annotates hearted comments in the TV comment panel.
+- **Clean Watch Overlay (`enableCleanWatchOverlay`, off by default):** Optionally strips `app-quality-root` via `domBus` so older TVs render a translucent watch HUD instead of solid dark boxes.
+- **Detached `<video>` Ghost-Audio Kill Switch (`enableDetachedMediaGuard`):** Tracks up to 20 media elements and force-pauses detached stragglers 1.2s after leaving the watch page.
+- **TV Voice Search Capability Switch (`enableVoiceCapabilityFix`):** Enables `forceVoiceEnabled` on `tectonicConfig.featureSwitches` so the TV voice search button appears on supported Samsung TVs.
+
+### Tizen Resilience, Low-RAM Optimization & Diagnostics
+- **Failing Video-Server (GGC) Blacklist & Automatic Fallback (`enableCdnResilience`):** Persists failing `*.googlevideo.com` hosts across restarts (2-strike gate, 50-host cap) and automatically rewrites `mn=`/`fvip=`/`fallback_count` to a backup server on 7s stalls or HTTP 503 with 5-minute host pinning and POP code diagnostics.
+- **Low-RAM `deviceBudget` & Adblock Fast-Paths (`enableDeviceBudget`):** Auto-classifies TVs (`lean`/`balanced`/`full`) to scale DeArrow and Creator Hearts caches/concurrency, and adds `WeakSet` payload deduplication, in-place `isInlinePlaybackNoAd` mutation, and URL-gated `Response.prototype.json` fast-paths in `adblock.js`.
+- **Clean Back-Key Exit Lifecycle (`enableExitLifecycleFix`):** Cancels pending exit timers when backgrounded on Tizen multitasking and auto-dismisses zombie exit modals on resume.
+- **1970 Cold-Boot TLS Guard, Bounded DNS & Server-Side JSON Ad Strip:** Prevents 1970 clock-skew cert persistence and allows hostname-verified upstream TLS during cold boot, caps DNS lookups at 2.5s with a 256-entry cache and `dns.resolve4` fallback, and strips InnerTube ads server-side in the local proxy.
+- **UMP `STREAM_PROTECTION_STATUS` Diagnostics:** Parses part 58 from `/videoplayback` streams in the proxy and exposes bot-check status (`ok`/`pending`/`required`) in Diagnostics.
+- **Tizen 5.0 `use.game.mode` Fix & WGT Release Audit (`scripts/audit-wgt.cjs`):** Removed `use.game.mode="true"` from `standalone/config.xml` (fixing Tizen 5.0 `<video>` `networkState = 0` hangs) and added an automated `.wgt` release audit script.
+
 ## v1.87.0
 
 ### Desktop Features Brought to YouTube TV

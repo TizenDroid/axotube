@@ -7,6 +7,7 @@
 // live rendered tile DOM nodes are retroactively patched via patchLiveDomForVideo
 // and domBus (no raw MutationObserver).
 import { configRead, configChangeEmitter } from "../config.js";
+import { getDeviceBudget } from "../core/deviceBudget.js";
 import { fetchWithTimeout } from "../shared/fetch.js";
 import { requestJsonWithRetry } from "../shared/apiClient.js";
 import { createBoundedCache } from "../shared/boundedCache.js";
@@ -23,8 +24,57 @@ import {
 } from "../shared/lockupHelper.js";
 
 export var MAX_DEARROW_CACHE_ENTRIES = 256;
-var deArrowCache = createBoundedCache(MAX_DEARROW_CACHE_ENTRIES);
-var originalByVideoId = createBoundedCache(MAX_DEARROW_CACHE_ENTRIES);
+
+function getDeArrowCacheLimit() {
+  if (typeof getDeviceBudget === "function") {
+    try {
+      var budget = getDeviceBudget();
+      if (budget && typeof budget.deArrowCacheMax === "number" && budget.deArrowCacheMax > 0) {
+        return budget.deArrowCacheMax;
+      }
+    } catch (e) {}
+  }
+  return MAX_DEARROW_CACHE_ENTRIES;
+}
+
+function getDeArrowConcurrencyLimit() {
+  if (typeof getDeviceBudget === "function") {
+    try {
+      var budget = getDeviceBudget();
+      if (budget && typeof budget.deArrowConcurrency === "number" && budget.deArrowConcurrency > 0) {
+        return budget.deArrowConcurrency;
+      }
+    } catch (e) {}
+  }
+  return 4;
+}
+
+function createBudgetedCache(getLimit) {
+  if (typeof Map === "function") {
+    var map = new Map();
+    return {
+      get: function (key) { return map.get(key); },
+      has: function (key) { return map.has(key); },
+      set: function (key, value) {
+        var max = getLimit();
+        map.set(key, value);
+        while (map.size > max) {
+          map.delete(map.keys().next().value);
+        }
+        return value;
+      },
+      delete: function (key) { return map.delete(key); },
+      clear: function () { map.clear(); },
+      size: function () { return map.size; },
+    };
+  }
+  return createBoundedCache(getLimit());
+}
+
+var deArrowCache = createBudgetedCache(getDeArrowCacheLimit);
+var originalByVideoId = createBudgetedCache(getDeArrowCacheLimit);
+var activeDeArrowFetches = 0;
+var deArrowFetchQueue = [];
 
 var THUMB_ID_RE = /\/vi(?:_webp)?\/([a-zA-Z0-9_-]{11})\//;
 var DEARROW_VID_RE = /[?&]videoID=([a-zA-Z0-9_-]{11})(?:&|$)/;
@@ -618,6 +668,51 @@ function recordOriginal(item, videoId) {
   });
 }
 
+function drainDeArrowQueue() {
+  var limit = getDeArrowConcurrencyLimit();
+  while (activeDeArrowFetches < limit && deArrowFetchQueue.length > 0) {
+    var job = deArrowFetchQueue.shift();
+    activeDeArrowFetches += 1;
+    job();
+  }
+}
+
+function runDeArrowFetchQueued(videoId, onSuccess, onError) {
+  function start() {
+    var finished = false;
+    function done() {
+      if (finished) return;
+      finished = true;
+      activeDeArrowFetches = Math.max(0, activeDeArrowFetches - 1);
+      drainDeArrowQueue();
+    }
+    var req;
+    try {
+      req = fetchDeArrowJson(videoId);
+    } catch (e) {
+      done();
+      if (onError) onError(e);
+      return;
+    }
+    req.then(
+      function (data) {
+        done();
+        if (onSuccess) onSuccess(data);
+      },
+      function (err) {
+        done();
+        if (onError) onError(err);
+      }
+    );
+  }
+  if (activeDeArrowFetches < getDeArrowConcurrencyLimit()) {
+    activeDeArrowFetches += 1;
+    start();
+  } else {
+    deArrowFetchQueue.push(start);
+  }
+}
+
 function processDeArrowItem(item, titlesEnabled, thumbnailsEnabled) {
   if (!unwrapCard(item)) return;
   var videoId = extractVideoIdFromItem(item);
@@ -646,8 +741,9 @@ function processDeArrowItem(item, titlesEnabled, thumbnailsEnabled) {
   var entry = { data: null, waiters: [waiter] };
   deArrowCache.set(videoId, entry);
 
-  fetchDeArrowJson(videoId)
-    .then(function (data) {
+  runDeArrowFetchQueued(
+    videoId,
+    function (data) {
       if (!data) {
         if (deArrowCache.get(videoId) === entry) deArrowCache.delete(videoId);
         return;
@@ -676,10 +772,11 @@ function processDeArrowItem(item, titlesEnabled, thumbnailsEnabled) {
       if (anyTitles || anyThumbs) {
         scheduleLiveDomPatch(videoId, data, anyTitles, anyThumbs);
       }
-    })
-    .catch(function () {
+    },
+    function () {
       if (deArrowCache.get(videoId) === entry) deArrowCache.delete(videoId);
-    });
+    }
+  );
 }
 
 export function deArrowify(items) {

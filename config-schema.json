@@ -185,7 +185,16 @@
     "enableAndroidVp9RedTintFix": false,
     "enableAndroidAmbilight": false,
     "enableAndroidWatchNext": true,
-    "enableAndroidVoiceSearch": true
+    "enableAndroidVoiceSearch": true,
+    "scrollSpeed": "1",
+    "enableRapidDpadQueue": true,
+    "enableExitLifecycleFix": true,
+    "enableCleanWatchOverlay": false,
+    "enableDetachedMediaGuard": true,
+    "enableVoiceCapabilityFix": true,
+    "enableCreatorHearts": true,
+    "enableCdnResilience": true,
+    "enableDeviceBudget": true
   },
   "ranges": {
     "videoSpeed": [
@@ -526,6 +535,14 @@
       "off",
       "progressive360p",
       "guestHandoff"
+    ],
+    "scrollSpeed": [
+      "1",
+      "1.25",
+      "1.5",
+      "2",
+      "2.5",
+      "3"
     ]
   },
   "themePresetColors": {

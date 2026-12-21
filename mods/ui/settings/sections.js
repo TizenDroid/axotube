@@ -260,7 +260,7 @@ export function buildSettingsTree() {
     }
   }
   var speedSub = sec("settings.submenus.speed", "SPEED_RUN", picks(["videoSpeed", "speedSettingsIncrement"]));
-  var videoBehaviorSub = sec("settings.submenus.videoBehavior", "REPLAY", picks(["enableStartFromZero", "enableGoHomeOnVideoEnd", "enableReturnDislike", "enableExactUploadDate", "enableChapterStrip", "enablePauseOnBlur", "enableAutoResumeOnMenuClose", "enableAutoUnstall", "sabrFallbackMode", "enableLongSessionRefresh", "enableMostReplayedHeatmap", "enableJumpToPeak", "preferSponsorBlockHighlight", "hidePremiumJumpAheadPrompt", "enableGifComments"]));
+  var videoBehaviorSub = sec("settings.submenus.videoBehavior", "REPLAY", picks(["enableStartFromZero", "enableGoHomeOnVideoEnd", "enableReturnDislike", "enableExactUploadDate", "enableChapterStrip", "enablePauseOnBlur", "enableAutoResumeOnMenuClose", "enableAutoUnstall", "sabrFallbackMode", "enableLongSessionRefresh", "enableMostReplayedHeatmap", "enableJumpToPeak", "preferSponsorBlockHighlight", "hidePremiumJumpAheadPrompt", "enableGifComments", "enableDetachedMediaGuard", "enableCdnResilience"]));
   var playerButtonsSub = sec("settings.submenus.playerButtons", "EQUALIZER", picks(["enablePatchingVideoPlayer", "enableSpeedControlsButton", "enableLoopButton", "enableChaptersButton", "enableCinemaZoomButton", "enablePreviousNextButtons", "enableMPButton", "enableSwapMPWithPIP", "enableSuperThanksButton", "enableRemainingTime"]));
   var liveStreamsSub = sec("settings.submenus.liveStreams", "LIVE", picks(["enableDesktopLiveChat", "enableCompactLiveChat", "hideLiveSuperChats", "hideLivePolls"]));
   var oledScreenOffSub = sec("settings.submenus.oledScreenOff", "HEADSET", picks(["enableAudioOnlyMode", "audioModeShowClock", "audioModeDropVideoQuality"]));
@@ -287,7 +287,7 @@ export function buildSettingsTree() {
   var homeFeedSub = sec("settings.submenus.homeFeed", "HOME", [sec("settings.home.startup", "HOME", tables.startupPages), {
     name: t("settings.home.refreshFeed"),
     icon: "REPLAY", action: "AXO_REFRESH_FEED"
-  }].concat(_toConsumableArray(picks(["reloadHomeOnStartup", "removeLiveVideos", "removeTopLiveGames", "removeMostRelevant", "hideUpdateReminder", "enableContinueWatchingShelf"]))));
+  }].concat(_toConsumableArray(picks(["reloadHomeOnStartup", "removeLiveVideos", "removeTopLiveGames", "removeMostRelevant", "hideUpdateReminder", "enableContinueWatchingShelf", "scrollSpeed", "enableCreatorHearts"]))));
   var sidebarSub = sec("settings.submenus.sidebar", "TAB_LIBRARY", [].concat(_toConsumableArray(picks(["sortSubscriptionsByAlphabet", "disableChannelsOnSidebar"])), [arrSub("settings.home.sidebarItems", "disabledSidebarContents", tables.sidebarItems, "TAB_MORE")]));
   var browseSection = sec("settings.sections.browse", "EXPLORE", [pick("enableShorts"), watchedSub, deArrowSub, hoverPreviewsSub, thumbnailsSub, homeFeedSub, sidebarSub].concat(_toConsumableArray(renderSection("browse")), [resetSectionRow("browse")]));
 
@@ -302,7 +302,7 @@ export function buildSettingsTree() {
   // 6. Look & Comfort
   var themeColorsSub = sec("settings.submenus.themeColors", "LENS_BLUE", [pick("themePreset"), sec("settings.appearance.theme.background", "LENS_BLACK", [pick("useCustomBackground")].concat(_toConsumableArray(manifestEnum("themePreset").map(function (n) {
     return radio((function (k) { return t(k); })("settings.appearance.colors." + n), "routeColor", presetColors[n]);
-  })))), pick("textTheme")]);
+  })))), pick("textTheme"), pick("enableCleanWatchOverlay")]);
   var clockSub = sec("settings.submenus.onScreenClock", "SCHEDULE", picks(["clockMode", "clockOnlyWhenPaused", "clockFormat", "clockPosition", "clockShowSeconds"]));
   var dimmingSub = sec("settings.submenus.idleDimming", "VISIBILITY_OFF", picks(["enableScreenDimming", "dimmingTimeout", "dimmingOpacity"]));
   var sidePanelSub = sec("settings.submenus.sidePanel", "SCREEN_SWITCH", picks(["enablePanelShrink", "panelShrinkPercent"]));
@@ -316,7 +316,7 @@ export function buildSettingsTree() {
   }].concat(_toConsumableArray(picks(["enableFcastReceiver", "fcastPort", "fcastLanOnlyMedia"])), _toConsumableArray(renderSection("account")), [resetSectionRow("account")]));
 
   // 8. TV & System
-  var speedMemorySub = sec("settings.submenus.speedMemory", "SPARK", picks(["performanceMode", "enablePerformanceMode", "enableLowMemoryMode", "enableReducedMotion", "enableFixedUI", "prefetchContinuations", "stripTrackingParams", "blockViewStatsTelemetry", "blockEventLogging", "enableSessionMemoryGuard", "enableFidelityMode", "enableDwellPrefetch", "enableThumbnailOverSpinner", "enableDohFallback", "dohTimeoutMs", "enableLegacyTlsProxy"]));
+  var speedMemorySub = sec("settings.submenus.speedMemory", "SPARK", picks(["performanceMode", "enablePerformanceMode", "enableLowMemoryMode", "enableReducedMotion", "enableFixedUI", "prefetchContinuations", "stripTrackingParams", "blockViewStatsTelemetry", "blockEventLogging", "enableSessionMemoryGuard", "enableFidelityMode", "enableDwellPrefetch", "enableThumbnailOverSpinner", "enableDohFallback", "dohTimeoutMs", "enableLegacyTlsProxy", "enableDeviceBudget", "enableExitLifecycleFix"]));
   var updaterRow = pick("enableUpdater");
   var updatesSub = !caps.hasNativeUpdater ? null : submenu(t("settings.system.updates.title"), "SYSTEM_UPDATE", [{
     name: t("settings.system.updates.checkNow"),

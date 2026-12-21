@@ -3219,6 +3219,158 @@
       "platforms": [
         "android"
       ]
+    },
+    "scrollSpeed": {
+      "label": "Menu scroll speed",
+      "description": "Speed up YouTube TV row and shelf scrolling up to 3x.",
+      "section": "browse",
+      "group": "Browsing",
+      "order": 40,
+      "control": "select",
+      "tier": "advanced",
+      "options": {
+        "1": "1x (Stock)",
+        "2": "2x",
+        "3": "3x (Fastest)",
+        "1.25": "1.25x",
+        "1.5": "1.5x",
+        "2.5": "2.5x"
+      },
+      "searchAliases": [
+        "scroll",
+        "speed",
+        "fast",
+        "kabuki",
+        "animation"
+      ]
+    },
+    "enableRapidDpadQueue": {
+      "label": "Queue rapid D-pad",
+      "description": "Buffer rapid remote arrow taps so fast scrolling never drops key presses.",
+      "section": "remote",
+      "group": "Controls",
+      "order": 41,
+      "control": "switch",
+      "tier": "advanced",
+      "searchAliases": [
+        "dpad",
+        "remote",
+        "queue",
+        "scroll",
+        "rapid"
+      ]
+    },
+    "enableExitLifecycleFix": {
+      "label": "Safe Back-key exit",
+      "description": "Prevent stuck exit popups and background auto-closes on Tizen multitasking.",
+      "section": "system",
+      "group": "TV Extras",
+      "order": 42,
+      "control": "switch",
+      "tier": "advanced",
+      "searchAliases": [
+        "exit",
+        "back",
+        "tizen",
+        "popup",
+        "lifecycle"
+      ]
+    },
+    "enableCleanWatchOverlay": {
+      "label": "Clean watch overlay",
+      "description": "Remove solid dark backdrop boxes behind the player title and progress bar on older TVs.",
+      "section": "appearance",
+      "group": "Comfort",
+      "order": 43,
+      "control": "switch",
+      "tier": "advanced",
+      "searchAliases": [
+        "overlay",
+        "watch",
+        "transparent",
+        "app-quality-root",
+        "hud"
+      ]
+    },
+    "enableDetachedMediaGuard": {
+      "label": "Stop ghost audio",
+      "description": "Force-pause detached video or audio elements shortly after leaving the watch page.",
+      "section": "playback",
+      "group": "Video Behavior",
+      "order": 44,
+      "control": "switch",
+      "tier": "advanced",
+      "searchAliases": [
+        "ghost",
+        "audio",
+        "detached",
+        "pause",
+        "background"
+      ]
+    },
+    "enableVoiceCapabilityFix": {
+      "label": "TV voice search fix",
+      "description": "Tell YouTube TV this device supports microphone input so voice search appears.",
+      "section": "system",
+      "group": "TV Extras",
+      "order": 45,
+      "control": "switch",
+      "tier": "advanced",
+      "searchAliases": [
+        "voice",
+        "mic",
+        "microphone",
+        "search"
+      ]
+    },
+    "enableCreatorHearts": {
+      "label": "Creator heart badges",
+      "description": "Mark comments that the channel creator liked with a heart badge.",
+      "section": "browse",
+      "group": "Browsing",
+      "order": 46,
+      "control": "switch",
+      "tier": "advanced",
+      "searchAliases": [
+        "comments",
+        "heart",
+        "creator",
+        "liked"
+      ]
+    },
+    "enableCdnResilience": {
+      "label": "Auto-switch bad CDN",
+      "description": "Remember stalling video servers across restarts and switch to a backup server on stalls or 503 errors.",
+      "section": "playback",
+      "group": "Video Behavior",
+      "order": 47,
+      "control": "switch",
+      "tier": "advanced",
+      "searchAliases": [
+        "cdn",
+        "ggc",
+        "server",
+        "buffer",
+        "stall",
+        "fallback",
+        "503"
+      ]
+    },
+    "enableDeviceBudget": {
+      "label": "Auto-scale RAM caches",
+      "description": "Automatically shrink background caches and concurrent requests on lower-RAM TVs.",
+      "section": "system",
+      "group": "Speed & Memory",
+      "order": 48,
+      "control": "switch",
+      "tier": "advanced",
+      "searchAliases": [
+        "ram",
+        "memory",
+        "budget",
+        "cache",
+        "low-ram"
+      ]
     }
   }
 }

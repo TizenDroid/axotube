@@ -443,7 +443,7 @@
       "min": 0.05,
       "max": 5,
       "step": 0.05,
-      "unit": "×",
+      "unit": "\u00d7",
       "searchAliases": [
         "speed",
         "rate",
@@ -1433,7 +1433,7 @@
       "min": 0.01,
       "max": 1,
       "step": 0.01,
-      "unit": "×",
+      "unit": "\u00d7",
       "searchAliases": [
         "increment",
         "step size"
@@ -4107,6 +4107,184 @@
         "assistant",
         "microphone"
       ]
+    },
+    "scrollSpeed": {
+      "type": "string",
+      "default": "1",
+      "section": "browse",
+      "group": "Browsing",
+      "order": 40,
+      "label": "Menu scroll speed",
+      "description": "Speed up YouTube TV row and shelf scrolling up to 3x.",
+      "control": "select",
+      "options": {
+        "1": "1x (Stock)",
+        "1.25": "1.25x",
+        "1.5": "1.5x",
+        "2": "2x",
+        "2.5": "2.5x",
+        "3": "3x (Fastest)"
+      },
+      "enum": [
+        "1",
+        "1.25",
+        "1.5",
+        "2",
+        "2.5",
+        "3"
+      ],
+      "searchAliases": [
+        "scroll",
+        "speed",
+        "fast",
+        "kabuki",
+        "animation"
+      ],
+      "tier": "advanced"
+    },
+    "enableRapidDpadQueue": {
+      "type": "boolean",
+      "default": true,
+      "section": "remote",
+      "group": "Controls",
+      "order": 41,
+      "label": "Queue rapid D-pad",
+      "description": "Buffer rapid remote arrow taps so fast scrolling never drops key presses.",
+      "control": "switch",
+      "searchAliases": [
+        "dpad",
+        "remote",
+        "queue",
+        "scroll",
+        "rapid"
+      ],
+      "tier": "advanced"
+    },
+    "enableExitLifecycleFix": {
+      "type": "boolean",
+      "default": true,
+      "section": "system",
+      "group": "TV Extras",
+      "order": 42,
+      "label": "Safe Back-key exit",
+      "description": "Prevent stuck exit popups and background auto-closes on Tizen multitasking.",
+      "control": "switch",
+      "searchAliases": [
+        "exit",
+        "back",
+        "tizen",
+        "popup",
+        "lifecycle"
+      ],
+      "tier": "advanced"
+    },
+    "enableCleanWatchOverlay": {
+      "type": "boolean",
+      "default": false,
+      "section": "appearance",
+      "group": "Comfort",
+      "order": 43,
+      "label": "Clean watch overlay",
+      "description": "Remove solid dark backdrop boxes behind the player title and progress bar on older TVs.",
+      "control": "switch",
+      "searchAliases": [
+        "overlay",
+        "watch",
+        "transparent",
+        "app-quality-root",
+        "hud"
+      ],
+      "tier": "advanced"
+    },
+    "enableDetachedMediaGuard": {
+      "type": "boolean",
+      "default": true,
+      "section": "playback",
+      "group": "Video Behavior",
+      "order": 44,
+      "label": "Stop ghost audio",
+      "description": "Force-pause detached video or audio elements shortly after leaving the watch page.",
+      "control": "switch",
+      "searchAliases": [
+        "ghost",
+        "audio",
+        "detached",
+        "pause",
+        "background"
+      ],
+      "tier": "advanced"
+    },
+    "enableVoiceCapabilityFix": {
+      "type": "boolean",
+      "default": true,
+      "section": "system",
+      "group": "TV Extras",
+      "order": 45,
+      "label": "TV voice search fix",
+      "description": "Tell YouTube TV this device supports microphone input so voice search appears.",
+      "control": "switch",
+      "searchAliases": [
+        "voice",
+        "mic",
+        "microphone",
+        "search"
+      ],
+      "tier": "advanced"
+    },
+    "enableCreatorHearts": {
+      "type": "boolean",
+      "default": true,
+      "section": "browse",
+      "group": "Browsing",
+      "order": 46,
+      "label": "Creator heart badges",
+      "description": "Mark comments that the channel creator liked with a heart badge.",
+      "control": "switch",
+      "searchAliases": [
+        "comments",
+        "heart",
+        "creator",
+        "liked"
+      ],
+      "tier": "advanced"
+    },
+    "enableCdnResilience": {
+      "type": "boolean",
+      "default": true,
+      "section": "playback",
+      "group": "Video Behavior",
+      "order": 47,
+      "label": "Auto-switch bad CDN",
+      "description": "Remember stalling video servers across restarts and switch to a backup server on stalls or 503 errors.",
+      "control": "switch",
+      "searchAliases": [
+        "cdn",
+        "ggc",
+        "server",
+        "buffer",
+        "stall",
+        "fallback",
+        "503"
+      ],
+      "tier": "advanced"
+    },
+    "enableDeviceBudget": {
+      "type": "boolean",
+      "default": true,
+      "section": "system",
+      "group": "Speed & Memory",
+      "order": 48,
+      "label": "Auto-scale RAM caches",
+      "description": "Automatically shrink background caches and concurrent requests on lower-RAM TVs.",
+      "control": "switch",
+      "searchAliases": [
+        "ram",
+        "memory",
+        "budget",
+        "cache",
+        "low-ram"
+      ],
+      "tier": "advanced"
     }
   },
   "migrations": [

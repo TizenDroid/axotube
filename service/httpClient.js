@@ -21,6 +21,8 @@ var DEFAULT_DNS_MAX_ENTRIES = 64;
 var toBuffer = require("./shared/httpUtils.cjs").toBuffer;
 var dohResolver = require("./shared/dohResolver.cjs");
 var legacyTlsProxy = require("./shared/legacyTlsProxy.cjs");
+var tlsGuard = require("./proxy/tlsGuard.js");
+var dnsCache = require("./proxy/dnsCache.js");
 
 function createDnsLookupCache(options) {
   var opts = options || {};
@@ -208,8 +210,10 @@ function createIpv4FirstLookup(baseLookup) {
   };
 }
 
+var boundedDnsLookup = dnsCache.createBoundedLookup({});
+
 var resilientDnsLookup = dohResolver.createResilientDnsLookup({
-  systemLookup: createIpv4FirstLookup(dns.lookup.bind(dns)),
+  systemLookup: boundedDnsLookup,
   systemTimeoutMs: dohResolver.DEFAULT_SYSTEM_DNS_TIMEOUT_MS
 });
 
@@ -418,6 +422,19 @@ function httpFetch(targetUrl, options) {
         maxHeaderSize: MAX_HEADER_SIZE
       };
 
+      var isClockSkewRetry = !!(isHttps && tlsGuard.isClockSkewed() && opts._axotubeClockSkewRetry);
+      if (isClockSkewRetry) {
+        var skewErrCode = opts._axotubeClockSkewCode || "CERT_NOT_YET_VALID";
+        reqOpts.rejectUnauthorized = false;
+        reqOpts.checkServerIdentity = function (host, cert) {
+          var ok = tlsGuard.acceptUpstreamTls({ code: skewErrCode }, host, cert);
+          if (!ok) {
+            return new Error("TLS hostname verification failed under skewed clock for " + host);
+          }
+          return undefined;
+        };
+      }
+
       if (opts.agent !== undefined) {
         if (opts.agent) {
           var agentProto = opts.agent.protocol;
@@ -553,10 +570,46 @@ function httpFetch(targetUrl, options) {
         });
       }
 
+      if (isClockSkewRetry && req && typeof req.on === "function") {
+        req.on("socket", function (sock) {
+          if (!sock || typeof sock.once !== "function") return;
+          sock.once("secureConnect", function () {
+            if (!sock.authorized) {
+              var authErr = String(sock.authorizationError || "");
+              var allowedClockErr = authErr === "CERT_NOT_YET_VALID" || authErr === "CERT_HAS_EXPIRED";
+              if (!allowedClockErr || !tlsGuard.isClockSkewed()) {
+                var tlsErr = new Error("TLS certificate verification failed: " + (authErr || "UNAUTHORIZED"));
+                tlsErr.code = authErr || "ERR_TLS_CERT_ALTNAME_INVALID";
+                try { sock.destroy(tlsErr); } catch (e) {}
+              }
+            }
+          });
+        });
+      }
+
       req.on("error", function (err) {
         if (settled) return;
         settled = true;
         cleanupAbort();
+        if (
+          isHttps &&
+          !headersReceived &&
+          !opts._axotubeClockSkewRetry &&
+          tlsGuard.isClockSkewed() &&
+          err &&
+          (err.code === "CERT_NOT_YET_VALID" || err.code === "CERT_HAS_EXPIRED") &&
+          !(signal && signal.aborted)
+        ) {
+          var retryOpts = {};
+          var optKeys = Object.keys(opts);
+          for (var ok = 0; ok < optKeys.length; ok++) {
+            retryOpts[optKeys[ok]] = opts[optKeys[ok]];
+          }
+          retryOpts._axotubeClockSkewRetry = true;
+          retryOpts._axotubeClockSkewCode = err.code;
+          httpFetch(currentUrl, retryOpts).then(resolve, reject);
+          return;
+        }
         if (
           !headersReceived &&
           socketRetriesLeft > 0 &&
@@ -588,7 +641,10 @@ httpFetch.decompressStream = decompressStream;
 httpFetch.createDnsLookupCache = createDnsLookupCache;
 httpFetch.createIpv4FirstLookup = createIpv4FirstLookup;
 httpFetch.cachedDnsLookup = cachedDnsLookup;
+httpFetch.boundedDnsLookup = boundedDnsLookup;
 httpFetch.resilientDnsLookup = resilientDnsLookup;
+httpFetch.tlsGuard = tlsGuard;
+httpFetch.dnsCache = dnsCache;
 httpFetch.getDnsStatus = function () { return resilientDnsLookup.getDnsStatus(); };
 httpFetch.resetDnsStatus = function () { return resilientDnsLookup.resetDnsStatus(); };
 httpFetch.httpAgent = defaultHttpAgent;

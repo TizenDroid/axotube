@@ -17,6 +17,7 @@ var serviceVersion = "unknown";
 var startedAt = Date.now();
 var KNOWN_APIS = ["sponsorblock", "dearrow", "ryd"];
 var bootMetrics = null;
+var umpProtection = null;
 
 function emptyApiEntry() {
   return {
@@ -150,6 +151,28 @@ function getBootMetrics() {
   return bootMetrics ? bootMetrics.slice() : null;
 }
 
+function recordUmpProtectionStatus(status) {
+  if (!status || typeof status !== "object") return;
+  var code = typeof status.statusCode === "number" && isFinite(status.statusCode)
+    ? Math.floor(status.statusCode)
+    : null;
+  var label = typeof status.statusLabel === "string" ? status.statusLabel.slice(0, 32) : "unknown";
+  umpProtection = {
+    statusCode: code,
+    statusLabel: label,
+    recordedAt: Date.now()
+  };
+}
+
+function getUmpProtectionStatus() {
+  if (!umpProtection) return null;
+  return {
+    statusCode: umpProtection.statusCode,
+    statusLabel: umpProtection.statusLabel,
+    recordedAt: umpProtection.recordedAt
+  };
+}
+
 function getApiStats() {
   var out = {};
   for (var i = 0; i < KNOWN_APIS.length; i++) {
@@ -201,6 +224,7 @@ function summary() {
     },
     clock: certGuard.getClockDiagnostics(),
     watchdog: getWatchdogStatus(),
+    umpProtection: getUmpProtectionStatus(),
     apis: getApiStats(),
     bootMetrics: getBootMetrics(),
     events: snapshot(),
@@ -238,6 +262,8 @@ function exportText(lanAddress) {
   lines.push("clock: " + (clk.valid ? "ok" : "INVALID") + " (" + (clk.iso || "unknown") + ")");
   var wd = data.watchdog || {};
   lines.push("watchdog: safeMode=" + (wd.safeMode ? "true" : "false") + ", attempts=" + (wd.attempts || 0) + ", crashes=" + (wd.crashCount || 0));
+  var ump = data.umpProtection;
+  lines.push("umpProtection: " + (ump ? (ump.statusLabel + " (code=" + ump.statusCode + ")") : "unknown"));
   lines.push("apis:");
   lines.push(formatApiLine("sponsorblock", apis.sponsorblock));
   lines.push(formatApiLine("dearrow", apis.dearrow));
@@ -303,6 +329,8 @@ module.exports = {
   getApiStats: getApiStats,
   setBootMetrics: setBootMetrics,
   getBootMetrics: getBootMetrics,
+  recordUmpProtectionStatus: recordUmpProtectionStatus,
+  getUmpProtectionStatus: getUmpProtectionStatus,
   getWatchdogStatus: getWatchdogStatus,
   summary: summary,
 };

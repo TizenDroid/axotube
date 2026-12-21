@@ -204,6 +204,8 @@ function getDiagnosticsPage() {
 var authHeaders = require("./proxy/authHeaders.js");
 var rewrite = require("./proxy/rewrite.js");
 var bundleServe = require("./proxy/bundleServe.js");
+var adStrip = require("./proxy/adStrip.js");
+var umpProtection = require("./proxy/umpProtection.js");
 var updateRoutes = require("./routes/updates.js");
 var diagnosticsRoutes = require("./routes/diagnostics.js");
 
@@ -1437,6 +1439,46 @@ app.all("*", function (req, res) {
         }
         if (response.body) {
           activeUpstreamBody = response.body;
+          if (/\/videoplayback/.test(targetUrl)) {
+            var umpDone = false;
+            var umpChunks = [];
+            var umpBytes = 0;
+            var UMP_SNIFF_LIMIT = 4096;
+            var onUmpData = function (chunk) {
+              if (umpDone) return;
+              try {
+                var buf = Buffer.isBuffer(chunk) ? chunk : toBuffer(chunk);
+                umpChunks.push(buf);
+                umpBytes += buf.length;
+                var combined = umpChunks.length === 1 ? umpChunks[0] : Buffer.concat(umpChunks);
+                var umpStatus = umpProtection.parseUmpProtectionStatus(combined);
+                if (umpStatus) {
+                  umpDone = true;
+                  umpChunks = null;
+                  if (typeof response.body.removeListener === "function") {
+                    response.body.removeListener("data", onUmpData);
+                  }
+                  diagnostics.recordUmpProtectionStatus(umpStatus);
+                  diagnostics.record(
+                    umpStatus.statusLabel === "required" ? "warn" : "info",
+                    "UMP protection=" + umpStatus.statusLabel + " (code=" + umpStatus.statusCode + ")"
+                  );
+                  return;
+                }
+                if (umpBytes >= UMP_SNIFF_LIMIT) {
+                  umpDone = true;
+                  umpChunks = null;
+                  if (typeof response.body.removeListener === "function") {
+                    response.body.removeListener("data", onUmpData);
+                  }
+                }
+              } catch (e) {
+                umpDone = true;
+                umpChunks = null;
+              }
+            };
+            response.body.on("data", onUmpData);
+          }
           response.body.on("error", function () {
             if (!res.finished) res.end();
           });
@@ -1524,7 +1566,17 @@ app.all("*", function (req, res) {
           });
         }
         if (!isCorsBypass && response.status === 200 && isAdBlockEnabled()) {
-          if (isTvHtml || (lowerCt.indexOf("application/json") !== -1 && isBrowseJsonPath(req.url))) {
+          if (isTvHtml) {
+            if (typeof rewrite.filterPreBootHomeAds === "function") text = rewrite.filterPreBootHomeAds(text, contentType);
+          } else if (lowerCt.indexOf("application/json") !== -1 && adStrip.shouldStripPath(req.url)) {
+            var stripResult = adStrip.stripInnertubeAds(text, req.url);
+            if (stripResult && !stripResult.skipped && stripResult.strippedCount > 0) {
+              text = stripResult.text;
+              if (isProxyDebugEnabled()) {
+                console.log("[AxoTube:proxy] adStrip stripped=" + stripResult.strippedCount + " path=" + stripQueryString(req.url));
+              }
+            }
+          } else if (lowerCt.indexOf("application/json") !== -1 && isBrowseJsonPath(req.url)) {
             if (typeof rewrite.filterPreBootHomeAds === "function") text = rewrite.filterPreBootHomeAds(text, contentType);
           }
         }

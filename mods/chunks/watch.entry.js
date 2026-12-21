@@ -67,13 +67,6 @@ import {
   getChaptersForVideo,
   hasChaptersForVideo,
 } from "../features/chapterStrip.js";
-import {
-  initSponsorBlockSubmitter,
-  destroySponsorBlockSubmitter,
-  markSegmentStart,
-  markSegmentEnd,
-  submitSponsorSegment,
-} from "../features/sponsorblock/submitter.js";
 
 var WATCH_FEATURE_INITS = [
   ["sponsorblock", initSponsorBlock],
@@ -82,7 +75,6 @@ var WATCH_FEATURE_INITS = [
   ["liveTweaks", initLiveTweaks],
   ["cinemaZoom", initCinemaZoom],
   ["videoLoop", initVideoLoop],
-  ["sponsorBlockSubmitter", initSponsorBlockSubmitter],
 ];
 
 function syncWatchFeatures(enabledFeatures, initializedFeatures, earlyDateResponses) {
@@ -136,7 +128,6 @@ function destroyWatchChunk() {
   try { destroyRemainingTime(); } catch (e) {}
   try { destroyLiveTweaks(); } catch (e) {}
   try { destroyChapterStrip(); } catch (e) {}
-  try { destroySponsorBlockSubmitter(); } catch (e) {}
 }
 
 (function () {
@@ -197,11 +188,6 @@ function destroyWatchChunk() {
     captureChaptersFromResponse: captureChaptersFromResponse,
     getChaptersForVideo: getChaptersForVideo,
     hasChaptersForVideo: hasChaptersForVideo,
-    initSponsorBlockSubmitter: initSponsorBlockSubmitter,
-    destroySponsorBlockSubmitter: destroySponsorBlockSubmitter,
-    markSegmentStart: markSegmentStart,
-    markSegmentEnd: markSegmentEnd,
-    submitSponsorSegment: submitSponsorSegment,
     destroyWatchChunk: destroyWatchChunk,
   };
 })();
