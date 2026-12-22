@@ -141,7 +141,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Download prebuilt bundles from build-and-test
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: axotube-built-bundles-${{ github.run_id }}-${{ github.run_attempt }}
           path: .
@@ -303,7 +303,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Download prebuilt bundles from build-and-test
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: axotube-built-bundles-${{ github.run_id }}-${{ github.run_attempt }}
           path: .
