@@ -35,10 +35,12 @@ major version >= 88, falling back to `userScript.legacy.js` otherwise.
 `window.__AXOTUBE_REGISTRY_MANAGED__ = true` before any feature module evaluates),
 then registers and boots all features in four ordered stages via `FeatureRegistry`:
 
-1. `pre-boot` — `bootLoader`, `userAgentSpoofing`, `initActivePlatform`, `lowMemoryMode`, `experimentalResolution`, `codecPreference`.
-2. `boot` — core UI, adblock, theme, settings, cast, `clock`, `focusPrefetch`, `panelShrink`, `customUI`.
-3. `player` — `sponsorblock`, `liveTweaks`, `returnDislike`, `remainingTime`, `pauseOnBlur`, `onePressMode`, `autoSubtitles`, `playbackRecovery`, `preferredVideoQuality`, `videoQueuing`, `autoFrameRate`, `audioMode`.
-4. `idle` — deferred non-critical features (`videoDetailsModal`, `webConfig`, `standaloneDiagnostics`, `pictureInPicture`, `moreSubtitles`) scheduled via `requestIdleCallback` / `setTimeout(150)`.
+1. `pre-boot` — `bootLoader`, `userAgentSpoofing`, `initActivePlatform`, `lowMemoryMode`, `youtubeTurbo`, `experimentalResolution`, `codecPreference`, `preStreamQualitySeed`.
+2. `boot` — core UI, adblock, theme, `castReceiver`, `sessionStability`, plus lazy facades for `settings`, `browse-feeds`, `browse-ui`, `browse-extras`, and `tv-enhancements`.
+3. `player` — `preferredVideoQuality`, `videoQueuing`, plus watch/route lazy facades (`watch`, `watch-playback`, `watch-extras`, `live-chat`, `gif-comments`, `no-translation`, `audio-mode`, `platform-webos`).
+4. `idle` — deferred lazy facades (`idle-services`, `subtitles`, `modals`, `platform-android`) scheduled via `requestIdleCallback` / `setTimeout(150)`.
+
+All 17 on-demand chunks are declared in `shared/chunks.json` and bridged via `mods/core/runtimeBridge.js` + `scripts/lib/runtime-bridge-plugin.mjs`.
 
 Features with `enabledWhen` and `destroy` hooks react dynamically to `configChange`
 events without reloading, and boot timings are exposed on `window.__AXOTUBE_BOOT_METRICS__`.
@@ -204,7 +206,7 @@ All non-vendor `service/**/*.js` files are strictly **Node 4 ES5** (verified by
 
 ## Settings Manifest, Config Policy & Host Protocol
 
-- `settings-manifest.json` is the single source of truth for all **205 settings**
+- `settings/*.json` (assembled into `settings-manifest.json` by `scripts/assemble-settings.cjs`) is the single source of truth for all **208 settings**
   (defaults, types, enums, ranges, UI sections/groups, capability gates, and
   migrations). `scripts/build-web-pages.cjs` generates `config-schema.json`
   and `service/web/config-ui.json` from it, and `scripts/build-web-pages.cjs`
@@ -235,6 +237,18 @@ The control server treats config revisions as compare-and-swap tokens:
 - `/api/*`, `/axotube/config`, and `POST /axotube/preview` allow loopback TV
   requests directly and require a paired bearer/header token for LAN clients.
   Pairing and DIAL are independent of these revision rules.
+
+### Persistence & Storage Key Registry
+
+| Store | Key / File | Purpose |
+| --- | --- | --- |
+| `localStorage` | `axotube:config:v2` | Revisioned user settings envelope (208 settings, migrated by `shared/configPolicy.js`). |
+| `localStorage` / `sessionStorage` | `axotube:boot:watchdog` | Consecutive boot-failure counter used by `mods/ui/bootLoader.js` to trigger Crash-Loop Safe Mode. |
+| `localStorage` | `yt-player-quality` | Pre-stream preferred resolution seed read by YouTube's player at boot (`preferredVideoQuality.js`). |
+| `localStorage` | `tt-problem-cdns-v1` | Persistent journal of failing `*.googlevideo.com` CDN hosts (`cdnResilience.js`). |
+| Service disk | `axotube-launch.json` | Persisted standalone launch/injection mode settings (`service/launchSettings.js`). |
+| Service disk | `service-core.json` | Active self-updated `core.js` manifest and rollback metadata (`service/loader.js`, `service/serviceUpdater.cjs`). |
+| Service disk | `axotube-leaf-cert.json` | Cached local TLS leaf certificate managed by `service/shared/certGuard.cjs`. |
 
 ## Platform modularization (`mods/platforms/`)
 
@@ -281,7 +295,7 @@ active platform's hooks run, and `mods/ui/settings.js` reads
   `v*` tags (or manual dispatch), builds and attaches the Samsung Tizen `.wgt`,
   npm/CDN bundle tarball, LG webOS `.ipk` + `org.axotube.tv.manifest.json`,
   Android TV `.apk`, and a verified `SHA256SUMS.txt` checksum manifest.
-- **Local Verification**: `npm test` runs the full regression suite (`tests/*.test.cjs`)
+- **Local Verification**: `npm test` runs the full regression suite (`tests/unit/`, `tests/output/`, plus local `tests/playwright/`)
   including browser/Node runtime fixtures, ES5/ES2020 Acorn syntax checks, SDB/CDP
   injection simulations, and webOS IPK tests. Use `npm run build` for universal
   and platform bundles, `npm run build:standalone` for standalone WGT artifacts

@@ -23,7 +23,7 @@ AxoTube wraps the official YouTube TV interface, strips ads and clutter before t
 
 Features built into AxoTube that you won't find in any other YouTube TV client:
 
-- **Phone & Browser Web Config (`http://<tv-ip>:8090`)** — Scan a QR code or open your TV's IP on a phone or laptop to configure all **180 settings** with live sync, switch between Simple and Advanced mode, search YouTube without hunting-and-pecking on a TV remote, or send video URLs straight to the TV.
+- **Phone & Browser Web Config (`http://<tv-ip>:8090`)** — Scan a QR code or open your TV's IP on a phone or laptop to configure all **208 settings** with live sync, switch between Simple and Advanced mode, search YouTube without hunting-and-pecking on a TV remote, or send video URLs straight to the TV.
 - **Most Replayed Heatmap + One-Press Jump to Peak** — Draws YouTube's "Most Replayed" engagement wave graph directly over the TV progress bar, paired with one-press **Jump to Peak** and **SponsorBlock Highlight** shortcuts—an open alternative to YouTube Premium's Jump Ahead, with an option to hide YouTube's Premium upsell prompt.
 - **No-Reload Playback Speed on LG webOS** — Smoothly changes playback speed on LG webOS TVs (including LG C1 / webOS 6.5) without reloading the video, using MSE timestamp retiming with a brief countdown and tight A/V sync.
 - **Built-In Safe Mode & Live Diagnostics (`/axotube/diagnostics`)** — Automatic Crash-Loop Safe Mode keeps Settings accessible so you never have to reinstall; press **Red** (or open `/axotube/diagnostics`) for service/bundle versions, broken-clock and watchdog telemetry, SponsorBlock/DeArrow/RYD API latency, and QR export.
@@ -40,7 +40,7 @@ Features built into AxoTube that you won't find in any other YouTube TV client:
 - **Less noise** — Hide Shorts, Live/Gaming rows, "Most Relevant" shelves, the "Ask" AI button, AI-disclosed videos, update reminders, and "Are you still watching?" prompts.
 
 ### Playback, Video Quality & Subtitles
-- **Quality & codec control** — Pick your default resolution and codec (VP9, AV1, or H.264), prioritize resolution vs. codec, or unlock experimental 1440p/4K playback on 1080p TVs.
+- **Quality, codec & Dolby 5.1 control** — Pre-stream resolution lock with optional 30fps cap, codec preference (VP9, AV1, or H.264), Dolby 5.1 AC-3/EC-3 passthrough prioritization (plus optional `vb=1` Voice Boost blocking), and experimental 1440p/4K playback on 1080p TVs.
 - **Original language & captions** — Always play a video's original audio track and keep untranslated titles (keyless or via YouTube Data API), auto-enable subtitles in your preferred language, pin your language in the translate menu, and fall back through the proxy on HTTP 429 for 65+ auto-translated caption languages.
 - **Player controls & recovery** — Cinema Zoom (zoom/stretch for ultrawide movies), chapter strip and chapter jump, Video Loop (1× or ∞), Start From 0:00, Go Home on video end, fine-grained speed steps, frame-rate matching, remaining-time display, Return YouTube Dislike, exact upload dates, 6-hour long-session stream refresh, and silent SABR freeze recovery.
 - **Live streams & smart pause** — Live-edge indicator with one-click jump back to live, compact live chat, options to hide SuperChats or polls, auto-pause on switch, auto-resume on menu close, and Picture-in-Picture / Previous & Next buttons.
@@ -54,7 +54,7 @@ Features built into AxoTube that you won't find in any other YouTube TV client:
 - **OLED Audio Mode & Sleep Timer** — Pure-black screen-off mode (or LG hardware OLED panel off) with a drifting clock and optional bandwidth-saving quality drop, plus a Sleep Timer that pauses playback or exits the app.
 - **Custom remote shortcuts** — Map Color keys, Info, and Channel Up/Down to your favorite actions, use **0–9 number keys** to jump to 0%–90% or trigger quick shortcuts, and enable One-Press remote mode to control playback without waking the OSD first.
 - **Look & comfort** — Dark-Room Mode (dimmed thumbnails), built-in color presets or custom backgrounds/text colors, shrunk side panel, idle screen dimming, and an on-screen clock (always on or only when paused).
-- **Simple & Advanced Settings** — Keep everyday toggles tidy in Simple mode, or switch to Advanced mode for full access to all **180 settings**.
+- **Simple & Advanced Settings** — Keep everyday toggles tidy in Simple mode, or switch to Advanced mode for full access to all **208 settings**.
 
 ### Phone Sync, Sharing, Casting & Profiles
 - **Phone Web Config & Clean Share QR** — Manage settings, search, or send links from `http://<tv-ip>:8090`, and pop up a scannable QR code (with tracking parameters stripped) to open the current video on your phone.
@@ -84,7 +84,7 @@ All three installers—along with `org.axotube.tv.manifest.json`, the bundle pac
 
 ## Settings
 
-Open YouTube's **Settings** menu and choose **AxoTube Settings**, or press the settings button on your remote. You can also manage all 180 settings from your phone or browser at `http://<tv-ip>:8090` after scanning the pairing QR code.
+Open YouTube's **Settings** menu and choose **AxoTube Settings**, or press the settings button on your remote. You can also manage all 208 settings from your phone or browser at `http://<tv-ip>:8090` after scanning the pairing QR code.
 
 ## How it works
 
@@ -97,9 +97,9 @@ Open YouTube's **Settings** menu and choose **AxoTube Settings**, or press the s
 Requires Node.js 18+ (CI uses Node 24) and Python 3 (for unsigned `.wgt` and `.ipk` packaging). Signing a Samsung `.wgt` locally also needs Tizen Studio with a signing profile named `axotube`.
 
 ```sh
-npm ci --prefix mods && npm ci --prefix service
+npm ci
 npm run build                    # Full parallel production build (strict ES5 + ES2020)
-npm run build:dev                # Fast dev build (esbuild, debug logs, inline sourcemaps)
+npm run build:dev                # Fast dev build (SWC strict ES5, unminified, debug logs, inline sourcemaps)
 npm run build:watch              # Incremental watch mode (supports -- --only=modern,chunk:watch)
 npm run build:standalone         # Samsung WGT bundle
 npm run build:webos              # LG webOS Homebrew app
@@ -121,8 +121,8 @@ See [docs/build-system.md](docs/build-system.md) for all targeted build and debu
 | `standalone/` | Samsung Tizen `.wgt` app shell and splash screen |
 | `webos/` | LG webOS Homebrew app and companion service |
 | `android/` | Experimental Android TV app, local proxy, and Home Screen integration |
-| `docs/` | Platform install guides (`samsung.md`, `lgtv.md`, `android.md`) and technical docs |
-| `settings-manifest.json` | Single source of truth for all 180 settings, menu structure, and migrations |
+| `docs/` | Platform install guides (`samsung.md`, `lgtv.md`, `android.md`), Tizen compatibility matrix (`tizen-compatibility.md`), and technical docs |
+| `settings-manifest.json` | Single source of truth for all 208 settings (assembled from `settings/*.json`), menu structure, and migrations |
 | `shared/` | Shared settings validation and host protocol definitions |
 | `tests/` | Automated regression test suite |
 

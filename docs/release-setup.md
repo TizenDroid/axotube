@@ -33,7 +33,7 @@ is lost, installed copies can never be upgraded in place again. Do not commit th
 `.jks` file; `.gitignore` already excludes `.android-signing/`, so store the backup
 there or outside the repository.
 
-Tagged releases (`v*`) refuse to build without these secrets.
+If these secrets are missing or the Android build fails on a tagged release (`v*`), `release.yml` carries forward the previous release's Android `.apk` so Samsung Tizen releases are never blocked.
 
 ## 2. npm token for the page bundle
 
@@ -51,13 +51,11 @@ old 1.15.14 release stays installable by exact version (`npm i axotube@1.15.14`)
 plain `npm i axotube` will now install the bundle. If anything depends on the old
 package, pin it to that version before the first publish.
 
-## 3. Branch rules for `dist/`
+## 3. Built `dist/` policy
 
-CI commits a fresh `dist/` to `main` after each successful build. If branch
-protection blocks pushes from `github-actions[bot]`, either allow that bot to bypass
-the rule for `main`, or build and commit `dist/` yourself before each merge. Pull
-requests fail when `dist/` is stale, so the committed build always matches the
-source.
+`dist/` is gitignored and is not committed to `main`. CI builds fresh `dist/`
+bundles on every push and release tag for automated tests, TV installers
+(`.wgt`, `.ipk`, `.apk`), and npm publishing.
 
 ## 4. Automatic jsDelivr cache purge
 

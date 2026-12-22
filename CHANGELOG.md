@@ -4,6 +4,20 @@ All notable changes to AxoTube are documented in this file.
 
 Each release tag (`vX.Y.Z`) automatically pulls its matching `## vX.Y.Z` section from this file into the GitHub Release body (below `TBI_METADATA` and above GitHub's auto-generated changelog).
 
+## v1.91.0
+
+### Native Samsung TV Feel & Playback
+- **Native YouTube-Dark Splash (`standalone/index.html`):** Replaced the cyan progress bar and technical boot text with a clean `#0F0F0F` dark splash and centered logo, revealing diagnostic text only if boot exceeds 4 seconds or fails.
+- **Live `appcontrol` & Warm Cast SPA Routing (`smartHubBridge.js`, `castReceiver.js`):** Added a live `window.addEventListener("appcontrol", ...)` handler so Smart Hub Preview tiles jump directly into the selected video on resume, paired with warm DIAL / FCast SPA routing to avoid cold reloads or "Who's watching?" prompts.
+- **Smooth 60fps-like D-Pad & Thumbnail-over-Spinner Preload (`ui.css`, `fidelityMode.js`):** Replaced heavy focus repaints with GPU `translate3d` transitions and added instant thumbnail-over-spinner preload on video launch.
+- **Pre-Stream Quality Lock & Optional 30fps Cap (`streamFormats.js`, `settings/playback.json`):** Locks target resolution before stream init so videos start sharp immediately instead of stepping up from 480p, with an opt-in 30fps cap toggle (`enableTizen4Cap30fps`, off by default).
+- **Dolby 5.1 Passthrough & Voice Boost Filter (`streamFormats.js`, `xtagsDecoder.js`):** Prioritizes `ac-3` (itag 380) and `ec-3` (itag 328) over non-Dolby 5.1 tracks that Samsung TVs flatten to stereo over HDMI-ARC/optical, and adds an option to block `vb=1` Voice Boost tracks.
+
+### Tier 1/2 Semantic Chunk Split & Lazy Gating
+- **17 On-Demand Chunks (`shared/chunks.json`):** Split 7 additional semantic chunks (`watch-playback`, `browse-extras`, `platform-webos`, `platform-android`, `idle-services`, `browse-ui`, `browse-feeds`), cutting `userScript.modern.js` from `719.4 KB` to `484.8 KB` universal (`440.0 KB` Tizen WGT, `437.3 KB` webOS).
+- **Smarter Default Gating (`userScript.js`, `liveChatLazy.js`, `gifCommentsLazy.js`):** Removed `settings` from idle prewarm, gated `fidelityMode` behind `enableFidelityMode`, and gated `live-chat` on live stream detection and `gif-comments` on comments panel rendering.
+- **Clean Git Repo (`.gitignore`, `.github/workflows/ci.yml`):** Stopped committing built `dist/` artifacts to `main` (CI builds `dist/` fresh on every run for tests, installers, and npm publishing) and removed local agent config files (`CLAUDE.md`, `GEMINI.md`, `.gemini/`).
+
 ## v1.90.0
 
 ### Architecture, Build & Code Splitting (Breaking)

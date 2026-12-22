@@ -8,8 +8,8 @@ AxoTube uses a hybrid **Rollup 4 + SWC + esbuild** build pipeline orchestrated b
 | --- | --- | --- | --- | --- |
 | `userScript.legacy.js` (+ `userScript.js`) | Rollup 4 + SWC | Rollup 4 + SWC (only if explicitly selected) | Strict ES5 | Chromium 38-87 (Tizen 4, older webOS) |
 | `userScript.modern.js` | Rollup 4 + esbuild | Rollup 4 + esbuild | ES2020 | Chromium 88+ (newer TVs, Chrome DevTools) |
-| `early.js` | Rollup 4 + SWC | Rollup 4 + esbuild | Strict ES5 (prod) / ES2020 (dev) | Injected before YouTube scripts |
-| `chunks/*.js` (6 lazy chunks) | Rollup 4 + SWC | Rollup 4 + esbuild | Strict ES5 (prod) / ES2020 (dev) | Loaded on demand via `chunkLoader.js` |
+| `early.js` | Rollup 4 + SWC | Rollup 4 + SWC | Strict ES5 | Injected before YouTube scripts |
+| `chunks/*.js` (17 lazy chunks) | Rollup 4 + SWC | Rollup 4 + SWC | Strict ES5 | Loaded on demand via `chunkLoader.js` |
 | `dist/service.js`, `standalone/service/dist/core.js`, `webos/dist-service/index.js` | Rollup 4 + SWC | Rollup 4 + SWC | Strict ES5 (CJS) | Node 4.4.3+ (Tizen TV, webOS) |
 
 ## Quick Start
@@ -24,7 +24,7 @@ Common npm scripts:
 
 ```sh
 npm run build             # Full parallel production build (web + mods + single + service)
-npm run build:dev         # Fast dev build (esbuild modern + early + chunks, unminified, debug logs, inline sourcemaps)
+npm run build:dev         # Fast dev build (SWC strict ES5 + ES2020 modern, unminified, debug logs, inline sourcemaps)
 npm run build:watch       # Incremental watch mode in dev mode
 npm run build:mods        # Mods bundles only (respects AXOTUBE_PLATFORM / AXOTUBE_OUT_DIR)
 npm run build:single      # Mods + dist/userScript.single.js
@@ -43,7 +43,7 @@ npm run build -- --only=modern,chunk:watch --dev
 
 | Flag | Description |
 | --- | --- |
-| `--dev` | Fast dev mode: esbuild for `modern`, `early`, and `chunks`, unminified, `__AXOTUBE_DEBUG__` enabled, inline sourcemaps. Skips `legacy`, `single`, `web`, and `service` unless explicitly named in `--only`. |
+| `--dev` | Fast dev mode: unminified SWC ES5 (`legacy`, `early`, `chunks`) and esbuild ES2020 (`modern`), `__AXOTUBE_DEBUG__` enabled, inline sourcemaps. Skips `single`, `web`, and `service` unless explicitly named in `--only`. |
 | `--release` | Strict production mode (default). Forces strict ES5 via SWC and minification. |
 | `--watch`, `-w` | Watch selected targets with Rollup incremental rebuilds. Does not exit on syntax errors. |
 | `--only=<csv>` | Build only specific targets: `web`, `mods`, `legacy`, `modern`, `early`, `chunks`, `chunk:<name>`, `single`, `service`, `service:<service\|standalone\|webos>`. |
@@ -61,7 +61,7 @@ npm run build -- --only=modern,chunk:watch --dev
 | `--service-only` | Build only `service` targets (used internally by `service/package.json`). |
 | `--help`, `-h` | Print CLI usage and exit. |
 
-Valid chunk names for `chunk:<name>`: `settings`, `subtitles`, `modals`, `audio-mode`, `watch`, `no-translation`.
+Valid chunk names for `chunk:<name>` (from `shared/chunks.json`): `settings`, `watch`, `watch-playback`, `watch-extras`, `modals`, `audio-mode`, `live-chat`, `subtitles`, `gif-comments`, `no-translation`, `tv-enhancements`, `browse-extras`, `platform-webos`, `platform-android`, `idle-services`, `browse-ui`, `browse-feeds`.
 
 Valid service names for `service:<name>`: `service`, `standalone`, `webos`.
 
@@ -99,7 +99,7 @@ npm run build -- --only=service:standalone
 
 `scripts/build.mjs` translates CLI flags into environment variables read by `mods/rollup.config.js` and `service/rollup.config.mjs`. You can also set them directly if invoking Rollup or platform scripts manually:
 
-- `AXOTUBE_DEV=1`: Enables dev mode (esbuild for `early` and `chunks`, unminified, inline sourcemaps, debug logs).
+- `AXOTUBE_DEV=1`: Enables dev mode (unminified SWC ES5 + ES2020 modern, inline sourcemaps, debug logs).
 - `AXOTUBE_DEBUG=1`: Sets compile-time `__AXOTUBE_DEBUG__ = true` for `mods/shared/debugLog.js`.
 - `AXOTUBE_NO_MINIFY=1`: Disables SWC and esbuild minification.
 - `AXOTUBE_SOURCEMAP=inline|external|true|false`: Controls sourcemap output.
@@ -108,9 +108,9 @@ npm run build -- --only=service:standalone
 - `AXOTUBE_ONLY=<csv>`: Filters `mods/rollup.config.js` targets.
 - `AXOTUBE_SERVICE_TARGET=<csv>`: Filters `service/rollup.config.mjs` targets (`service`, `standalone`, `webos`).
 
-## Single-Source Chunk Manifest & Auto Runtime Bridge (v1.90.0)
+## Single-Source Chunk Manifest & Auto Runtime Bridge
 
-- All 10 on-demand browser chunks are declared in `shared/chunks.json` (`settings`, `watch`, `watch-extras`, `modals`, `audio-mode`, `live-chat`, `subtitles`, `gif-comments`, `no-translation`, `tv-enhancements`).
+- All 17 on-demand browser chunks are declared in `shared/chunks.json` (`settings`, `watch`, `watch-playback`, `watch-extras`, `modals`, `audio-mode`, `live-chat`, `subtitles`, `gif-comments`, `no-translation`, `tv-enhancements`, `browse-extras`, `platform-webos`, `platform-android`, `idle-services`, `browse-ui`, `browse-feeds`).
 - Build (`scripts/build.mjs`, `mods/rollup.config.js`), packaging (`scripts/build-standalone.js`, `scripts/build-webos.js`, `scripts/make-bundle-package.js`, `scripts/package-wgt-unsigned.py`), lint (`scripts/lint-invariants.mjs`), and jsDelivr cache purge workflows all read `shared/chunks.json`.
 - `scripts/lib/runtime-bridge-plugin.mjs` automatically generates chunk bridge proxies from `mods/core/runtimeBridge.js` and `mods/core/runtimeState.js` via Acorn AST.
 - `npm run build:dev` uses the same SWC ES5 compiler as production (unminified + inline sourcemaps) so local dev builds match TV runtime semantics.

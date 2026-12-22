@@ -41,12 +41,12 @@ Two local servers run while the app is open:
 * **Port 8090** (`ControlServer.java`): the same control API as the WGT service
   (pairing, settings sync, phone commands, now-playing, and the phone web page).
   Listens on all interfaces so phones can pair, and every request except pairing
-  needs the token. DIAL casting (SSDP discovery) is not implemented on Android yet,
-  so cast restart replies `"unsupported"`.
+  needs the token. DIAL casting (`DialServer.java`, SSDP on `239.255.255.250:1900`)
+  and opt-in FCast v4 (`46899`) are supported alongside the control server.
 
 Both servers are re-implementations of the Node code in `service/`. The
-`tests/proxy-parity.test.cjs` test fails when their routes, host allowlists, ports,
-or bundle package name drift apart. `tests/android-control.test.cjs` compiles and
+`tests/unit/proxy-parity.test.cjs` test fails when their routes, host allowlists, ports,
+or bundle package name drift apart. `tests/unit/android-control.test.cjs` compiles and
 runs the control server on a host JVM.
 
 Release signing and npm setup: see `docs/release-setup.md`.
@@ -63,11 +63,9 @@ Release signing and npm setup: see `docs/release-setup.md`.
 * The CORS bypass allows only explicit Google/YouTube asset hosts and
   `*.googlevideo.com` over HTTPS. The proxy forwards Range requests for media.
 * On startup, Android checks jsDelivr for the current package.json and scripts.
-  The working channel is the GitHub repository at
-  `cdn.jsdelivr.net/gh/TizenDroid/axotube`. It resolves the current main
-  commit through the GitHub API and pins the CDN download to that commit; if
-  commit lookup is unavailable it tries the CDN's `@main` alias. The npm
-  `axotube@latest` channel is a fallback if published later.
+  `BundleStore.java` checks `cdn.jsdelivr.net/gh/TizenDroid/axotube` and falls back
+  automatically to the npm `cdn.jsdelivr.net/npm/axotube@latest` channel (which
+  serves the CI-published `dist/` bundles and all 17 `dist/chunks/*.js` files).
 * An update is downloaded completely into a new private cache folder. After
   both files pass length/content verification, a small atomic active pointer
   switch activates the pair. If offline, malformed, or interrupted, the
@@ -79,9 +77,6 @@ Release signing and npm setup: see `docs/release-setup.md`.
 
 ## Current compatibility limits
 
-The Android app does **not** run the WGT's separate port-8090 DIAL service.
-As a result, YouTube TV remote-casting and pairing through the WGT's
-`additionalDataUrl` are not available. The WebView opens `/tv` directly.
 Hardware D-pad and media-key forwarding are implemented; actual video codec,
 DRM, YouTube sign-in, and playback behavior depend on the Android TV device's
 installed WebView and codecs. A successful APK build alone does not verify

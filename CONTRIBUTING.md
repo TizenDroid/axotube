@@ -17,7 +17,7 @@ npm ci
 - **Fast local iteration**: `npm run build:dev` compiles with the exact same SWC ES5 pipeline as production (so what works locally won't break on Tizen), but skips minification and emits inline sourcemaps.
 - **Full production build**: `npm run build`
 - **Tizen standalone build**: `npm run build:standalone`
-- **Do not commit `dist/` in pull requests**: CI automatically builds and commits fresh `dist/` on `main` after your PR is merged. Keep PR diffs focused on source files (`mods/`, `service/`, `shared/`, `scripts/`, `tests/`, `docs/`).
+- **Do not commit `dist/`**: `dist/` is gitignored and built fresh by CI on every run for tests, Release installers, and npm publishing. Keep PR diffs focused on source files (`mods/`, `service/`, `shared/`, `scripts/`, `tests/`, `docs/`).
 
 ## 4-Tier Testing
 

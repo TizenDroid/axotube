@@ -14,7 +14,7 @@ Code in `mods/` runs inside YouTube TV's browser WebView on Samsung Tizen (Chrom
 
 ## Chunks & Code Splitting
 
-- All 10 chunks are declared in `shared/chunks.json` with per-chunk size budgets (`budgetKiB`).
+- All 17 chunks are declared in `shared/chunks.json` with per-chunk size budgets (`budgetKiB`).
 - Keep chunks semantically grouped (for example, `gif-comments` holds only GIF comments; `watch-extras` holds optional heavy watch visuals like heatmaps and creator hearts; `tv-enhancements` holds optional Tizen/TV resilience and scroll helpers).
 - **Adding a chunk**:
   1. Add an entry to `shared/chunks.json`.

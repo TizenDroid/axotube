@@ -14,7 +14,9 @@ AxoTube supports **Tizen 3 and later** (2017+ Samsung TVs, including low-memory 
 6. Open **AxoTube** from the TV's Apps screen.
 
 > [!TIP]
-> The first launch starts the local service and opens YouTube TV. If the splash screen stays on "Starting axotube service" for more than a minute, close and reopen the app.
+> The first launch shows a dark `#0F0F0F` splash while starting the local service (diagnostic status appears if startup takes more than 4 seconds). If it stays stuck for more than a minute, close and reopen the app.
+>
+> **Filename tip:** Make sure the downloaded `.wgt` filename has **no spaces** (for example, rename `AxoTube (1).wgt` to `AxoTube.wgt`)—Samsung's `sdbd` installer (`0 vd_appinstall`) fails on filenames with spaces.
 
 ## 2. TizenAppManager
 
@@ -75,3 +77,21 @@ When installed via the standalone `.wgt`, AxoTube integrates with the Samsung Sm
 - **Continue Watching & Recommended tiles** — As you browse or play videos, `mods/platforms/tizen/smartHubPreview.js` collects ad-free, non-Shorts video suggestions via the single-pass `responsePipeline.js` visitor and publishes them through `webapis.preview.setPreviewData` (respecting Samsung's 10-minute throttle) as well as the local control server (`POST /axotube/preview`, served at `GET /axotube/preview.json`).
 - **Direct deep-link playback** — Selecting any preview tile on the Samsung Smart Hub launches or resumes AxoTube directly into that video via Tizen `appcontrol` payloads or `webapis.preview.setActionDataEventListener`.
 - **Settings toggle** — Can be turned on or off anytime under **AxoTube Settings** (`enableTizenSmartHubPreview`).
+
+## Signing Certificate Expiry (2027-01-01)
+
+Samsung's legacy Tizen Developer CA certificate (`tizen-developer-ca.cer`) expires on **2027-01-01**. If you sign `.wgt` packages with an older Tizen Studio or Apps2Samsung certificate profile and run into signature or expiration errors, re-export your distributor certificate (`tizen-distributor-signer-new.p12`) in Apps2Samsung or Tizen Studio Certificate Manager to extend signing validity through **2032**.
+
+## App ID & Port Coexistence
+
+AxoTube installs side-by-side with stock YouTube and other TV apps using its own App ID and dedicated local ports:
+
+| Resource | Value | Notes |
+| --- | --- | --- |
+| **App ID** | `axotubeapp.AxoTubeStandalone` | Does not overwrite stock YouTube. |
+| **Local proxy** | `127.0.0.1:8081` (or LAN IP on Tizen 9/10) | Only collides if TizenBrew runs concurrently on port `8081`. Port `8080` is intentionally unused. |
+| **Control / Phone Web Config / DIAL** | `:8090` | Phone settings UI (`http://<tv-ip>:8090`), diagnostics, and DIAL casting. |
+| **FCast v4 receiver** | `:46899` | Opt-in (`enableFcastReceiver`); unbound when disabled. |
+| **SDB daemon (optional)** | `:26101` | Used only when optional SDB/CDP direct injection is enabled. |
+
+For the full Tizen 3.0–10.0 Chromium/hardware matrix, `config.xml` constraints, and symptom-by-symptom troubleshooting, see [docs/tizen-compatibility.md](tizen-compatibility.md).
