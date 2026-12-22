@@ -74,7 +74,8 @@ const acorn = require(path.join(root, 'scripts', 'lib', 'load-acorn.cjs'))({ opt
 if (!acorn) console.warn('acorn is not installed; skipping the ES5 chunk parse (the build job verifies it).');
 const chunksSrcDir = path.join(modsOutDir, 'chunks');
 const chunksTargetDir = path.join(__dirname, 'app', 'src', 'main', 'assets', 'chunks');
-const requiredChunks = ['settings.js', 'subtitles.js', 'modals.js', 'audio-mode.js', 'watch.js', 'no-translation.js', 'live-chat.js', 'gif-comments.js'];
+const { getChunkFileNames } = require(path.join(root, 'scripts', 'lib', 'chunks.cjs'));
+const requiredChunks = getChunkFileNames();
 const optionalChunks = [];
 fs.rmSync(chunksTargetDir, { recursive: true, force: true });
 fs.mkdirSync(chunksTargetDir, { recursive: true });

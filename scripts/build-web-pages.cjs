@@ -28,6 +28,10 @@ const WEB = path.join(ROOT, "service", "web");
 const CONFIG_DIR = path.join(WEB, "config");
 const REPO = "TizenDroid/axotube";
 const MANIFEST_PATH = path.join(ROOT, "settings-manifest.json");
+if (!process.argv.includes("--check")) {
+  const { assemble } = require("./assemble-settings.cjs");
+  fs.writeFileSync(MANIFEST_PATH, JSON.stringify(assemble(), null, 2) + "\n", "utf8");
+}
 const TV_SETTINGS_OUT = "mods/ui/settings/manifestSettings.generated.js";
 
 const CONFIG_MODULES = ["state.js", "api.js", "actions.js", "render.js"];
@@ -180,8 +184,12 @@ function generateTvSettingsData(manifest) {
       section: s.section,
       type: type,
       label: s.label,
+      labelKey: s.labelKey || ("settingsManifest." + key + ".label"),
     };
-    if (s.description) entry.description = s.description;
+    if (s.description) {
+      entry.description = s.description;
+      entry.descriptionKey = s.descriptionKey || ("settingsManifest." + key + ".description");
+    }
     if (s.icon) entry.icon = s.icon;
     if (type === "enum") {
       entry.options = orderedOptions(s);

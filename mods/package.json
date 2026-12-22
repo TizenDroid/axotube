@@ -1,7 +1,7 @@
 {
   "name": "@axotube/mods",
   "version": "1.0.0",
-  "description": "",
+  "description": "AxoTube browser client mods for YouTube TV",
   "main": "index.js",
   "type": "module",
   "scripts": {
@@ -12,7 +12,6 @@
   "author": "Aayu5h (fork by Aayu5h, original by Reis Can)",
   "license": "GPL-3.0-only",
   "dependencies": {
-    "axotube": "file:..",
     "qrcode-npm": "^0.0.3"
   },
   "devDependencies": {

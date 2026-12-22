@@ -84,31 +84,35 @@ import {
   destroyChapterStripLazy,
   initSponsorBlockSubmitterLazy,
   destroySponsorBlockSubmitterLazy,
+  initCleanWatchOverlayLazy,
+  destroyCleanWatchOverlayLazy,
+  initDetachedMediaGuardLazy,
+  destroyDetachedMediaGuardLazy,
 } from "./chunks/watchLazy.js";
 import {
-  initNoTranslationLazy,
-  destroyNoTranslationLazy,
+  initMostReplayedHeatmapLazy,
+  destroyMostReplayedHeatmapLazy,
+  initCreatorHeartsLazy,
+  destroyCreatorHeartsLazy,
+} from "./chunks/watchExtrasLazy.js";
+import {
   initScrollBoostLazy,
   destroyScrollBoostLazy,
   initExitLifecycleLazy,
   destroyExitLifecycleLazy,
   initVoiceCapabilityLazy,
   destroyVoiceCapabilityLazy,
+  initCdnResilienceLazy,
+  destroyCdnResilienceLazy,
+} from "./chunks/tvEnhancementsLazy.js";
+import {
+  initNoTranslationLazy,
+  destroyNoTranslationLazy,
 } from "./chunks/noTranslationLazy.js";
 import { initDesktopLiveChatLazy, destroyDesktopLiveChatLazy } from "./chunks/liveChatLazy.js";
 import {
   initGifCommentsLazy,
   destroyGifCommentsLazy,
-  initCleanWatchOverlayLazy,
-  destroyCleanWatchOverlayLazy,
-  initDetachedMediaGuardLazy,
-  destroyDetachedMediaGuardLazy,
-  initCreatorHeartsLazy,
-  destroyCreatorHeartsLazy,
-  initCdnResilienceLazy,
-  destroyCdnResilienceLazy,
-  initMostReplayedHeatmapLazy,
-  destroyMostReplayedHeatmapLazy,
 } from "./chunks/gifCommentsLazy.js";
 import { initPauseOnBlur, destroyPauseOnBlur } from "./features/pauseOnBlur.js";
 import { initOnePressMode, destroyOnePressMode } from "./features/onePressMode.js";

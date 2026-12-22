@@ -1,0 +1,145 @@
+{
+  "enableWhoIsWatchingMenu": {
+    "type": "boolean",
+    "default": false,
+    "section": "account",
+    "group": "Who's Watching",
+    "order": 1,
+    "label": "Profile picker",
+    "description": "Show the profile chooser when AxoTube opens.",
+    "control": "switch",
+    "searchAliases": [
+      "profiles",
+      "who is watching",
+      "profile picker",
+      "switch user"
+    ]
+  },
+  "permanentlyEnableWhoIsWatchingMenu": {
+    "type": "boolean",
+    "default": false,
+    "section": "account",
+    "group": "Who's Watching",
+    "order": 2,
+    "label": "Always ask profile",
+    "description": "Show the profile chooser every time the app starts.",
+    "control": "switch",
+    "dependencies": [
+      "enableWhoIsWatchingMenu"
+    ],
+    "dependsOn": [
+      "enableWhoIsWatchingMenu"
+    ],
+    "searchAliases": [
+      "always",
+      "profiles"
+    ]
+  },
+  "enableWhosWatchingMenuOnAppExit": {
+    "type": "boolean",
+    "default": false,
+    "section": "account",
+    "group": "Who's Watching",
+    "order": 3,
+    "label": "Show on exit",
+    "description": "Show the profile chooser when you exit the app.",
+    "control": "switch",
+    "dependencies": [
+      "enableWhoIsWatchingMenu"
+    ],
+    "dependsOn": [
+      "enableWhoIsWatchingMenu"
+    ],
+    "searchAliases": [
+      "exit",
+      "close",
+      "profiles"
+    ]
+  },
+  "enableSigninReminder": {
+    "type": "boolean",
+    "default": false,
+    "section": "account",
+    "group": "Account",
+    "order": 10,
+    "label": "Sign-in reminder",
+    "description": "Remind guests to sign in when no account is active.",
+    "control": "switch",
+    "searchAliases": [
+      "sign in",
+      "login",
+      "account",
+      "reminder"
+    ]
+  },
+  "enableAutoSelectProfileOnLaunch": {
+    "type": "boolean",
+    "default": false,
+    "section": "account",
+    "group": "Who's Watching",
+    "order": 4,
+    "label": "Auto-pick on cast",
+    "description": "Automatically choose the first profile when casting from a phone.",
+    "control": "switch",
+    "searchAliases": [
+      "profile",
+      "cast",
+      "deep link",
+      "auto select",
+      "who is watching"
+    ]
+  },
+  "enableFcastReceiver": {
+    "type": "boolean",
+    "default": false,
+    "section": "account",
+    "group": "Casting",
+    "order": 20,
+    "label": "FCast receiver",
+    "description": "Enable the opt-in open-source FCast v4 TCP casting receiver on your local network.",
+    "control": "switch",
+    "searchAliases": [
+      "fcast",
+      "cast",
+      "receiver",
+      "tcp",
+      "lan"
+    ]
+  },
+  "fcastPort": {
+    "type": "number",
+    "default": 46899,
+    "section": "account",
+    "group": "Casting",
+    "order": 21,
+    "label": "FCast TCP port",
+    "description": "TCP port for the FCast casting receiver (default 46899).",
+    "control": "range",
+    "min": 1024,
+    "max": 65535,
+    "step": 1,
+    "searchAliases": [
+      "fcast",
+      "port",
+      "tcp",
+      "cast"
+    ]
+  },
+  "fcastLanOnlyMedia": {
+    "type": "boolean",
+    "default": false,
+    "section": "account",
+    "group": "Casting",
+    "order": 22,
+    "label": "FCast LAN media only",
+    "description": "Restrict FCast playback URLs strictly to local network addresses.",
+    "control": "switch",
+    "searchAliases": [
+      "fcast",
+      "lan",
+      "local",
+      "security",
+      "cast"
+    ]
+  }
+}

@@ -1,11 +1,11 @@
 name: Release
 
-# Unified multi-platform release pipeline for AxoTube:
-#   - Samsung Tizen unsigned WGT (.wgt)
-#   - npm/CDN page bundle package (bundle-pkg tarball)
-#   - LG webOS Homebrew IPK (.ipk) + manifest (.manifest.json)
-#   - Android TV APK (.apk)
-#   - SHA256SUMS.txt across all release artifacts
+# Tizen-first release pipeline for AxoTube:
+#   - Samsung Tizen unsigned WGT (.wgt) + npm/CDN bundle tarball (.tgz) are REQUIRED.
+#   - Android TV APK (.apk) and LG webOS Homebrew IPK (.ipk + manifest) are best-effort:
+#     if either fails to build or sign, the workflow automatically carries forward the
+#     previous GitHub Release's artifact and notes the carry-forward in the release body.
+#   - SHA256SUMS.txt covers every published asset.
 
 on:
   push:
@@ -45,38 +45,15 @@ jobs:
         with:
           node-version: 24
           cache: npm
-          cache-dependency-path: |
-            mods/package-lock.json
-            service/package-lock.json
+          cache-dependency-path: package-lock.json
 
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
           python-version: '3.x'
 
-      - name: Set up Java 17
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
-          cache: gradle
-
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-        with:
-          packages: 'platform-tools platforms;android-36 build-tools;36.0.0'
-
-      - name: Install dependencies
-        run: |
-          npm ci &
-          pid_root=$!
-          npm ci --prefix mods &
-          pid_mods=$!
-          npm ci --prefix service &
-          pid_service=$!
-          wait "$pid_root"
-          wait "$pid_mods"
-          wait "$pid_service"
+      - name: Install dependencies (unified workspace)
+        run: npm ci
 
       - name: Verify version sync across manifests
         run: node scripts/sync-version.cjs --check
@@ -87,24 +64,45 @@ jobs:
       - name: Build all page and service bundles
         run: npm run build
 
-      - name: Build standalone Tizen package files
+      - name: Build standalone Tizen package files (required)
         run: node scripts/build-standalone.js
 
-      - name: Build LG webOS staging directory
-        run: node scripts/build-webos.js
-
-      - name: Stage Android fallback bundles
-        run: node android/copy-bundles.cjs
-
-      - name: Assemble CDN bundle package
+      - name: Assemble CDN bundle package (required)
         run: node scripts/make-bundle-package.js
 
-      - name: Run Node unit test suite
-        env:
-          AXOTUBE_SKIP_PLAYWRIGHT: '1'
-        run: node --test tests/*.test.cjs
+      - name: Build LG webOS staging directory (best-effort)
+        id: webos_stage
+        continue-on-error: true
+        run: node scripts/build-webos.js
 
-      - name: Choose Android signing mode
+      - name: Stage Android fallback bundles (best-effort)
+        id: android_stage
+        continue-on-error: true
+        run: node android/copy-bundles.cjs
+
+      - name: Tier 1 — Fast lint
+        run: npm run test:lint
+
+      - name: Tier 2 — Unit & output tests
+        run: npm run test:unit && npm run test:output
+
+      - name: Set up Java 17 (best-effort Android build)
+        continue-on-error: true
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+
+      - name: Set up Android SDK (best-effort Android build)
+        continue-on-error: true
+        uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-36 build-tools;36.0.0'
+
+      - name: Choose Android signing mode (best-effort)
+        id: android_sign
+        continue-on-error: true
         shell: bash
         run: |
           set -euo pipefail
@@ -115,16 +113,18 @@ jobs:
             test -s "$keystore_path"
             echo "ANDROID_KEYSTORE_FILE=${keystore_path}" >> "$GITHUB_ENV"
             echo "ANDROID_SIGNING_MODE=release" >> "$GITHUB_ENV"
+          elif [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
+            echo "::warning::Android signing secrets are absent; skipping fresh release APK and carrying forward previous release APK."
+            exit 1
           else
-            if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
-              echo "::error::Release tags require Android signing secrets so release APKs can upgrade installed builds."
-              exit 1
-            fi
             echo "::warning::Android signing secrets are absent; assembling debug-signed APK for manual dispatch."
             echo "ANDROID_SIGNING_MODE=debug" >> "$GITHUB_ENV"
           fi
 
-      - name: Build Android TV APK
+      - name: Build Android TV APK (best-effort)
+        if: steps.android_sign.outcome == 'success'
+        id: android_build
+        continue-on-error: true
         working-directory: android
         env:
           AXOTUBE_SKIP_MODS_BUILD: '1'
@@ -138,7 +138,10 @@ jobs:
             echo "ANDROID_APK_PATH=android/app/build/outputs/apk/debug/app-debug.apk" >> "$GITHUB_ENV"
           fi
 
-      - name: Verify APK signature
+      - name: Verify APK signature (best-effort)
+        if: steps.android_build.outcome == 'success' && env.ANDROID_APK_PATH != ''
+        id: android_verify
+        continue-on-error: true
         shell: bash
         run: |
           set -euo pipefail
@@ -147,9 +150,11 @@ jobs:
           test -n "$apksigner"
           "$apksigner" verify --verbose "$ANDROID_APK_PATH"
 
-      - name: Package Tizen WGT, webOS IPK, bundle tarball, and Android APK
+      - name: Package Tizen WGT, bundle tarball, and best-effort webOS/Android with carry-forward
         id: package
         shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           version="$(node -p "require('./package.json').version")"
@@ -160,51 +165,79 @@ jobs:
 
           mkdir -p release
 
-          # 1. Samsung Tizen unsigned WGT
+          # 1. Samsung Tizen unsigned WGT (REQUIRED)
           python3 scripts/package-wgt-unsigned.py --output "release/AxoTube-${version}.wgt"
           test -s "release/AxoTube-${version}.wgt"
 
-          # 2. LG webOS Homebrew IPK + manifest
-          python3 scripts/package-ipk.py \
-            --output "release/AxoTube-webOS-${version}.ipk" \
-            --manifest "release/org.axotube.tv.manifest.json" \
-            --ipk-url "AxoTube-webOS-${version}.ipk"
-          test -s "release/AxoTube-webOS-${version}.ipk"
-          test -s "release/org.axotube.tv.manifest.json"
-
-          # 3. Android TV APK
-          cp "$ANDROID_APK_PATH" "release/AxoTube-Android-${version}.apk"
-          test -s "release/AxoTube-Android-${version}.apk"
-
-          # 4. npm/CDN bundle package tarball
+          # 2. npm/CDN bundle package tarball (REQUIRED)
           (cd bundle-pkg && npm pack --pack-destination ../release)
           mv release/axotube-*.tgz "release/AxoTube-bundle-${version}.tgz"
           test -s "release/AxoTube-bundle-${version}.tgz"
 
-          # 5. Generate SHA256SUMS.txt across all release artifacts
+          # Find the most recent published non-prerelease tag (for carry-forward if Android or webOS fails)
+          prev_tag="$(gh release list --repo "$GITHUB_REPOSITORY" --exclude-drafts --exclude-pre-releases --limit 10 --json tagName -q ".[] | select(.tagName != \"${GITHUB_REF_NAME}\") | .tagName" 2>/dev/null | head -n 1 || true)"
+          echo "Previous stable release tag for fallback: ${prev_tag:-none}"
+
+          # 3. LG webOS Homebrew IPK + manifest (best-effort, carry forward on failure)
+          webos_fresh="false"
+          webos_fallback=""
+          if [[ "${{ steps.webos_stage.outcome }}" == "success" ]] && python3 scripts/package-ipk.py \
+            --output "release/AxoTube-webOS-${version}.ipk" \
+            --manifest "release/org.axotube.tv.manifest.json" \
+            --ipk-url "AxoTube-webOS-${version}.ipk"; then
+            if [[ -s "release/AxoTube-webOS-${version}.ipk" && -s "release/org.axotube.tv.manifest.json" ]]; then
+              webos_fresh="true"
+            fi
+          fi
+          if [[ "$webos_fresh" != "true" && -n "$prev_tag" ]]; then
+            echo "::warning::webOS build failed; carrying forward webOS assets from ${prev_tag}."
+            if gh release download "$prev_tag" --repo "$GITHUB_REPOSITORY" --pattern "AxoTube-webOS-*.ipk" --pattern "org.axotube.tv.manifest.json" --dir release --clobber; then
+              webos_fallback="$prev_tag"
+            else
+              echo "::warning::Could not download previous webOS assets from ${prev_tag}; releasing without webOS IPK."
+            fi
+          fi
+
+          # 4. Android TV APK (best-effort, carry forward on failure)
+          android_fresh="false"
+          android_fallback=""
+          if [[ "${{ steps.android_verify.outcome }}" == "success" && -n "${ANDROID_APK_PATH:-}" && -s "${ANDROID_APK_PATH}" ]]; then
+            cp "$ANDROID_APK_PATH" "release/AxoTube-Android-${version}.apk"
+            android_fresh="true"
+          elif [[ -n "$prev_tag" ]]; then
+            echo "::warning::Android build skipped or failed; carrying forward Android APK from ${prev_tag}."
+            if gh release download "$prev_tag" --repo "$GITHUB_REPOSITORY" --pattern "AxoTube-Android-*.apk" --dir release --clobber; then
+              android_fallback="$prev_tag"
+            else
+              echo "::warning::Could not download previous Android APK from ${prev_tag}; releasing without Android APK."
+            fi
+          fi
+
+          # 5. Generate SHA256SUMS.txt across every asset present in release/
           (
             cd release
-            sha256sum \
-              "AxoTube-${version}.wgt" \
-              "AxoTube-webOS-${version}.ipk" \
-              "org.axotube.tv.manifest.json" \
-              "AxoTube-Android-${version}.apk" \
-              "AxoTube-bundle-${version}.tgz" \
-              > SHA256SUMS.txt
+            shopt -s nullglob
+            files=(*.wgt *.ipk *.manifest.json *.apk *.tgz)
+            sha256sum "${files[@]}" > SHA256SUMS.txt
           )
           cat release/SHA256SUMS.txt
+
           echo "version=${version}" >> "$GITHUB_OUTPUT"
+          echo "webos_fresh=${webos_fresh}" >> "$GITHUB_OUTPUT"
+          echo "webos_fallback=${webos_fallback}" >> "$GITHUB_OUTPUT"
+          echo "android_fresh=${android_fresh}" >> "$GITHUB_OUTPUT"
+          echo "android_fallback=${android_fallback}" >> "$GITHUB_OUTPUT"
 
       - name: Upload release artifacts
         uses: actions/upload-artifact@v4
         with:
           name: axotube-release-${{ steps.package.outputs.version }}-${{ github.run_id }}
           path: |
-            release/AxoTube-*.wgt
-            release/AxoTube-webOS-*.ipk
-            release/org.axotube.tv.manifest.json
-            release/AxoTube-Android-*.apk
-            release/AxoTube-bundle-*.tgz
+            release/*.wgt
+            release/*.ipk
+            release/*.manifest.json
+            release/*.apk
+            release/*.tgz
             release/SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 30
@@ -214,6 +247,8 @@ jobs:
         env:
           RELEASE_VERSION: ${{ steps.package.outputs.version }}
           TAG_NAME: ${{ github.ref_name }}
+          ANDROID_FALLBACK: ${{ steps.package.outputs.android_fallback }}
+          WEBOS_FALLBACK: ${{ steps.package.outputs.webos_fallback }}
         run: |
           set -euo pipefail
           node - << 'NODE'
@@ -248,7 +283,18 @@ jobs:
             } catch (_) {}
           }
 
-          const body = notes ? metadata + '\n\n' + notes + '\n' : metadata + '\n';
+          const notices = [];
+          if (process.env.ANDROID_FALLBACK) {
+            notices.push(`- **Android TV APK**: Carried forward from \`${process.env.ANDROID_FALLBACK}\` (no new Android build in this release).`);
+          }
+          if (process.env.WEBOS_FALLBACK) {
+            notices.push(`- **LG webOS IPK**: Carried forward from \`${process.env.WEBOS_FALLBACK}\` (no new webOS build in this release).`);
+          }
+
+          let body = metadata + '\n';
+          if (notes) body += '\n' + notes + '\n';
+          if (notices.length) body += '\n### Platform Build Notes\n\n' + notices.join('\n') + '\n';
+
           fs.writeFileSync('release/RELEASE_BODY.md', body, 'utf8');
           NODE
           cat release/RELEASE_BODY.md
@@ -261,22 +307,17 @@ jobs:
           name: AxoTube ${{ github.ref_name }}
           prerelease: ${{ inputs.prerelease == 'true' }}
           generate_release_notes: true
-          # TizenAppManager reads appId/appName from line 1 of RELEASE_BODY.md
-          # to find the installed app and offer updates; CHANGELOG.md notes and
-          # GitHub auto-generated release notes follow it.
+          # TizenAppManager reads appId/appName from line 1 of RELEASE_BODY.md.
           body_path: release/RELEASE_BODY.md
-          fail_on_unmatched_files: true
+          fail_on_unmatched_files: false
           files: |
-            release/AxoTube-${{ steps.package.outputs.version }}.wgt
-            release/AxoTube-webOS-${{ steps.package.outputs.version }}.ipk
-            release/org.axotube.tv.manifest.json
-            release/AxoTube-Android-${{ steps.package.outputs.version }}.apk
-            release/AxoTube-bundle-${{ steps.package.outputs.version }}.tgz
+            release/*.wgt
+            release/*.ipk
+            release/*.manifest.json
+            release/*.apk
+            release/*.tgz
             release/SHA256SUMS.txt
 
-      # CI used to upload its own build to the same tag, so the published
-      # binaries were not the ones SHA256SUMS described. That is gone; this
-      # step proves the bytes users download match the checksums.
       - name: Verify the published assets match SHA256SUMS
         if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
         env:
@@ -290,11 +331,8 @@ jobs:
             --clobber
           (cd verify && sha256sum -c SHA256SUMS.txt)
 
-      # Releases published with the built-in token do not trigger other
-      # workflows (GitHub blocks it to prevent recursion), so ask the Homebrew
-      # feed workflow explicitly instead of relying on `release: published`.
-      - name: Publish the webOS Homebrew feed
-        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+      - name: Publish the webOS Homebrew feed (only if fresh webOS IPK was built)
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && steps.package.outputs.webos_fresh == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh workflow run webos-repo.yml --ref main -f tag="$GITHUB_REF_NAME"

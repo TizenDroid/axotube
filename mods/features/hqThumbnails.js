@@ -79,7 +79,11 @@ let hqConfigListener = null;
 let hqInitialized = false;
 
 export function buildHqThumbnails(videoID, preferredId) {
-  return buildThumbnailArray(videoID, preferredId);
+  var chain = buildThumbnailArray(videoID, preferredId);
+  // 2026 Leanback Watch-Next (ytlr-pivot) picks the LAST entry in thumbnails[].
+  // Passing a single preferred entry ensures both [0] and [length - 1] resolve
+  // to the chosen HQ image, while thumbnailFallback.js steps down on 404/120x90.
+  return chain && chain.length > 0 ? [chain[0]] : chain;
 }
 
 function deepSetThumbnails(obj, thumbnails) {

@@ -12,18 +12,6 @@ import {
   destroyGifComments,
   clearGifCommentsCache,
 } from "../features/gifComments.js";
-import { initCleanWatchOverlay, destroyCleanWatchOverlay } from "../features/cleanWatchOverlay.js";
-import { initDetachedMediaGuard, destroyDetachedMediaGuard } from "../features/detachedMediaGuard.js";
-import { initCreatorHearts, destroyCreatorHearts } from "../features/creatorHearts.js";
-import { initCdnResilience, destroyCdnResilience } from "../features/cdnResilience.js";
-import { initMostReplayedHeatmap, destroyMostReplayedHeatmap } from "../features/mostReplayedHeatmap.js";
-import {
-  initSponsorBlockSubmitter,
-  destroySponsorBlockSubmitter,
-  markSegmentStart,
-  markSegmentEnd,
-  submitSponsorSegment,
-} from "../features/sponsorblock/submitter.js";
 
 (function () {
   var win = typeof window !== "undefined" ? window : null;
@@ -43,20 +31,5 @@ import {
     initGifComments: initGifComments,
     destroyGifComments: destroyGifComments,
     clearGifCommentsCache: clearGifCommentsCache,
-    initCleanWatchOverlay: initCleanWatchOverlay,
-    destroyCleanWatchOverlay: destroyCleanWatchOverlay,
-    initDetachedMediaGuard: initDetachedMediaGuard,
-    destroyDetachedMediaGuard: destroyDetachedMediaGuard,
-    initCreatorHearts: initCreatorHearts,
-    destroyCreatorHearts: destroyCreatorHearts,
-    initCdnResilience: initCdnResilience,
-    destroyCdnResilience: destroyCdnResilience,
-    initMostReplayedHeatmap: initMostReplayedHeatmap,
-    destroyMostReplayedHeatmap: destroyMostReplayedHeatmap,
-    initSponsorBlockSubmitter: initSponsorBlockSubmitter,
-    destroySponsorBlockSubmitter: destroySponsorBlockSubmitter,
-    markSegmentStart: markSegmentStart,
-    markSegmentEnd: markSegmentEnd,
-    submitSponsorSegment: submitSponsorSegment,
   };
 })();

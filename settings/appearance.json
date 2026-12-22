@@ -1,0 +1,438 @@
+{
+  "routeColor": {
+    "type": "string",
+    "default": "#0f0f0f",
+    "section": "appearance",
+    "group": "Theme & Colors",
+    "order": 2,
+    "label": "Background color",
+    "description": "Main background color. Picking a theme preset updates this too.",
+    "control": "themeColor",
+    "searchAliases": [
+      "background",
+      "color",
+      "colour",
+      "theme"
+    ]
+  },
+  "routeBackgroundUrl": {
+    "type": "string",
+    "default": "",
+    "section": "appearance",
+    "group": "Theme & Colors",
+    "order": 4,
+    "label": "Background image",
+    "description": "Web link to an image shown behind AxoTube. Leave empty for none.",
+    "control": "url",
+    "searchAliases": [
+      "wallpaper",
+      "image",
+      "background",
+      "picture"
+    ]
+  },
+  "useCustomBackground": {
+    "type": "boolean",
+    "default": true,
+    "section": "appearance",
+    "group": "Theme & Colors",
+    "order": 3,
+    "label": "Custom background",
+    "description": "Show the custom background image set on your phone.",
+    "control": "switch",
+    "searchAliases": [
+      "background",
+      "wallpaper",
+      "image"
+    ]
+  },
+  "themePreset": {
+    "type": "string",
+    "default": "default",
+    "section": "appearance",
+    "group": "Theme & Colors",
+    "order": 1,
+    "label": "Theme preset",
+    "description": "Pick a ready-made color theme for AxoTube.",
+    "control": "select",
+    "options": {
+      "default": "Default",
+      "black": "Black",
+      "darkGray": "Dark gray",
+      "charcoal": "Charcoal",
+      "navy": "Navy",
+      "darkRed": "Dark red",
+      "darkGreen": "Dark green",
+      "darkPurple": "Dark purple"
+    },
+    "enum": [
+      "default",
+      "black",
+      "darkGray",
+      "charcoal",
+      "navy",
+      "darkRed",
+      "darkGreen",
+      "darkPurple"
+    ],
+    "searchAliases": [
+      "theme",
+      "preset",
+      "colour",
+      "color"
+    ],
+    "tier": "simple"
+  },
+  "textTheme": {
+    "type": "string",
+    "default": "default",
+    "section": "appearance",
+    "group": "Theme & Colors",
+    "order": 5,
+    "label": "Text color",
+    "description": "Color used for text across AxoTube.",
+    "control": "select",
+    "options": {
+      "default": "Default",
+      "white": "White",
+      "gray": "Gray",
+      "red": "Red",
+      "blue": "Blue",
+      "green": "Green",
+      "purple": "Purple",
+      "yellow": "Yellow"
+    },
+    "enum": [
+      "default",
+      "white",
+      "gray",
+      "red",
+      "blue",
+      "green",
+      "purple",
+      "yellow"
+    ],
+    "searchAliases": [
+      "text",
+      "font colour",
+      "color",
+      "readability"
+    ]
+  },
+  "enableYouThereRenderer": {
+    "type": "boolean",
+    "default": true,
+    "section": "appearance",
+    "group": "Comfort",
+    "order": 11,
+    "label": "Skip idle popups",
+    "description": "Automatically dismiss \"Are you still watching?\" prompts so playback continues.",
+    "control": "switch",
+    "searchAliases": [
+      "are you there",
+      "idle",
+      "inactivity",
+      "still watching"
+    ]
+  },
+  "enableScreenDimming": {
+    "type": "boolean",
+    "default": false,
+    "section": "appearance",
+    "group": "Idle Dimming",
+    "order": 30,
+    "label": "Dim when idle",
+    "description": "Dim the TV screen after a period with no remote presses.",
+    "control": "switch",
+    "searchAliases": [
+      "dim",
+      "screensaver",
+      "burn-in",
+      "idle"
+    ]
+  },
+  "dimmingTimeout": {
+    "type": "number",
+    "default": 60,
+    "section": "appearance",
+    "group": "Idle Dimming",
+    "order": 31,
+    "label": "Dim delay",
+    "description": "How long to wait before dimming the screen.",
+    "control": "range",
+    "min": 1,
+    "max": 3600,
+    "step": 1,
+    "unit": "s",
+    "dependencies": [
+      "enableScreenDimming"
+    ],
+    "dependsOn": [
+      "enableScreenDimming"
+    ],
+    "searchAliases": [
+      "timeout",
+      "delay"
+    ]
+  },
+  "dimmingOpacity": {
+    "type": "number",
+    "default": 0.5,
+    "section": "appearance",
+    "group": "Idle Dimming",
+    "order": 32,
+    "label": "Dim darkness",
+    "description": "How dark the screen becomes when dimmed.",
+    "control": "range",
+    "min": 0,
+    "max": 1,
+    "step": 1,
+    "unit": "%",
+    "scale": 100,
+    "dependencies": [
+      "enableScreenDimming"
+    ],
+    "dependsOn": [
+      "enableScreenDimming"
+    ],
+    "searchAliases": [
+      "brightness",
+      "dim level",
+      "darkness"
+    ]
+  },
+  "enablePanelShrink": {
+    "type": "boolean",
+    "default": true,
+    "section": "appearance",
+    "group": "Side Panel",
+    "order": 12,
+    "label": "Shrink side panel",
+    "description": "Make the description and comments side panel narrower.",
+    "control": "switch",
+    "searchAliases": [
+      "panel",
+      "sidebar",
+      "shrink"
+    ]
+  },
+  "panelShrinkPercent": {
+    "type": "string",
+    "default": "60",
+    "section": "appearance",
+    "group": "Side Panel",
+    "order": 13,
+    "label": "Panel width",
+    "description": "How wide the side panel stays when shrunk.",
+    "control": "select",
+    "options": {
+      "50": "50%",
+      "60": "60%",
+      "70": "70%"
+    },
+    "enum": [
+      "50",
+      "60",
+      "70"
+    ],
+    "dependencies": [
+      "enablePanelShrink"
+    ],
+    "dependsOn": [
+      "enablePanelShrink"
+    ],
+    "searchAliases": [
+      "panel size",
+      "shrink percent"
+    ]
+  },
+  "clockMode": {
+    "type": "string",
+    "default": "off",
+    "section": "appearance",
+    "group": "On-Screen Clock",
+    "order": 20,
+    "label": "Show clock",
+    "description": "Choose when the clock appears on screen.",
+    "control": "select",
+    "options": {
+      "off": "Off",
+      "always": "Always",
+      "notPlaying": "When not playing"
+    },
+    "enum": [
+      "off",
+      "always",
+      "notPlaying"
+    ],
+    "searchAliases": [
+      "time",
+      "clock",
+      "display time"
+    ]
+  },
+  "clockFormat": {
+    "type": "string",
+    "default": "24h",
+    "section": "appearance",
+    "group": "On-Screen Clock",
+    "order": 22,
+    "label": "Clock format",
+    "description": "Choose 24-hour or 12-hour time display.",
+    "control": "select",
+    "options": {
+      "24h": "24-hour",
+      "12h": "12-hour",
+      "12hNoAmPm": "12-hour, no AM/PM"
+    },
+    "enum": [
+      "24h",
+      "12h",
+      "12hNoAmPm"
+    ],
+    "dependencies": [
+      {
+        "key": "clockMode",
+        "notValue": "off"
+      }
+    ],
+    "dependsOn": [
+      {
+        "key": "clockMode",
+        "notValue": "off"
+      }
+    ],
+    "searchAliases": [
+      "12 hour",
+      "24 hour",
+      "am pm"
+    ]
+  },
+  "clockPosition": {
+    "type": "string",
+    "default": "topRight",
+    "section": "appearance",
+    "group": "On-Screen Clock",
+    "order": 23,
+    "label": "Clock corner",
+    "description": "Choose which corner of the screen shows the clock.",
+    "control": "select",
+    "options": {
+      "topLeft": "Top left",
+      "topRight": "Top right",
+      "bottomLeft": "Bottom left",
+      "bottomRight": "Bottom right"
+    },
+    "enum": [
+      "topLeft",
+      "topRight",
+      "bottomLeft",
+      "bottomRight"
+    ],
+    "dependencies": [
+      {
+        "key": "clockMode",
+        "notValue": "off"
+      }
+    ],
+    "dependsOn": [
+      {
+        "key": "clockMode",
+        "notValue": "off"
+      }
+    ],
+    "searchAliases": [
+      "corner",
+      "position"
+    ]
+  },
+  "clockShowSeconds": {
+    "type": "boolean",
+    "default": false,
+    "section": "appearance",
+    "group": "On-Screen Clock",
+    "order": 24,
+    "label": "Show seconds",
+    "description": "Include seconds on the on-screen clock.",
+    "control": "switch",
+    "dependencies": [
+      {
+        "key": "clockMode",
+        "notValue": "off"
+      }
+    ],
+    "dependsOn": [
+      {
+        "key": "clockMode",
+        "notValue": "off"
+      }
+    ],
+    "searchAliases": [
+      "seconds"
+    ]
+  },
+  "clockOnlyWhenPaused": {
+    "type": "boolean",
+    "default": false,
+    "section": "appearance",
+    "group": "On-Screen Clock",
+    "order": 21,
+    "label": "Only when paused",
+    "description": "Hide the clock while a video is playing and show it when paused or browsing.",
+    "control": "switch",
+    "dependencies": [
+      {
+        "key": "clockMode",
+        "notValue": "off"
+      }
+    ],
+    "dependsOn": [
+      {
+        "key": "clockMode",
+        "notValue": "off"
+      }
+    ],
+    "searchAliases": [
+      "clock",
+      "paused",
+      "time",
+      "hide while playing"
+    ]
+  },
+  "enableReducedThumbnailBrightness": {
+    "type": "boolean",
+    "default": false,
+    "section": "appearance",
+    "group": "Comfort",
+    "order": 10,
+    "label": "Dark-Room Mode",
+    "description": "Gently dim video thumbnails for night viewing while keeping the selected tile bright.",
+    "control": "switch",
+    "searchAliases": [
+      "dark room",
+      "dim",
+      "thumbnails",
+      "brightness",
+      "night"
+    ],
+    "tier": "simple"
+  },
+  "enableCleanWatchOverlay": {
+    "type": "boolean",
+    "default": false,
+    "section": "appearance",
+    "group": "Comfort",
+    "order": 43,
+    "label": "Clean watch overlay",
+    "description": "Remove solid dark backdrop boxes behind the player title and progress bar on older TVs.",
+    "control": "switch",
+    "searchAliases": [
+      "overlay",
+      "watch",
+      "transparent",
+      "app-quality-root",
+      "hud"
+    ],
+    "tier": "advanced"
+  }
+}

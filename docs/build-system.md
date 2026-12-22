@@ -17,7 +17,7 @@ AxoTube uses a hybrid **Rollup 4 + SWC + esbuild** build pipeline orchestrated b
 Install dependencies once after cloning or pulling lockfile updates:
 
 ```sh
-npm ci --prefix mods && npm ci --prefix service
+npm ci
 ```
 
 Common npm scripts:
@@ -107,3 +107,10 @@ npm run build -- --only=service:standalone
 - `AXOTUBE_OUT_DIR=<path>`: Overrides `mods` output directory.
 - `AXOTUBE_ONLY=<csv>`: Filters `mods/rollup.config.js` targets.
 - `AXOTUBE_SERVICE_TARGET=<csv>`: Filters `service/rollup.config.mjs` targets (`service`, `standalone`, `webos`).
+
+## Single-Source Chunk Manifest & Auto Runtime Bridge (v1.90.0)
+
+- All 10 on-demand browser chunks are declared in `shared/chunks.json` (`settings`, `watch`, `watch-extras`, `modals`, `audio-mode`, `live-chat`, `subtitles`, `gif-comments`, `no-translation`, `tv-enhancements`).
+- Build (`scripts/build.mjs`, `mods/rollup.config.js`), packaging (`scripts/build-standalone.js`, `scripts/build-webos.js`, `scripts/make-bundle-package.js`, `scripts/package-wgt-unsigned.py`), lint (`scripts/lint-invariants.mjs`), and jsDelivr cache purge workflows all read `shared/chunks.json`.
+- `scripts/lib/runtime-bridge-plugin.mjs` automatically generates chunk bridge proxies from `mods/core/runtimeBridge.js` and `mods/core/runtimeState.js` via Acorn AST.
+- `npm run build:dev` uses the same SWC ES5 compiler as production (unminified + inline sourcemaps) so local dev builds match TV runtime semantics.

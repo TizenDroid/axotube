@@ -49,6 +49,8 @@ import { fetchWithTimeout } from "../shared/fetch.js";
 import { getJSON } from "../shared/getJSON.js";
 import { requestJsonWithRetry } from "../shared/apiClient.js";
 import { createBoundedCache } from "../shared/boundedCache.js";
+import { createBoundedLru } from "../shared/boundedLru.js";
+import { WEB_CLIENT_NAME, WEB_CLIENT_VERSION, resolveInnertubeUrl, buildWebContext, postWebInnertube } from "../shared/innertubeClient.js";
 import { createDepResolver } from "../shared/featureDeps.js";
 import { dispatchNativeCommand, tryDispatchNativeCommand } from "../shared/nativeCommand.js";
 import { nativeHost } from "../shared/nativeHost.js";
@@ -143,6 +145,12 @@ export function installRuntimeBridge(winOverride) {
     getJSON: getJSON,
     requestJsonWithRetry: requestJsonWithRetry,
     createBoundedCache: createBoundedCache,
+    createBoundedLru: createBoundedLru,
+    WEB_CLIENT_NAME: WEB_CLIENT_NAME,
+    WEB_CLIENT_VERSION: WEB_CLIENT_VERSION,
+    resolveInnertubeUrl: resolveInnertubeUrl,
+    buildWebContext: buildWebContext,
+    postWebInnertube: postWebInnertube,
     createDepResolver: createDepResolver,
     dispatchNativeCommand: dispatchNativeCommand,
     tryDispatchNativeCommand: tryDispatchNativeCommand,

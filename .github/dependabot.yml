@@ -1,0 +1,20 @@
+version: 2
+updates:
+  - package-ecosystem: "npm"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    ignore:
+      # Pin TV-service runtime dependencies to Node 4.4.4 / ES5-compatible major lines
+      - dependency-name: "express"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "ws"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "node-fetch"
+        update-types: ["version-update:semver-major"]
+    open-pull-requests-limit: 5
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5

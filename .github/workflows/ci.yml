@@ -1,9 +1,12 @@
 name: CI
 
-# One workflow for tests, the generated bundles, the Samsung WGT, Android APK, and LG webOS IPK,
-# and the npm bundle package. Order matters: build before test, so the tests run
-# against the source that is being shipped and never against a stale dist/.
-# Note: v* release tags are handled solely by release.yml so CI and Release never duplicate builds.
+# Tizen-first CI pipeline:
+#   - Tier 1: Fast lint (version sync, i18n check, TV ES5/Node4 invariants)
+#   - Tier 2: Unit tests, built-output tests, and real Node 4.4.4 runtime checks
+#   - Tizen standalone WGT + npm bundle are gating; Android and webOS are non-blocking
+#     so Tizen work is never blocked by Android/webOS drift.
+#   - dist/ is CI-owned on main: PRs never need to commit built dist/ files.
+#   - Release/publish steps are guarded to TizenDroid/axotube so forks stay green.
 
 on:
   push:
@@ -33,78 +36,65 @@ jobs:
         with:
           node-version: 24
           cache: npm
-          cache-dependency-path: |
-            mods/package-lock.json
-            service/package-lock.json
+          cache-dependency-path: package-lock.json
 
-      - name: Set up Java 17 (Android control server tests)
+      - name: Install dependencies (unified workspace)
+        run: npm ci
+
+      - name: Build bundles and service from source
+        run: npm run build
+
+      - name: Build standalone Tizen page bundles (primary)
+        run: node scripts/build-standalone.js
+
+      - name: Assemble CDN bundle package
+        run: node scripts/make-bundle-package.js
+
+      - name: Build LG webOS staging directory (non-blocking)
+        continue-on-error: true
+        run: node scripts/build-webos.js
+
+      - name: Stage Android fallback bundles (non-blocking)
+        continue-on-error: true
+        run: node android/copy-bundles.cjs
+
+      - name: Tier 1 — Fast lint (version sync, i18n, TV invariants)
+        run: npm run test:lint
+
+      - name: Tier 2 — Unit tests
+        run: npm run test:unit
+
+      - name: Tier 2 — Built output checks (Chrome 47 realm, chunks, webOS)
+        run: npm run test:output
+
+      # The TV runs the standalone service on Node 4. This starts it on Node 4.4.4 and
+      # checks startup, health, LAN pairing and a full settings save.
+      - name: Tier 2 — Node 4.4.4 smoke check (TV runtime)
+        run: npm run check:node4-smoke
+
+      - name: Tier 2 — Node 4.4.4 route checks (TV runtime)
+        run: npm run check:node4-routes
+
+      - name: Set up Java 17 (optional Android compile check)
+        continue-on-error: true
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
           cache: gradle
 
-      - name: Install dependencies
-        run: |
-          npm ci &
-          pid_root=$!
-          npm ci --prefix mods &
-          pid_mods=$!
-          npm ci --prefix service &
-          pid_service=$!
-          wait "$pid_root"
-          wait "$pid_mods"
-          wait "$pid_service"
-
-      - name: Check version sync across manifests
-        run: node scripts/sync-version.cjs --check
-
-      - name: Build bundles and service from source
-        run: npm run build
-
-      # The shipped-bundle tests read the standalone and webOS copies, so they must exist
-      # before the suite runs.
-      - name: Build standalone page bundles
-        run: node scripts/build-standalone.js
-
-      - name: Build LG webOS Homebrew staging directory
-        run: node scripts/build-webos.js
-
-      - name: Stage Android fallback bundles
-        run: node android/copy-bundles.cjs
-
-      - name: Assemble CDN bundle package
-        run: node scripts/make-bundle-package.js
-
-      - name: Run static lint invariants
-        run: npm run lint
-
-      - name: Run regression tests (against the fresh build)
-        env:
-          AXOTUBE_SKIP_PLAYWRIGHT: '1'
-        run: npm test
-
-      - name: Set up Android SDK (fast Java compile check)
+      - name: Set up Android SDK (optional Android compile check)
+        continue-on-error: true
         uses: android-actions/setup-android@v3
         with:
           packages: 'platforms;android-36 build-tools;36.0.0'
 
-      - name: Fast Android Java compile check
+      - name: Optional Android Java compile check (non-blocking)
+        continue-on-error: true
         working-directory: android
         run: |
           chmod +x ./gradlew
           ./gradlew --no-daemon :app:compileDebugJavaWithJavac
-
-      # The TV runs the standalone service on Node 4. This starts it on Node 4.4.4 and
-      # checks startup, health, LAN pairing and a full settings save.
-      - name: Check the standalone service on Node 4 (the TV runtime)
-        run: node scripts/node4-smoke.cjs
-
-      # Every route and error branch of the service, run against the same Node 4.4.4 binary.
-      # Fails if any route answers differently from the source. Ports 8081 and 8090 are fixed,
-      # so this runs as its own step, not inside npm test.
-      - name: Check every service route on Node 4 (the TV runtime)
-        run: node scripts/node4-routes.cjs
 
       - name: Upload built bundles for downstream packaging jobs
         uses: actions/upload-artifact@v4
@@ -115,25 +105,16 @@ jobs:
             standalone/service/dist/
             standalone/userscript/
             webos/dist/
+            webos/dist-service/
             android/app/src/main/assets/
-          if-no-files-found: error
+          if-no-files-found: warn
           retention-days: 1
           compression-level: 1
 
-      - name: Pull requests must commit an up-to-date dist/
-        if: github.event_name == 'pull_request'
-        run: |
-          if ! git diff --exit-code -- dist; then
-            echo "::error::dist/ is stale. Run 'npm run build' and commit the changed files in dist/."
-            git diff --stat -- dist
-            exit 1
-          fi
-
       - name: Commit fresh dist/ to main
-        # The APK downloads dist/ from the commit it pins on GitHub, so main must
-        # always contain the build of its own source. GITHUB_TOKEN pushes do not
-        # start new workflow runs, and [skip ci] makes that explicit.
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        # CI owns dist/ on main so contributors never have to commit built files in PRs.
+        # GITHUB_TOKEN pushes do not start new workflow runs, and [skip ci] makes that explicit.
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'TizenDroid/axotube'
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -165,7 +146,17 @@ jobs:
           name: axotube-built-bundles-${{ github.run_id }}-${{ github.run_attempt }}
           path: .
 
-      - name: Choose Android signing mode
+      - name: Package Samsung TV WGT for Apps2Samsung (primary)
+        run: python3 scripts/package-wgt-unsigned.py --output release/axotube.wgt
+
+      - name: Package LG webOS Homebrew IPK and manifest (non-blocking)
+        id: webos_pkg
+        continue-on-error: true
+        run: python3 scripts/package-ipk.py --output release/axotube.ipk --manifest release/org.axotube.tv.manifest.json
+
+      - name: Choose Android signing mode (non-blocking)
+        id: android_sign
+        continue-on-error: true
         shell: bash
         run: |
           set -euo pipefail
@@ -177,39 +168,33 @@ jobs:
             echo "ANDROID_KEYSTORE_FILE=${keystore_path}" >> "$GITHUB_ENV"
             echo "ANDROID_SIGNING_MODE=release" >> "$GITHUB_ENV"
           else
-            echo "::warning::Android signing secrets are missing; this build is debug-signed. Installing it over an older build needs an uninstall first."
+            echo "::warning::Android signing secrets are missing; building debug-signed APK."
             echo "ANDROID_SIGNING_MODE=debug" >> "$GITHUB_ENV"
           fi
 
-      # Packaged under working names; "Name installers" renames them to versioned
-      # asset names, like the APK.
-      - name: Package Samsung TV WGT for Apps2Samsung
-        run: python3 scripts/package-wgt-unsigned.py --output release/axotube.wgt
-
-      - name: Package LG webOS Homebrew IPK and manifest
-        run: python3 scripts/package-ipk.py --output release/axotube.ipk --manifest release/org.axotube.tv.manifest.json
-
-      - name: Set up Java 17
+      - name: Set up Java 17 (non-blocking)
+        continue-on-error: true
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
           cache: gradle
 
-      - name: Set up Android SDK
+      - name: Set up Android SDK (non-blocking)
+        continue-on-error: true
         uses: android-actions/setup-android@v3
         with:
           packages: 'platform-tools platforms;android-36 build-tools;36.0.0'
 
-      - name: Assemble Android TV APK
+      - name: Assemble Android TV APK (non-blocking)
+        id: android_apk
+        continue-on-error: true
         working-directory: android
-        # The bundles came from build-and-test as an artifact; copy-bundles.cjs only
-        # re-stages them here, so it does not need mods/node_modules to rebuild.
         env:
           AXOTUBE_SKIP_MODS_BUILD: '1'
         run: |
           chmod +x ./gradlew
-          if [[ "$ANDROID_SIGNING_MODE" == 'release' ]]; then
+          if [[ "${ANDROID_SIGNING_MODE:-debug}" == 'release' ]]; then
             ./gradlew --no-daemon --stacktrace :app:assembleRelease
             echo "ANDROID_APK_PATH=android/app/build/outputs/apk/release/app-release.apk" >> "$GITHUB_ENV"
           else
@@ -217,7 +202,9 @@ jobs:
             echo "ANDROID_APK_PATH=android/app/build/outputs/apk/debug/app-debug.apk" >> "$GITHUB_ENV"
           fi
 
-      - name: Verify APK signature
+      - name: Verify APK signature (non-blocking)
+        if: env.ANDROID_APK_PATH != ''
+        continue-on-error: true
         shell: bash
         run: |
           set -euo pipefail
@@ -233,25 +220,41 @@ jobs:
           set -euo pipefail
           version="$(node -p "require('./package.json').version")"
           mkdir -p release
-          cp "$ANDROID_APK_PATH" "release/AxoTube-Android-${version}.apk"
-          # One installer naming scheme across platforms: the version is in the file
-          # name, so two downloads can sit side by side and the installed one is obvious.
+
+          # Primary: Samsung Tizen WGT (required)
           test -s release/axotube.wgt
           mv release/axotube.wgt "release/AxoTube-${version}.wgt"
-          test -s release/axotube.ipk
-          mv release/axotube.ipk "release/AxoTube-webOS-${version}.ipk"
-          VERSION="$version" python3 - << 'PY'
-          import hashlib, json, os
-          from pathlib import Path
-          version = os.environ["VERSION"]
-          ipk_name = f"AxoTube-webOS-{version}.ipk"
-          ipk_path = Path("release") / ipk_name
-          manifest_path = Path("release/org.axotube.tv.manifest.json")
-          manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-          manifest["ipkUrl"] = ipk_name
-          manifest["ipkHash"] = {"sha256": hashlib.sha256(ipk_path.read_bytes()).hexdigest()}
-          manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
-          PY
+
+          # Optional: Android APK
+          if [[ -n "${ANDROID_APK_PATH:-}" && -s "${ANDROID_APK_PATH}" ]]; then
+            cp "$ANDROID_APK_PATH" "release/AxoTube-Android-${version}.apk"
+            echo "android_built=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::Android APK was not built in this run; continuing with Tizen WGT."
+            echo "android_built=false" >> "$GITHUB_OUTPUT"
+          fi
+
+          # Optional: LG webOS IPK
+          if [[ -s release/axotube.ipk && -s release/org.axotube.tv.manifest.json ]]; then
+            mv release/axotube.ipk "release/AxoTube-webOS-${version}.ipk"
+            VERSION="$version" python3 - << 'PY'
+            import hashlib, json, os
+            from pathlib import Path
+            version = os.environ["VERSION"]
+            ipk_name = f"AxoTube-webOS-{version}.ipk"
+            ipk_path = Path("release") / ipk_name
+            manifest_path = Path("release/org.axotube.tv.manifest.json")
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            manifest["ipkUrl"] = ipk_name
+            manifest["ipkHash"] = {"sha256": hashlib.sha256(ipk_path.read_bytes()).hexdigest()}
+            manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+            PY
+            echo "webos_built=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::webOS IPK was not built in this run; continuing with Tizen WGT."
+            echo "webos_built=false" >> "$GITHUB_OUTPUT"
+          fi
+
           echo "version=${version}" >> "$GITHUB_OUTPUT"
 
       - name: Upload installers
@@ -267,7 +270,7 @@ jobs:
           retention-days: 30
 
       - name: Publish main-branch prerelease
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'TizenDroid/axotube'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: build-v${{ steps.names.outputs.version }}-${{ github.run_id }}-${{ github.run_attempt }}
@@ -280,19 +283,19 @@ jobs:
             release/*.apk
             release/*.ipk
             release/*.manifest.json
-          fail_on_unmatched_files: true
+          fail_on_unmatched_files: false
           body: |
-            Automated build from `${{ github.sha }}` for Samsung Tizen, Android TV, and LG webOS Homebrew.
+            Automated main-branch build from `${{ github.sha }}`.
 
-            - `AxoTube-${{ steps.names.outputs.version }}.wgt`: unsigned Samsung TV package. Install with Apps2Samsung, which signs it for your TV, or sign it yourself with Tizen Studio.
-            - `AxoTube-Android-${{ steps.names.outputs.version }}.apk`: Android TV package. Signing mode: `${{ env.ANDROID_SIGNING_MODE }}`.
-            - `AxoTube-webOS-${{ steps.names.outputs.version }}.ipk` + `org.axotube.tv.manifest.json`: LG webOS Homebrew package. Install via webOS Dev Manager or the webOS Homebrew Channel.
+            - `AxoTube-${{ steps.names.outputs.version }}.wgt`: Samsung Tizen unsigned package (primary).
+            - Android APK built: `${{ steps.names.outputs.android_built }}` (signing mode: `${{ env.ANDROID_SIGNING_MODE || 'none' }}`).
+            - LG webOS IPK built: `${{ steps.names.outputs.webos_built }}`.
 
   npm-bundle:
-    # Publishes the page bundles the WGT and APK read through jsDelivr. Only a new
-    # version is published; re-running for an existing version does nothing.
+    # Publishes the page bundles that Tizen/Android read through jsDelivr.
+    # Guarded to TizenDroid/axotube so forks never fail on missing NPM_TOKEN.
     needs: build-and-test
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'TizenDroid/axotube'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -331,6 +334,7 @@ jobs:
           else
             npm publish --access public
             echo "Published ${name}@${version}."
+            mapfile -t chunk_assets < <(node -e "const m = require('../shared/chunks.json'); for (const c of m.chunks) console.log('dist/chunks/' + c.id + '.js');")
             npm_assets=(
               "package.json"
               "dist/userScript.js"
@@ -339,14 +343,7 @@ jobs:
               "dist/early.js"
               "dist/service-core.js"
               "dist/service-core.json"
-              "dist/chunks/settings.js"
-              "dist/chunks/subtitles.js"
-              "dist/chunks/modals.js"
-              "dist/chunks/audio-mode.js"
-              "dist/chunks/watch.js"
-              "dist/chunks/no-translation.js"
-              "dist/chunks/live-chat.js"
-              "dist/chunks/gif-comments.js"
+              "${chunk_assets[@]}"
             )
             failures=0
             for ver in "${version}" "latest"; do

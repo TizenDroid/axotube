@@ -24,215 +24,57 @@ import {
 import { createDepResolver } from "../shared/featureDeps.js";
 import { registerResponseHook } from "../shared/responsePipeline.js";
 
-export var MAX_LIVE_CHAT_MESSAGES = 50;
-var MAX_BATCH_MESSAGES = MAX_LIVE_CHAT_MESSAGES;
-export var LIVE_CHAT_OVERLAY_ID = "axotube-live-chat-panel";
-export var LIVE_CHAT_TOGGLE_ID = "axotube-live-chat-toggle";
-export var LIVE_CHAT_STYLE_ID = "axotube-live-chat-style";
+import { buildWebContext as buildSharedWebContext } from "../shared/innertubeClient.js";
+import {
+  MAX_LIVE_CHAT_MESSAGES,
+  MAX_BATCH_MESSAGES,
+  LIVE_CHAT_OVERLAY_ID,
+  LIVE_CHAT_TOGGLE_ID,
+  LIVE_CHAT_STYLE_ID,
+  BANNER_ID,
+  STATUS_ID,
+  MESSAGES_ID,
+  SWITCH_BTN_ID,
+  TITLE_ID,
+  CLOSE_BTN_ID,
+  RETRY_BTN_ID,
+  WEB_CLIENT_NAME,
+  WEB_CLIENT_VERSION,
+  REQUEST_TIMEOUT_MS,
+  MIN_POLL_MS,
+  MAX_POLL_MS,
+  DEFAULT_POLL_MS,
+  LIVE_CHAT_CSS,
+} from "./liveChat/styles.js";
+import {
+  trimText,
+  clampPollMs,
+  isTrustedChatMediaHost,
+  normalizeSafeImageUrl,
+  pickThumbnailUrl,
+  extractSimpleOrRunsText,
+  parseMessageRuns,
+  parseAuthorBadges,
+  parseRankChip,
+  parseTextMessageRenderer,
+  argbIntToCssRgba,
+  extractLiveChatContinuation,
+  isReplayLiveChatResponse,
+  extractLiveChatSwitchTokens,
+  extractNextPollInfo,
+  parseLiveChatAction,
+} from "./liveChat/parser.js";
 
-var BANNER_ID = "axotube-live-chat-banner";
-var STATUS_ID = "axotube-live-chat-status";
-var MESSAGES_ID = "axotube-live-chat-messages";
-var SWITCH_BTN_ID = "axotube-live-chat-switch";
-var TITLE_ID = "axotube-live-chat-title";
-var CLOSE_BTN_ID = "axotube-live-chat-close";
-var RETRY_BTN_ID = "axotube-live-chat-retry";
-
-var WEB_CLIENT_NAME = "WEB";
-var WEB_CLIENT_VERSION = "2.20261217.11.00";
-var REQUEST_TIMEOUT_MS = 10000;
-var MIN_POLL_MS = 2000;
-var MAX_POLL_MS = 10000;
-var DEFAULT_POLL_MS = 5000;
-var MAX_CONSECUTIVE_ERRORS = 5;
-var CONTROLS_CHECK_INTERVAL_MS = 1500;
-var NEAR_BOTTOM_PX = 80;
-
-var KEY_C = 67;
-var KEY_ESC = 27;
-var KEY_ENTER = 13;
-var KEY_LEFT = 37;
-var KEY_UP = 38;
-var KEY_RIGHT = 39;
-var KEY_DOWN = 40;
-var KEY_PAGE_UP = 33;
-var KEY_PAGE_DOWN = 34;
-var KEY_BLUE = 406;
-var KEY_CH_UP = 427;
-var KEY_CH_DOWN = 428;
-var KEY_WEBOS_BACK = 461;
-var KEY_TIZEN_BACK = 10009;
-
-var LIVE_CHAT_CSS = [
-  "body.app-quality-root.axo-live-chat-open ytlr-player-container,",
-  "body.axo-live-chat-open ytlr-player-container{",
-  "-webkit-transform:scale(0.6)!important;",
-  "transform:scale(0.6)!important;",
-  "-webkit-transform-origin:32px 28px!important;",
-  "transform-origin:32px 28px!important;",
-  "}",
-  "#" + LIVE_CHAT_TOGGLE_ID + "{",
-  "position:fixed;",
-  "right:48px;",
-  "bottom:216px;",
-  "z-index:2147483000;",
-  "display:none;",
-  "-webkit-align-items:center;",
-  "align-items:center;",
-  "height:38px;",
-  "padding:0 16px;",
-  "border-radius:9999px;",
-  "border:none;",
-  "background-color:#272727;",
-  "color:#f1f1f1;",
-  "font-family:\"YouTube Sans\",Roboto,Arial,sans-serif;",
-  "font-size:14px;",
-  "font-weight:500;",
-  "line-height:38px;",
-  "cursor:pointer;",
-  "pointer-events:auto;",
-  "outline:none;",
-  "}",
-  "#" + LIVE_CHAT_TOGGLE_ID + ".axo-lc-visible{display:-webkit-inline-flex;display:inline-flex;}",
-  ".axo-lc-live-dot{display:inline-block;width:7px;height:7px;border-radius:50%;background-color:#ff0000;margin-right:8px;-webkit-flex-shrink:0;flex-shrink:0;}",
-  "#" + LIVE_CHAT_TOGGLE_ID + ":hover,#" + LIVE_CHAT_TOGGLE_ID + ":focus,#" + LIVE_CHAT_TOGGLE_ID + ".axo-lc-focus{",
-  "background-color:#f1f1f1;",
-  "color:#0f0f0f;",
-  "outline:none;",
-  "}",
-  "#" + LIVE_CHAT_OVERLAY_ID + "{",
-  "position:fixed;",
-  "top:24px;",
-  "right:24px;",
-  "bottom:24px;",
-  "width:35%;",
-  "min-width:340px;",
-  "max-width:440px;",
-  "z-index:2147483001;",
-  "display:none;",
-  "-webkit-flex-direction:column;",
-  "flex-direction:column;",
-  "border-radius:20px;",
-  "background-color:#141414;",
-  "color:#f1f1f1;",
-  "font-family:\"YouTube Sans\",Roboto,Arial,sans-serif;",
-  "font-size:15px;",
-  "line-height:21px;",
-  "overflow:hidden;",
-  "pointer-events:auto;",
-  "contain:layout style;",
-  "}",
-  "#" + LIVE_CHAT_OVERLAY_ID + ".axo-lc-open{display:-webkit-flex;display:flex;}",
-  ".axo-lc-header{",
-  "display:-webkit-flex;display:flex;",
-  "-webkit-align-items:center;align-items:center;",
-  "-webkit-justify-content:space-between;justify-content:space-between;",
-  "padding:20px 20px 14px 20px;",
-  "background-color:transparent;",
-  "-webkit-flex-shrink:0;flex-shrink:0;",
-  "}",
-  ".axo-lc-title-wrap{display:-webkit-flex;display:flex;-webkit-align-items:center;align-items:center;min-width:0;}",
-  "#" + TITLE_ID + "{font-size:24px;font-weight:700;color:#f1f1f1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;letter-spacing:-0.2px;}",
-  ".axo-lc-controls{display:-webkit-flex;display:flex;-webkit-align-items:center;align-items:center;-webkit-flex-shrink:0;flex-shrink:0;}",
-  ".axo-lc-btn{",
-  "border:none;",
-  "background-color:#272727;",
-  "color:#f1f1f1;",
-  "border-radius:9999px;",
-  "height:34px;",
-  "padding:0 14px;",
-  "font-family:\"YouTube Sans\",Roboto,Arial,sans-serif;",
-  "font-size:13px;",
-  "font-weight:500;",
-  "line-height:34px;",
-  "cursor:pointer;",
-  "outline:none;",
-  "margin-left:8px;",
-  "}",
-  ".axo-lc-btn:hover,.axo-lc-btn:focus,.axo-lc-btn.axo-lc-focus{background-color:#f1f1f1;color:#0f0f0f;outline:none;}",
-  "#" + CLOSE_BTN_ID + "{width:34px;padding:0;font-size:19px;font-weight:500;text-align:center;}",
-  "#" + BANNER_ID + "{",
-  "display:none;",
-  "margin:0 16px 10px 16px;",
-  "padding:10px 14px;",
-  "border-radius:12px;",
-  "background-color:rgba(255,255,255,0.08);",
-  "-webkit-flex-shrink:0;flex-shrink:0;",
-  "}",
-  "#" + BANNER_ID + ".axo-lc-has-banner{display:block;}",
-  ".axo-lc-banner-hdr{font-size:11px;font-weight:700;color:#aaaaaa;text-transform:uppercase;margin-bottom:4px;letter-spacing:0.4px;}",
-  "#" + STATUS_ID + "{",
-  "display:none;",
-  "margin:0 16px 8px 16px;",
-  "padding:8px 12px;",
-  "border-radius:10px;",
-  "background-color:rgba(255,255,255,0.05);",
-  "font-size:13px;",
-  "color:#aaaaaa;",
-  "-webkit-flex-shrink:0;flex-shrink:0;",
-  "}",
-  "#" + STATUS_ID + ".axo-lc-has-status{display:block;}",
-  "#" + MESSAGES_ID + "{",
-  "-webkit-flex:1;flex:1;",
-  "overflow-y:auto;",
-  "overflow-x:hidden;",
-  "scrollbar-width:none;",
-  "-ms-overflow-style:none;",
-  "padding:4px 16px 16px 16px;",
-  "contain:layout style;",
-  "}",
-  "#" + MESSAGES_ID + "::-webkit-scrollbar{display:none;width:0;height:0;}",
-  "#" + LIVE_CHAT_OVERLAY_ID + " ytlr-live-chat-text-message-renderer,",
-  "#" + LIVE_CHAT_OVERLAY_ID + " .axo-lc-item{",
-  "display:-webkit-flex;display:flex;",
-  "-webkit-align-items:flex-start;align-items:flex-start;",
-  "padding:10px 12px;",
-  "margin-bottom:8px;",
-  "border-radius:12px;",
-  "background-color:rgba(255,255,255,0.06);",
-  "word-wrap:break-word;",
-  "word-break:break-word;",
-  "}",
-  "#" + LIVE_CHAT_OVERLAY_ID + " ytlr-live-chat-paid-message-renderer,",
-  "#" + LIVE_CHAT_OVERLAY_ID + " ytlr-live-chat-paid-sticker-renderer{",
-  "display:block;",
-  "margin-bottom:8px;",
-  "border-radius:12px;",
-  "overflow:hidden;",
-  "background-color:rgba(21,101,192,0.9);",
-  "color:#fff;",
-  "}",
-  ".axo-lc-sc-header{display:-webkit-flex;display:flex;-webkit-align-items:center;align-items:center;padding:10px 12px;}",
-  ".axo-lc-sc-meta{display:-webkit-flex;display:flex;-webkit-flex-direction:column;flex-direction:column;min-width:0;}",
-  ".axo-lc-sc-amount{font-size:13px;font-weight:700;}",
-  ".axo-lc-sc-body{padding:6px 12px 10px 12px;font-size:14px;line-height:20px;}",
-  ".axo-lc-sticker-img{display:block;max-width:64px;max-height:64px;margin:4px auto 8px auto;}",
-  ".axo-lc-membership{display:block;padding:10px 12px;margin-bottom:8px;border-radius:12px;background-color:rgba(15,157,88,0.22);}",
-  ".axo-lc-gift{display:-webkit-flex;display:flex;-webkit-align-items:center;align-items:center;padding:10px 12px;margin-bottom:8px;border-radius:12px;background-color:rgba(255,193,7,0.14);}",
-  ".axo-lc-gift-img{width:28px;height:28px;margin-left:8px;-webkit-flex-shrink:0;flex-shrink:0;object-fit:contain;}",
-  ".axo-lc-engagement{display:block;padding:10px 12px;margin-bottom:8px;border-radius:12px;background-color:rgba(255,255,255,0.05);color:#aaaaaa;font-size:13px;}",
-  ".axo-lc-avatar{width:24px;height:24px;border-radius:50%;margin-right:10px;margin-top:1px;-webkit-flex-shrink:0;flex-shrink:0;background-color:#272727;object-fit:cover;}",
-  ".axo-lc-avatar-fallback{display:inline-block;width:24px;height:24px;line-height:24px;text-align:center;border-radius:50%;margin-right:10px;margin-top:1px;-webkit-flex-shrink:0;flex-shrink:0;background-color:#3ea6ff;color:#0f0f0f;font-size:12px;font-weight:700;text-transform:uppercase;}",
-  ".axo-lc-content{min-width:0;-webkit-flex:1;flex:1;font-size:14px;line-height:20px;}",
-  ".axo-lc-author{display:inline-block;font-size:13px;font-weight:600;color:rgba(255,255,255,0.62);margin-right:6px;}",
-  ".axo-lc-author-owner{color:#ffd600;}",
-  ".axo-lc-author-mod{color:#5e84f1;}",
-  ".axo-lc-badge{display:inline-block;width:14px;height:14px;vertical-align:middle;margin-right:4px;}",
-  ".axo-lc-badge-text{display:inline-block;font-size:10px;font-weight:700;padding:1px 4px;border-radius:4px;margin-right:4px;background-color:rgba(255,255,255,0.16);color:#fff;vertical-align:middle;}",
-  ".axo-lc-rank{display:inline-block;font-size:10px;font-weight:700;padding:1px 6px;border-radius:9999px;margin-right:5px;vertical-align:middle;background-color:rgba(255,255,255,0.18);color:#fff;}",
-  ".axo-lc-msg{display:block;color:#f1f1f1;margin-top:2px;}",
-  ".axo-lc-emoji{width:18px;height:18px;vertical-align:middle;margin:0 1px;object-fit:contain;}",
-  "#" + LIVE_CHAT_OVERLAY_ID + ".axo-lc-compact ytlr-live-chat-text-message-renderer,",
-  "#" + LIVE_CHAT_OVERLAY_ID + ".axo-lc-compact .axo-lc-item{padding:6px 10px;margin-bottom:5px;font-size:13px;line-height:18px;}",
-  "#" + LIVE_CHAT_OVERLAY_ID + ".axo-lc-compact .axo-lc-avatar,#" + LIVE_CHAT_OVERLAY_ID + ".axo-lc-compact .axo-lc-avatar-fallback{width:20px;height:20px;line-height:20px;margin-right:8px;font-size:11px;}",
-  "#" + LIVE_CHAT_OVERLAY_ID + ".axo-lc-compact .axo-lc-content{font-size:13px;line-height:18px;}",
-  "#" + LIVE_CHAT_OVERLAY_ID + ".axo-lc-hide-sc ytlr-live-chat-paid-message-renderer,",
-  "#" + LIVE_CHAT_OVERLAY_ID + ".axo-lc-hide-sc ytlr-live-chat-paid-sticker-renderer{display:none!important;}",
-  "#" + LIVE_CHAT_OVERLAY_ID + ".axo-lc-hide-polls ytlr-live-chat-poll-renderer,",
-  "#" + LIVE_CHAT_OVERLAY_ID + ".axo-lc-hide-polls .axo-lc-poll{display:none!important;}",
-  ".axo-lc-retry-btn{margin-left:8px;height:30px;line-height:30px;padding:0 12px;border-radius:9999px;border:none;background-color:#272727;color:#f1f1f1;font-size:12px;font-weight:500;cursor:pointer;}",
-  ".axo-lc-retry-btn:hover,.axo-lc-retry-btn:focus{background-color:#f1f1f1;color:#0f0f0f;outline:none;}",
-].join("\n");
+export {
+  MAX_LIVE_CHAT_MESSAGES,
+  LIVE_CHAT_OVERLAY_ID,
+  LIVE_CHAT_TOGGLE_ID,
+  LIVE_CHAT_STYLE_ID,
+  argbIntToCssRgba,
+  extractLiveChatContinuation,
+  extractLiveChatSwitchTokens,
+  parseLiveChatAction,
+};
 
 var initialized = false;
 var activeDeps = null;
@@ -334,467 +176,6 @@ function removeClass(el, cls) {
   el.className = s.replace(" " + cls + " ", " ").replace(/^\s+|\s+$/g, "");
 }
 
-function trimText(val) {
-  if (val === null || val === undefined) return "";
-  return String(val).replace(/^\s+|\s+$/g, "");
-}
-
-function clearNode(el) {
-  if (!el) return;
-  while (el.firstChild) {
-    el.removeChild(el.firstChild);
-  }
-}
-
-function clampPollMs(ms) {
-  var n = Number(ms);
-  if (!isFinite(n) || n <= 0) return DEFAULT_POLL_MS;
-  if (n < MIN_POLL_MS) return MIN_POLL_MS;
-  if (n > MAX_POLL_MS) return MAX_POLL_MS;
-  return Math.round(n);
-}
-
-function hasSuffix(h, suffix) {
-  return h.length > suffix.length && h.slice(-suffix.length) === suffix;
-}
-
-function isTrustedChatMediaHost(host) {
-  var h = String(host || "").toLowerCase();
-  if (!h || h.indexOf(".") === -1) return false;
-  if (h === "localhost" || h === "127.0.0.1" || h.indexOf("127.") === 0 || h.indexOf("10.") === 0 || h.indexOf("192.168.") === 0 || h.indexOf("169.254.") === 0) return false;
-  return (
-    h === "yt3.ggpht.com" || h === "yt4.ggpht.com" || h === "i.ytimg.com" ||
-    h === "www.youtube.com" || h === "youtube.com" ||
-    hasSuffix(h, ".ytimg.com") ||
-    hasSuffix(h, ".ggpht.com") ||
-    hasSuffix(h, ".googleusercontent.com") ||
-    hasSuffix(h, ".gstatic.com") ||
-    hasSuffix(h, ".googleapis.com")
-  );
-}
-
-function normalizeSafeImageUrl(url) {
-  var s = trimText(url);
-  if (!s) return "";
-  if (s.indexOf("//") === 0) {
-    s = "https:" + s;
-  }
-  var m = /^(https?):\/\/([^\/?#:]+)(?::\d+)?(?:[\/?#]|$)/i.exec(s);
-  if (!m) return "";
-  var host = m[2].toLowerCase();
-  if (!isTrustedChatMediaHost(host)) return "";
-  if ((host === "www.youtube.com" || host === "youtube.com") && !/^https?:\/\/(?:www\.)?youtube\.com\/(?:s|yts)\//i.test(s)) {
-    return "";
-  }
-  if (host === "yt4.ggpht.com") {
-    s = s.replace(/^https?:\/\/yt4\.ggpht\.com/i, "https://yt3.ggpht.com");
-  }
-  return s;
-}
-
-function pickThumbnailUrl(list) {
-  if (!list || !list.length) return "";
-  var best = "";
-  var bestWidth = 0;
-  for (var i = 0; i < list.length; i++) {
-    var entry = list[i];
-    var url = entry ? normalizeSafeImageUrl(entry.url) : "";
-    if (!url) continue;
-    var w = typeof entry.width === "number" && isFinite(entry.width) ? entry.width : 0;
-    if (!best) {
-      best = url;
-      bestWidth = w;
-    } else if (w >= 24 && (bestWidth < 24 || w < bestWidth)) {
-      best = url;
-      bestWidth = w;
-    } else if (bestWidth < 24 && w > bestWidth) {
-      best = url;
-      bestWidth = w;
-    }
-  }
-  return best;
-}
-
-function isArray(v) {
-  return Object.prototype.toString.call(v) === "[object Array]";
-}
-
-function extractSimpleOrRunsText(node) {
-  if (!node) return "";
-  if (typeof node === "string") return node;
-  if (typeof node.simpleText === "string") return node.simpleText;
-  if (typeof node.content === "string") return node.content;
-  if (isArray(node.runs)) {
-    var out = "";
-    for (var i = 0; i < node.runs.length; i++) {
-      var r = node.runs[i];
-      if (!r) continue;
-      if (typeof r.text === "string") {
-        out += r.text;
-      } else if (r.emoji) {
-        var label =
-          (r.emoji.image &&
-            r.emoji.image.accessibility &&
-            r.emoji.image.accessibility.accessibilityData &&
-            r.emoji.image.accessibility.accessibilityData.label) ||
-          r.emoji.emojiId ||
-          (isArray(r.emoji.shortcuts) && r.emoji.shortcuts[0]) ||
-          "";
-        out += label;
-      }
-    }
-    return out;
-  }
-  return "";
-}
-
-function parseMessageRuns(runs) {
-  var out = [];
-  if (!isArray(runs)) return out;
-  for (var i = 0; i < runs.length; i++) {
-    var run = runs[i];
-    if (!run) continue;
-    if (run.emoji) {
-      var em = run.emoji;
-      var imgUrl = pickThumbnailUrl(em.image && em.image.thumbnails);
-      var alt =
-        (em.image &&
-          em.image.accessibility &&
-          em.image.accessibility.accessibilityData &&
-          em.image.accessibility.accessibilityData.label) ||
-        em.emojiId ||
-        (isArray(em.shortcuts) && em.shortcuts[0]) ||
-        "";
-      out.push({
-        kind: "emoji",
-        url: imgUrl,
-        alt: String(alt),
-        isCustom: !!em.isCustomEmoji,
-      });
-    } else if (run.text !== undefined && run.text !== null) {
-      out.push({
-        kind: "text",
-        text: String(run.text),
-        bold: !!run.bold,
-        italics: !!run.italics,
-      });
-    }
-  }
-  return out;
-}
-
-function parseAuthorBadges(authorBadges) {
-  var out = [];
-  if (!isArray(authorBadges)) return out;
-  for (var i = 0; i < authorBadges.length; i++) {
-    var b = authorBadges[i] && authorBadges[i].liveChatAuthorBadgeRenderer;
-    if (!b) continue;
-    var iconUrl = pickThumbnailUrl(b.customThumbnail && b.customThumbnail.thumbnails);
-    var iconType = b.icon && b.icon.iconType ? String(b.icon.iconType) : "";
-    var tooltip = b.tooltip ? String(b.tooltip) : "";
-    if (iconUrl || iconType || tooltip) {
-      out.push({
-        iconUrl: iconUrl,
-        iconType: iconType,
-        tooltip: tooltip,
-      });
-    }
-  }
-  return out;
-}
-
-function parseRankChip(beforeContentButtons) {
-  if (!isArray(beforeContentButtons) || !beforeContentButtons.length) return null;
-  var vm = beforeContentButtons[0] && beforeContentButtons[0].buttonViewModel;
-  if (!vm) return null;
-  var text = trimText(vm.title || vm.accessibilityText || "");
-  if (!text) return null;
-  return {
-    text: text,
-    backgroundColor: argbIntToCssRgba(vm.customBackgroundColor),
-    fontColor: argbIntToCssRgba(vm.customFontColor),
-    iconName: vm.iconName ? String(vm.iconName) : "",
-  };
-}
-
-function parseTextMessageRenderer(r, forceType) {
-  if (!r || typeof r !== "object") return null;
-  return {
-    type: forceType || "message",
-    id: r.id ? String(r.id) : "",
-    authorName: extractSimpleOrRunsText(r.authorName),
-    authorPhoto: pickThumbnailUrl(r.authorPhoto && r.authorPhoto.thumbnails),
-    runs: parseMessageRuns(r.message && r.message.runs),
-    badges: parseAuthorBadges(r.authorBadges),
-    rankChip: parseRankChip(r.beforeContentButtons),
-    timestampText: extractSimpleOrRunsText(r.timestampText),
-  };
-}
-
-export function argbIntToCssRgba(argb) {
-  if (typeof argb !== "number" || !isFinite(argb)) return "";
-  var n = argb >>> 0;
-  var a = Math.round((((n >>> 24) & 0xff) / 255) * 1000) / 1000;
-  var r = (n >>> 16) & 0xff;
-  var g = (n >>> 8) & 0xff;
-  var b = n & 0xff;
-  return "rgba(" + r + "," + g + "," + b + "," + a + ")";
-}
-
-// Extracts the bootstrap continuation from a WEB /youtubei/v1/next response.
-// Intentionally ignores subMenuItems on /next because those short tokens return HTTP 400.
-export function extractLiveChatContinuation(nextResponse) {
-  if (!nextResponse || typeof nextResponse !== "object") return null;
-  var contents = nextResponse.contents;
-  var twoCol = contents && contents.twoColumnWatchNextResults;
-  var convBar = twoCol && twoCol.conversationBar;
-  var renderer = convBar && convBar.liveChatRenderer;
-  var conts = renderer && renderer.continuations;
-  if (!isArray(conts) || !conts.length) return null;
-  for (var i = 0; i < conts.length; i++) {
-    var c = conts[i];
-    if (!c) continue;
-    var token =
-      (c.reloadContinuationData && c.reloadContinuationData.continuation) ||
-      (c.invalidationContinuationData && c.invalidationContinuationData.continuation) ||
-      (c.timedContinuationData && c.timedContinuationData.continuation) ||
-      (c.liveChatReplayContinuationData && c.liveChatReplayContinuationData.continuation) ||
-      "";
-    if (typeof token === "string" && token.length > 0) {
-      return token;
-    }
-  }
-  return null;
-}
-
-function isReplayLiveChatResponse(nextResponse) {
-  if (!nextResponse || typeof nextResponse !== "object") return false;
-  var contents = nextResponse.contents;
-  var twoCol = contents && contents.twoColumnWatchNextResults;
-  var convBar = twoCol && twoCol.conversationBar;
-  var renderer = convBar && convBar.liveChatRenderer;
-  if (!renderer || typeof renderer !== "object") return false;
-  if (renderer.isReplay === true) return true;
-  var conts = renderer.continuations;
-  if (isArray(conts)) {
-    for (var i = 0; i < conts.length; i++) {
-      if (conts[i] && conts[i].liveChatReplayContinuationData) return true;
-    }
-  }
-  return false;
-}
-
-// Extracts Top chat / Live chat switch tokens from a get_live_chat response header.
-export function extractLiveChatSwitchTokens(liveChatResponse) {
-  var cc = liveChatResponse && liveChatResponse.continuationContents;
-  var lcc = cc && cc.liveChatContinuation;
-  var header = lcc && lcc.header && lcc.header.liveChatHeaderRenderer;
-  var selector = header && header.viewSelector && header.viewSelector.sortFilterSubMenuRenderer;
-  var items = selector && selector.subMenuItems;
-  if (!isArray(items) || !items.length) return [];
-  var out = [];
-  for (var i = 0; i < items.length; i++) {
-    var item = items[i];
-    if (!item) continue;
-    var token =
-      item.continuation &&
-      item.continuation.reloadContinuationData &&
-      item.continuation.reloadContinuationData.continuation;
-    if (typeof token === "string" && token.length > 0) {
-      out.push({
-        title: trimText(item.title || ""),
-        selected: !!item.selected,
-        continuation: token,
-      });
-    }
-  }
-  return out;
-}
-
-function extractNextPollInfo(liveChatResponse) {
-  var cc = liveChatResponse && liveChatResponse.continuationContents;
-  var lcc = cc && cc.liveChatContinuation;
-  if (!lcc || typeof lcc !== "object") return null;
-  var conts = lcc.continuations;
-  if (!isArray(conts) || !conts.length) {
-    return { continuation: null, timeoutMs: DEFAULT_POLL_MS };
-  }
-  var c = conts[0];
-  if (!c) return { continuation: null, timeoutMs: DEFAULT_POLL_MS };
-  if (c.invalidationContinuationData && c.invalidationContinuationData.continuation) {
-    return {
-      continuation: String(c.invalidationContinuationData.continuation),
-      timeoutMs: clampPollMs(c.invalidationContinuationData.timeoutMs),
-    };
-  }
-  if (c.timedContinuationData && c.timedContinuationData.continuation) {
-    return {
-      continuation: String(c.timedContinuationData.continuation),
-      timeoutMs: clampPollMs(c.timedContinuationData.timeoutMs),
-    };
-  }
-  if (c.liveChatReplayContinuationData && c.liveChatReplayContinuationData.continuation) {
-    return {
-      continuation: String(c.liveChatReplayContinuationData.continuation),
-      timeoutMs: clampPollMs(c.liveChatReplayContinuationData.timeUntilLastMessageMsec || DEFAULT_POLL_MS),
-    };
-  }
-  if (c.reloadContinuationData && c.reloadContinuationData.continuation) {
-    return {
-      continuation: String(c.reloadContinuationData.continuation),
-      timeoutMs: DEFAULT_POLL_MS,
-    };
-  }
-  return { continuation: null, timeoutMs: DEFAULT_POLL_MS };
-}
-
-export function parseLiveChatAction(action) {
-  if (!action || typeof action !== "object") return null;
-
-  if (action.removeChatItemAction) {
-    var remId = action.removeChatItemAction.targetItemId;
-    if (!remId) return null;
-    return {
-      type: "remove",
-      targetItemId: String(remId),
-    };
-  }
-
-  if (action.addBannerToLiveChatCommand) {
-    var banner =
-      action.addBannerToLiveChatCommand.bannerRenderer &&
-      action.addBannerToLiveChatCommand.bannerRenderer.liveChatBannerRenderer;
-    if (!banner) return null;
-    var hdr = banner.header && banner.header.liveChatBannerHeaderRenderer;
-    var headerText = extractSimpleOrRunsText(hdr && hdr.text);
-    var inner = banner.contents && banner.contents.liveChatTextMessageRenderer;
-    var parsedInner = inner ? parseTextMessageRenderer(inner, "banner") : null;
-    return {
-      type: "banner",
-      id: banner.actionId ? String(banner.actionId) : parsedInner ? parsedInner.id : "",
-      headerText: headerText,
-      authorName: parsedInner ? parsedInner.authorName : "",
-      authorPhoto: parsedInner ? parsedInner.authorPhoto : "",
-      runs: parsedInner ? parsedInner.runs : [],
-      badges: parsedInner ? parsedInner.badges : [],
-      rankChip: parsedInner ? parsedInner.rankChip : null,
-      message: parsedInner,
-    };
-  }
-
-  if (!action.addChatItemAction || !action.addChatItemAction.item) {
-    return null;
-  }
-
-  var item = action.addChatItemAction.item;
-  var clientId = action.addChatItemAction.clientId ? String(action.addChatItemAction.clientId) : "";
-
-  if (item.liveChatPlaceholderItemRenderer) {
-    return null;
-  }
-
-  if (item.liveChatTextMessageRenderer) {
-    var textMsg = parseTextMessageRenderer(item.liveChatTextMessageRenderer, "message");
-    if (textMsg && !textMsg.id && clientId) textMsg.id = clientId;
-    return textMsg;
-  }
-
-  if (item.liveChatPaidMessageRenderer) {
-    var sc = item.liveChatPaidMessageRenderer;
-    return {
-      type: "superchat",
-      id: sc.id ? String(sc.id) : clientId,
-      authorName: extractSimpleOrRunsText(sc.authorName),
-      authorPhoto: pickThumbnailUrl(sc.authorPhoto && sc.authorPhoto.thumbnails),
-      amount: extractSimpleOrRunsText(sc.purchaseAmountText),
-      runs: parseMessageRuns(sc.message && sc.message.runs),
-      badges: parseAuthorBadges(sc.authorBadges),
-      timestampText: extractSimpleOrRunsText(sc.timestampText),
-      headerBg: argbIntToCssRgba(sc.headerBackgroundColor),
-      headerColor: argbIntToCssRgba(sc.headerTextColor),
-      bodyBg: argbIntToCssRgba(sc.bodyBackgroundColor),
-      bodyColor: argbIntToCssRgba(sc.bodyTextColor),
-      authorColor: argbIntToCssRgba(sc.authorNameTextColor),
-    };
-  }
-
-  if (item.liveChatPaidStickerRenderer) {
-    var st = item.liveChatPaidStickerRenderer;
-    var stickerImg = st.sticker && st.sticker.thumbnails;
-    var stickerAlt =
-      (st.sticker &&
-        st.sticker.accessibility &&
-        st.sticker.accessibility.accessibilityData &&
-        st.sticker.accessibility.accessibilityData.label) ||
-      "";
-    return {
-      type: "sticker",
-      id: st.id ? String(st.id) : clientId,
-      authorName: extractSimpleOrRunsText(st.authorName),
-      authorPhoto: pickThumbnailUrl(st.authorPhoto && st.authorPhoto.thumbnails),
-      amount: extractSimpleOrRunsText(st.purchaseAmountText),
-      stickerUrl: pickThumbnailUrl(stickerImg),
-      stickerAlt: String(stickerAlt),
-      badges: parseAuthorBadges(st.authorBadges),
-      timestampText: extractSimpleOrRunsText(st.timestampText),
-      headerBg: argbIntToCssRgba(st.moneyChipBackgroundColor || st.headerBackgroundColor),
-      headerColor: argbIntToCssRgba(st.moneyChipTextColor || st.headerTextColor),
-      bodyBg: argbIntToCssRgba(st.backgroundColor || st.bodyBackgroundColor),
-      bodyColor: argbIntToCssRgba(st.bodyTextColor || st.moneyChipTextColor),
-      authorColor: argbIntToCssRgba(st.authorNameTextColor),
-    };
-  }
-
-  if (item.liveChatMembershipItemRenderer) {
-    var mem = item.liveChatMembershipItemRenderer;
-    return {
-      type: "membership",
-      id: mem.id ? String(mem.id) : clientId,
-      authorName: extractSimpleOrRunsText(mem.authorName),
-      authorPhoto: pickThumbnailUrl(mem.authorPhoto && mem.authorPhoto.thumbnails),
-      headerPrimary: extractSimpleOrRunsText(mem.headerPrimaryText),
-      headerSubtext: extractSimpleOrRunsText(mem.headerSubtext),
-      runs: parseMessageRuns(mem.message && mem.message.runs),
-      badges: parseAuthorBadges(mem.authorBadges),
-      timestampText: extractSimpleOrRunsText(mem.timestampText),
-    };
-  }
-
-  if (item.giftMessageViewModel) {
-    var g = item.giftMessageViewModel;
-    var gAuthor = trimText(extractSimpleOrRunsText(g.authorName));
-    var gText = extractSimpleOrRunsText(g.text);
-    var gAvatarSources =
-      g.authorAvatar &&
-      g.authorAvatar.avatarViewModel &&
-      g.authorAvatar.avatarViewModel.image &&
-      g.authorAvatar.avatarViewModel.image.sources;
-    var gImgSources = g.giftImage && g.giftImage.sources;
-    return {
-      type: "gift",
-      id: g.id ? String(g.id) : clientId,
-      authorName: gAuthor,
-      authorPhoto: pickThumbnailUrl(gAvatarSources),
-      text: gText,
-      giftImageUrl: pickThumbnailUrl(gImgSources),
-      runs: gText ? [{ kind: "text", text: gText, bold: false, italics: false }] : [],
-    };
-  }
-
-  if (item.liveChatViewerEngagementMessageRenderer) {
-    var eng = item.liveChatViewerEngagementMessageRenderer;
-    var engRuns = parseMessageRuns(eng.message && eng.message.runs);
-    return {
-      type: "engagement",
-      id: eng.id ? String(eng.id) : clientId,
-      runs: engRuns,
-      text: extractSimpleOrRunsText(eng.message),
-    };
-  }
-
-  return null;
-}
-
 function getInnertubeEndpoint(path, win) {
   var loc = win && win.location;
   if (!loc) return path;
@@ -817,14 +198,11 @@ function getInnertubeEndpoint(path, win) {
 }
 
 function buildWebContext() {
-  return {
-    client: {
-      clientName: WEB_CLIENT_NAME,
-      clientVersion: WEB_CLIENT_VERSION,
-      hl: "en",
-      gl: "US",
-    },
-  };
+  return buildSharedWebContext({
+    clientVersion: WEB_CLIENT_VERSION,
+    hl: "en",
+    gl: "US",
+  });
 }
 
 function abortActiveRequest() {

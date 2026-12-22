@@ -1,0 +1,697 @@
+{
+  "enableAdBlock": {
+    "type": "boolean",
+    "default": true,
+    "section": "ads",
+    "group": "Ads",
+    "order": 1,
+    "label": "Block ads",
+    "description": "Remove video and banner ads across YouTube.",
+    "control": "switch",
+    "searchAliases": [
+      "ads",
+      "advertising",
+      "adblock",
+      "commercials"
+    ],
+    "tier": "simple"
+  },
+  "blockPlayerAdTracking": {
+    "type": "boolean",
+    "default": true,
+    "section": "ads",
+    "group": "Ads",
+    "order": 101,
+    "label": "Block player ad tracking",
+    "description": "Remove ad-break tracking from video player data.",
+    "control": "hidden",
+    "hiddenReason": "Managed by Block YouTube ads (enableAdBlock). Not a separate setting.",
+    "searchAliases": [
+      "ads",
+      "tracking",
+      "attestation"
+    ]
+  },
+  "blockAdTelemetry": {
+    "type": "boolean",
+    "default": true,
+    "section": "ads",
+    "group": "Ads",
+    "order": 102,
+    "label": "Block ad tracking",
+    "description": "Block background ad-tracking requests.",
+    "control": "hidden",
+    "hiddenReason": "Managed by Block YouTube ads (enableAdBlock). Not a separate setting.",
+    "searchAliases": [
+      "ads",
+      "tracking",
+      "pagead"
+    ]
+  },
+  "enableSponsorBlock": {
+    "type": "boolean",
+    "default": true,
+    "section": "ads",
+    "group": "SponsorBlock",
+    "order": 10,
+    "label": "Use SponsorBlock",
+    "description": "Skip or mark sponsored segments and fillers using community data.",
+    "control": "switch",
+    "searchAliases": [
+      "sponsorblock",
+      "sponsors",
+      "segments",
+      "skip"
+    ],
+    "tier": "simple"
+  },
+  "enableSponsorBlockToasts": {
+    "type": "boolean",
+    "default": true,
+    "section": "ads",
+    "group": "SponsorBlock",
+    "order": 12,
+    "label": "Skip notifications",
+    "description": "Show a short message when a segment is skipped.",
+    "control": "switch",
+    "dependencies": [
+      "enableSponsorBlock"
+    ],
+    "dependsOn": [
+      "enableSponsorBlock"
+    ],
+    "searchAliases": [
+      "toast",
+      "notification",
+      "message"
+    ]
+  },
+  "sponsorBlockManualSkips": {
+    "type": "array",
+    "default": [
+      "intro",
+      "outro",
+      "filler"
+    ],
+    "section": "ads",
+    "group": "SponsorBlock",
+    "order": 90,
+    "label": "Skip buttons",
+    "description": "Set per category below: Show skip button or Skip automatically.",
+    "control": "derived",
+    "searchAliases": [
+      "manual skip",
+      "skip button"
+    ]
+  },
+  "enableSponsorBlockSponsor": {
+    "type": "boolean",
+    "default": true,
+    "section": "ads",
+    "group": "Segment Categories",
+    "order": 20,
+    "label": "Sponsors",
+    "description": "Paid sponsorship messages inside a video.",
+    "control": "segmentMode",
+    "segmentType": "sponsor",
+    "dependencies": [
+      "enableSponsorBlock"
+    ],
+    "dependsOn": [
+      "enableSponsorBlock"
+    ],
+    "searchAliases": [
+      "sponsor",
+      "ad read",
+      "promotion"
+    ]
+  },
+  "enableSponsorBlockIntro": {
+    "type": "boolean",
+    "default": true,
+    "section": "ads",
+    "group": "Segment Categories",
+    "order": 21,
+    "label": "Intros",
+    "description": "Opening sequences and intro animations.",
+    "control": "segmentMode",
+    "segmentType": "intro",
+    "dependencies": [
+      "enableSponsorBlock"
+    ],
+    "dependsOn": [
+      "enableSponsorBlock"
+    ],
+    "searchAliases": [
+      "intro",
+      "opening"
+    ]
+  },
+  "enableSponsorBlockOutro": {
+    "type": "boolean",
+    "default": true,
+    "section": "ads",
+    "group": "Segment Categories",
+    "order": 22,
+    "label": "Outros",
+    "description": "End credits and closing screens.",
+    "control": "segmentMode",
+    "segmentType": "outro",
+    "dependencies": [
+      "enableSponsorBlock"
+    ],
+    "dependsOn": [
+      "enableSponsorBlock"
+    ],
+    "searchAliases": [
+      "outro",
+      "ending",
+      "end screen"
+    ]
+  },
+  "enableSponsorBlockInteraction": {
+    "type": "boolean",
+    "default": true,
+    "section": "ads",
+    "group": "Segment Categories",
+    "order": 23,
+    "label": "Interaction reminders",
+    "description": "Reminders to like, subscribe, or follow.",
+    "control": "segmentMode",
+    "segmentType": "interaction",
+    "dependencies": [
+      "enableSponsorBlock"
+    ],
+    "dependsOn": [
+      "enableSponsorBlock"
+    ],
+    "searchAliases": [
+      "like",
+      "subscribe",
+      "reminder"
+    ]
+  },
+  "enableSponsorBlockSelfPromo": {
+    "type": "boolean",
+    "default": true,
+    "section": "ads",
+    "group": "Segment Categories",
+    "order": 24,
+    "label": "Self-promotion",
+    "description": "Plugs for the creator own merch, channels, or links.",
+    "control": "segmentMode",
+    "segmentType": "selfpromo",
+    "dependencies": [
+      "enableSponsorBlock"
+    ],
+    "dependsOn": [
+      "enableSponsorBlock"
+    ],
+    "searchAliases": [
+      "selfpromo",
+      "merch",
+      "plug"
+    ]
+  },
+  "enableSponsorBlockPreview": {
+    "type": "boolean",
+    "default": true,
+    "section": "ads",
+    "group": "Segment Categories",
+    "order": 25,
+    "label": "Previews & recaps",
+    "description": "Previews of later parts or recaps of earlier videos.",
+    "control": "segmentMode",
+    "segmentType": "preview",
+    "dependencies": [
+      "enableSponsorBlock"
+    ],
+    "dependsOn": [
+      "enableSponsorBlock"
+    ],
+    "searchAliases": [
+      "preview",
+      "recap",
+      "teaser"
+    ]
+  },
+  "enableSponsorBlockMusicOfftopic": {
+    "type": "boolean",
+    "default": true,
+    "section": "ads",
+    "group": "Segment Categories",
+    "order": 27,
+    "label": "Non-music parts",
+    "description": "Non-music sections inside music videos.",
+    "control": "segmentMode",
+    "segmentType": "music_offtopic",
+    "dependencies": [
+      "enableSponsorBlock"
+    ],
+    "dependsOn": [
+      "enableSponsorBlock"
+    ],
+    "searchAliases": [
+      "music",
+      "off topic",
+      "non-music"
+    ]
+  },
+  "enableSponsorBlockFiller": {
+    "type": "boolean",
+    "default": false,
+    "section": "ads",
+    "group": "Segment Categories",
+    "order": 26,
+    "label": "Tangents & jokes",
+    "description": "Off-topic filler that does not add to the main video.",
+    "control": "segmentMode",
+    "segmentType": "filler",
+    "dependencies": [
+      "enableSponsorBlock"
+    ],
+    "dependsOn": [
+      "enableSponsorBlock"
+    ],
+    "searchAliases": [
+      "filler",
+      "tangent",
+      "off topic"
+    ]
+  },
+  "enableSponsorBlockHighlight": {
+    "type": "boolean",
+    "default": true,
+    "section": "ads",
+    "group": "SponsorBlock",
+    "order": 15,
+    "label": "Highlight moments",
+    "description": "Show the main highlight moment marked by the community.",
+    "control": "switch",
+    "dependencies": [
+      "enableSponsorBlock"
+    ],
+    "dependsOn": [
+      "enableSponsorBlock"
+    ],
+    "searchAliases": [
+      "highlight",
+      "moment"
+    ]
+  },
+  "enableHideEndScreenCards": {
+    "type": "boolean",
+    "default": false,
+    "section": "ads",
+    "group": "AI & Clutter",
+    "order": 32,
+    "label": "Hide end cards",
+    "description": "Hide suggested video cards that pop up at the end of a video.",
+    "control": "switch",
+    "searchAliases": [
+      "end screen",
+      "cards",
+      "suggestions"
+    ]
+  },
+  "enablePaidPromotionOverlay": {
+    "type": "boolean",
+    "default": true,
+    "section": "ads",
+    "group": "Ads",
+    "order": 2,
+    "label": "Paid promo notice",
+    "description": "Show YouTube paid promotion notices on sponsored videos.",
+    "control": "switch",
+    "searchAliases": [
+      "paid promotion",
+      "sponsored overlay",
+      "disclosure"
+    ]
+  },
+  "enableSponsorBlockBar": {
+    "type": "boolean",
+    "default": true,
+    "section": "ads",
+    "group": "SponsorBlock",
+    "order": 11,
+    "label": "Timeline markers",
+    "description": "Show color markers on the video progress bar for SponsorBlock segments.",
+    "control": "switch",
+    "dependencies": [
+      "enableSponsorBlock"
+    ],
+    "dependsOn": [
+      "enableSponsorBlock"
+    ],
+    "searchAliases": [
+      "sponsorblock",
+      "progress bar",
+      "seekbar",
+      "segments",
+      "markers"
+    ]
+  },
+  "enableSponsorBlockUndoSkip": {
+    "type": "boolean",
+    "default": true,
+    "section": "ads",
+    "group": "SponsorBlock",
+    "order": 13,
+    "label": "5s Undo Skip",
+    "description": "Press Left or Back within 5 seconds after a skip to jump back.",
+    "control": "switch",
+    "dependencies": [
+      "enableSponsorBlock"
+    ],
+    "dependsOn": [
+      "enableSponsorBlock"
+    ],
+    "searchAliases": [
+      "sponsorblock",
+      "undo",
+      "skip",
+      "rewind",
+      "left"
+    ]
+  },
+  "enableSponsorBlockFullBadge": {
+    "type": "boolean",
+    "default": false,
+    "section": "ads",
+    "group": "SponsorBlock",
+    "order": 14,
+    "label": "Full-sponsor badge",
+    "description": "Show a Sponsored Video badge when the entire video is a sponsor.",
+    "control": "switch",
+    "dependencies": [
+      "enableSponsorBlock"
+    ],
+    "dependsOn": [
+      "enableSponsorBlock"
+    ],
+    "searchAliases": [
+      "sponsorblock",
+      "badge",
+      "full sponsor",
+      "sponsored video"
+    ]
+  },
+  "hideAskAiButton": {
+    "type": "boolean",
+    "default": true,
+    "section": "ads",
+    "group": "AI & Clutter",
+    "order": 30,
+    "label": "Hide Ask AI button",
+    "description": "Hide the Ask AI button in the player and under videos.",
+    "control": "switch",
+    "searchAliases": [
+      "ask",
+      "ai",
+      "sparkles",
+      "chat"
+    ]
+  },
+  "hideAiDisclosedVideos": {
+    "type": "boolean",
+    "default": false,
+    "section": "ads",
+    "group": "AI & Clutter",
+    "order": 31,
+    "label": "Hide AI-made videos",
+    "description": "Hide videos marked by YouTube as altered or AI-generated.",
+    "control": "switch",
+    "searchAliases": [
+      "ai",
+      "synthetic",
+      "altered",
+      "slop"
+    ]
+  },
+  "enableSponsorBlockSubmit": {
+    "type": "boolean",
+    "default": false,
+    "section": "ads",
+    "group": "SponsorBlock",
+    "order": 16,
+    "label": "Submit SB segments",
+    "description": "Use Channel + and Channel - to mark and submit SponsorBlock segments.",
+    "control": "switch",
+    "icon": "FLAG",
+    "dependencies": [
+      "enableSponsorBlock"
+    ],
+    "dependsOn": [
+      "enableSponsorBlock"
+    ],
+    "searchAliases": [
+      "submit",
+      "sponsorblock",
+      "segment",
+      "channel",
+      "contribute"
+    ]
+  },
+  "enableCleanNetworkMachine": {
+    "type": "boolean",
+    "default": false,
+    "section": "ads",
+    "group": "Ads",
+    "order": 3,
+    "label": "Clean network machine",
+    "description": "Disable YouTube's ad network machine via config flags and skip /player network hooks to avoid bot checks.",
+    "control": "switch",
+    "searchAliases": [
+      "network machine",
+      "clean",
+      "bot check",
+      "attestation",
+      "player hook",
+      "ads"
+    ]
+  },
+  "enableSsaiRecovery": {
+    "type": "boolean",
+    "default": true,
+    "section": "ads",
+    "group": "Ads",
+    "order": 2,
+    "label": "Server-side ad recovery",
+    "description": "Detect and safely skip or fast-forward through server-stitched (USDAI/SSAI) ads with stall recovery.",
+    "control": "switch",
+    "searchAliases": [
+      "ssai",
+      "usdai",
+      "ssap",
+      "server side",
+      "stitched",
+      "ads",
+      "skip"
+    ]
+  },
+  "sponsorBlockCategoryModes": {
+    "type": "string",
+    "default": "{}",
+    "section": "ads",
+    "group": "SponsorBlock",
+    "order": 91,
+    "label": "Category modes (JSON)",
+    "description": "Per-category SponsorBlock mode overrides (skip, manual, mute, overlay, or off) as a JSON object.",
+    "control": "json",
+    "advanced": true,
+    "dependencies": [
+      "enableSponsorBlock"
+    ],
+    "dependsOn": [
+      "enableSponsorBlock"
+    ],
+    "searchAliases": [
+      "sponsorblock",
+      "category",
+      "modes",
+      "json",
+      "mute",
+      "overlay"
+    ]
+  },
+  "sponsorBlockMuteCategories": {
+    "type": "array",
+    "default": [],
+    "section": "ads",
+    "group": "SponsorBlock",
+    "order": 92,
+    "label": "Mute-only categories",
+    "description": "Categories that mute audio during the segment instead of skipping.",
+    "control": "tags",
+    "suggestions": [
+      "sponsor",
+      "intro",
+      "outro",
+      "interaction",
+      "selfpromo",
+      "preview",
+      "filler",
+      "music_offtopic"
+    ],
+    "dependencies": [
+      "enableSponsorBlock"
+    ],
+    "dependsOn": [
+      "enableSponsorBlock"
+    ],
+    "searchAliases": [
+      "sponsorblock",
+      "mute",
+      "audio",
+      "categories",
+      "silent"
+    ]
+  },
+  "sponsorBlockUndoWindowMs": {
+    "type": "number",
+    "default": 5000,
+    "section": "ads",
+    "group": "SponsorBlock",
+    "order": 14,
+    "label": "Skip notice duration",
+    "description": "How long the skip notice and Undo/Reskip window stay on screen.",
+    "control": "range",
+    "min": 1000,
+    "max": 30000,
+    "step": 500,
+    "unit": "ms",
+    "dependencies": [
+      "enableSponsorBlock"
+    ],
+    "dependsOn": [
+      "enableSponsorBlock"
+    ],
+    "searchAliases": [
+      "sponsorblock",
+      "undo",
+      "reskip",
+      "notice",
+      "duration",
+      "window",
+      "toast"
+    ]
+  },
+  "enableSponsorBlockExclusiveAccess": {
+    "type": "boolean",
+    "default": false,
+    "section": "ads",
+    "group": "SponsorBlock",
+    "order": 17,
+    "label": "Exclusive access",
+    "description": "Mark videos flagged as exclusive access by SponsorBlock.",
+    "control": "switch",
+    "dependencies": [
+      "enableSponsorBlock"
+    ],
+    "dependsOn": [
+      "enableSponsorBlock"
+    ],
+    "searchAliases": [
+      "sponsorblock",
+      "exclusive",
+      "access",
+      "paid",
+      "early"
+    ]
+  },
+  "enableSponsorBlockChapter": {
+    "type": "boolean",
+    "default": false,
+    "section": "ads",
+    "group": "SponsorBlock",
+    "order": 18,
+    "label": "Community chapters",
+    "description": "Show community-submitted SponsorBlock chapter markers on the progress bar.",
+    "control": "switch",
+    "dependencies": [
+      "enableSponsorBlock"
+    ],
+    "dependsOn": [
+      "enableSponsorBlock"
+    ],
+    "searchAliases": [
+      "sponsorblock",
+      "chapter",
+      "chapters",
+      "community",
+      "markers"
+    ]
+  },
+  "sponsorBlockMinDurationSec": {
+    "type": "number",
+    "default": 0,
+    "section": "ads",
+    "group": "SponsorBlock",
+    "order": 16,
+    "label": "Min segment length",
+    "description": "Ignore SponsorBlock segments shorter than this many seconds (0 disables the filter).",
+    "control": "range",
+    "min": 0,
+    "max": 30,
+    "step": 0.5,
+    "unit": "s",
+    "dependencies": [
+      "enableSponsorBlock"
+    ],
+    "dependsOn": [
+      "enableSponsorBlock"
+    ],
+    "searchAliases": [
+      "sponsorblock",
+      "minimum",
+      "duration",
+      "short"
+    ]
+  },
+  "sponsorBlockExcludedChannels": {
+    "type": "array",
+    "default": [],
+    "section": "ads",
+    "group": "SponsorBlock",
+    "order": 92,
+    "label": "Excluded channels",
+    "description": "Channels where SponsorBlock skipping is paused.",
+    "control": "hidden",
+    "dependencies": [
+      "enableSponsorBlock"
+    ],
+    "dependsOn": [
+      "enableSponsorBlock"
+    ],
+    "searchAliases": [
+      "sponsorblock",
+      "whitelist",
+      "exclude",
+      "channel"
+    ],
+    "hiddenReason": "Managed per channel via SponsorBlock controls"
+  },
+  "enableSponsorBlockHook": {
+    "type": "boolean",
+    "default": false,
+    "section": "ads",
+    "group": "Segment Categories",
+    "order": 28,
+    "label": "Hook / Teaser",
+    "description": "Cold opens, teasers, or greetings at the start of a video.",
+    "control": "switch",
+    "dependencies": [
+      "enableSponsorBlock"
+    ],
+    "dependsOn": [
+      "enableSponsorBlock"
+    ],
+    "searchAliases": [
+      "hook",
+      "teaser",
+      "cold open",
+      "sponsorblock"
+    ]
+  }
+}

@@ -4,6 +4,29 @@ All notable changes to AxoTube are documented in this file.
 
 Each release tag (`vX.Y.Z`) automatically pulls its matching `## vX.Y.Z` section from this file into the GitHub Release body (below `TBI_METADATA` and above GitHub's auto-generated changelog).
 
+## v1.90.0
+
+### Architecture, Build & Code Splitting (Breaking)
+- **Single-Source Semantic Chunking (`shared/chunks.json`):** Replaced grab-bag chunk packing and hardcoded chunk lists across 8+ scripts with a single manifest defining 10 semantically pure chunks (`settings`, `watch`, `watch-extras`, `modals`, `audio-mode`, `live-chat`, `subtitles`, `gif-comments`, `no-translation`, `tv-enhancements`). `gif-comments` and `no-translation` now contain only their own features; heavy optional watch visuals moved to `watch-extras`, and TV resilience/scroll helpers moved to `tv-enhancements`.
+- **Automated AST Runtime Bridge (`scripts/lib/runtime-bridge-plugin.mjs`):** Replaced 310 lines of hand-maintained inline ES5 proxy strings in `mods/rollup.config.js` with an Acorn AST generator reading `mods/core/runtimeBridge.js` and `mods/core/runtimeState.js`.
+- **Unified npm Workspace & Dev/Prod Compiler Parity:** Consolidated 3 separate lockfiles into a single root npm workspace (`npm ci`), and updated `npm run build:dev` to use the same SWC ES5 compiler as production (unminified with inline sourcemaps).
+- **Modular `settings/*.json` & Cross-Chunk Duplication Guard:** Split the 4,500-line `settings-manifest.json` into 9 clean per-section files under `settings/` assembled by `scripts/assemble-settings.cjs`, added a build-time guard blocking cross-chunk stateful imports (fixing a live cache duplication in `videoDetailsModal.js`), untracked 50 duplicate platform staging files (`dist/platforms/`, `webos/dist-service/`, `android/app/src/main/assets/chunks/`), and pruned 63 legacy sprint-receipt test files.
+- **De-obfuscated `watchLazy.js`:** Restored clean, readable source code in `mods/chunks/watchLazy.js` and removed artificial `< 5 KB` source-size and em-dash (`U+2014`) lint rules.
+- **Centralized Feature Utilities & Modularized Feature Monoliths:** Added `mods/shared/innertubeClient.js` (shared WEB `/youtubei/v1/*` client context & URL helper), centralized `extractVideoId`/`getCurrentVideoId` in `mods/shared/ytSelectors.js`, bridged `createBoundedLru` via `runtimeBridge.js`, migrated `webosNoReloadSpeed.js` onto `styleManager.js`, and split the 5 largest feature monoliths into clean submodules (`liveChat/`, `gifComments/`, `mostReplayedHeatmap/`, `sessionStability/`, `playbackRecovery/`).
+
+### Tizen-First CI, Releases & Testing
+- **Tizen-First CI & Carry-Forward Releases:** Made Samsung Tizen the primary gating target in CI and `release.yml`. Android and webOS steps run non-blocking in CI, and tagged releases automatically carry forward the previous release's Android `.apk` or webOS `.ipk` if either fails to build.
+- **CI-Owned `dist/` & Fork Safety:** Removed the PR-blocking `dist/` diff check (`main` builds and commits `dist/` automatically) and guarded upstream publish/release jobs to `TizenDroid/axotube` so forks stay green.
+- **4-Tier Test System:** Reorganized tests into `test:lint` (Tier 1, CI), `test:unit` + `test:output` + Node 4 checks (Tier 2, CI), `test:playwright` (Tier 3, local), and `test:tv` (`scripts/tv-smoke-check.cjs`, Tier 4, local physical TV LAN smoke test).
+- **Multi-Locale Ready i18n (`en.json`):** Upgraded `mods/translations/t.js` to a multi-locale registry (shipping `en.json` only for now), wired manifest `labelKey`/`descriptionKey` lookups with fallback, and added `npm run check:i18n` for automatic future locale parity (e.g. `de.json`).
+- **Updated AI & Contributor Docs:** Rewrote `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `.gemini/settings.json`, `mods/AGENTS.md`, `service/AGENTS.md`, `CONTRIBUTING.md`, `docs/architecture.md`, and `docs/build-system.md` to eliminate doc drift and add `.github/dependabot.yml` with Node 4.4.4 major pins.
+- **Formatted `mods/ui/ui.css` & Build-Time CSS Minification:** Unminified `mods/ui/ui.css` in source (930 readable lines) with build-time esbuild CSS minification in `mods/rollup.config.js`, decoupled brittle CSS tests from minified single-line strings, added Windows `EBUSY`/`EPERM`/`UNKNOWN` write retries in `scripts/build.mjs`, and added lint invariants verifying every `configRead(...)` key against `settings-manifest.json` and blocking broken Leanback icons.
+
+### UI & Playback Audit Fixes (Migrated from v1.89.0)
+- **Watch-Next HQ Thumbnails & Scrim (`hqThumbnails`, `hqThumbnailsFocusObserver`, `ui.css`):** Emit single preferred HQ entry in `buildHqThumbnails` so 2026 Leanback Watch-Next (`ytlr-pivot`) picks the upgraded image, allow focus-upgrade inside Watch-Next shelves while on `/watch`, and add a focus gradient scrim + badge contrast polish.
+- **Badge-Safe Title Matching (`ytSelectors.js`):** Guard `findTileTitleElement()` with `TILE_NON_TITLE_ANCESTORS` so title replacement never overwrites `<yt-badge idomkey="label">` or metadata lines.
+- **Responsive Like/Dislike Pill, Dynamic Heatmap & Performance Mode Fixes (`ui.css`, `mostReplayedHeatmap.js`, `theme.js`, `settings/`):** Sized Like/Dislike pill at responsive `3rem`, added dynamic heatmap height clearance (`12px–24px`), fixed stale `enableDimThumbnails` -> `enableReducedThumbnailBrightness` class sync, hid `ytlr-playback-preview` in `ultra` mode, hid legacy duplicate `enablePerformanceMode` row, removed checked-in Babel `_toConsumableArray` helpers and emoji from `Socials`, and replaced invalid Leanback icons (`FAST_FORWARD`, `LENS_BLACK`, `REFRESH` in `ButtonRenderer`).
+
 ## v1.88.0
 
 ### Playback, Scrolling & TV UI

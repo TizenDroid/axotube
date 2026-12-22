@@ -1,22 +1,274 @@
-import { loadChunk, getLoadedChunk } from "../core/chunkLoader.js";
+// Readable lazy facade for the core watch-page chunk (chunks/watch.js).
+// Loads on watch enter and replays buffered early watch/player responses for
+// exact upload date and chapter strip parsing.
+import { loadChunk, getLoadedChunk, handleChunkError } from "../core/chunkLoader.js";
 import { onWatchEnter } from "../shared/playerLifecycle.js";
 import { registerResponseHook } from "../shared/responsePipeline.js";
-import { reportNonFatal } from "../shared/diagTelemetry.js";
 import { t } from "../translations/t.js";
-var E={},I={},uE={},N=null,uD=N,Q=[],G="gif-comments",W="watch",S="sponsorBlockSubmitter",D="default",O="off",f=!1,U,F=function(x){return typeof x=="function";},M=function(k){return getLoadedChunk(k||W);};
-var xD=function(){if(F(uD)){try{uD();}catch(e){}uD=N;}};
-var sD=function(){if(uD||M()||!F(registerResponseHook))return;uD=registerResponseHook(function(x){if(!x||typeof x!="object")return;var a=x.microformat&&x.microformat.playerMicroformatRenderer,b=x.videoDetails,e=x.currentVideoEndpoint,v=(b&&b.videoId)||(e&&e.watchEndpoint&&e.watchEndpoint.videoId);if(!v||!((a&&(a.publishDate||a.uploadDate))||(b&&(b.publishDate||b.uploadDate))||(x.contents&&x.contents.singleColumnWatchNextResults)||x.playerOverlays||x.engagementPanels||e))return;if(Q.length>7)Q.shift();Q.push(x);},{name:"watchLazyEarlyDate",priority:25});};
-var lbl=function(k,b){return function(fn){var g=F(fn)?fn:t;try{var v=F(g)&&g(k,b);if(typeof v=="string"&&v&&v!==k)return v;}catch(e){}return b;};};
-var sy=function(m,n){if(!m)return;if(n==G){var fn=m.initSponsorBlockSubmitter;if(E[S]&&!I[S]&&F(fn)){I[S]=1;fn();}return;}if(F(m.syncWatchFeatures))m.syncWatchFeatures(E,I,Q);Q.length=0;xD();};
-var ld=function(n){var k=n||W,m=M(k);if(m){sy(m,k);return Promise.resolve(m);}return loadChunk(k).then(function(o){if(o)sy(o,k);return o;},function(e){if(F(reportNonFatal))reportNonFatal("chunks:"+k+":load",e);return N;});};
-export function ensureWatchChunkLoaded(){return ld(W);}
-var r=function(k,a,ch){var n=ch||W;return function(){if(a)a();E[k]=1;if(!uE[n]&&F(onWatchEnter))uE[n]=onWatchEnter(function(){return ld(n);},{immediate:!0});sy(M(n),n);return!0;};};
-var d=function(k,b,ch){var n=ch||W,fn="destroy"+(k=="sponsorblock"?"SponsorBlock":k[0].toUpperCase()+k.slice(1));return function(){E[k]=I[k]=0;if(b)b();var m=M(n);return m&&F(m[fn])?m[fn]():!0;};};
-var c=function(fn,b){return function(){var m=M();return m&&F(m[fn])?m[fn].apply(N,arguments):(F(b)?b.apply(N,arguments):b);};};
-var l=function(fn,b,ch){var n=ch||W;return function(){var a=arguments,m=M(n);if(m&&F(m[fn])){sy(m,n);return m[fn].apply(N,a);}return ld(n).then(function(o){return o&&F(o[fn])?o[fn].apply(N,a):b;});};};
-var p=function(v){return function(){return Promise.resolve(v);};};
-var fmt=function(n){if(typeof n!="number"||!isFinite(n)||n<0)return"";var g=function(v,s){return(n/v).toFixed(1).replace(/\.0$/,"")+s;};return n>=99995e4?g(1e9,"B"):n>=999950?g(1e6,"M"):n>=1e3?g(1e3,"K"):String(Math.round(n));};
-export function destroyWatchChunk(){xD();Q.length=0;for(var k in uE){if(F(uE[k]))try{uE[k]();}catch(e){}delete uE[k];}E={};I={};var m=M();if(m&&F(m.destroyWatchChunk))m.destroyWatchChunk();}
-var mC=function(){if(!E.exactUploadDate&&!E.chapterStrip){xD();Q.length=0;}},P=function(k,a,b,ch){return[r(k,a,ch),d(k,b,ch)];};
-var q0=P("sponsorblock"),q1=P("returnDislike"),q2=P("remainingTime"),q3=P("liveTweaks"),q4=P("cinemaZoom"),q5=P("videoLoop"),q6=P("exactUploadDate",sD,mC),q7=P("chapterStrip",sD,mC),q8=P(S,0,0,G);
-export var initSponsorBlockLazy=q0[0],destroySponsorBlockLazy=q0[1],initReturnDislikeLazy=q1[0],destroyReturnDislikeLazy=q1[1],initRemainingTimeLazy=q2[0],destroyRemainingTimeLazy=q2[1],initLiveTweaksLazy=q3[0],destroyLiveTweaksLazy=q3[1],initCinemaZoomLazy=q4[0],destroyCinemaZoomLazy=q4[1],initVideoLoopLazy=q5[0],destroyVideoLoopLazy=q5[1],initExactUploadDateLazy=q6[0],destroyExactUploadDateLazy=q6[1],initChapterStripLazy=q7[0],destroyChapterStripLazy=q7[1],initSponsorBlockSubmitterLazy=q8[0],destroySponsorBlockSubmitterLazy=q8[1],isSponsorBlockUndoActive=c("isSponsorBlockUndoActive",f),getLoopMode=c("getLoopMode",O),getLoopButtonLabel=c("getLoopButtonLabel",lbl("player.loopOff","Loop: Off")),getCinemaZoom=c("getCinemaZoom",D),getCinemaZoomLabel=c("getCinemaZoomLabel",lbl("settings.playback.cinemaZoom.default","Default")),cycleCinemaZoom=l("cycleCinemaZoom",D),cycleLoopMode=l("cycleLoopMode",O),cycleLoop=cycleLoopMode,jumpToLiveEdge=l("jumpToLiveEdge",f),jumpToHighlight=l("jumpToHighlight",f),undoLastSkip=c("undoLastSkip",f),voteLastSkippedSegment=c("voteLastSkippedSegment",p(f)),prefetchSponsorBlock=c("prefetchSponsorBlock",p(N)),prefetchReturnDislike=c("prefetchReturnDislike",p(N)),formatDislikeCount=c("formatDislikeCount",fmt),getCachedVoteData=c("getCachedVoteData",U),fetchVoteData=l("fetchVoteData",N),getCachedSponsorBlockSegments=c("getCachedSponsorBlockSegments",N),fetchSponsorBlockSegments=l("fetchSponsorBlockSegments",[]),hasChaptersForVideo=c("hasChaptersForVideo",f),openChapterStrip=l("openChapterStrip",f),closeChapterStrip=l("closeChapterStrip",U),jumpNextChapter=l("jumpNextChapter",f),jumpPrevChapter=l("jumpPrevChapter",f),markSegmentStart=l("markSegmentStart",{ok:f},G),markSegmentEnd=l("markSegmentEnd",{ok:f},G),submitSponsorSegment=l("submitSponsorSegment",p({ok:f}),G);
+
+var CHUNK_ID = "watch";
+var enabledFeatures = {};
+var initializedFeatures = {};
+var unsubWatchEnter = null;
+var unsubEarlyResponse = null;
+var earlyResponses = [];
+
+function getWatchChunk() {
+  return getLoadedChunk(CHUNK_ID);
+}
+
+function stopEarlyResponseBuffer() {
+  if (typeof unsubEarlyResponse === "function") {
+    try {
+      unsubEarlyResponse();
+    } catch (e) {}
+    unsubEarlyResponse = null;
+  }
+}
+
+function startEarlyResponseBuffer() {
+  if (unsubEarlyResponse || getWatchChunk() || typeof registerResponseHook !== "function") {
+    return;
+  }
+  unsubEarlyResponse = registerResponseHook(
+    function (payload) {
+      if (!payload || typeof payload !== "object") return;
+      var microformat = payload.microformat && payload.microformat.playerMicroformatRenderer;
+      var details = payload.videoDetails;
+      var endpoint = payload.currentVideoEndpoint;
+      var videoId =
+        (details && details.videoId) ||
+        (endpoint && endpoint.watchEndpoint && endpoint.watchEndpoint.videoId);
+      var hasRelevantData =
+        (microformat && (microformat.publishDate || microformat.uploadDate)) ||
+        (details && (details.publishDate || details.uploadDate)) ||
+        (payload.contents && payload.contents.singleColumnWatchNextResults) ||
+        payload.playerOverlays ||
+        payload.engagementPanels ||
+        endpoint;
+      if (!videoId || !hasRelevantData) return;
+      if (earlyResponses.length >= 8) earlyResponses.shift();
+      earlyResponses.push(payload);
+    },
+    { name: "watchLazyEarlyDate", priority: 25 }
+  );
+}
+
+function maybeClearEarlyResponseBuffer() {
+  if (!enabledFeatures.exactUploadDate && !enabledFeatures.chapterStrip) {
+    stopEarlyResponseBuffer();
+    earlyResponses.length = 0;
+  }
+}
+
+function syncLoadedWatchChunk(mod) {
+  if (!mod) return;
+  if (typeof mod.syncWatchFeatures === "function") {
+    mod.syncWatchFeatures(enabledFeatures, initializedFeatures, earlyResponses);
+  }
+  earlyResponses.length = 0;
+  stopEarlyResponseBuffer();
+}
+
+export function ensureWatchChunkLoaded() {
+  var loaded = getWatchChunk();
+  if (loaded) {
+    syncLoadedWatchChunk(loaded);
+    return Promise.resolve(loaded);
+  }
+  return loadChunk(CHUNK_ID).then(
+    function (mod) {
+      if (mod) syncLoadedWatchChunk(mod);
+      return mod;
+    },
+    function (err) {
+      handleChunkError("chunks:watch:load", err);
+      return null;
+    }
+  );
+}
+
+function makeWatchFeaturePair(featureKey, onInitHook, onDestroyHook) {
+  var destroyMethod =
+    "destroy" +
+    (featureKey === "sponsorblock"
+      ? "SponsorBlock"
+      : featureKey.charAt(0).toUpperCase() + featureKey.slice(1));
+
+  function initLazy() {
+    if (typeof onInitHook === "function") onInitHook();
+    enabledFeatures[featureKey] = true;
+    if (!unsubWatchEnter && typeof onWatchEnter === "function") {
+      unsubWatchEnter = onWatchEnter(
+        function () {
+          ensureWatchChunkLoaded();
+        },
+        { immediate: true }
+      );
+    }
+    var loaded = getWatchChunk();
+    if (loaded) syncLoadedWatchChunk(loaded);
+    return true;
+  }
+
+  function destroyLazy() {
+    enabledFeatures[featureKey] = false;
+    initializedFeatures[featureKey] = false;
+    if (typeof onDestroyHook === "function") onDestroyHook();
+    var loaded = getWatchChunk();
+    if (loaded && typeof loaded[destroyMethod] === "function") {
+      return loaded[destroyMethod]();
+    }
+    return true;
+  }
+
+  return [initLazy, destroyLazy];
+}
+
+function callIfLoaded(fnName, fallback) {
+  return function () {
+    var mod = getWatchChunk();
+    if (mod && typeof mod[fnName] === "function") {
+      return mod[fnName].apply(null, arguments);
+    }
+    return typeof fallback === "function" ? fallback.apply(null, arguments) : fallback;
+  };
+}
+
+function callAfterLoad(fnName, fallback) {
+  return function () {
+    var args = arguments;
+    var mod = getWatchChunk();
+    if (mod && typeof mod[fnName] === "function") {
+      syncLoadedWatchChunk(mod);
+      return mod[fnName].apply(null, args);
+    }
+    return ensureWatchChunkLoaded().then(function (loaded) {
+      return loaded && typeof loaded[fnName] === "function"
+        ? loaded[fnName].apply(null, args)
+        : fallback;
+    });
+  };
+}
+
+function fallbackLabel(key, defaultText) {
+  return function (translator) {
+    var fn = typeof translator === "function" ? translator : t;
+    try {
+      var val = typeof fn === "function" && fn(key, defaultText);
+      if (typeof val === "string" && val && val !== key) return val;
+    } catch (e) {}
+    return defaultText;
+  };
+}
+
+function fallbackFormatDislikeCount(n) {
+  if (typeof n !== "number" || !isFinite(n) || n < 0) return "";
+  function scaled(div, suffix) {
+    return (n / div).toFixed(1).replace(/\.0$/, "") + suffix;
+  }
+  if (n >= 999950000) return scaled(1e9, "B");
+  if (n >= 999950) return scaled(1e6, "M");
+  if (n >= 1000) return scaled(1e3, "K");
+  return String(Math.round(n));
+}
+
+export function destroyWatchChunk() {
+  stopEarlyResponseBuffer();
+  earlyResponses.length = 0;
+  if (typeof unsubWatchEnter === "function") {
+    try {
+      unsubWatchEnter();
+    } catch (e) {}
+    unsubWatchEnter = null;
+  }
+  enabledFeatures = {};
+  initializedFeatures = {};
+  var loaded = getWatchChunk();
+  if (loaded && typeof loaded.destroyWatchChunk === "function") {
+    loaded.destroyWatchChunk();
+  }
+}
+
+var sponsorBlockPair = makeWatchFeaturePair("sponsorblock");
+var returnDislikePair = makeWatchFeaturePair("returnDislike");
+var remainingTimePair = makeWatchFeaturePair("remainingTime");
+var liveTweaksPair = makeWatchFeaturePair("liveTweaks");
+var cinemaZoomPair = makeWatchFeaturePair("cinemaZoom");
+var videoLoopPair = makeWatchFeaturePair("videoLoop");
+var exactUploadDatePair = makeWatchFeaturePair(
+  "exactUploadDate",
+  startEarlyResponseBuffer,
+  maybeClearEarlyResponseBuffer
+);
+var chapterStripPair = makeWatchFeaturePair(
+  "chapterStrip",
+  startEarlyResponseBuffer,
+  maybeClearEarlyResponseBuffer
+);
+var sponsorBlockSubmitterPair = makeWatchFeaturePair("sponsorBlockSubmitter");
+var cleanWatchOverlayPair = makeWatchFeaturePair("cleanWatchOverlay");
+var detachedMediaGuardPair = makeWatchFeaturePair("detachedMediaGuard");
+
+export var initSponsorBlockLazy = sponsorBlockPair[0];
+export var destroySponsorBlockLazy = sponsorBlockPair[1];
+export var initReturnDislikeLazy = returnDislikePair[0];
+export var destroyReturnDislikeLazy = returnDislikePair[1];
+export var initRemainingTimeLazy = remainingTimePair[0];
+export var destroyRemainingTimeLazy = remainingTimePair[1];
+export var initLiveTweaksLazy = liveTweaksPair[0];
+export var destroyLiveTweaksLazy = liveTweaksPair[1];
+export var initCinemaZoomLazy = cinemaZoomPair[0];
+export var destroyCinemaZoomLazy = cinemaZoomPair[1];
+export var initVideoLoopLazy = videoLoopPair[0];
+export var destroyVideoLoopLazy = videoLoopPair[1];
+export var initExactUploadDateLazy = exactUploadDatePair[0];
+export var destroyExactUploadDateLazy = exactUploadDatePair[1];
+export var initChapterStripLazy = chapterStripPair[0];
+export var destroyChapterStripLazy = chapterStripPair[1];
+export var initSponsorBlockSubmitterLazy = sponsorBlockSubmitterPair[0];
+export var destroySponsorBlockSubmitterLazy = sponsorBlockSubmitterPair[1];
+export var initCleanWatchOverlayLazy = cleanWatchOverlayPair[0];
+export var destroyCleanWatchOverlayLazy = cleanWatchOverlayPair[1];
+export var initDetachedMediaGuardLazy = detachedMediaGuardPair[0];
+export var destroyDetachedMediaGuardLazy = detachedMediaGuardPair[1];
+
+export var isSponsorBlockUndoActive = callIfLoaded("isSponsorBlockUndoActive", false);
+export var getLoopMode = callIfLoaded("getLoopMode", "off");
+export var getLoopButtonLabel = callIfLoaded(
+  "getLoopButtonLabel",
+  fallbackLabel("player.loopOff", "Loop: Off")
+);
+export var getCinemaZoom = callIfLoaded("getCinemaZoom", "default");
+export var getCinemaZoomLabel = callIfLoaded(
+  "getCinemaZoomLabel",
+  fallbackLabel("settings.playback.cinemaZoom.default", "Default")
+);
+export var cycleCinemaZoom = callAfterLoad("cycleCinemaZoom", "default");
+export var cycleLoopMode = callAfterLoad("cycleLoopMode", "off");
+export var cycleLoop = cycleLoopMode;
+export var jumpToLiveEdge = callAfterLoad("jumpToLiveEdge", false);
+export var jumpToHighlight = callAfterLoad("jumpToHighlight", false);
+export var undoLastSkip = callIfLoaded("undoLastSkip", false);
+export var voteLastSkippedSegment = callIfLoaded("voteLastSkippedSegment", function () {
+  return Promise.resolve(false);
+});
+export var prefetchSponsorBlock = callIfLoaded("prefetchSponsorBlock", function () {
+  return Promise.resolve(null);
+});
+export var prefetchReturnDislike = callIfLoaded("prefetchReturnDislike", function () {
+  return Promise.resolve(null);
+});
+export var formatDislikeCount = callIfLoaded("formatDislikeCount", fallbackFormatDislikeCount);
+export var getCachedVoteData = callIfLoaded("getCachedVoteData", undefined);
+export var fetchVoteData = callAfterLoad("fetchVoteData", null);
+export var getCachedSponsorBlockSegments = callIfLoaded("getCachedSponsorBlockSegments", null);
+export var fetchSponsorBlockSegments = callAfterLoad("fetchSponsorBlockSegments", []);
+export var hasChaptersForVideo = callIfLoaded("hasChaptersForVideo", false);
+export var openChapterStrip = callAfterLoad("openChapterStrip", false);
+export var closeChapterStrip = callAfterLoad("closeChapterStrip", undefined);
+export var jumpNextChapter = callAfterLoad("jumpNextChapter", false);
+export var jumpPrevChapter = callAfterLoad("jumpPrevChapter", false);
+export var markSegmentStart = callAfterLoad("markSegmentStart", { ok: false });
+export var markSegmentEnd = callAfterLoad("markSegmentEnd", { ok: false });
+export var submitSponsorSegment = callAfterLoad("submitSponsorSegment", { ok: false });

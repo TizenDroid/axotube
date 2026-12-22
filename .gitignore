@@ -39,6 +39,9 @@ android/app/build/
 android/build/
 android/.gradle/
 android/.kotlin/
-"*.patch" 
-"*.patch" 
 *.patch
+
+# Generated platform-specific staging outputs (rebuilt on demand from dist/ or packaging scripts)
+dist/platforms/
+webos/dist-service/
+android/app/src/main/assets/chunks/

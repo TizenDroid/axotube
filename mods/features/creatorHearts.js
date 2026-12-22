@@ -1,3 +1,4 @@
+import { buildWebContext } from "../shared/innertubeClient.js";
 // Creator-Hearted Comments Hydration for YouTube TV.
 // Fetches signed-out WEB /youtubei/v1/next metadata to detect comments with
 // TOOLBAR_HEART_STATE_HEARTED and heartActiveTooltip, caches per videoId bounded
@@ -462,12 +463,7 @@ function fetchCreatorHeartsForVideo(videoId, continuation) {
   if (inFlightByVideo[videoId]) return inFlightByVideo[videoId];
 
   var body = {
-    context: {
-      client: {
-        clientName: "WEB",
-        clientVersion: WEB_CLIENT_VERSION,
-      },
-    },
+    context: buildWebContext({ clientVersion: WEB_CLIENT_VERSION }),
     videoId: videoId,
   };
   if (continuation) {

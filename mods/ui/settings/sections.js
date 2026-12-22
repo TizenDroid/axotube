@@ -1,9 +1,3 @@
-function _toConsumableArray(r) { return _arrayWithoutHoles(r) || _iterableToArray(r) || _unsupportedIterableToArray(r) || _nonIterableSpread(); }
-function _nonIterableSpread() { throw new TypeError("Invalid attempt to spread non-iterable instance.\nIn order to be iterable, non-array objects must have a [Symbol.iterator]() method."); }
-function _unsupportedIterableToArray(r, a) { if (r) { if ("string" == typeof r) return _arrayLikeToArray(r, a); var t = {}.toString.call(r).slice(8, -1); return "Object" === t && r.constructor && (t = r.constructor.name), "Map" === t || "Set" === t ? Array.from(r) : "Arguments" === t || /^(?:Ui|I)nt(?:8|16|32)(?:Clamped)?Array$/.test(t) ? _arrayLikeToArray(r, a) : void 0; } }
-function _iterableToArray(r) { if ("undefined" != typeof Symbol && null != r[Symbol.iterator] || null != r["@@iterator"]) return Array.from(r); }
-function _arrayWithoutHoles(r) { if (Array.isArray(r)) return _arrayLikeToArray(r); }
-function _arrayLikeToArray(r, a) { (null == a || a > r.length) && (a = r.length); for (var e = 0, n = Array(a); e < a; e++) n[e] = r[e]; return n; }
 // Manifest setting renderer, live info panels, and section tree builders.
 // Strictly ES5 / Chromium 38-47 safe.
 import { nativeHost } from "../../shared/nativeHost.js";
@@ -13,15 +7,20 @@ import { t } from "../../translations/t.js";
 import { configRead } from "../../config.js";
 import { getPairingInfo } from "../../shared/pairingInfo.js";
 import { getServiceStatus, refreshStatus } from "../../shared/serviceStatus.js";
-import { getSleepTimerLabel } from "../../features/sleepTimer.js";
+import { getSleepTimerLabel } from "../../chunks/audioModeLazy.js";
 import { getResolutionClampInfo } from "../../features/preferredVideoQuality.js";
 import { GITHUB_URL, DISCORD_URL, DIAGNOSTICS_URL, manifestList, manifestSetting, manifestEnum, manifestThemeColors, getSettingsTables, getSegmentTypes, segmentMode, toggle, radio, submenu, heading, livePanel, withHint, launchChoice, platformCaps, isSettingAllowed, isDependencyMet, rangeValuesFor, formatRangeVal, SECTION_ICON, SETTING_ICON, CUSTOM_CONTROLS, SPECIAL_RENDER, SIMPLE_MODE_ITEMS } from "./metadata.js";
+function resolveManifestText(key, fallback) {
+  if (!key) return fallback;
+  var translated = t(key);
+  return translated && translated !== key ? translated : fallback;
+}
 export function renderManifestSetting(entry, caps, labelOverride) {
   if (!entry || !isSettingAllowed(entry, caps) || !isDependencyMet(entry) || CUSTOM_CONTROLS[entry.control]) return null;
   var sp = SPECIAL_RENDER[entry.key];
-  var label = labelOverride || (sp && sp[0] ? t(sp[0]) : entry.label);
+  var label = labelOverride || (sp && sp[0] ? t(sp[0]) : resolveManifestText(entry.labelKey, entry.label));
   var icon = sp && sp[1] || SETTING_ICON[entry.key] || entry.icon || SECTION_ICON[entry.section] || "SETTINGS";
-  var sub = sp && sp[2] ? t(sp[2]) : entry.description || "";
+  var sub = sp && sp[2] ? t(sp[2]) : resolveManifestText(entry.descriptionKey, entry.description || "");
   var fmt = sp && sp[3];
   var extra = sp && sp[4];
   if (entry.type === "boolean") return toggle(label, entry.key, icon);
@@ -265,7 +264,7 @@ export function buildSettingsTree() {
   var liveStreamsSub = sec("settings.submenus.liveStreams", "LIVE", picks(["enableDesktopLiveChat", "enableCompactLiveChat", "hideLiveSuperChats", "hideLivePolls", "enableLiveEdgeAutoSnap"]));
   var oledScreenOffSub = sec("settings.submenus.oledScreenOff", "HEADSET", picks(["enableAudioOnlyMode", "audioModeShowClock", "audioModeDropVideoQuality"]));
   var sleepTimerSub = sec("settings.submenus.sleepTimer", "TIMER", [sleepTimerRow(), pick("sleepTimerExitApp")]);
-  var playbackSection = sec("settings.sections.playback", "VIDEO_QUALITY", [qualityFormatSub, speedSub, videoBehaviorSub, playerButtonsSub, liveStreamsSub, oledScreenOffSub, sleepTimerSub].concat(_toConsumableArray(renderSection("playback")), [resetSectionRow("playback")]));
+  var playbackSection = sec("settings.sections.playback", "VIDEO_QUALITY", [qualityFormatSub, speedSub, videoBehaviorSub, playerButtonsSub, liveStreamsSub, oledScreenOffSub, sleepTimerSub].concat(renderSection("playback"), [resetSectionRow("playback")]));
 
   // 2. Ads & SponsorBlock
   var sponsorBlockSub = sec("settings.submenus.sponsorBlock", "SPONSORSHIP_STAR", [pick("enableSponsorBlock"), configRead("enableSponsorBlock") ? sec("settings.ads.segmentTypes", "FILTER", segs.map(function (e) {
@@ -274,49 +273,49 @@ export function buildSettingsTree() {
       icon: e.icon,
       segment: e.type
     };
-  })) : null].concat(_toConsumableArray(picks(["enableSponsorBlockBar", "enableSponsorBlockToasts", "enableSponsorBlockUndoSkip", "sponsorBlockUndoWindowMs", "enableSponsorBlockFullBadge", "enableSponsorBlockHighlight", "enableSponsorBlockExclusiveAccess", "enableSponsorBlockHook", "sponsorBlockMinDurationSec", "enableSponsorBlockChapter", "enableSponsorBlockSubmit"]))));
+  })) : null].concat(picks(["enableSponsorBlockBar", "enableSponsorBlockToasts", "enableSponsorBlockUndoSkip", "sponsorBlockUndoWindowMs", "enableSponsorBlockFullBadge", "enableSponsorBlockHighlight", "enableSponsorBlockExclusiveAccess", "enableSponsorBlockHook", "sponsorBlockMinDurationSec", "enableSponsorBlockChapter", "enableSponsorBlockSubmit"])));
   var aiClutterSub = sec("settings.submenus.aiClutter", "SLASH_CIRCLE_LEFT", picks(["hideAskAiButton", "hideAiDisclosedVideos", "enableHideEndScreenCards"]));
-  var adsSection = sec("settings.sections.ads", "HEALTH_AND_SAFETY", [].concat(_toConsumableArray(picks(["enableAdBlock", "enableSsaiRecovery", "enableCleanNetworkMachine", "enablePaidPromotionOverlay"])), [sponsorBlockSub, aiClutterSub], _toConsumableArray(renderSection("ads")), [resetSectionRow("ads")]));
+  var adsSection = sec("settings.sections.ads", "HEALTH_AND_SAFETY", [].concat(picks(["enableAdBlock", "enableSsaiRecovery", "enableCleanNetworkMachine", "enablePaidPromotionOverlay"]), [sponsorBlockSub, aiClutterSub], renderSection("ads"), [resetSectionRow("ads")]));
 
   // 3. Home & Browsing
   var watchedPagesNode = isDependencyMet(manifestSetting("hideWatchedVideosPages")) ? arrSub("settings.browsing.hideWatched.pages", "hideWatchedVideosPages", tables.watchedPages, "BOOKMARK") : null;
-  var watchedSub = sec("settings.browsing.hideWatched", "WATCH_HISTORY", [].concat(_toConsumableArray(picks(["watchedVideosMode", "hideWatchedVideosThreshold", "separateWatchedShelf"])), [watchedPagesNode]));
+  var watchedSub = sec("settings.browsing.hideWatched", "WATCH_HISTORY", [].concat(picks(["watchedVideosMode", "hideWatchedVideosThreshold", "separateWatchedShelf"]), [watchedPagesNode]));
   var deArrowSub = sec("settings.submenus.deArrow", "SPARKLE", picks(["enableDeArrowTitles", "enableDeArrowThumbnails", "enableDeArrowPeek"]));
   var hoverPreviewsSub = sec("settings.submenus.hoverPreviews", "MULTIVIEW", picks(["enablePreviews", "previewLengthSeconds", "previewMaxQuality", "previewSound"]));
   var thumbnailsSub = sec("settings.submenus.thumbnails", "VIDEO_QUALITY", picks(["enableHqThumbnails", "hqThumbnailQuality", "disableEnlargingThumbnails", "enableShrinkingThumbnails"]));
   var homeFeedSub = sec("settings.submenus.homeFeed", "HOME", [sec("settings.home.startup", "HOME", tables.startupPages), {
     name: t("settings.home.refreshFeed"),
     icon: "REPLAY", action: "AXO_REFRESH_FEED"
-  }].concat(_toConsumableArray(picks(["reloadHomeOnStartup", "removeLiveVideos", "removeTopLiveGames", "removeMostRelevant", "hideUpdateReminder", "enableContinueWatchingShelf", "scrollSpeed", "enableCreatorHearts"]))));
-  var sidebarSub = sec("settings.submenus.sidebar", "TAB_LIBRARY", [].concat(_toConsumableArray(picks(["sortSubscriptionsByAlphabet", "disableChannelsOnSidebar"])), [arrSub("settings.home.sidebarItems", "disabledSidebarContents", tables.sidebarItems, "TAB_MORE")]));
-  var browseSection = sec("settings.sections.browse", "EXPLORE", [pick("enableShorts"), watchedSub, deArrowSub, hoverPreviewsSub, thumbnailsSub, homeFeedSub, sidebarSub].concat(_toConsumableArray(renderSection("browse")), [resetSectionRow("browse")]));
+  }].concat(picks(["reloadHomeOnStartup", "removeLiveVideos", "removeTopLiveGames", "removeMostRelevant", "hideUpdateReminder", "enableContinueWatchingShelf", "scrollSpeed", "enableCreatorHearts"])));
+  var sidebarSub = sec("settings.submenus.sidebar", "TAB_LIBRARY", [].concat(picks(["sortSubscriptionsByAlphabet", "disableChannelsOnSidebar"]), [arrSub("settings.home.sidebarItems", "disabledSidebarContents", tables.sidebarItems, "TAB_MORE")]));
+  var browseSection = sec("settings.sections.browse", "EXPLORE", [pick("enableShorts"), watchedSub, deArrowSub, hoverPreviewsSub, thumbnailsSub, homeFeedSub, sidebarSub].concat(renderSection("browse"), [resetSectionRow("browse")]));
 
   // 4. Subtitles & Language
-  var subtitlesSection = sec("settings.sections.subtitles", "CLOSED_CAPTION", [sec("settings.submenus.autoSubtitles", "CAPTIONS", picks(["enableAutoSubtitles", "autoSubtitleLanguage", "autoSubtitleAllowAuto", "autoSubtitleForceEnglishAuto", "enableCaptionStylePersistence"])), sec("settings.submenus.originalLanguage", "TRANSLATE", picks(["enableNoTranslationAudio", "enableNoTranslationTitles", "enableKeylessOriginalTitles"])), sec("settings.submenus.translateMenu", "LANGUAGE", picks(["enableShowUserLanguage", "enableShowOtherLanguages"]))].concat(_toConsumableArray(renderSection("subtitles")), [resetSectionRow("subtitles")]));
+  var subtitlesSection = sec("settings.sections.subtitles", "CLOSED_CAPTION", [sec("settings.submenus.autoSubtitles", "CAPTIONS", picks(["enableAutoSubtitles", "autoSubtitleLanguage", "autoSubtitleAllowAuto", "autoSubtitleForceEnglishAuto", "enableCaptionStylePersistence"])), sec("settings.submenus.originalLanguage", "TRANSLATE", picks(["enableNoTranslationAudio", "enableNoTranslationTitles", "enableKeylessOriginalTitles"])), sec("settings.submenus.translateMenu", "LANGUAGE", picks(["enableShowUserLanguage", "enableShowOtherLanguages"]))].concat(renderSection("subtitles"), [resetSectionRow("subtitles")]));
 
   // 5. Remote & Controls
   var remoteButtonItems = picks(["remoteKeyRed", "remoteKeyGreen", "remoteKeyYellow", "remoteKeyBlue", "remoteKeyInfo", "remoteKeyChannelUp", "remoteKeyChannelDown"]);
   var magicRemoteItems = picks(["webosWheelAction", "enableWebosPointerAutoHide"]);
-  var remoteSection = sec("settings.sections.remote", "SETTINGS_REMOTE", [].concat(_toConsumableArray(picks(["enableOnePressMode", "enableLongPress", "enableLongPressFeedbackFallback", "enableLongPressPlayFromStart", "numberKeyMode", "enableQwertyKeyboard", "enableSystemKeyboard"])), [remoteButtonItems.some(Boolean) ? sec("settings.submenus.remoteButtons", "GAMEPAD", remoteButtonItems) : null, magicRemoteItems.some(Boolean) ? sec("settings.submenus.lgMagicRemote", "SETTINGS_REMOTE", magicRemoteItems) : null], _toConsumableArray(renderSection("remote")), [resetSectionRow("remote")]));
+  var remoteSection = sec("settings.sections.remote", "SETTINGS_REMOTE", [].concat(picks(["enableOnePressMode", "enableLongPress", "enableLongPressFeedbackFallback", "enableLongPressPlayFromStart", "numberKeyMode", "enableQwertyKeyboard", "enableSystemKeyboard"]), [remoteButtonItems.some(Boolean) ? sec("settings.submenus.remoteButtons", "GAMEPAD", remoteButtonItems) : null, magicRemoteItems.some(Boolean) ? sec("settings.submenus.lgMagicRemote", "SETTINGS_REMOTE", magicRemoteItems) : null], renderSection("remote"), [resetSectionRow("remote")]));
 
   // 6. Look & Comfort
-  var themeColorsSub = sec("settings.submenus.themeColors", "LENS_BLUE", [pick("themePreset"), sec("settings.appearance.theme.background", "LENS_BLACK", [pick("useCustomBackground")].concat(_toConsumableArray(manifestEnum("themePreset").map(function (n) {
+  var themeColorsSub = sec("settings.submenus.themeColors", "LENS_BLUE", [pick("themePreset"), sec("settings.appearance.theme.background", "SCREEN_SWITCH", [pick("useCustomBackground")].concat(manifestEnum("themePreset").map(function (n) {
     return radio((function (k) { return t(k); })("settings.appearance.colors." + n), "routeColor", presetColors[n]);
-  })))), pick("textTheme"), pick("enableCleanWatchOverlay")]);
+  }))), pick("textTheme"), pick("enableCleanWatchOverlay")]);
   var clockSub = sec("settings.submenus.onScreenClock", "SCHEDULE", picks(["clockMode", "clockOnlyWhenPaused", "clockFormat", "clockPosition", "clockShowSeconds"]));
   var dimmingSub = sec("settings.submenus.idleDimming", "VISIBILITY_OFF", picks(["enableScreenDimming", "dimmingTimeout", "dimmingOpacity"]));
   var sidePanelSub = sec("settings.submenus.sidePanel", "SCREEN_SWITCH", picks(["enablePanelShrink", "panelShrinkPercent"]));
-  var appearanceSection = sec("settings.sections.appearance", "AUTO_AWESOME", [themeColorsSub, clockSub, dimmingSub, sidePanelSub].concat(_toConsumableArray(picks(["enableReducedThumbnailBrightness", "enableYouThereRenderer"])), _toConsumableArray(renderSection("appearance")), [resetSectionRow("appearance")]));
+  var appearanceSection = sec("settings.sections.appearance", "AUTO_AWESOME", [themeColorsSub, clockSub, dimmingSub, sidePanelSub].concat(picks(["enableReducedThumbnailBrightness", "enableYouThereRenderer"]), renderSection("appearance"), [resetSectionRow("appearance")]));
 
   // 7. Profiles & Casting
   var whosWatchingSub = sec("settings.submenus.whosWatching", "ACCOUNT_CIRCLE", picks(["enableWhoIsWatchingMenu", "permanentlyEnableWhoIsWatchingMenu", "enableWhosWatchingMenuOnAppExit", "enableAutoSelectProfileOnLaunch"]));
   var accountSection = sec("settings.sections.account", "SWITCH_ACCOUNTS", [whosWatchingSub, pick("enableSigninReminder"), !caps.hasControlServer ? null : {
     name: t("settings.system.restartCast"),
     icon: "CAST_ICON", action: "AXO_CAST_RESTART"
-  }].concat(_toConsumableArray(picks(["enableFcastReceiver", "fcastPort", "fcastLanOnlyMedia"])), _toConsumableArray(renderSection("account")), [resetSectionRow("account")]));
+  }].concat(picks(["enableFcastReceiver", "fcastPort", "fcastLanOnlyMedia"]), renderSection("account"), [resetSectionRow("account")]));
 
   // 8. TV & System
-  var speedMemorySub = sec("settings.submenus.speedMemory", "SPARK", picks(["performanceMode", "enablePerformanceMode", "enableLowMemoryMode", "enableReducedMotion", "enableFixedUI", "prefetchContinuations", "stripTrackingParams", "blockViewStatsTelemetry", "blockEventLogging", "enableSessionMemoryGuard", "enableFidelityMode", "enableDwellPrefetch", "enableThumbnailOverSpinner", "enableDohFallback", "dohTimeoutMs", "enableLegacyTlsProxy", "enableDeviceBudget", "enableExitLifecycleFix", "enableCommentsPanelFix"]));
+  var speedMemorySub = sec("settings.submenus.speedMemory", "SPARK", picks(["performanceMode", "enableLowMemoryMode", "enableReducedMotion", "enableFixedUI", "prefetchContinuations", "stripTrackingParams", "blockViewStatsTelemetry", "blockEventLogging", "enableSessionMemoryGuard", "enableFidelityMode", "enableDwellPrefetch", "enableThumbnailOverSpinner", "enableDohFallback", "dohTimeoutMs", "enableLegacyTlsProxy", "enableDeviceBudget", "enableExitLifecycleFix", "enableCommentsPanelFix"]));
   var updaterRow = pick("enableUpdater");
   var updatesSub = !caps.hasNativeUpdater ? null : submenu(t("settings.system.updates.title"), "SYSTEM_UPDATE", [{
     name: t("settings.system.updates.checkNow"),
@@ -349,7 +348,7 @@ export function buildSettingsTree() {
   }, {
     name: t("settings.system.reload"),
     icon: "YT_OUTLINE_ARROW_REPEAT_1_24", action: "AXO_RELOAD_PAGE"
-  }, pick("showWelcomeToast")].concat(_toConsumableArray(renderSection("system")), [resetSectionRow("system"), resetAllSub]));
+  }, pick("showWelcomeToast")].concat(renderSection("system"), [resetSectionRow("system"), resetAllSub]));
   return [settingsModeRow(false), phoneSyncRow(caps), playbackSection, adsSection, browseSection, subtitlesSection, remoteSection, appearanceSection, accountSection, systemSection, livePanel(t("settings.about.title"), "INFO", t("settings.about.title"), t("settings.about.subtitle"), aboutLines, refreshStatus, [socialsPanel()]), !caps.hasControlServer ? null : {
     text: t("settings.moreOnWeb.text")
   }];

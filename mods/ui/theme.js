@@ -252,10 +252,10 @@ export function syncHtmlStateClasses(docOverride) {
 
   var perfMode = typeof configRead === "function" ? configRead("performanceMode") : "off";
   var wantMedium = perfMode === "medium";
-  var wantBalanced = perfMode === "balanced";
+  var wantBalanced = perfMode === "balanced" || perfMode === "ultra";
   var wantUltra = perfMode === "ultra";
-  var wantReduced = wantBalanced || wantUltra || (typeof configRead === "function" && !!configRead("enableReducedMotion"));
-  var wantDimThumbs = typeof configRead === "function" && !!configRead("enableDimThumbnails");
+  var wantReduced = wantBalanced || (typeof configRead === "function" && !!configRead("enableReducedMotion"));
+  var wantDimThumbs = typeof configRead === "function" && !!configRead("enableReducedThumbnailBrightness");
 
   var perfClasses = [
     ["axotube-perf-medium", wantMedium],
@@ -264,15 +264,25 @@ export function syncHtmlStateClasses(docOverride) {
     ["axotube-reduced-motion", wantReduced],
     ["axo-dim-thumbnails", wantDimThumbs],
   ];
+  var htmlHasContains = typeof htmlCls.contains === "function";
+  var bodyHasContains = bodyCls && typeof bodyCls.contains === "function";
   for (var p = 0; p < perfClasses.length; p++) {
     var name = perfClasses[p][0];
     var active = perfClasses[p][1];
     if (active) {
-      if (typeof htmlCls.add === "function") htmlCls.add(name);
-      if (bodyCls && typeof bodyCls.add === "function") bodyCls.add(name);
+      if (typeof htmlCls.add === "function" && (!htmlHasContains || !htmlCls.contains(name))) {
+        htmlCls.add(name);
+      }
+      if (bodyCls && typeof bodyCls.add === "function" && (!bodyHasContains || !bodyCls.contains(name))) {
+        bodyCls.add(name);
+      }
     } else {
-      if (typeof htmlCls.remove === "function") htmlCls.remove(name);
-      if (bodyCls && typeof bodyCls.remove === "function") bodyCls.remove(name);
+      if (typeof htmlCls.remove === "function" && (!htmlHasContains || htmlCls.contains(name))) {
+        htmlCls.remove(name);
+      }
+      if (bodyCls && typeof bodyCls.remove === "function" && (!bodyHasContains || bodyCls.contains(name))) {
+        bodyCls.remove(name);
+      }
     }
   }
 
@@ -297,7 +307,7 @@ var STATE_CLASS_KEYS = {
   performanceMode: true,
   enablePerformanceMode: true,
   enableReducedMotion: true,
-  enableDimThumbnails: true,
+  enableReducedThumbnailBrightness: true,
   watchedVideosMode: true,
 };
 

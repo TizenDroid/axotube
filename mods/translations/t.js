@@ -1,14 +1,42 @@
-// UI string lookup over the English resource file. Replaces i18next: the app only ever
-// used it for English lookups with {{name}} interpolation and optional fallback string
-// or defaultValue. A missing key returns fallback / defaultValue (when provided) or the
-// key itself, so a gap shows as readable text rather than an error.
+// Lightweight, multi-locale-ready UI string lookup.
+// Ships only English (en.json) by default; additional locales (e.g. de.json)
+// can be registered via registerLocale("de", dict) and activated via setLocale("de").
+// Lookup falls back active locale -> en -> explicit fallback/defaultValue -> key.
 import en from "./resources/en.json";
 
 var PLACEHOLDER = /\{\{\s*([\w.]+)\s*\}\}/g;
+var LOCALES = { en: en };
+var activeLocale = "en";
 
-function lookup(key) {
-  if (typeof key !== "string" || !key) return undefined;
-  var node = en;
+function normalizeLocale(code) {
+  if (typeof code !== "string" || !code) return "en";
+  return code.toLowerCase().replace(/[_-].*$/, "");
+}
+
+export function registerLocale(code, dict) {
+  var norm = normalizeLocale(code);
+  if (norm && dict && typeof dict === "object") {
+    LOCALES[norm] = dict;
+  }
+}
+
+export function setLocale(code) {
+  var norm = normalizeLocale(code);
+  activeLocale = Object.prototype.hasOwnProperty.call(LOCALES, norm) ? norm : "en";
+  return activeLocale;
+}
+
+export function getLocale() {
+  return activeLocale;
+}
+
+export function getAvailableLocales() {
+  return Object.keys(LOCALES);
+}
+
+function lookupIn(root, key) {
+  if (!root || typeof key !== "string" || !key) return undefined;
+  var node = root;
   var parts = key.split(".");
   for (var i = 0; i < parts.length; i++) {
     if (node === null || typeof node !== "object" || !Object.prototype.hasOwnProperty.call(node, parts[i])) {
@@ -17,6 +45,14 @@ function lookup(key) {
     node = node[parts[i]];
   }
   return typeof node === "string" ? node : undefined;
+}
+
+function lookup(key) {
+  if (activeLocale !== "en" && LOCALES[activeLocale]) {
+    var localized = lookupIn(LOCALES[activeLocale], key);
+    if (localized !== undefined) return localized;
+  }
+  return lookupIn(LOCALES.en, key);
 }
 
 export function t(key, valuesOrFallback) {

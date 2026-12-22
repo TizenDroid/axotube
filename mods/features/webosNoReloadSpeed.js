@@ -1,3 +1,4 @@
+import { setStyle } from "../shared/styleManager.js";
 // 3.6 True No-Reload Speed Control on LG webOS via MSE ISO-BMFF (moof/tfdt/trun)
 // timestamp retiming + pure-JS WSOLA pitch-preserving audio time-stretching +
 // transition countdown HUD.
@@ -688,9 +689,8 @@ function clearHudTimers() {
 function ensureHudStyle(doc) {
   if (!doc || typeof doc.getElementById !== "function" || typeof doc.createElement !== "function") return;
   if (doc.getElementById(HUD_STYLE_ID)) return;
-  var style = doc.createElement("style");
-  style.id = HUD_STYLE_ID;
-  style.textContent =
+  setStyle(
+    HUD_STYLE_ID,
     "#" + HUD_ELEMENT_ID + "{" +
     "position:fixed;top:48px;right:48px;z-index:2147483640;" +
     "padding:10px 20px;border-radius:999px;" +
@@ -698,11 +698,9 @@ function ensureHudStyle(doc) {
     "font-family:Roboto,Arial,sans-serif;font-size:22px;font-weight:600;" +
     "letter-spacing:0.3px;border:1px solid rgba(255,255,255,0.2);" +
     "pointer-events:none;opacity:1;transition:opacity 0.2s ease;" +
-    "}";
-  var head = doc.head || doc.documentElement || doc.body;
-  if (head && typeof head.appendChild === "function") {
-    head.appendChild(style);
-  }
+    "}",
+    doc
+  );
 }
 
 export function hideSpeedCountdownHud(docOverride) {

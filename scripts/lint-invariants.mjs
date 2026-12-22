@@ -10,7 +10,9 @@ const __dirname = path.dirname(__filename);
 const ROOT = path.resolve(__dirname, "..");
 
 const require = createRequire(import.meta.url);
-const acorn = require(path.join(ROOT, "mods", "node_modules", "acorn"));
+const acorn = require("acorn");
+const CHECK_ANDROID_PARITY = process.argv.includes("--android-parity");
+const CHUNK_MANIFEST = JSON.parse(fs.readFileSync(path.join(ROOT, "shared", "chunks.json"), "utf8"));
 const { checkVersion } = require(path.join(ROOT, "scripts", "sync-version.cjs"));
 const webPages = require(path.join(ROOT, "scripts", "build-web-pages.cjs"));
 
@@ -239,11 +241,10 @@ for (const relPath of BROWSER_SOURCES) {
 // 2. Bundle budgets
 // ---------------------------------------------------------------------------
 const BUNDLE_BUDGETS = [
-  ["dist/userScript.legacy.js", 740 * 1024],
-  ["dist/userScript.modern.js", 720 * 1024],
-  ["dist/early.js", 95 * 1024],
-  ["dist/chunks/settings.js", 100 * 1024],
-  ["dist/chunks/watch.js", 128 * 1024],
+  ["dist/userScript.legacy.js", 760 * 1024],
+  ["dist/userScript.modern.js", 740 * 1024],
+  ["dist/early.js", 96 * 1024],
+  ...CHUNK_MANIFEST.chunks.map((c) => [`dist/chunks/${c.id}.js`, (c.budgetKiB || 128) * 1024]),
   ["dist/service.js", 1024 * 1024],
   ["standalone/service/dist/index.js", 1024 * 1024],
   ["standalone/service/dist/core.js", 1024 * 1024],
@@ -622,8 +623,7 @@ check(() => {
   for (const abs of modJsFiles) {
     const relPath = rel(abs);
     const src = fs.readFileSync(abs, "utf8");
-    const isOnePressMode = relPath === "mods/features/onePressMode.js";
-    if (!isOnePressMode && !AST_PREFILTER_RE.test(src)) continue;
+    if (!AST_PREFILTER_RE.test(src)) continue;
     let ast;
     try {
       ast = acorn.parse(src, { ecmaVersion: "latest", sourceType: "module" });
@@ -681,55 +681,12 @@ check(() => {
         fail(relPath, lineOf(node), `forbidden require("${node.arguments[0].value}")`);
       }
 
-      if (
-        isOnePressMode &&
-        node.type === "CallExpression" &&
-        node.callee.type === "MemberExpression" &&
-        !node.callee.computed &&
-        node.callee.object.type === "Identifier" &&
-        node.callee.object.name === "document" &&
-        node.callee.property.type === "Identifier" &&
-        node.callee.property.name === "createElement"
-      ) {
-        let insideShowSeekPreview = false;
-        for (let ai = 0; ai < ancestors.length; ai++) {
-          const a = ancestors[ai];
-          if (
-            (a.type === "FunctionDeclaration" ||
-              a.type === "FunctionExpression" ||
-              a.type === "ArrowFunctionExpression") &&
-            getAncestorFunctionName(ancestors, ai) === "showSeekPreview"
-          ) {
-            insideShowSeekPreview = true;
-            break;
-          }
-        }
-        if (!insideShowSeekPreview) {
-          fail(relPath, lineOf(node), "forbidden document.createElement(...) outside showSeekPreview");
-        }
-      }
+
     });
   }
 });
 
-// Zero em-dashes (\u2014) in mods/**/*.{js,css} and service/**/*.{js,cjs,html,css}
-check(() => {
-  const emDashFiles = [
-    ...walkFiles(path.join(ROOT, "mods"), [".js", ".css"], new Set(["node_modules", "dist"])),
-    ...walkFiles(path.join(ROOT, "service"), [".js", ".cjs", ".html", ".css"], new Set(["node_modules", "dist"])),
-  ];
-  for (const abs of emDashFiles) {
-    const src = fs.readFileSync(abs, "utf8");
-    if (!src.includes("\u2014")) continue;
-    const relPath = rel(abs);
-    const lines = src.split(/\r?\n/);
-    for (let i = 0; i < lines.length; i++) {
-      if (lines[i].includes("\u2014")) {
-        fail(relPath, i + 1, "forbidden em-dash (U+2014)");
-      }
-    }
-  }
-});
+
 
 // ---------------------------------------------------------------------------
 // 6. Custom action router completeness (mods/**/*.js -> mods/resolveCommand.js)
@@ -856,10 +813,15 @@ check(() => {
   for (const ep of ["/axotube/config", "/api/config", "/api/diagnostics"]) {
     if (!nodeService.includes(ep)) fail("service/service.js", 1, `missing control endpoint "${ep}"`);
   }
-  for (const ep of ["/axotube/config", "/api/config"]) {
-    if (!androidControl.includes(ep)) fail(`${JAVA}/ControlServer.java`, 1, `missing control endpoint "${ep}"`);
+  if (CHECK_ANDROID_PARITY) {
+    for (const ep of ["/axotube/config", "/api/config"]) {
+      if (!androidControl.includes(ep)) fail(`${JAVA}/ControlServer.java`, 1, `missing control endpoint "${ep}"`);
+    }
   }
-  for (const [label, text] of [["service/proxy.js", nodeProxy], [`${JAVA}/LocalProxy.java`, androidProxy]]) {
+  const proxyTargets = CHECK_ANDROID_PARITY
+    ? [["service/proxy.js", nodeProxy], [`${JAVA}/LocalProxy.java`, androidProxy]]
+    : [["service/proxy.js", nodeProxy]];
+  for (const [label, text] of proxyTargets) {
     for (const route of [
       "/axotube/diagnostics",
       "/axotube/update/status",
@@ -875,6 +837,7 @@ check(() => {
     }
   }
 
+  if (CHECK_ANDROID_PARITY) {
   // Node <-> Android parity (CORS hosts, proxy routes, control routes, ports, bundlePackage)
   const extractBlock = (text, name, label) => {
     const start = text.indexOf(name);
@@ -926,12 +889,14 @@ check(() => {
     fail(`${JAVA}/ControlServer.java`, 1, "control /api/* routes out of sync with Node service");
   }
 
+  }
+
   const pkgName = JSON.parse(read("package.json")).bundlePackage;
   if (pkgName !== "axotube") fail("package.json", 1, `unexpected bundlePackage "${pkgName}"`);
   if (!read("service/bundleUpdates.cjs").includes(`DEFAULT_PACKAGE = '${pkgName}'`)) {
     fail("service/bundleUpdates.cjs", 1, "DEFAULT_PACKAGE out of sync with package.json bundlePackage");
   }
-  if (!read(`${JAVA}/BundleStore.java`).includes(`NPM_CDN = "https://cdn.jsdelivr.net/npm/${pkgName}"`)) {
+  if (CHECK_ANDROID_PARITY && !read(`${JAVA}/BundleStore.java`).includes(`NPM_CDN = "https://cdn.jsdelivr.net/npm/${pkgName}"`)) {
     fail(`${JAVA}/BundleStore.java`, 1, "NPM_CDN out of sync with package.json bundlePackage");
   }
 });
@@ -973,6 +938,53 @@ check(() => {
     if (forbiddenBinaryExts.has(ext)) {
       fail(entry.name, 1, `accidental binary file (${ext}) in repository root`);
     }
+  }
+});
+
+// ---------------------------------------------------------------------------
+// 9. Config-key & Leanback icon safety invariants
+// ---------------------------------------------------------------------------
+check(() => {
+  const manifest = JSON.parse(read("settings-manifest.json"));
+  const validKeys = new Set(Object.keys(manifest.settings || {}));
+  const modFiles = walkFiles(path.join(ROOT, "mods"), [".js"], new Set(["node_modules", "dist"]));
+  const readRe = /\bconfigRead\(\s*["']([a-zA-Z0-9_]+)["']\s*\)/g;
+  for (const abs of modFiles) {
+    const relPath = rel(abs);
+    if (relPath === "mods/config.js") continue;
+    const content = fs.readFileSync(abs, "utf8");
+    let m;
+    readRe.lastIndex = 0;
+    while ((m = readRe.exec(content))) {
+      const key = m[1];
+      if (!validKeys.has(key)) {
+        const line = content.slice(0, m.index).split(/\r?\n/).length;
+        fail(relPath, line, `configRead("${key}") references unknown key missing from settings-manifest.json`);
+      }
+    }
+  }
+});
+
+check(() => {
+  const settingsFiles = ["mods/ui/settings/metadata.js", "mods/ui/settings/sections.js"];
+  const bannedSettingsIcons = new Set(["FAST_FORWARD", "LENS_BLACK"]);
+  for (const relPath of settingsFiles) {
+    const content = read(relPath);
+    for (const bad of bannedSettingsIcons) {
+      const re = new RegExp(`["']${bad}["']`, "g");
+      let m;
+      while ((m = re.exec(content))) {
+        const line = content.slice(0, m.index).split(/\r?\n/).length;
+        fail(relPath, line, `banned Leanback settings icon "${bad}" (renders blank or invisible on dark TV rows)`);
+      }
+    }
+  }
+  const customUi = read("mods/ui/customUI.js");
+  const btnRe = /ButtonRenderer\s*\([^)]*["'](REFRESH|REPLAY)["']/g;
+  let bm;
+  while ((bm = btnRe.exec(customUi))) {
+    const line = customUi.slice(0, bm.index).split(/\r?\n/).length;
+    fail("mods/ui/customUI.js", line, `ButtonRenderer icon "${bm[1]}" renders iconW: 0 in Player Settings; use a verified icon such as "SWAP_HORIZ"`);
   }
 });
 

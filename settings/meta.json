@@ -1,0 +1,64 @@
+{
+  "schemaVersion": 3,
+  "storageKey": "axotube:config:v2",
+  "legacyStorageKey": "ytaf-configuration",
+  "sections": [
+    {
+      "id": "playback",
+      "label": "Playback",
+      "description": "Quality, speed, player buttons, live streams, and sleep timer"
+    },
+    {
+      "id": "ads",
+      "label": "Ads & SponsorBlock",
+      "description": "Ad blocking, SponsorBlock, and clutter filters"
+    },
+    {
+      "id": "browse",
+      "label": "Home & Browsing",
+      "description": "Shorts, watched videos, DeArrow, previews, and sidebar"
+    },
+    {
+      "id": "subtitles",
+      "label": "Subtitles & Language",
+      "description": "Auto subtitles, original audio, and translation menus"
+    },
+    {
+      "id": "remote",
+      "label": "Remote & Controls",
+      "description": "One-press controls, number keys, and TV remote buttons"
+    },
+    {
+      "id": "appearance",
+      "label": "Look & Comfort",
+      "description": "Themes, Dark-Room Mode, clock, and idle dimming"
+    },
+    {
+      "id": "account",
+      "label": "Profiles & Casting",
+      "description": "Profile picker, sign-in reminders, and casting"
+    },
+    {
+      "id": "system",
+      "label": "TV & System",
+      "description": "Speed, memory, updates, TV extras, and logs"
+    }
+  ],
+  "themePresetColors": {
+    "default": "#0f0f0f",
+    "black": "#000000",
+    "darkGray": "#1c1a1a",
+    "charcoal": "#121212",
+    "navy": "#0d1b2a",
+    "darkRed": "#3b0505",
+    "darkGreen": "#052e1b",
+    "darkPurple": "#1a1025"
+  },
+  "migrations": [
+    {
+      "fromVersion": 1,
+      "toVersion": 2,
+      "description": "Wrap legacy flat ytaf-configuration object in versioned axotube:config:v2 envelope and apply migratesFrom renames."
+    }
+  ]
+}

@@ -15,6 +15,7 @@
 const { execFileSync } = require("child_process");
 const fs = require("fs");
 const path = require("path");
+const { getChunkFileNames } = require("./lib/chunks.cjs");
 
 const ROOT = path.resolve(__dirname, "..");
 const WEBOS_SRC = path.join(ROOT, "webos");
@@ -247,7 +248,7 @@ assertEs5(destServiceIndex);
 assertEs5(destWebConfigPage);
 const builtChunksDir = path.join(modsOutDir, "chunks");
 const webosServiceChunksDir = path.join(WEBOS_SERVICE_DIST, "chunks");
-const EXPECTED_CHUNKS = ["settings.js", "subtitles.js", "modals.js", "audio-mode.js", "watch.js", "no-translation.js", "live-chat.js", "gif-comments.js"];
+const EXPECTED_CHUNKS = getChunkFileNames();
 fs.mkdirSync(webosServiceChunksDir, { recursive: true });
 for (const chunkName of EXPECTED_CHUNKS) {
   const srcChunk = path.join(builtChunksDir, chunkName);

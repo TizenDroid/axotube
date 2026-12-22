@@ -1,0 +1,76 @@
+{
+  "schemaVersion": 1,
+  "description": "Single source of truth for AxoTube on-demand browser chunks. All build, packaging, lint, and CI scripts read this manifest.",
+  "chunks": [
+    {
+      "id": "settings",
+      "entry": "chunks/settings.entry.js",
+      "budgetKiB": 150,
+      "prewarm": true,
+      "description": "TV Settings UI and manifest-driven configuration screens"
+    },
+    {
+      "id": "watch",
+      "entry": "chunks/watch.entry.js",
+      "budgetKiB": 160,
+      "prewarm": true,
+      "description": "Core watch-page enhancements (SponsorBlock + submitter, Return YouTube Dislike, Cinema Zoom, Video Loop, Exact Upload Date, Remaining Time, Live Tweaks, Chapter Strip, Clean Watch Overlay, Detached Media Guard)"
+    },
+    {
+      "id": "watch-extras",
+      "entry": "chunks/watchExtras.entry.js",
+      "budgetKiB": 96,
+      "prewarm": false,
+      "description": "Heavy optional watch-page visuals (Most Replayed Heatmap, Creator Hearts)"
+    },
+    {
+      "id": "modals",
+      "entry": "chunks/modals.entry.js",
+      "budgetKiB": 64,
+      "prewarm": false,
+      "description": "On-demand Video Details and Share QR modals"
+    },
+    {
+      "id": "audio-mode",
+      "entry": "chunks/audioMode.entry.js",
+      "budgetKiB": 64,
+      "prewarm": false,
+      "description": "OLED Audio-Only Mode and Sleep Timer"
+    },
+    {
+      "id": "live-chat",
+      "entry": "chunks/liveChat.entry.js",
+      "budgetKiB": 64,
+      "prewarm": false,
+      "description": "Desktop Live Chat overlay"
+    },
+    {
+      "id": "subtitles",
+      "entry": "chunks/subtitles.entry.js",
+      "budgetKiB": 64,
+      "prewarm": false,
+      "description": "Subtitle localization and comprehensive language list"
+    },
+    {
+      "id": "gif-comments",
+      "entry": "chunks/gifComments.entry.js",
+      "budgetKiB": 80,
+      "prewarm": false,
+      "description": "Comment GIF attachment hydration"
+    },
+    {
+      "id": "no-translation",
+      "entry": "chunks/noTranslation.entry.js",
+      "budgetKiB": 64,
+      "prewarm": false,
+      "description": "Disable forced title/audio translations"
+    },
+    {
+      "id": "tv-enhancements",
+      "entry": "chunks/tvEnhancements.entry.js",
+      "budgetKiB": 64,
+      "prewarm": false,
+      "description": "Optional TV runtime utilities (Scroll Boost, Exit Lifecycle, Voice Capability, CDN Resilience)"
+    }
+  ]
+}

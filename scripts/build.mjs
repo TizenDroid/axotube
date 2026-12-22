@@ -14,28 +14,22 @@ const MODS_DIR = path.join(ROOT_DIR, "mods");
 const SERVICE_DIR = path.join(ROOT_DIR, "service");
 
 const VALID_PLATFORMS = ["all", "tizen", "webos", "android"];
-const VALID_CHUNKS = [
-  "settings",
-  "subtitles",
-  "modals",
-  "audio-mode",
-  "watch",
-  "no-translation",
-  "live-chat",
-  "gif-comments",
-];
+const CHUNK_MANIFEST = JSON.parse(
+  readFileSync(path.join(ROOT_DIR, "shared", "chunks.json"), "utf8"),
+);
+const VALID_CHUNKS = CHUNK_MANIFEST.chunks.map((c) => c.id);
 const VALID_SERVICES = ["service", "standalone", "webos"];
 
 function printHelp() {
   console.log(`
-AxoTube Build CLI (Rollup 4 + SWC strict ES5 + esbuild modern/dev)
+AxoTube Build CLI (Rollup 4 + SWC strict ES5 + esbuild modern)
 
 Usage:
   node scripts/build.mjs [options]
   npm run build -- [options]
 
 Options:
-  --dev                     Fast dev mode (esbuild modern + chunks + early, debug logs, inline sourcemaps, no minify)
+  --dev                     Dev mode (SWC strict ES5 chunks/early + esbuild modern, debug logs, inline sourcemaps, no minify)
   --release                 Strict production build (default; strict ES5 via SWC for legacy/early/chunks/service)
   --watch, -w               Watch selected targets and rebuild incrementally on file changes
   --only=<targets>          Comma-separated targets to build:
@@ -246,7 +240,7 @@ export function resolvePlan(opts) {
     plan.runSingle = false;
     plan.runService = false;
     plan.runMods = true;
-    plan.modsOnlyTokens = ["modern", "early", "chunks"];
+    plan.modsOnlyTokens = ["legacy", "modern", "early", "chunks"];
   }
 
   if (opts.skipWeb) plan.runWeb = false;
@@ -283,6 +277,20 @@ function stripInternalProps(cfg) {
   return clean;
 }
 
+async function writeBundleWithRetry(bundle, outOpts, maxAttempts = 4) {
+  const retryCodes = new Set(["UNKNOWN", "EBUSY", "EPERM"]);
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    try {
+      return await bundle.write(outOpts);
+    } catch (err) {
+      if (!err || !retryCodes.has(err.code) || attempt === maxAttempts) {
+        throw err;
+      }
+      await new Promise((resolve) => setTimeout(resolve, attempt * 150));
+    }
+  }
+}
+
 async function runRollupGroup(label, rollupPkgPath, configPath, analyze) {
   const [{ rollup }, configMod] = await Promise.all([
     import(pathToFileURL(rollupPkgPath).href),
@@ -307,7 +315,7 @@ async function runRollupGroup(label, rollupPkgPath, configPath, analyze) {
         const outputs = Array.isArray(cfg.output) ? cfg.output : [cfg.output];
         const written = [];
         for (const outOpts of outputs) {
-          const { output } = await bundle.write(outOpts);
+          const { output } = await writeBundleWithRetry(bundle, outOpts);
           for (const chunk of output) {
             if (chunk.type !== "chunk") continue;
             const outFile = outOpts.file
@@ -343,7 +351,7 @@ async function startWatch(plan) {
 
   if (plan.runMods) {
     const [{ watch }, configMod] = await Promise.all([
-      import(pathToFileURL(path.join(MODS_DIR, "node_modules", "rollup", "dist", "es", "rollup.js")).href),
+      import(pathToFileURL(path.join(ROOT_DIR, "node_modules", "rollup", "dist", "es", "rollup.js")).href),
       import(pathToFileURL(path.join(MODS_DIR, "rollup.config.js")).href),
     ]);
     const configs = (Array.isArray(configMod.default) ? configMod.default : [configMod.default]).map(
@@ -358,7 +366,7 @@ async function startWatch(plan) {
 
   if (plan.runService) {
     const [{ watch }, configMod] = await Promise.all([
-      import(pathToFileURL(path.join(SERVICE_DIR, "node_modules", "rollup", "dist", "es", "rollup.js")).href),
+      import(pathToFileURL(path.join(ROOT_DIR, "node_modules", "rollup", "dist", "es", "rollup.js")).href),
       import(pathToFileURL(path.join(SERVICE_DIR, "rollup.config.mjs")).href),
     ]);
     const configs = (Array.isArray(configMod.default) ? configMod.default : [configMod.default]).map(
@@ -451,7 +459,7 @@ async function main() {
     process.env.AXOTUBE_SERVICE_TARGET = plan.serviceOnlyTokens.join(",");
   }
 
-  const modeLabel = opts.dev ? "dev (esbuild fast)" : "production (hybrid SWC strict ES5 + esbuild ES2020)";
+  const modeLabel = opts.dev ? "dev (unminified SWC ES5 + esbuild ES2020)" : "production (SWC strict ES5 + esbuild ES2020)";
   const flags = [];
   if (process.env.AXOTUBE_PLATFORM && process.env.AXOTUBE_PLATFORM !== "all") {
     flags.push(`platform=${process.env.AXOTUBE_PLATFORM}`);
@@ -483,7 +491,7 @@ async function main() {
     parallelTasks.push(
       runRollupGroup(
         "mods",
-        path.join(MODS_DIR, "node_modules", "rollup", "dist", "es", "rollup.js"),
+        path.join(ROOT_DIR, "node_modules", "rollup", "dist", "es", "rollup.js"),
         path.join(MODS_DIR, "rollup.config.js"),
         opts.analyze,
       ),
@@ -493,7 +501,7 @@ async function main() {
     parallelTasks.push(
       runRollupGroup(
         "service",
-        path.join(SERVICE_DIR, "node_modules", "rollup", "dist", "es", "rollup.js"),
+        path.join(ROOT_DIR, "node_modules", "rollup", "dist", "es", "rollup.js"),
         path.join(SERVICE_DIR, "rollup.config.mjs"),
         opts.analyze,
       ),

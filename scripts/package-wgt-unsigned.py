@@ -29,14 +29,9 @@ FILES = (
     "userscript/userScript.legacy.js",
     "userscript/userScript.modern.js",
     "userscript/version.json",
-    "userscript/chunks/settings.js",
-    "userscript/chunks/subtitles.js",
-    "userscript/chunks/modals.js",
-    "userscript/chunks/audio-mode.js",
-    "userscript/chunks/watch.js",
-    "userscript/chunks/no-translation.js",
-    "userscript/chunks/live-chat.js",
-    "userscript/chunks/gif-comments.js",
+) + tuple(
+    f"userscript/chunks/{c['id']}.js"
+    for c in json.loads((ROOT / "shared" / "chunks.json").read_text(encoding="utf-8"))["chunks"]
 )
 
 

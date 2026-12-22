@@ -423,7 +423,7 @@ function applyPatches() {
                 buttonRenderer: ButtonRenderer(
                   false,
                   label,
-                  "REFRESH",
+                  "SWAP_HORIZ",
                   {
                     customAction: { action: "AXO_CYCLE_LOOP" },
                   },

@@ -21,11 +21,9 @@ import {
   formatDislikeCount,
   getCachedVoteData,
   fetchVoteData,
-} from "./returnDislike.js";
-import {
   getCachedSponsorBlockSegments,
   fetchSponsorBlockSegments,
-} from "./sponsorblock.js";
+} from "../chunks/watchLazy.js";
 
 import { subscribeRoute } from "../shared/eventBus.js";
 export const VIDEO_DETAILS_MODAL_ID = "axotube_video_details_modal";

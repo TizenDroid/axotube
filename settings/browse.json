@@ -1,0 +1,578 @@
+{
+  "removeLiveVideos": {
+    "type": "boolean",
+    "default": false,
+    "section": "browse",
+    "group": "Home Feed",
+    "order": 52,
+    "label": "Hide Live row",
+    "description": "Hide the Live streams row on the Home screen.",
+    "control": "switch",
+    "searchAliases": [
+      "live",
+      "live now"
+    ]
+  },
+  "removeTopLiveGames": {
+    "type": "boolean",
+    "default": false,
+    "section": "browse",
+    "group": "Home Feed",
+    "order": 53,
+    "label": "Hide Live Games row",
+    "description": "Hide the Top Live Games row on the Home screen.",
+    "control": "switch",
+    "searchAliases": [
+      "live games",
+      "gaming"
+    ]
+  },
+  "removeMostRelevant": {
+    "type": "boolean",
+    "default": false,
+    "section": "browse",
+    "group": "Home Feed",
+    "order": 54,
+    "label": "Hide Most Relevant",
+    "description": "Hide the Most Relevant row on the Home screen.",
+    "control": "switch",
+    "searchAliases": [
+      "most relevant"
+    ]
+  },
+  "hideUpdateReminder": {
+    "type": "boolean",
+    "default": true,
+    "section": "browse",
+    "group": "Home Feed",
+    "tier": "advanced",
+    "order": 55,
+    "label": "Hide update reminder",
+    "description": "Hide YouTube's unsupported device or update reminder banner.",
+    "control": "switch",
+    "searchAliases": [
+      "update",
+      "reminder",
+      "unsupported",
+      "device",
+      "banner"
+    ]
+  },
+  "enableDeArrowTitles": {
+    "type": "boolean",
+    "default": true,
+    "section": "browse",
+    "group": "DeArrow",
+    "order": 20,
+    "label": "Clean titles",
+    "description": "Replace clickbait titles with community titles from DeArrow.",
+    "control": "switch",
+    "searchAliases": [
+      "dearrow",
+      "clickbait",
+      "titles"
+    ],
+    "tier": "simple"
+  },
+  "enableDeArrowThumbnails": {
+    "type": "boolean",
+    "default": true,
+    "section": "browse",
+    "group": "DeArrow",
+    "order": 21,
+    "label": "Clean thumbnails",
+    "description": "Replace clickbait thumbnails with community thumbnails from DeArrow.",
+    "control": "switch",
+    "searchAliases": [
+      "dearrow",
+      "thumbnails",
+      "clickbait"
+    ]
+  },
+  "enableHqThumbnails": {
+    "type": "boolean",
+    "default": true,
+    "section": "browse",
+    "group": "Thumbnails",
+    "order": 40,
+    "label": "Sharp thumbnails",
+    "description": "Load higher-resolution thumbnails when available.",
+    "control": "switch",
+    "searchAliases": [
+      "hq",
+      "image quality",
+      "sharp"
+    ]
+  },
+  "hqThumbnailQuality": {
+    "type": "string",
+    "default": "max",
+    "section": "browse",
+    "group": "Thumbnails",
+    "order": 41,
+    "label": "Max thumbnail size",
+    "description": "Largest thumbnail size to download. Smaller sizes are used if a larger one does not exist.",
+    "control": "select",
+    "options": {
+      "hq": "HQ (360p)",
+      "max": "Max (720p)",
+      "sd": "SD (480p)",
+      "mq": "Medium (180p)",
+      "default": "Low (90p)"
+    },
+    "enum": [
+      "max",
+      "sd",
+      "hq",
+      "mq",
+      "default"
+    ],
+    "dependencies": [
+      {
+        "key": "enableHqThumbnails",
+        "notValue": false
+      }
+    ],
+    "dependsOn": [
+      {
+        "key": "enableHqThumbnails",
+        "notValue": false
+      }
+    ],
+    "searchAliases": [
+      "thumbnail size",
+      "resolution",
+      "image quality",
+      "hq",
+      "sd",
+      "max"
+    ]
+  },
+  "previewMaxQuality": {
+    "type": "string",
+    "default": "480p",
+    "section": "browse",
+    "group": "Hover Previews",
+    "order": 32,
+    "label": "Max preview quality",
+    "description": "Limit hover preview quality to keep browsing smooth. Full videos are not affected.",
+    "control": "select",
+    "options": {
+      "off": "No limit",
+      "480p": "480p",
+      "720p": "720p"
+    },
+    "enum": [
+      "off",
+      "480p",
+      "720p"
+    ],
+    "searchAliases": [
+      "preview quality",
+      "resolution",
+      "cpu",
+      "gpu"
+    ],
+    "dependencies": [
+      "enablePreviews"
+    ]
+  },
+  "previewSound": {
+    "type": "boolean",
+    "default": false,
+    "section": "browse",
+    "group": "Hover Previews",
+    "order": 33,
+    "label": "Preview sound",
+    "description": "Play sound during hover previews. Turn off for quieter, faster browsing.",
+    "control": "switch",
+    "searchAliases": [
+      "preview audio",
+      "mute"
+    ],
+    "dependencies": [
+      "enablePreviews"
+    ]
+  },
+  "enableShorts": {
+    "type": "boolean",
+    "default": true,
+    "section": "browse",
+    "group": "Browsing",
+    "order": 1,
+    "label": "Show Shorts",
+    "description": "Show YouTube Shorts in your Home feed and search results.",
+    "control": "switch",
+    "searchAliases": [
+      "shorts",
+      "short videos"
+    ],
+    "tier": "simple"
+  },
+  "enablePreviews": {
+    "type": "boolean",
+    "default": true,
+    "section": "browse",
+    "group": "Hover Previews",
+    "order": 30,
+    "label": "Hover previews",
+    "description": "Play a short video preview when a tile is highlighted.",
+    "control": "switch",
+    "searchAliases": [
+      "preview",
+      "hover",
+      "scrub"
+    ]
+  },
+  "previewLengthSeconds": {
+    "type": "number",
+    "default": 40,
+    "section": "browse",
+    "group": "Hover Previews",
+    "order": 31,
+    "label": "Preview length",
+    "description": "How many seconds a hover preview plays.",
+    "control": "range",
+    "min": 5,
+    "max": 120,
+    "step": 1,
+    "unit": "s",
+    "dependencies": [
+      "enablePreviews"
+    ],
+    "dependsOn": [
+      "enablePreviews"
+    ],
+    "searchAliases": [
+      "preview duration"
+    ]
+  },
+  "enableHideWatchedVideos": {
+    "type": "boolean",
+    "default": false,
+    "section": "browse",
+    "group": "Watched Videos",
+    "order": 106,
+    "label": "Hide watched videos",
+    "description": "Legacy setting replaced by Watched videos mode.",
+    "control": "hidden",
+    "searchAliases": [
+      "watched",
+      "seen",
+      "hide"
+    ],
+    "hiddenReason": "Superseded by Watched videos mode (watchedVideosMode). Kept for backward compatibility."
+  },
+  "hideWatchedVideosThreshold": {
+    "type": "number",
+    "default": 80,
+    "section": "browse",
+    "group": "Watched Videos",
+    "order": 11,
+    "label": "Watched threshold",
+    "description": "A video counts as watched once you have watched past this percentage.",
+    "control": "range",
+    "min": 0,
+    "max": 100,
+    "step": 1,
+    "unit": "%",
+    "dependencies": [
+      {
+        "key": "watchedVideosMode",
+        "notValue": "off"
+      }
+    ],
+    "dependsOn": [
+      {
+        "key": "watchedVideosMode",
+        "notValue": "off"
+      }
+    ],
+    "searchAliases": [
+      "percent",
+      "watched amount"
+    ]
+  },
+  "hideWatchedVideosPages": {
+    "type": "array",
+    "default": [],
+    "section": "browse",
+    "group": "Watched Videos",
+    "order": 13,
+    "label": "Pages",
+    "description": "Choose which pages hide or dim watched videos. Leave empty for all pages.",
+    "control": "tags",
+    "suggestions": [
+      "home",
+      "search",
+      "subscriptions",
+      "channels",
+      "history"
+    ],
+    "dependencies": [
+      {
+        "key": "watchedVideosMode",
+        "notValue": "off"
+      }
+    ],
+    "dependsOn": [
+      {
+        "key": "watchedVideosMode",
+        "notValue": "off"
+      }
+    ],
+    "searchAliases": [
+      "pages",
+      "home",
+      "where"
+    ]
+  },
+  "launchToOnStartup": {
+    "type": "nullableString",
+    "default": null,
+    "section": "browse",
+    "group": "Home Feed",
+    "order": 50,
+    "label": "Startup page",
+    "description": "Choose which page opens when AxoTube starts. Leave empty for Home.",
+    "control": "json",
+    "advanced": true,
+    "searchAliases": [
+      "launch",
+      "json",
+      "command",
+      "startup"
+    ]
+  },
+  "reloadHomeOnStartup": {
+    "type": "boolean",
+    "default": true,
+    "section": "browse",
+    "group": "Home Feed",
+    "order": 51,
+    "label": "Reload Home on start",
+    "description": "Refresh the Home feed each time AxoTube opens.",
+    "control": "switch",
+    "searchAliases": [
+      "home",
+      "startup",
+      "reload"
+    ]
+  },
+  "disabledSidebarContents": {
+    "type": "array",
+    "default": [],
+    "section": "browse",
+    "group": "Sidebar",
+    "order": 57,
+    "label": "Hidden sidebar items",
+    "description": "Choose which menu items to hide from the left sidebar.",
+    "control": "tags",
+    "suggestions": [],
+    "searchAliases": [
+      "sidebar",
+      "hide menu",
+      "remove items"
+    ]
+  },
+  "disableChannelsOnSidebar": {
+    "type": "boolean",
+    "default": false,
+    "section": "browse",
+    "group": "Sidebar",
+    "order": 56,
+    "label": "Hide sidebar channels",
+    "description": "Remove individual channels from the left sidebar.",
+    "control": "switch",
+    "searchAliases": [
+      "channels",
+      "sidebar"
+    ]
+  },
+  "sortSubscriptionsByAlphabet": {
+    "type": "boolean",
+    "default": false,
+    "section": "browse",
+    "group": "Sidebar",
+    "order": 55,
+    "label": "Sort subs A to Z",
+    "description": "Sort your subscribed channels in alphabetical order.",
+    "control": "switch",
+    "searchAliases": [
+      "alphabetical",
+      "subscriptions",
+      "sort"
+    ]
+  },
+  "enableDeArrowPeek": {
+    "type": "boolean",
+    "default": true,
+    "section": "browse",
+    "group": "DeArrow",
+    "order": 22,
+    "label": "Long-press peek",
+    "description": "Hold OK on a video to peek at its original title and thumbnail.",
+    "control": "switch",
+    "searchAliases": [
+      "original",
+      "peek",
+      "dearrow"
+    ]
+  },
+  "watchedVideosMode": {
+    "type": "string",
+    "default": "off",
+    "section": "browse",
+    "group": "Watched Videos",
+    "order": 10,
+    "tier": "simple",
+    "label": "Watched videos",
+    "description": "Choose whether watched videos stay normal, look dimmed, or are hidden.",
+    "control": "select",
+    "options": {
+      "off": "Off",
+      "dim": "Dim & Grayscale",
+      "hide": "Hide"
+    },
+    "enum": [
+      "off",
+      "dim",
+      "hide"
+    ],
+    "searchAliases": [
+      "watched",
+      "seen",
+      "hide",
+      "dim",
+      "grayscale"
+    ]
+  },
+  "separateWatchedShelf": {
+    "type": "boolean",
+    "default": false,
+    "section": "browse",
+    "group": "Watched Videos",
+    "order": 12,
+    "label": "Separate Rewatch row",
+    "description": "Move watched videos on Home into their own Rewatch row.",
+    "control": "switch",
+    "dependencies": [
+      {
+        "key": "watchedVideosMode",
+        "notValue": "off"
+      }
+    ],
+    "dependsOn": [
+      {
+        "key": "watchedVideosMode",
+        "notValue": "off"
+      }
+    ],
+    "searchAliases": [
+      "watched",
+      "rewatch",
+      "shelf",
+      "home",
+      "continue"
+    ]
+  },
+  "enableContinueWatchingShelf": {
+    "type": "boolean",
+    "default": true,
+    "section": "browse",
+    "group": "Home Feed",
+    "order": 20,
+    "label": "Continue Watching",
+    "description": "Show a local Continue Watching shelf on Home for unfinished videos between 5% and 92%.",
+    "control": "switch",
+    "searchAliases": [
+      "continue watching",
+      "resume",
+      "shelf",
+      "history",
+      "home"
+    ]
+  },
+  "scrollSpeed": {
+    "type": "string",
+    "default": "1",
+    "section": "browse",
+    "group": "Browsing",
+    "order": 40,
+    "label": "Menu scroll speed",
+    "description": "Speed up YouTube TV row and shelf scrolling up to 3x.",
+    "control": "select",
+    "options": {
+      "1": "1x (Stock)",
+      "1.25": "1.25x",
+      "1.5": "1.5x",
+      "2": "2x",
+      "2.5": "2.5x",
+      "3": "3x (Fastest)"
+    },
+    "enum": [
+      "1",
+      "1.25",
+      "1.5",
+      "2",
+      "2.5",
+      "3"
+    ],
+    "searchAliases": [
+      "scroll",
+      "speed",
+      "fast",
+      "kabuki",
+      "animation"
+    ],
+    "tier": "advanced"
+  },
+  "enableCreatorHearts": {
+    "type": "boolean",
+    "default": true,
+    "section": "browse",
+    "group": "Browsing",
+    "order": 46,
+    "label": "Creator heart badges",
+    "description": "Mark comments that the channel creator liked with a heart badge.",
+    "control": "switch",
+    "searchAliases": [
+      "comments",
+      "heart",
+      "creator",
+      "liked"
+    ],
+    "tier": "advanced"
+  },
+  "disableEnlargingThumbnails": {
+    "type": "boolean",
+    "default": false,
+    "section": "browse",
+    "group": "Thumbnails",
+    "order": 35,
+    "label": "No enlarging thumbnails",
+    "description": "Keep focused video tiles at a steady size instead of zooming in.",
+    "control": "switch",
+    "searchAliases": [
+      "enlarge",
+      "zoom",
+      "thumbnail",
+      "focus"
+    ]
+  },
+  "enableShrinkingThumbnails": {
+    "type": "boolean",
+    "default": false,
+    "section": "browse",
+    "group": "Thumbnails",
+    "order": 36,
+    "label": "Shrink unfocused tiles",
+    "description": "Slightly shrink surrounding video tiles so the focused tile stands out.",
+    "control": "switch",
+    "searchAliases": [
+      "shrink",
+      "thumbnail",
+      "focus"
+    ]
+  }
+}

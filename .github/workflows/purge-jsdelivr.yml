@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag to purge (e.g. v1.82.0; defaults to v<package.json version>)'
+        description: 'Release tag to purge (e.g. v1.90.0; defaults to v<package.json version>)'
         required: false
         default: ''
         type: string
@@ -59,6 +59,7 @@ jobs:
             "service/web/config-ui.json"
           )
 
+          mapfile -t chunk_assets < <(node -e "const m = require('./shared/chunks.json'); for (const c of m.chunks) console.log('dist/chunks/' + c.id + '.js');")
           npm_assets=(
             "package.json"
             "dist/userScript.js"
@@ -67,14 +68,7 @@ jobs:
             "dist/early.js"
             "dist/service-core.js"
             "dist/service-core.json"
-            "dist/chunks/settings.js"
-            "dist/chunks/subtitles.js"
-            "dist/chunks/modals.js"
-            "dist/chunks/audio-mode.js"
-            "dist/chunks/watch.js"
-            "dist/chunks/no-translation.js"
-            "dist/chunks/live-chat.js"
-            "dist/chunks/gif-comments.js"
+            "${chunk_assets[@]}"
           )
 
           paths=()
@@ -100,34 +94,29 @@ jobs:
             exit 0
           fi
 
-          {
-            echo "### jsDelivr Cache Purge (${tag})"
-            echo ""
-            echo "| Path | HTTP Status | Result |"
-            echo "| --- | :---: | :---: |"
-          } >> "$GITHUB_STEP_SUMMARY"
-
           failures=0
+          purged=0
           for path in "${paths[@]}"; do
             url="https://purge.jsdelivr.net/${path}"
             if output="$(curl -sS --retry 3 --retry-delay 2 -w "\n%{http_code}" "$url" 2>&1)"; then
-              http_code="$(printf '%s\n' "$output" | tail -n 1)"
-              if [[ "$http_code" =~ ^[0-9]+$ ]] && (( http_code < 400 )); then
-                echo "OK (${http_code}): ${url}"
-                echo "| \`${path}\` | ${http_code} | OK |" >> "$GITHUB_STEP_SUMMARY"
+              code="$(printf '%s\n' "$output" | tail -n 1)"
+              if [[ "$code" =~ ^[0-9]+$ ]] && (( code < 400 )); then
+                echo "Purged (${code}): ${url}"
+                purged=$((purged + 1))
               else
-                echo "::error::Purge failed (${http_code}): ${url}"
-                echo "| \`${path}\` | ${http_code} | FAIL |" >> "$GITHUB_STEP_SUMMARY"
+                echo "::error::Purge failed (${code}): ${url}"
                 failures=$((failures + 1))
               fi
             else
-              echo "::error::curl failed for ${url}: ${output}"
-              echo "| \`${path}\` | curl error | FAIL |" >> "$GITHUB_STEP_SUMMARY"
+              echo "::error::Purge curl failed for ${url}: ${output}"
               failures=$((failures + 1))
             fi
           done
 
+          echo "### jsDelivr Cache Purge (${tag})" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Purged: ${purged}" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Failed: ${failures}" >> "$GITHUB_STEP_SUMMARY"
+
           if (( failures > 0 )); then
-            echo "::error::${failures} jsDelivr cache purge request(s) failed."
             exit 1
           fi

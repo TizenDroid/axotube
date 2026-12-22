@@ -13,16 +13,8 @@ const ROOT = path.resolve(__dirname, "..");
 const DIST = path.join(ROOT, "dist");
 const CHUNKS_DIR = path.join(DIST, "chunks");
 
-const CHUNK_NAMES = [
-  "settings",
-  "subtitles",
-  "modals",
-  "audio-mode",
-  "watch",
-  "no-translation",
-  "live-chat",
-  "gif-comments",
-];
+const { getChunkIds } = require("./lib/chunks.cjs");
+const CHUNK_NAMES = getChunkIds();
 
 const useLegacy = process.argv.includes("--legacy");
 const outArgIdx = process.argv.indexOf("--output");

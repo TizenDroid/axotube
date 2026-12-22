@@ -42,6 +42,749 @@
     }
   ],
   "settings": {
+    "videoSpeed": {
+      "label": "Default speed",
+      "description": "Playback speed used when a video starts.",
+      "section": "playback",
+      "group": "Speed",
+      "order": 3,
+      "control": "range",
+      "unit": "×",
+      "step": 0.05,
+      "searchAliases": [
+        "speed",
+        "rate",
+        "playback rate"
+      ]
+    },
+    "preferredVideoQuality": {
+      "label": "Video quality",
+      "description": "Preferred quality when a video starts. Automatic lets YouTube choose.",
+      "section": "playback",
+      "group": "Quality & Format",
+      "order": 1,
+      "control": "select",
+      "tier": "simple",
+      "options": {
+        "auto": "Automatic",
+        "2160p": "2160p (4K)",
+        "1440p": "1440p (QHD)",
+        "1080p": "1080p (Full HD)",
+        "720p": "720p (HD)",
+        "480p": "480p",
+        "360p": "360p",
+        "240p": "240p",
+        "144p": "144p"
+      },
+      "searchAliases": [
+        "4k",
+        "1080p",
+        "resolution",
+        "quality",
+        "hd",
+        "qhd"
+      ]
+    },
+    "enablePreviousNextButtons": {
+      "label": "Prev & Next buttons",
+      "description": "Add Previous and Next buttons to the video player.",
+      "section": "playback",
+      "group": "Player Buttons",
+      "order": 22,
+      "control": "switch",
+      "dependencies": [
+        "enablePatchingVideoPlayer"
+      ],
+      "searchAliases": [
+        "skip track",
+        "previous",
+        "next"
+      ]
+    },
+    "enableSuperThanksButton": {
+      "label": "Super Thanks button",
+      "description": "Show the Super Thanks button under videos.",
+      "section": "playback",
+      "group": "Player Buttons",
+      "order": 25,
+      "control": "switch",
+      "dependencies": [
+        "enablePatchingVideoPlayer"
+      ],
+      "searchAliases": [
+        "thanks",
+        "donate"
+      ]
+    },
+    "enableSpeedControlsButton": {
+      "label": "Speed button",
+      "description": "Add a playback speed button to the video player.",
+      "section": "playback",
+      "group": "Player Buttons",
+      "order": 21,
+      "control": "switch",
+      "dependencies": [
+        "enablePatchingVideoPlayer"
+      ],
+      "searchAliases": [
+        "speed button"
+      ]
+    },
+    "enablePatchingVideoPlayer": {
+      "label": "Custom buttons",
+      "description": "Turn on extra AxoTube buttons in the video player. Off shows YouTube defaults only.",
+      "section": "playback",
+      "group": "Player Buttons",
+      "order": 20,
+      "control": "switch",
+      "searchAliases": [
+        "player",
+        "controls",
+        "patch"
+      ]
+    },
+    "enableMPButton": {
+      "label": "Mini player button",
+      "description": "Add a button to shrink the video into a mini player.",
+      "section": "playback",
+      "group": "Player Buttons",
+      "order": 23,
+      "control": "switch",
+      "dependencies": [
+        "enablePatchingVideoPlayer"
+      ],
+      "searchAliases": [
+        "mini player",
+        "miniplayer"
+      ]
+    },
+    "enableSwapMPWithPIP": {
+      "label": "Mini player opens PiP",
+      "description": "Make the mini player button open Picture-in-Picture instead.",
+      "section": "playback",
+      "group": "Player Buttons",
+      "order": 24,
+      "control": "switch",
+      "dependencies": [
+        "enablePatchingVideoPlayer"
+      ],
+      "searchAliases": [
+        "pip",
+        "picture in picture"
+      ]
+    },
+    "enableRemainingTime": {
+      "label": "Show time left",
+      "description": "Show remaining time instead of total video length.",
+      "section": "playback",
+      "group": "Player Buttons",
+      "order": 26,
+      "control": "switch",
+      "searchAliases": [
+        "time left",
+        "countdown",
+        "remaining"
+      ]
+    },
+    "enablePauseOnBlur": {
+      "label": "Pause on switch",
+      "description": "Pause playback when you switch to another app or open a system menu.",
+      "section": "playback",
+      "group": "Video Behavior",
+      "order": 10,
+      "control": "switch",
+      "searchAliases": [
+        "blur",
+        "focus",
+        "pause"
+      ]
+    },
+    "enableAutoResumeOnMenuClose": {
+      "label": "Resume on menu close",
+      "description": "Resume playback automatically when a menu or side panel closes.",
+      "section": "playback",
+      "group": "Video Behavior",
+      "order": 11,
+      "control": "switch",
+      "dependencies": [
+        "enablePauseOnBlur"
+      ],
+      "searchAliases": [
+        "resume",
+        "auto resume",
+        "menu close",
+        "panel",
+        "pause"
+      ]
+    },
+    "speedSettingsIncrement": {
+      "label": "Speed step",
+      "description": "How much each button press changes playback speed.",
+      "section": "playback",
+      "group": "Speed",
+      "order": 4,
+      "control": "range",
+      "unit": "×",
+      "step": 0.01,
+      "searchAliases": [
+        "increment",
+        "step size"
+      ]
+    },
+    "videoPreferredCodec": {
+      "label": "Video format",
+      "description": "Preferred video format when more than one is available.",
+      "section": "playback",
+      "group": "Quality & Format",
+      "order": 2,
+      "control": "select",
+      "options": {
+        "any": "Any",
+        "vp9": "VP9",
+        "av01": "AV1",
+        "avc1": "H.264 / AVC"
+      },
+      "searchAliases": [
+        "codec",
+        "av1",
+        "vp9",
+        "h264",
+        "avc"
+      ]
+    },
+    "codecPriority": {
+      "label": "Codec priority",
+      "description": "Prefer higher resolution when the chosen video format is unavailable at 1080p/4K, or strictly lock to the chosen codec.",
+      "section": "playback",
+      "group": "Quality & Format",
+      "order": 3,
+      "control": "select",
+      "options": {
+        "resolution": "Prefer Higher Resolution",
+        "codec": "Strict Codec Lock"
+      },
+      "dependencies": [
+        {
+          "key": "videoPreferredCodec",
+          "notValue": "any"
+        }
+      ],
+      "searchAliases": [
+        "codec priority",
+        "resolution priority",
+        "strict codec",
+        "h264 1080p",
+        "vp9 fallback"
+      ]
+    },
+    "enableReturnDislike": {
+      "label": "Show dislikes",
+      "description": "Show community dislike counts on the Dislike button.",
+      "section": "playback",
+      "group": "Video Behavior",
+      "order": 8,
+      "control": "switch",
+      "searchAliases": [
+        "dislike",
+        "dislikes",
+        "ryd",
+        "return youtube dislike",
+        "votes"
+      ]
+    },
+    "enableAudioOnlyMode": {
+      "label": "Audio-only screen off",
+      "description": "Allow turning the screen pure black while audio keeps playing (trigger from player menu or remote shortcut).",
+      "section": "playback",
+      "group": "OLED Screen-Off",
+      "order": 40,
+      "control": "switch",
+      "tier": "simple",
+      "searchAliases": [
+        "oled",
+        "screen off",
+        "audio only",
+        "blackout",
+        "burn in",
+        "music"
+      ]
+    },
+    "audioModeShowClock": {
+      "label": "Drifting clock",
+      "description": "Show a dim clock and song title that slowly moves every 45 seconds to protect OLED screens.",
+      "section": "playback",
+      "group": "OLED Screen-Off",
+      "order": 41,
+      "control": "switch",
+      "dependencies": [
+        "enableAudioOnlyMode"
+      ],
+      "searchAliases": [
+        "oled",
+        "clock",
+        "burn in",
+        "hud",
+        "audio mode"
+      ]
+    },
+    "audioModeDropVideoQuality": {
+      "label": "Lower video quality",
+      "description": "Use the lowest video quality while the screen is blacked out to save bandwidth.",
+      "section": "playback",
+      "group": "OLED Screen-Off",
+      "order": 42,
+      "control": "switch",
+      "dependencies": [
+        "enableAudioOnlyMode"
+      ],
+      "searchAliases": [
+        "oled",
+        "bandwidth",
+        "quality",
+        "audio mode",
+        "tiny"
+      ]
+    },
+    "enableDesktopLiveChat": {
+      "label": "Live chat overlay",
+      "description": "Show Desktop-style live chat comments, SuperChats, and emojis on live streams.",
+      "section": "playback",
+      "group": "Live Streams",
+      "order": 30,
+      "control": "switch",
+      "searchAliases": [
+        "live",
+        "chat",
+        "comments",
+        "overlay",
+        "superchat"
+      ]
+    },
+    "enableGifComments": {
+      "label": "GIF comments",
+      "description": "Display animated GIF attachments inside the comments panel.",
+      "section": "playback",
+      "group": "Video Behavior",
+      "order": 21,
+      "control": "switch",
+      "searchAliases": [
+        "gif",
+        "comments",
+        "animated",
+        "webp",
+        "images"
+      ]
+    },
+    "enableCompactLiveChat": {
+      "label": "Compact live chat",
+      "description": "Use tighter spacing and smaller profile pictures in live chat.",
+      "section": "playback",
+      "group": "Live Streams",
+      "order": 31,
+      "control": "switch",
+      "searchAliases": [
+        "live",
+        "chat",
+        "compact",
+        "dense"
+      ]
+    },
+    "hideLiveSuperChats": {
+      "label": "Hide SuperChats",
+      "description": "Hide paid SuperChat messages and stickers in live chat.",
+      "section": "playback",
+      "group": "Live Streams",
+      "order": 32,
+      "control": "switch",
+      "searchAliases": [
+        "live",
+        "superchat",
+        "paid",
+        "donations",
+        "chat"
+      ]
+    },
+    "hideLivePolls": {
+      "label": "Hide live polls",
+      "description": "Hide poll popups inside live chat.",
+      "section": "playback",
+      "group": "Live Streams",
+      "order": 33,
+      "control": "switch",
+      "searchAliases": [
+        "live",
+        "polls",
+        "chat"
+      ]
+    },
+    "cinemaZoomMode": {
+      "label": "Cinema Zoom",
+      "description": "Crop or stretch wide 21:9 videos to fill your TV screen.",
+      "section": "playback",
+      "group": "Quality & Format",
+      "order": 5,
+      "control": "select",
+      "tier": "simple",
+      "options": {
+        "default": "Default",
+        "zoom": "Zoom (21:9)",
+        "stretch": "Stretch"
+      },
+      "searchAliases": [
+        "cinema",
+        "zoom",
+        "ultrawide",
+        "crop",
+        "aspect",
+        "stretch",
+        "21:9"
+      ]
+    },
+    "enableStartFromZero": {
+      "label": "Start videos at 0:00",
+      "description": "Always start videos from the beginning instead of resuming mid-way.",
+      "section": "playback",
+      "group": "Video Behavior",
+      "order": 6,
+      "control": "switch",
+      "searchAliases": [
+        "start from zero",
+        "beginning",
+        "restart",
+        "resume",
+        "timestamp"
+      ]
+    },
+    "enableGoHomeOnVideoEnd": {
+      "label": "Go Home on video end",
+      "description": "Return to the Home screen when a video finishes (skipped in playlists, queues, or loops).",
+      "section": "playback",
+      "group": "Video Behavior",
+      "order": 7,
+      "control": "switch",
+      "searchAliases": [
+        "go home",
+        "minimize",
+        "video end",
+        "end screen",
+        "recommendations",
+        "autoplay"
+      ]
+    },
+    "enableExactUploadDate": {
+      "label": "Exact upload date",
+      "description": "Show the full upload date (for example, Mar 14, 2026) under the video title.",
+      "section": "playback",
+      "group": "Video Behavior",
+      "order": 9,
+      "control": "switch",
+      "searchAliases": [
+        "date",
+        "upload",
+        "publish",
+        "timestamp"
+      ]
+    },
+    "sleepTimerExitApp": {
+      "label": "Exit app on timer end",
+      "description": "Close AxoTube when the sleep timer finishes instead of pausing on a dark screen.",
+      "section": "playback",
+      "group": "Sleep Timer",
+      "order": 50,
+      "control": "switch",
+      "searchAliases": [
+        "sleep",
+        "timer",
+        "exit",
+        "shutdown",
+        "bedtime"
+      ]
+    },
+    "enableAutoUnstall": {
+      "label": "Auto-fix frozen video",
+      "description": "Automatically recover if video playback freezes or stalls while buffering.",
+      "section": "playback",
+      "group": "Video Behavior",
+      "order": 12,
+      "control": "switch",
+      "searchAliases": [
+        "freeze",
+        "frozen",
+        "stall",
+        "unstall",
+        "buffer",
+        "stuck",
+        "recover",
+        "watchdog"
+      ]
+    },
+    "enableChapterStrip": {
+      "label": "Chapter strip & jump",
+      "description": "Show chapter pills and jump between video chapters.",
+      "section": "playback",
+      "group": "Video Behavior",
+      "order": 10,
+      "control": "switch",
+      "searchAliases": [
+        "chapter",
+        "chapters",
+        "strip",
+        "jump",
+        "markers"
+      ]
+    },
+    "enableLoopButton": {
+      "label": "Loop button",
+      "description": "Add a Loop button to the video player (hides it from the three-dots menu when enabled).",
+      "section": "playback",
+      "group": "Player Buttons",
+      "order": 22,
+      "control": "switch",
+      "dependencies": [
+        "enablePatchingVideoPlayer"
+      ],
+      "searchAliases": [
+        "loop",
+        "repeat",
+        "player button"
+      ]
+    },
+    "enableChaptersButton": {
+      "label": "Chapters button",
+      "description": "Add a Chapters button to the video player bar like stock YouTube (hides it from the three-dots menu when enabled).",
+      "section": "playback",
+      "group": "Player Buttons",
+      "order": 23,
+      "control": "switch",
+      "dependencies": [
+        "enablePatchingVideoPlayer"
+      ],
+      "searchAliases": [
+        "chapters",
+        "chapter strip",
+        "player button"
+      ]
+    },
+    "enableCinemaZoomButton": {
+      "label": "Cinema Zoom button",
+      "description": "Add a Cinema Zoom button to the video player (hides it from the three-dots menu when enabled).",
+      "section": "playback",
+      "group": "Player Buttons",
+      "order": 24,
+      "control": "switch",
+      "dependencies": [
+        "enablePatchingVideoPlayer"
+      ],
+      "searchAliases": [
+        "cinema zoom",
+        "zoom",
+        "stretch",
+        "21:9",
+        "player button"
+      ]
+    },
+    "sabrFallbackMode": {
+      "label": "SABR stall fallback",
+      "description": "Fallback mode after repeated silent SABR freezes or attestation errors (auto, progressive 360p, or guest handoff).",
+      "section": "playback",
+      "group": "Video Behavior",
+      "order": 13,
+      "control": "select",
+      "options": {
+        "auto": "Auto",
+        "off": "Off",
+        "progressive360p": "Progressive 360p",
+        "guestHandoff": "Guest handoff"
+      },
+      "searchAliases": [
+        "sabr",
+        "stall",
+        "freeze",
+        "fallback",
+        "360p",
+        "attestation",
+        "457"
+      ]
+    },
+    "enableLongSessionRefresh": {
+      "label": "6-hour stream refresh",
+      "description": "Seamlessly refresh long playback sessions after ~5.5 hours before stream signatures expire.",
+      "section": "playback",
+      "group": "Video Behavior",
+      "order": 14,
+      "control": "switch",
+      "searchAliases": [
+        "6 hour",
+        "long session",
+        "refresh",
+        "expire",
+        "signature",
+        "stream"
+      ]
+    },
+    "enableMostReplayedHeatmap": {
+      "label": "Most Replayed graph",
+      "description": "Show a translucent Most Replayed heatmap curve above the progress bar.",
+      "section": "playback",
+      "group": "Video Behavior",
+      "order": 20,
+      "control": "switch",
+      "searchAliases": [
+        "heatmap",
+        "most replayed",
+        "graph",
+        "peak",
+        "scrub"
+      ]
+    },
+    "enableJumpToPeak": {
+      "label": "Jump to Peak button",
+      "description": "Allow jumping directly to the Most Replayed peak in a video.",
+      "section": "playback",
+      "group": "Video Behavior",
+      "order": 21,
+      "control": "switch",
+      "searchAliases": [
+        "jump",
+        "peak",
+        "most replayed",
+        "skip ahead"
+      ]
+    },
+    "preferSponsorBlockHighlight": {
+      "label": "Prefer SB highlight",
+      "description": "When both SponsorBlock Highlight and Most Replayed peaks exist, jump to the SponsorBlock Highlight first.",
+      "section": "playback",
+      "group": "Video Behavior",
+      "order": 22,
+      "control": "switch",
+      "searchAliases": [
+        "sponsorblock",
+        "highlight",
+        "peak",
+        "jump ahead"
+      ]
+    },
+    "hidePremiumJumpAheadPrompt": {
+      "label": "Hide Jump Ahead ad",
+      "description": "Hide YouTube's Premium Jump Ahead upsell prompt while keeping AxoTube's own jump controls.",
+      "section": "playback",
+      "group": "Video Behavior",
+      "order": 23,
+      "control": "switch",
+      "searchAliases": [
+        "jump ahead",
+        "premium",
+        "upsell",
+        "prompt"
+      ]
+    },
+    "enableDetachedMediaGuard": {
+      "label": "Stop ghost audio",
+      "description": "Force-pause detached video or audio elements shortly after leaving the watch page.",
+      "section": "playback",
+      "group": "Video Behavior",
+      "order": 44,
+      "control": "switch",
+      "tier": "advanced",
+      "searchAliases": [
+        "ghost",
+        "audio",
+        "detached",
+        "pause",
+        "background"
+      ]
+    },
+    "enableCdnResilience": {
+      "label": "Auto-switch bad CDN",
+      "description": "Remember stalling video servers across restarts and switch to a backup server on stalls or 503 errors.",
+      "section": "playback",
+      "group": "Video Behavior",
+      "order": 47,
+      "control": "switch",
+      "tier": "advanced",
+      "searchAliases": [
+        "cdn",
+        "ggc",
+        "server",
+        "buffer",
+        "stall",
+        "fallback",
+        "503"
+      ]
+    },
+    "blockAiSuperResolution": {
+      "label": "Block AI upscaling",
+      "description": "Prefer original video streams over YouTube's AI super-resolution upscaled variants when originals exist.",
+      "section": "playback",
+      "group": "Quality & Format",
+      "order": 16,
+      "control": "switch",
+      "searchAliases": [
+        "ai",
+        "upscale",
+        "super resolution",
+        "sr",
+        "original"
+      ]
+    },
+    "preferRedirectEnd": {
+      "label": "Pin working CDN mirror",
+      "description": "Remember the final working video server after redirects so the next video starts faster.",
+      "section": "playback",
+      "group": "Video Behavior",
+      "order": 48,
+      "control": "switch",
+      "searchAliases": [
+        "cdn",
+        "redirect",
+        "mirror",
+        "buffering"
+      ]
+    },
+    "enableSpeedPerChannel": {
+      "label": "Speed per channel",
+      "description": "Save your chosen playback speed separately for each channel.",
+      "section": "playback",
+      "group": "Speed",
+      "order": 6,
+      "control": "switch",
+      "searchAliases": [
+        "speed",
+        "channel",
+        "per channel",
+        "playback rate"
+      ]
+    },
+    "showEndingTime": {
+      "label": "Show finish time",
+      "description": "Show the clock time when the current video will end beside the remaining time.",
+      "section": "playback",
+      "group": "Player Buttons",
+      "order": 27,
+      "control": "switch",
+      "searchAliases": [
+        "ends at",
+        "finish time",
+        "clock",
+        "remaining time"
+      ]
+    },
+    "enableLiveEdgeAutoSnap": {
+      "label": "Auto-snap to live",
+      "description": "Automatically catch back up to the live edge if a livestream drifts more than 15 seconds behind.",
+      "section": "playback",
+      "group": "Live Streams",
+      "order": 35,
+      "control": "switch",
+      "searchAliases": [
+        "live",
+        "snap",
+        "delay",
+        "catch up",
+        "drift"
+      ]
+    },
     "enableAdBlock": {
       "label": "Block ads",
       "description": "Remove video and banner ads across YouTube.",
@@ -83,72 +826,6 @@
         "ads",
         "tracking",
         "pagead"
-      ]
-    },
-    "blockViewStatsTelemetry": {
-      "label": "Block extra stats",
-      "description": "Block background playback quality reports. Watch history and resume position still work.",
-      "section": "system",
-      "group": "Speed & Memory",
-      "order": 16,
-      "control": "switch",
-      "searchAliases": [
-        "statistics",
-        "qoe",
-        "atr",
-        "attestation",
-        "telemetry"
-      ]
-    },
-    "removeLiveVideos": {
-      "label": "Hide Live row",
-      "description": "Hide the Live streams row on the Home screen.",
-      "section": "browse",
-      "group": "Home Feed",
-      "order": 52,
-      "control": "switch",
-      "searchAliases": [
-        "live",
-        "live now"
-      ]
-    },
-    "removeTopLiveGames": {
-      "label": "Hide Live Games row",
-      "description": "Hide the Top Live Games row on the Home screen.",
-      "section": "browse",
-      "group": "Home Feed",
-      "order": 53,
-      "control": "switch",
-      "searchAliases": [
-        "live games",
-        "gaming"
-      ]
-    },
-    "removeMostRelevant": {
-      "label": "Hide Most Relevant",
-      "description": "Hide the Most Relevant row on the Home screen.",
-      "section": "browse",
-      "group": "Home Feed",
-      "order": 54,
-      "control": "switch",
-      "searchAliases": [
-        "most relevant"
-      ]
-    },
-    "hideUpdateReminder": {
-      "label": "Hide update reminder",
-      "description": "Hide YouTube's unsupported device or update reminder banner.",
-      "section": "browse",
-      "group": "Home Feed",
-      "order": 55,
-      "control": "switch",
-      "tier": "advanced",
-      "searchAliases": [
-        "update",
-        "reminder",
-        "unsupported",
-        "device",
-        "banner"
       ]
     },
     "enableSponsorBlock": {
@@ -344,47 +1021,373 @@
         "moment"
       ]
     },
-    "videoSpeed": {
-      "label": "Default speed",
-      "description": "Playback speed used when a video starts.",
-      "section": "playback",
-      "group": "Speed",
-      "order": 3,
-      "control": "range",
-      "unit": "×",
-      "step": 0.05,
+    "enableHideEndScreenCards": {
+      "label": "Hide end cards",
+      "description": "Hide suggested video cards that pop up at the end of a video.",
+      "section": "ads",
+      "group": "AI & Clutter",
+      "order": 32,
+      "control": "switch",
       "searchAliases": [
-        "speed",
-        "rate",
-        "playback rate"
+        "end screen",
+        "cards",
+        "suggestions"
       ]
     },
-    "preferredVideoQuality": {
-      "label": "Video quality",
-      "description": "Preferred quality when a video starts. Automatic lets YouTube choose.",
-      "section": "playback",
-      "group": "Quality & Format",
-      "order": 1,
-      "control": "select",
-      "tier": "simple",
-      "options": {
-        "auto": "Automatic",
-        "2160p": "2160p (4K)",
-        "1440p": "1440p (QHD)",
-        "1080p": "1080p (Full HD)",
-        "720p": "720p (HD)",
-        "480p": "480p",
-        "360p": "360p",
-        "240p": "240p",
-        "144p": "144p"
-      },
+    "enablePaidPromotionOverlay": {
+      "label": "Paid promo notice",
+      "description": "Show YouTube paid promotion notices on sponsored videos.",
+      "section": "ads",
+      "group": "Ads",
+      "order": 2,
+      "control": "switch",
       "searchAliases": [
-        "4k",
-        "1080p",
-        "resolution",
-        "quality",
-        "hd",
-        "qhd"
+        "paid promotion",
+        "sponsored overlay",
+        "disclosure"
+      ]
+    },
+    "enableSponsorBlockBar": {
+      "label": "Timeline markers",
+      "description": "Show color markers on the video progress bar for SponsorBlock segments.",
+      "section": "ads",
+      "group": "SponsorBlock",
+      "order": 11,
+      "control": "switch",
+      "dependencies": [
+        "enableSponsorBlock"
+      ],
+      "searchAliases": [
+        "sponsorblock",
+        "progress bar",
+        "seekbar",
+        "segments",
+        "markers"
+      ]
+    },
+    "enableSponsorBlockUndoSkip": {
+      "label": "5s Undo Skip",
+      "description": "Press Left or Back within 5 seconds after a skip to jump back.",
+      "section": "ads",
+      "group": "SponsorBlock",
+      "order": 13,
+      "control": "switch",
+      "dependencies": [
+        "enableSponsorBlock"
+      ],
+      "searchAliases": [
+        "sponsorblock",
+        "undo",
+        "skip",
+        "rewind",
+        "left"
+      ]
+    },
+    "enableSponsorBlockFullBadge": {
+      "label": "Full-sponsor badge",
+      "description": "Show a Sponsored Video badge when the entire video is a sponsor.",
+      "section": "ads",
+      "group": "SponsorBlock",
+      "order": 14,
+      "control": "switch",
+      "dependencies": [
+        "enableSponsorBlock"
+      ],
+      "searchAliases": [
+        "sponsorblock",
+        "badge",
+        "full sponsor",
+        "sponsored video"
+      ]
+    },
+    "hideAskAiButton": {
+      "label": "Hide Ask AI button",
+      "description": "Hide the Ask AI button in the player and under videos.",
+      "section": "ads",
+      "group": "AI & Clutter",
+      "order": 30,
+      "control": "switch",
+      "searchAliases": [
+        "ask",
+        "ai",
+        "sparkles",
+        "chat"
+      ]
+    },
+    "hideAiDisclosedVideos": {
+      "label": "Hide AI-made videos",
+      "description": "Hide videos marked by YouTube as altered or AI-generated.",
+      "section": "ads",
+      "group": "AI & Clutter",
+      "order": 31,
+      "control": "switch",
+      "searchAliases": [
+        "ai",
+        "synthetic",
+        "altered",
+        "slop"
+      ]
+    },
+    "enableSponsorBlockSubmit": {
+      "label": "Submit SB segments",
+      "description": "Use Channel + and Channel - to mark and submit SponsorBlock segments.",
+      "section": "ads",
+      "group": "SponsorBlock",
+      "order": 16,
+      "control": "switch",
+      "dependencies": [
+        "enableSponsorBlock"
+      ],
+      "searchAliases": [
+        "submit",
+        "sponsorblock",
+        "segment",
+        "channel",
+        "contribute"
+      ]
+    },
+    "enableCleanNetworkMachine": {
+      "label": "Clean network machine",
+      "description": "Disable YouTube's ad network machine via config flags and skip /player network hooks to avoid bot checks.",
+      "section": "ads",
+      "group": "Ads",
+      "order": 3,
+      "control": "switch",
+      "searchAliases": [
+        "network machine",
+        "clean",
+        "bot check",
+        "attestation",
+        "player hook",
+        "ads"
+      ]
+    },
+    "enableSsaiRecovery": {
+      "label": "Server-side ad recovery",
+      "description": "Detect and safely skip or fast-forward through server-stitched (USDAI/SSAI) ads with stall recovery.",
+      "section": "ads",
+      "group": "Ads",
+      "order": 2,
+      "control": "switch",
+      "searchAliases": [
+        "ssai",
+        "usdai",
+        "ssap",
+        "server side",
+        "stitched",
+        "ads",
+        "skip"
+      ]
+    },
+    "sponsorBlockCategoryModes": {
+      "label": "Category modes (JSON)",
+      "description": "Per-category SponsorBlock mode overrides (skip, manual, mute, overlay, or off) as a JSON object.",
+      "section": "ads",
+      "group": "SponsorBlock",
+      "order": 91,
+      "control": "json",
+      "advanced": true,
+      "dependencies": [
+        "enableSponsorBlock"
+      ],
+      "searchAliases": [
+        "sponsorblock",
+        "category",
+        "modes",
+        "json",
+        "mute",
+        "overlay"
+      ]
+    },
+    "sponsorBlockMuteCategories": {
+      "label": "Mute-only categories",
+      "description": "Categories that mute audio during the segment instead of skipping.",
+      "section": "ads",
+      "group": "SponsorBlock",
+      "order": 92,
+      "control": "tags",
+      "suggestions": [
+        "sponsor",
+        "intro",
+        "outro",
+        "interaction",
+        "selfpromo",
+        "preview",
+        "filler",
+        "music_offtopic"
+      ],
+      "dependencies": [
+        "enableSponsorBlock"
+      ],
+      "searchAliases": [
+        "sponsorblock",
+        "mute",
+        "audio",
+        "categories",
+        "silent"
+      ]
+    },
+    "sponsorBlockUndoWindowMs": {
+      "label": "Skip notice duration",
+      "description": "How long the skip notice and Undo/Reskip window stay on screen.",
+      "section": "ads",
+      "group": "SponsorBlock",
+      "order": 14,
+      "control": "range",
+      "unit": "ms",
+      "step": 500,
+      "dependencies": [
+        "enableSponsorBlock"
+      ],
+      "searchAliases": [
+        "sponsorblock",
+        "undo",
+        "reskip",
+        "notice",
+        "duration",
+        "window",
+        "toast"
+      ]
+    },
+    "enableSponsorBlockExclusiveAccess": {
+      "label": "Exclusive access",
+      "description": "Mark videos flagged as exclusive access by SponsorBlock.",
+      "section": "ads",
+      "group": "SponsorBlock",
+      "order": 17,
+      "control": "switch",
+      "dependencies": [
+        "enableSponsorBlock"
+      ],
+      "searchAliases": [
+        "sponsorblock",
+        "exclusive",
+        "access",
+        "paid",
+        "early"
+      ]
+    },
+    "enableSponsorBlockChapter": {
+      "label": "Community chapters",
+      "description": "Show community-submitted SponsorBlock chapter markers on the progress bar.",
+      "section": "ads",
+      "group": "SponsorBlock",
+      "order": 18,
+      "control": "switch",
+      "dependencies": [
+        "enableSponsorBlock"
+      ],
+      "searchAliases": [
+        "sponsorblock",
+        "chapter",
+        "chapters",
+        "community",
+        "markers"
+      ]
+    },
+    "sponsorBlockMinDurationSec": {
+      "label": "Min segment length",
+      "description": "Ignore SponsorBlock segments shorter than this many seconds (0 disables the filter).",
+      "section": "ads",
+      "group": "SponsorBlock",
+      "order": 16,
+      "control": "range",
+      "unit": "s",
+      "step": 0.5,
+      "dependencies": [
+        "enableSponsorBlock"
+      ],
+      "searchAliases": [
+        "sponsorblock",
+        "minimum",
+        "duration",
+        "short"
+      ]
+    },
+    "sponsorBlockExcludedChannels": {
+      "label": "Excluded channels",
+      "description": "Channels where SponsorBlock skipping is paused.",
+      "section": "ads",
+      "group": "SponsorBlock",
+      "order": 92,
+      "control": "hidden",
+      "hiddenReason": "Managed per channel via SponsorBlock controls",
+      "dependencies": [
+        "enableSponsorBlock"
+      ],
+      "searchAliases": [
+        "sponsorblock",
+        "whitelist",
+        "exclude",
+        "channel"
+      ]
+    },
+    "enableSponsorBlockHook": {
+      "label": "Hook / Teaser",
+      "description": "Cold opens, teasers, or greetings at the start of a video.",
+      "section": "ads",
+      "group": "Segment Categories",
+      "order": 28,
+      "control": "switch",
+      "dependencies": [
+        "enableSponsorBlock"
+      ],
+      "searchAliases": [
+        "hook",
+        "teaser",
+        "cold open",
+        "sponsorblock"
+      ]
+    },
+    "removeLiveVideos": {
+      "label": "Hide Live row",
+      "description": "Hide the Live streams row on the Home screen.",
+      "section": "browse",
+      "group": "Home Feed",
+      "order": 52,
+      "control": "switch",
+      "searchAliases": [
+        "live",
+        "live now"
+      ]
+    },
+    "removeTopLiveGames": {
+      "label": "Hide Live Games row",
+      "description": "Hide the Top Live Games row on the Home screen.",
+      "section": "browse",
+      "group": "Home Feed",
+      "order": 53,
+      "control": "switch",
+      "searchAliases": [
+        "live games",
+        "gaming"
+      ]
+    },
+    "removeMostRelevant": {
+      "label": "Hide Most Relevant",
+      "description": "Hide the Most Relevant row on the Home screen.",
+      "section": "browse",
+      "group": "Home Feed",
+      "order": 54,
+      "control": "switch",
+      "searchAliases": [
+        "most relevant"
+      ]
+    },
+    "hideUpdateReminder": {
+      "label": "Hide update reminder",
+      "description": "Hide YouTube's unsupported device or update reminder banner.",
+      "section": "browse",
+      "group": "Home Feed",
+      "order": 55,
+      "control": "switch",
+      "tier": "advanced",
+      "searchAliases": [
+        "update",
+        "reminder",
+        "unsupported",
+        "device",
+        "banner"
       ]
     },
     "enableDeArrowTitles": {
@@ -412,138 +1415,6 @@
         "dearrow",
         "thumbnails",
         "clickbait"
-      ]
-    },
-    "routeColor": {
-      "label": "Background color",
-      "description": "Main background color. Picking a theme preset updates this too.",
-      "section": "appearance",
-      "group": "Theme & Colors",
-      "order": 2,
-      "control": "themeColor",
-      "searchAliases": [
-        "background",
-        "color",
-        "colour",
-        "theme"
-      ]
-    },
-    "routeBackgroundUrl": {
-      "label": "Background image",
-      "description": "Web link to an image shown behind AxoTube. Leave empty for none.",
-      "section": "appearance",
-      "group": "Theme & Colors",
-      "order": 4,
-      "control": "url",
-      "searchAliases": [
-        "wallpaper",
-        "image",
-        "background",
-        "picture"
-      ]
-    },
-    "useCustomBackground": {
-      "label": "Custom background",
-      "description": "Show the custom background image set on your phone.",
-      "section": "appearance",
-      "group": "Theme & Colors",
-      "order": 3,
-      "control": "switch",
-      "searchAliases": [
-        "background",
-        "wallpaper",
-        "image"
-      ]
-    },
-    "themePreset": {
-      "label": "Theme preset",
-      "description": "Pick a ready-made color theme for AxoTube.",
-      "section": "appearance",
-      "group": "Theme & Colors",
-      "order": 1,
-      "control": "select",
-      "tier": "simple",
-      "options": {
-        "default": "Default",
-        "black": "Black",
-        "darkGray": "Dark gray",
-        "charcoal": "Charcoal",
-        "navy": "Navy",
-        "darkRed": "Dark red",
-        "darkGreen": "Dark green",
-        "darkPurple": "Dark purple"
-      },
-      "searchAliases": [
-        "theme",
-        "preset",
-        "colour",
-        "color"
-      ]
-    },
-    "textTheme": {
-      "label": "Text color",
-      "description": "Color used for text across AxoTube.",
-      "section": "appearance",
-      "group": "Theme & Colors",
-      "order": 5,
-      "control": "select",
-      "options": {
-        "default": "Default",
-        "white": "White",
-        "gray": "Gray",
-        "red": "Red",
-        "blue": "Blue",
-        "green": "Green",
-        "purple": "Purple",
-        "yellow": "Yellow"
-      },
-      "searchAliases": [
-        "text",
-        "font colour",
-        "color",
-        "readability"
-      ]
-    },
-    "userAgentProfile": {
-      "label": "TV identity",
-      "description": "Choose how AxoTube identifies your TV to YouTube. Applies after reload.",
-      "section": "system",
-      "group": "TV Extras",
-      "order": 32,
-      "control": "select",
-      "options": {
-        "auto": "Automatic",
-        "samsung": "Samsung TV",
-        "android": "Android",
-        "ps4": "PlayStation 4 (12.00)",
-        "rotate": "Auto-rotate TV pool"
-      },
-      "searchAliases": [
-        "user agent",
-        "device",
-        "samsung",
-        "android",
-        "profile",
-        "ps4",
-        "playstation",
-        "rotate",
-        "pool"
-      ],
-      "platforms": [
-        "tizen"
-      ]
-    },
-    "enableFixedUI": {
-      "label": "Smooth animations",
-      "description": "Use full menu animations. Automatically turned off in Low-Memory or Reduce motion mode.",
-      "section": "system",
-      "group": "Speed & Memory",
-      "order": 13,
-      "control": "switch",
-      "searchAliases": [
-        "animations",
-        "fixed ui",
-        "transitions"
       ]
     },
     "enableHqThumbnails": {
@@ -588,19 +1459,6 @@
         "max"
       ]
     },
-    "enableDebugLogs": {
-      "label": "Detailed logs",
-      "description": "Save extra details to the diagnostic log for troubleshooting.",
-      "section": "system",
-      "group": "Experimental",
-      "order": 42,
-      "control": "switch",
-      "searchAliases": [
-        "logs",
-        "debug",
-        "console"
-      ]
-    },
     "previewMaxQuality": {
       "label": "Max preview quality",
       "description": "Limit hover preview quality to keep browsing smooth. Full videos are not affected.",
@@ -638,59 +1496,6 @@
         "mute"
       ]
     },
-    "stripTrackingParams": {
-      "label": "Clean tracking links",
-      "description": "Remove extra tracking info from YouTube page data for faster loading.",
-      "section": "system",
-      "group": "Speed & Memory",
-      "order": 15,
-      "control": "switch",
-      "searchAliases": [
-        "tracking",
-        "parse",
-        "performance"
-      ]
-    },
-    "prefetchContinuations": {
-      "label": "Preload next rows",
-      "description": "Load upcoming video rows early for faster scrolling (uses more network data).",
-      "section": "system",
-      "group": "Speed & Memory",
-      "order": 14,
-      "control": "switch",
-      "searchAliases": [
-        "prefetch",
-        "scroll",
-        "continuation",
-        "network"
-      ]
-    },
-    "blockEventLogging": {
-      "label": "Block click tracking",
-      "description": "Block YouTube click tracking requests. May affect Home recommendations.",
-      "section": "system",
-      "group": "Speed & Memory",
-      "order": 17,
-      "control": "switch",
-      "searchAliases": [
-        "log",
-        "analytics",
-        "recommendations"
-      ]
-    },
-    "enableLongPress": {
-      "label": "Long-press menu",
-      "description": "Hold OK on a video to open quick actions like Add to Queue.",
-      "section": "remote",
-      "group": "Controls",
-      "order": 2,
-      "control": "switch",
-      "searchAliases": [
-        "hold",
-        "long press",
-        "options menu"
-      ]
-    },
     "enableShorts": {
       "label": "Show Shorts",
       "description": "Show YouTube Shorts in your Home feed and search results.",
@@ -702,186 +1507,6 @@
       "searchAliases": [
         "shorts",
         "short videos"
-      ]
-    },
-    "dontCheckUpdateUntil": {
-      "label": "Update check time",
-      "description": "Internal timestamp for the next update check.",
-      "section": "system",
-      "group": "Updates",
-      "order": 98,
-      "control": "hidden",
-      "hiddenReason": "An internal value the updater writes. It is not a setting."
-    },
-    "enableWhoIsWatchingMenu": {
-      "label": "Profile picker",
-      "description": "Show the profile chooser when AxoTube opens.",
-      "section": "account",
-      "group": "Who's Watching",
-      "order": 1,
-      "control": "switch",
-      "searchAliases": [
-        "profiles",
-        "who is watching",
-        "profile picker",
-        "switch user"
-      ]
-    },
-    "permanentlyEnableWhoIsWatchingMenu": {
-      "label": "Always ask profile",
-      "description": "Show the profile chooser every time the app starts.",
-      "section": "account",
-      "group": "Who's Watching",
-      "order": 2,
-      "control": "switch",
-      "dependencies": [
-        "enableWhoIsWatchingMenu"
-      ],
-      "searchAliases": [
-        "always",
-        "profiles"
-      ]
-    },
-    "enableWhosWatchingMenuOnAppExit": {
-      "label": "Show on exit",
-      "description": "Show the profile chooser when you exit the app.",
-      "section": "account",
-      "group": "Who's Watching",
-      "order": 3,
-      "control": "switch",
-      "dependencies": [
-        "enableWhoIsWatchingMenu"
-      ],
-      "searchAliases": [
-        "exit",
-        "close",
-        "profiles"
-      ]
-    },
-    "enableShowUserLanguage": {
-      "label": "Pin my language",
-      "description": "Keep your account language at the top of the subtitle language menu.",
-      "section": "subtitles",
-      "group": "Translate Menu",
-      "order": 20,
-      "control": "switch",
-      "searchAliases": [
-        "language menu",
-        "my language",
-        "user language"
-      ]
-    },
-    "enableShowOtherLanguages": {
-      "label": "Show all languages",
-      "description": "Show other languages in the subtitle translate menu.",
-      "section": "subtitles",
-      "group": "Translate Menu",
-      "order": 21,
-      "control": "switch",
-      "searchAliases": [
-        "languages",
-        "other languages"
-      ]
-    },
-    "showWelcomeToast": {
-      "label": "Welcome message",
-      "description": "Show a short welcome banner when AxoTube starts.",
-      "section": "system",
-      "group": "General",
-      "order": 1,
-      "control": "switch",
-      "searchAliases": [
-        "welcome",
-        "toast",
-        "greeting"
-      ]
-    },
-    "enablePreviousNextButtons": {
-      "label": "Prev & Next buttons",
-      "description": "Add Previous and Next buttons to the video player.",
-      "section": "playback",
-      "group": "Player Buttons",
-      "order": 22,
-      "control": "switch",
-      "dependencies": [
-        "enablePatchingVideoPlayer"
-      ],
-      "searchAliases": [
-        "skip track",
-        "previous",
-        "next"
-      ]
-    },
-    "enableSuperThanksButton": {
-      "label": "Super Thanks button",
-      "description": "Show the Super Thanks button under videos.",
-      "section": "playback",
-      "group": "Player Buttons",
-      "order": 25,
-      "control": "switch",
-      "dependencies": [
-        "enablePatchingVideoPlayer"
-      ],
-      "searchAliases": [
-        "thanks",
-        "donate"
-      ]
-    },
-    "enableSpeedControlsButton": {
-      "label": "Speed button",
-      "description": "Add a playback speed button to the video player.",
-      "section": "playback",
-      "group": "Player Buttons",
-      "order": 21,
-      "control": "switch",
-      "dependencies": [
-        "enablePatchingVideoPlayer"
-      ],
-      "searchAliases": [
-        "speed button"
-      ]
-    },
-    "enablePatchingVideoPlayer": {
-      "label": "Custom buttons",
-      "description": "Turn on extra AxoTube buttons in the video player. Off shows YouTube defaults only.",
-      "section": "playback",
-      "group": "Player Buttons",
-      "order": 20,
-      "control": "switch",
-      "searchAliases": [
-        "player",
-        "controls",
-        "patch"
-      ]
-    },
-    "enableMPButton": {
-      "label": "Mini player button",
-      "description": "Add a button to shrink the video into a mini player.",
-      "section": "playback",
-      "group": "Player Buttons",
-      "order": 23,
-      "control": "switch",
-      "dependencies": [
-        "enablePatchingVideoPlayer"
-      ],
-      "searchAliases": [
-        "mini player",
-        "miniplayer"
-      ]
-    },
-    "enableSwapMPWithPIP": {
-      "label": "Mini player opens PiP",
-      "description": "Make the mini player button open Picture-in-Picture instead.",
-      "section": "playback",
-      "group": "Player Buttons",
-      "order": 24,
-      "control": "switch",
-      "dependencies": [
-        "enablePatchingVideoPlayer"
-      ],
-      "searchAliases": [
-        "pip",
-        "picture in picture"
       ]
     },
     "enablePreviews": {
@@ -911,64 +1536,6 @@
       ],
       "searchAliases": [
         "preview duration"
-      ]
-    },
-    "enableRemainingTime": {
-      "label": "Show time left",
-      "description": "Show remaining time instead of total video length.",
-      "section": "playback",
-      "group": "Player Buttons",
-      "order": 26,
-      "control": "switch",
-      "searchAliases": [
-        "time left",
-        "countdown",
-        "remaining"
-      ]
-    },
-    "enablePauseOnBlur": {
-      "label": "Pause on switch",
-      "description": "Pause playback when you switch to another app or open a system menu.",
-      "section": "playback",
-      "group": "Video Behavior",
-      "order": 10,
-      "control": "switch",
-      "searchAliases": [
-        "blur",
-        "focus",
-        "pause"
-      ]
-    },
-    "enableAutoResumeOnMenuClose": {
-      "label": "Resume on menu close",
-      "description": "Resume playback automatically when a menu or side panel closes.",
-      "section": "playback",
-      "group": "Video Behavior",
-      "order": 11,
-      "control": "switch",
-      "dependencies": [
-        "enablePauseOnBlur"
-      ],
-      "searchAliases": [
-        "resume",
-        "auto resume",
-        "menu close",
-        "panel",
-        "pause"
-      ]
-    },
-    "enableLowMemoryMode": {
-      "label": "Low-Memory Mode",
-      "description": "Turn off heavy extras to save TV memory.",
-      "section": "system",
-      "group": "Speed & Memory",
-      "order": 11,
-      "control": "switch",
-      "searchAliases": [
-        "memory",
-        "ram",
-        "low memory",
-        "crash"
       ]
     },
     "enableHideWatchedVideos": {
@@ -1031,154 +1598,232 @@
         "where"
       ]
     },
-    "enableHideEndScreenCards": {
-      "label": "Hide end cards",
-      "description": "Hide suggested video cards that pop up at the end of a video.",
-      "section": "ads",
-      "group": "AI & Clutter",
-      "order": 32,
-      "control": "switch",
+    "launchToOnStartup": {
+      "label": "Startup page",
+      "description": "Choose which page opens when AxoTube starts. Leave empty for Home.",
+      "section": "browse",
+      "group": "Home Feed",
+      "order": 50,
+      "control": "json",
+      "advanced": true,
       "searchAliases": [
-        "end screen",
-        "cards",
-        "suggestions"
+        "launch",
+        "json",
+        "command",
+        "startup"
       ]
     },
-    "enableYouThereRenderer": {
-      "label": "Skip idle popups",
-      "description": "Automatically dismiss \"Are you still watching?\" prompts so playback continues.",
-      "section": "appearance",
-      "group": "Comfort",
-      "order": 11,
+    "reloadHomeOnStartup": {
+      "label": "Reload Home on start",
+      "description": "Refresh the Home feed each time AxoTube opens.",
+      "section": "browse",
+      "group": "Home Feed",
+      "order": 51,
       "control": "switch",
       "searchAliases": [
-        "are you there",
-        "idle",
-        "inactivity",
-        "still watching"
+        "home",
+        "startup",
+        "reload"
       ]
     },
-    "enableScreenDimming": {
-      "label": "Dim when idle",
-      "description": "Dim the TV screen after a period with no remote presses.",
-      "section": "appearance",
-      "group": "Idle Dimming",
-      "order": 30,
+    "disabledSidebarContents": {
+      "label": "Hidden sidebar items",
+      "description": "Choose which menu items to hide from the left sidebar.",
+      "section": "browse",
+      "group": "Sidebar",
+      "order": 57,
+      "control": "tags",
+      "suggestions": [],
+      "searchAliases": [
+        "sidebar",
+        "hide menu",
+        "remove items"
+      ]
+    },
+    "disableChannelsOnSidebar": {
+      "label": "Hide sidebar channels",
+      "description": "Remove individual channels from the left sidebar.",
+      "section": "browse",
+      "group": "Sidebar",
+      "order": 56,
       "control": "switch",
       "searchAliases": [
+        "channels",
+        "sidebar"
+      ]
+    },
+    "sortSubscriptionsByAlphabet": {
+      "label": "Sort subs A to Z",
+      "description": "Sort your subscribed channels in alphabetical order.",
+      "section": "browse",
+      "group": "Sidebar",
+      "order": 55,
+      "control": "switch",
+      "searchAliases": [
+        "alphabetical",
+        "subscriptions",
+        "sort"
+      ]
+    },
+    "enableDeArrowPeek": {
+      "label": "Long-press peek",
+      "description": "Hold OK on a video to peek at its original title and thumbnail.",
+      "section": "browse",
+      "group": "DeArrow",
+      "order": 22,
+      "control": "switch",
+      "searchAliases": [
+        "original",
+        "peek",
+        "dearrow"
+      ]
+    },
+    "watchedVideosMode": {
+      "label": "Watched videos",
+      "description": "Choose whether watched videos stay normal, look dimmed, or are hidden.",
+      "section": "browse",
+      "group": "Watched Videos",
+      "order": 10,
+      "control": "select",
+      "tier": "simple",
+      "options": {
+        "off": "Off",
+        "dim": "Dim & Grayscale",
+        "hide": "Hide"
+      },
+      "searchAliases": [
+        "watched",
+        "seen",
+        "hide",
         "dim",
-        "screensaver",
-        "burn-in",
-        "idle"
+        "grayscale"
       ]
     },
-    "dimmingTimeout": {
-      "label": "Dim delay",
-      "description": "How long to wait before dimming the screen.",
-      "section": "appearance",
-      "group": "Idle Dimming",
-      "order": 31,
-      "control": "range",
-      "unit": "s",
-      "step": 1,
-      "dependencies": [
-        "enableScreenDimming"
-      ],
-      "searchAliases": [
-        "timeout",
-        "delay"
-      ]
-    },
-    "dimmingOpacity": {
-      "label": "Dim darkness",
-      "description": "How dark the screen becomes when dimmed.",
-      "section": "appearance",
-      "group": "Idle Dimming",
-      "order": 32,
-      "control": "range",
-      "unit": "%",
-      "scale": 100,
-      "step": 1,
-      "dependencies": [
-        "enableScreenDimming"
-      ],
-      "searchAliases": [
-        "brightness",
-        "dim level",
-        "darkness"
-      ]
-    },
-    "enablePaidPromotionOverlay": {
-      "label": "Paid promo notice",
-      "description": "Show YouTube paid promotion notices on sponsored videos.",
-      "section": "ads",
-      "group": "Ads",
-      "order": 2,
+    "separateWatchedShelf": {
+      "label": "Separate Rewatch row",
+      "description": "Move watched videos on Home into their own Rewatch row.",
+      "section": "browse",
+      "group": "Watched Videos",
+      "order": 12,
       "control": "switch",
-      "searchAliases": [
-        "paid promotion",
-        "sponsored overlay",
-        "disclosure"
-      ]
-    },
-    "speedSettingsIncrement": {
-      "label": "Speed step",
-      "description": "How much each button press changes playback speed.",
-      "section": "playback",
-      "group": "Speed",
-      "order": 4,
-      "control": "range",
-      "unit": "×",
-      "step": 0.01,
-      "searchAliases": [
-        "increment",
-        "step size"
-      ]
-    },
-    "videoPreferredCodec": {
-      "label": "Video format",
-      "description": "Preferred video format when more than one is available.",
-      "section": "playback",
-      "group": "Quality & Format",
-      "order": 2,
-      "control": "select",
-      "options": {
-        "any": "Any",
-        "vp9": "VP9",
-        "av01": "AV1",
-        "avc1": "H.264 / AVC"
-      },
-      "searchAliases": [
-        "codec",
-        "av1",
-        "vp9",
-        "h264",
-        "avc"
-      ]
-    },
-    "codecPriority": {
-      "label": "Codec priority",
-      "description": "Prefer higher resolution when the chosen video format is unavailable at 1080p/4K, or strictly lock to the chosen codec.",
-      "section": "playback",
-      "group": "Quality & Format",
-      "order": 3,
-      "control": "select",
-      "options": {
-        "resolution": "Prefer Higher Resolution",
-        "codec": "Strict Codec Lock"
-      },
       "dependencies": [
         {
-          "key": "videoPreferredCodec",
-          "notValue": "any"
+          "key": "watchedVideosMode",
+          "notValue": "off"
         }
       ],
       "searchAliases": [
-        "codec priority",
-        "resolution priority",
-        "strict codec",
-        "h264 1080p",
-        "vp9 fallback"
+        "watched",
+        "rewatch",
+        "shelf",
+        "home",
+        "continue"
+      ]
+    },
+    "enableContinueWatchingShelf": {
+      "label": "Continue Watching",
+      "description": "Show a local Continue Watching shelf on Home for unfinished videos between 5% and 92%.",
+      "section": "browse",
+      "group": "Home Feed",
+      "order": 20,
+      "control": "switch",
+      "searchAliases": [
+        "continue watching",
+        "resume",
+        "shelf",
+        "history",
+        "home"
+      ]
+    },
+    "scrollSpeed": {
+      "label": "Menu scroll speed",
+      "description": "Speed up YouTube TV row and shelf scrolling up to 3x.",
+      "section": "browse",
+      "group": "Browsing",
+      "order": 40,
+      "control": "select",
+      "tier": "advanced",
+      "options": {
+        "1": "1x (Stock)",
+        "2": "2x",
+        "3": "3x (Fastest)",
+        "1.25": "1.25x",
+        "1.5": "1.5x",
+        "2.5": "2.5x"
+      },
+      "searchAliases": [
+        "scroll",
+        "speed",
+        "fast",
+        "kabuki",
+        "animation"
+      ]
+    },
+    "enableCreatorHearts": {
+      "label": "Creator heart badges",
+      "description": "Mark comments that the channel creator liked with a heart badge.",
+      "section": "browse",
+      "group": "Browsing",
+      "order": 46,
+      "control": "switch",
+      "tier": "advanced",
+      "searchAliases": [
+        "comments",
+        "heart",
+        "creator",
+        "liked"
+      ]
+    },
+    "disableEnlargingThumbnails": {
+      "label": "No enlarging thumbnails",
+      "description": "Keep focused video tiles at a steady size instead of zooming in.",
+      "section": "browse",
+      "group": "Thumbnails",
+      "order": 35,
+      "control": "switch",
+      "searchAliases": [
+        "enlarge",
+        "zoom",
+        "thumbnail",
+        "focus"
+      ]
+    },
+    "enableShrinkingThumbnails": {
+      "label": "Shrink unfocused tiles",
+      "description": "Slightly shrink surrounding video tiles so the focused tile stands out.",
+      "section": "browse",
+      "group": "Thumbnails",
+      "order": 36,
+      "control": "switch",
+      "searchAliases": [
+        "shrink",
+        "thumbnail",
+        "focus"
+      ]
+    },
+    "enableShowUserLanguage": {
+      "label": "Pin my language",
+      "description": "Keep your account language at the top of the subtitle language menu.",
+      "section": "subtitles",
+      "group": "Translate Menu",
+      "order": 20,
+      "control": "switch",
+      "searchAliases": [
+        "language menu",
+        "my language",
+        "user language"
+      ]
+    },
+    "enableShowOtherLanguages": {
+      "label": "Show all languages",
+      "description": "Show other languages in the subtitle translate menu.",
+      "section": "subtitles",
+      "group": "Translate Menu",
+      "order": 21,
+      "control": "switch",
+      "searchAliases": [
+        "languages",
+        "other languages"
       ]
     },
     "enableAutoSubtitles": {
@@ -1252,322 +1897,91 @@
         "translate"
       ]
     },
-    "launchToOnStartup": {
-      "label": "Startup page",
-      "description": "Choose which page opens when AxoTube starts. Leave empty for Home.",
-      "section": "browse",
-      "group": "Home Feed",
-      "order": 50,
-      "control": "json",
-      "advanced": true,
-      "searchAliases": [
-        "launch",
-        "json",
-        "command",
-        "startup"
-      ]
-    },
-    "reloadHomeOnStartup": {
-      "label": "Reload Home on start",
-      "description": "Refresh the Home feed each time AxoTube opens.",
-      "section": "browse",
-      "group": "Home Feed",
-      "order": 51,
-      "control": "switch",
-      "searchAliases": [
-        "home",
-        "startup",
-        "reload"
-      ]
-    },
-    "disabledSidebarContents": {
-      "label": "Hidden sidebar items",
-      "description": "Choose which menu items to hide from the left sidebar.",
-      "section": "browse",
-      "group": "Sidebar",
-      "order": 57,
-      "control": "tags",
-      "suggestions": [],
-      "searchAliases": [
-        "sidebar",
-        "hide menu",
-        "remove items"
-      ]
-    },
-    "disableChannelsOnSidebar": {
-      "label": "Hide sidebar channels",
-      "description": "Remove individual channels from the left sidebar.",
-      "section": "browse",
-      "group": "Sidebar",
-      "order": 56,
-      "control": "switch",
-      "searchAliases": [
-        "channels",
-        "sidebar"
-      ]
-    },
-    "enableUpdater": {
-      "label": "Auto-check updates",
-      "description": "Check for new AxoTube versions when the app starts.",
-      "section": "system",
-      "group": "Updates",
-      "order": 20,
-      "control": "switch",
-      "searchAliases": [
-        "update",
-        "upgrade",
-        "new version"
-      ],
-      "platforms": [
-        "tizen",
-        "android"
-      ]
-    },
-    "autoFrameRate": {
-      "label": "Match frame rate",
-      "description": "Match the TV refresh rate to the video frame rate for smoother motion.",
-      "section": "system",
-      "group": "TV Extras",
-      "order": 37,
-      "control": "switch",
-      "searchAliases": [
-        "frame rate",
-        "fps",
-        "refresh rate",
-        "judder"
-      ],
-      "platforms": [
-        "android"
-      ]
-    },
-    "autoFrameRatePauseVideoFor": {
-      "label": "Frame-rate pause",
-      "description": "Pause playback briefly while the TV switches refresh rate.",
-      "section": "system",
-      "group": "TV Extras",
-      "order": 38,
-      "control": "range",
-      "unit": "s",
-      "scale": 0.001,
-      "step": 0.1,
-      "dependencies": [
-        "autoFrameRate"
-      ],
-      "searchAliases": [
-        "pause",
-        "switch delay"
-      ],
-      "platforms": [
-        "android"
-      ]
-    },
-    "enableSigninReminder": {
-      "label": "Sign-in reminder",
-      "description": "Remind guests to sign in when no account is active.",
-      "section": "account",
-      "group": "Account",
+    "enableNoTranslationAudio": {
+      "label": "Original audio track",
+      "description": "Switch away from auto-dubbed audio to the video original language.",
+      "section": "subtitles",
+      "group": "Original Language",
       "order": 10,
       "control": "switch",
-      "searchAliases": [
-        "sign in",
-        "login",
-        "account",
-        "reminder"
-      ]
-    },
-    "sortSubscriptionsByAlphabet": {
-      "label": "Sort subs A to Z",
-      "description": "Sort your subscribed channels in alphabetical order.",
-      "section": "browse",
-      "group": "Sidebar",
-      "order": 55,
-      "control": "switch",
-      "searchAliases": [
-        "alphabetical",
-        "subscriptions",
-        "sort"
-      ]
-    },
-    "enableReducedMotion": {
-      "label": "Reduce motion",
-      "description": "Turn off most menu animations and transitions.",
-      "section": "system",
-      "group": "Speed & Memory",
-      "order": 12,
-      "control": "switch",
-      "searchAliases": [
-        "animation",
-        "motion",
-        "accessibility"
-      ]
-    },
-    "performanceMode": {
-      "label": "Performance Mode",
-      "description": "Off: defaults. Medium: strips telemetry, keeps animations, previews, prefetching, and HQ thumbnails. Balanced: disables animations and previews for older TVs. Ultra: max speed.",
-      "section": "system",
-      "group": "Speed & Memory",
-      "order": 9,
-      "control": "select",
       "tier": "simple",
-      "options": {
-        "off": "Off",
-        "medium": "Medium (Keep Visuals)",
-        "balanced": "Balanced (Old TVs)",
-        "ultra": "Ultra (Max Speed)"
-      },
       "searchAliases": [
-        "performance",
-        "speed",
-        "smooth",
-        "lag",
-        "slow",
-        "turbo",
-        "ultra",
-        "balanced",
-        "medium"
+        "audio",
+        "dub",
+        "dubbed",
+        "translation",
+        "original"
       ]
     },
-    "enablePerformanceMode": {
-      "label": "Performance Mode",
-      "description": "Reduce visual effects for smoother browsing on older TVs.",
-      "section": "system",
-      "group": "Speed & Memory",
-      "order": 10,
+    "enableNoTranslationTitles": {
+      "label": "Original titles",
+      "description": "Show original untranslated video titles on the watch screen.",
+      "section": "subtitles",
+      "group": "Original Language",
+      "order": 11,
       "control": "switch",
       "searchAliases": [
-        "speed",
-        "smooth",
-        "lag",
-        "slow"
+        "title",
+        "translation",
+        "original",
+        "oembed"
       ]
     },
-    "enablePanelShrink": {
-      "label": "Shrink side panel",
-      "description": "Make the description and comments side panel narrower.",
-      "section": "appearance",
-      "group": "Side Panel",
+    "youtubeDataApiKey": {
+      "label": "YouTube Data API key",
+      "description": "Optional YouTube Data API v3 key for fetching full original descriptions alongside titles.",
+      "section": "subtitles",
+      "group": "Original Language",
+      "order": 16,
+      "control": "text",
+      "searchAliases": [
+        "api key",
+        "youtube data",
+        "original titles",
+        "descriptions"
+      ]
+    },
+    "enableKeylessOriginalTitles": {
+      "label": "Keyless orig. titles",
+      "description": "Restore original untranslated video titles via keyless oEmbed and InnerTube lookup.",
+      "section": "subtitles",
+      "group": "Original Language",
+      "order": 15,
+      "control": "switch",
+      "searchAliases": [
+        "original titles",
+        "untranslated",
+        "oembed",
+        "keyless",
+        "translation"
+      ]
+    },
+    "enableCaptionStylePersistence": {
+      "label": "Keep caption style",
+      "description": "Save your subtitle font, size, and background so YouTube never resets them after restarts.",
+      "section": "subtitles",
+      "group": "Auto Subtitles",
       "order": 12,
       "control": "switch",
       "searchAliases": [
-        "panel",
-        "sidebar",
-        "shrink"
+        "captions",
+        "subtitles",
+        "font",
+        "style",
+        "persist"
       ]
     },
-    "enableDeArrowPeek": {
-      "label": "Long-press peek",
-      "description": "Hold OK on a video to peek at its original title and thumbnail.",
-      "section": "browse",
-      "group": "DeArrow",
-      "order": 22,
+    "enableLongPress": {
+      "label": "Long-press menu",
+      "description": "Hold OK on a video to open quick actions like Add to Queue.",
+      "section": "remote",
+      "group": "Controls",
+      "order": 2,
       "control": "switch",
       "searchAliases": [
-        "original",
-        "peek",
-        "dearrow"
-      ]
-    },
-    "panelShrinkPercent": {
-      "label": "Panel width",
-      "description": "How wide the side panel stays when shrunk.",
-      "section": "appearance",
-      "group": "Side Panel",
-      "order": 13,
-      "control": "select",
-      "options": {
-        "50": "50%",
-        "60": "60%",
-        "70": "70%"
-      },
-      "dependencies": [
-        "enablePanelShrink"
-      ],
-      "searchAliases": [
-        "panel size",
-        "shrink percent"
-      ]
-    },
-    "clockMode": {
-      "label": "Show clock",
-      "description": "Choose when the clock appears on screen.",
-      "section": "appearance",
-      "group": "On-Screen Clock",
-      "order": 20,
-      "control": "select",
-      "options": {
-        "off": "Off",
-        "always": "Always",
-        "notPlaying": "When not playing"
-      },
-      "searchAliases": [
-        "time",
-        "clock",
-        "display time"
-      ]
-    },
-    "clockFormat": {
-      "label": "Clock format",
-      "description": "Choose 24-hour or 12-hour time display.",
-      "section": "appearance",
-      "group": "On-Screen Clock",
-      "order": 22,
-      "control": "select",
-      "options": {
-        "24h": "24-hour",
-        "12h": "12-hour",
-        "12hNoAmPm": "12-hour, no AM/PM"
-      },
-      "dependencies": [
-        {
-          "key": "clockMode",
-          "notValue": "off"
-        }
-      ],
-      "searchAliases": [
-        "12 hour",
-        "24 hour",
-        "am pm"
-      ]
-    },
-    "clockPosition": {
-      "label": "Clock corner",
-      "description": "Choose which corner of the screen shows the clock.",
-      "section": "appearance",
-      "group": "On-Screen Clock",
-      "order": 23,
-      "control": "select",
-      "options": {
-        "topLeft": "Top left",
-        "topRight": "Top right",
-        "bottomLeft": "Bottom left",
-        "bottomRight": "Bottom right"
-      },
-      "dependencies": [
-        {
-          "key": "clockMode",
-          "notValue": "off"
-        }
-      ],
-      "searchAliases": [
-        "corner",
-        "position"
-      ]
-    },
-    "clockShowSeconds": {
-      "label": "Show seconds",
-      "description": "Include seconds on the on-screen clock.",
-      "section": "appearance",
-      "group": "On-Screen Clock",
-      "order": 24,
-      "control": "switch",
-      "dependencies": [
-        {
-          "key": "clockMode",
-          "notValue": "off"
-        }
-      ],
-      "searchAliases": [
-        "seconds"
+        "hold",
+        "long press",
+        "options menu"
       ]
     },
     "enableOnePressMode": {
@@ -1582,91 +1996,6 @@
         "one press",
         "keys",
         "shortcuts"
-      ]
-    },
-    "enableExperimentalResolution": {
-      "label": "Unlock 1440p / 4K",
-      "description": "Allow video resolutions higher than your TV default limit. May stutter on some TVs.",
-      "section": "system",
-      "group": "Experimental",
-      "order": 40,
-      "control": "switch",
-      "advanced": true,
-      "searchAliases": [
-        "experimental",
-        "4k",
-        "resolution",
-        "2160p",
-        "1440p"
-      ]
-    },
-    "experimentalMaxResolution": {
-      "label": "Max resolution",
-      "description": "Highest resolution allowed when Unlock 1440p / 4K is turned on.",
-      "section": "system",
-      "group": "Experimental",
-      "order": 41,
-      "control": "select",
-      "advanced": true,
-      "options": {
-        "1440p": "1440p (QHD)",
-        "2160p": "2160p (4K)"
-      },
-      "dependencies": [
-        "enableExperimentalResolution"
-      ],
-      "searchAliases": [
-        "max",
-        "4k",
-        "highest"
-      ]
-    },
-    "enableSponsorBlockBar": {
-      "label": "Timeline markers",
-      "description": "Show color markers on the video progress bar for SponsorBlock segments.",
-      "section": "ads",
-      "group": "SponsorBlock",
-      "order": 11,
-      "control": "switch",
-      "dependencies": [
-        "enableSponsorBlock"
-      ],
-      "searchAliases": [
-        "sponsorblock",
-        "progress bar",
-        "seekbar",
-        "segments",
-        "markers"
-      ]
-    },
-    "enableReturnDislike": {
-      "label": "Show dislikes",
-      "description": "Show community dislike counts on the Dislike button.",
-      "section": "playback",
-      "group": "Video Behavior",
-      "order": 8,
-      "control": "switch",
-      "searchAliases": [
-        "dislike",
-        "dislikes",
-        "ryd",
-        "return youtube dislike",
-        "votes"
-      ]
-    },
-    "enableAutoSelectProfileOnLaunch": {
-      "label": "Auto-pick on cast",
-      "description": "Automatically choose the first profile when casting from a phone.",
-      "section": "account",
-      "group": "Who's Watching",
-      "order": 4,
-      "control": "switch",
-      "searchAliases": [
-        "profile",
-        "cast",
-        "deep link",
-        "auto select",
-        "who is watching"
       ]
     },
     "remoteKeyRed": {
@@ -1957,42 +2286,6 @@
         "tizen"
       ]
     },
-    "enableTizenScreenWake": {
-      "label": "Keep screen awake",
-      "description": "Prevent the Samsung TV screen from sleeping while a video plays.",
-      "section": "system",
-      "group": "TV Extras",
-      "order": 31,
-      "control": "switch",
-      "searchAliases": [
-        "tizen",
-        "screen",
-        "wake",
-        "sleep",
-        "power",
-        "screensaver"
-      ],
-      "platforms": [
-        "tizen"
-      ]
-    },
-    "enableAndroidSystemPip": {
-      "label": "System PiP",
-      "description": "Use Android TV Picture-in-Picture when leaving the app during playback.",
-      "section": "system",
-      "group": "TV Extras",
-      "order": 36,
-      "control": "switch",
-      "searchAliases": [
-        "pip",
-        "picture in picture",
-        "android",
-        "background"
-      ],
-      "platforms": [
-        "android"
-      ]
-    },
     "webosWheelAction": {
       "label": "Scroll wheel",
       "description": "Choose what scrolling the LG Magic Remote wheel does while watching.",
@@ -2037,381 +2330,6 @@
         "webos"
       ]
     },
-    "enableWebosNativeToasts": {
-      "label": "LG system toasts",
-      "description": "Also show AxoTube notices using LG webOS system popups.",
-      "section": "system",
-      "group": "TV Extras",
-      "order": 33,
-      "control": "switch",
-      "searchAliases": [
-        "webos",
-        "lg",
-        "toast",
-        "notification",
-        "luna"
-      ],
-      "platforms": [
-        "webos"
-      ]
-    },
-    "enableWebosExperimentalSpeed": {
-      "label": "Experimental speed",
-      "description": "Enable playback speed controls on LG webOS (may not work on all firmware).",
-      "section": "system",
-      "group": "TV Extras",
-      "order": 34,
-      "control": "switch",
-      "searchAliases": [
-        "webos",
-        "lg",
-        "speed",
-        "playback rate",
-        "experimental",
-        "2x"
-      ],
-      "platforms": [
-        "webos"
-      ]
-    },
-    "enableAudioOnlyMode": {
-      "label": "Audio-only screen off",
-      "description": "Allow turning the screen pure black while audio keeps playing (trigger from player menu or remote shortcut).",
-      "section": "playback",
-      "group": "OLED Screen-Off",
-      "order": 40,
-      "control": "switch",
-      "tier": "simple",
-      "searchAliases": [
-        "oled",
-        "screen off",
-        "audio only",
-        "blackout",
-        "burn in",
-        "music"
-      ]
-    },
-    "audioModeShowClock": {
-      "label": "Drifting clock",
-      "description": "Show a dim clock and song title that slowly moves every 45 seconds to protect OLED screens.",
-      "section": "playback",
-      "group": "OLED Screen-Off",
-      "order": 41,
-      "control": "switch",
-      "dependencies": [
-        "enableAudioOnlyMode"
-      ],
-      "searchAliases": [
-        "oled",
-        "clock",
-        "burn in",
-        "hud",
-        "audio mode"
-      ]
-    },
-    "audioModeDropVideoQuality": {
-      "label": "Lower video quality",
-      "description": "Use the lowest video quality while the screen is blacked out to save bandwidth.",
-      "section": "playback",
-      "group": "OLED Screen-Off",
-      "order": 42,
-      "control": "switch",
-      "dependencies": [
-        "enableAudioOnlyMode"
-      ],
-      "searchAliases": [
-        "oled",
-        "bandwidth",
-        "quality",
-        "audio mode",
-        "tiny"
-      ]
-    },
-    "enableTizenSmartHubPreview": {
-      "label": "Smart Hub Preview",
-      "description": "Show recommended videos in the Samsung TV Smart Hub preview bar.",
-      "section": "system",
-      "group": "TV Extras",
-      "order": 30,
-      "control": "switch",
-      "searchAliases": [
-        "tizen",
-        "samsung",
-        "smart hub",
-        "preview",
-        "tiles",
-        "suggestions"
-      ],
-      "platforms": [
-        "tizen"
-      ]
-    },
-    "enableSponsorBlockUndoSkip": {
-      "label": "5s Undo Skip",
-      "description": "Press Left or Back within 5 seconds after a skip to jump back.",
-      "section": "ads",
-      "group": "SponsorBlock",
-      "order": 13,
-      "control": "switch",
-      "dependencies": [
-        "enableSponsorBlock"
-      ],
-      "searchAliases": [
-        "sponsorblock",
-        "undo",
-        "skip",
-        "rewind",
-        "left"
-      ]
-    },
-    "enableSponsorBlockFullBadge": {
-      "label": "Full-sponsor badge",
-      "description": "Show a Sponsored Video badge when the entire video is a sponsor.",
-      "section": "ads",
-      "group": "SponsorBlock",
-      "order": 14,
-      "control": "switch",
-      "dependencies": [
-        "enableSponsorBlock"
-      ],
-      "searchAliases": [
-        "sponsorblock",
-        "badge",
-        "full sponsor",
-        "sponsored video"
-      ]
-    },
-    "enableDesktopLiveChat": {
-      "label": "Live chat overlay",
-      "description": "Show Desktop-style live chat comments, SuperChats, and emojis on live streams.",
-      "section": "playback",
-      "group": "Live Streams",
-      "order": 30,
-      "control": "switch",
-      "searchAliases": [
-        "live",
-        "chat",
-        "comments",
-        "overlay",
-        "superchat"
-      ]
-    },
-    "enableGifComments": {
-      "label": "GIF comments",
-      "description": "Display animated GIF attachments inside the comments panel.",
-      "section": "playback",
-      "group": "Video Behavior",
-      "order": 21,
-      "control": "switch",
-      "searchAliases": [
-        "gif",
-        "comments",
-        "animated",
-        "webp",
-        "images"
-      ]
-    },
-    "enableCompactLiveChat": {
-      "label": "Compact live chat",
-      "description": "Use tighter spacing and smaller profile pictures in live chat.",
-      "section": "playback",
-      "group": "Live Streams",
-      "order": 31,
-      "control": "switch",
-      "searchAliases": [
-        "live",
-        "chat",
-        "compact",
-        "dense"
-      ]
-    },
-    "hideLiveSuperChats": {
-      "label": "Hide SuperChats",
-      "description": "Hide paid SuperChat messages and stickers in live chat.",
-      "section": "playback",
-      "group": "Live Streams",
-      "order": 32,
-      "control": "switch",
-      "searchAliases": [
-        "live",
-        "superchat",
-        "paid",
-        "donations",
-        "chat"
-      ]
-    },
-    "hideLivePolls": {
-      "label": "Hide live polls",
-      "description": "Hide poll popups inside live chat.",
-      "section": "playback",
-      "group": "Live Streams",
-      "order": 33,
-      "control": "switch",
-      "searchAliases": [
-        "live",
-        "polls",
-        "chat"
-      ]
-    },
-    "enableAndroidHomeChannel": {
-      "label": "Home & Watch Next",
-      "description": "Show recommended videos on the Android TV home screen and sync Watch Next.",
-      "section": "system",
-      "group": "TV Extras",
-      "order": 35,
-      "control": "switch",
-      "searchAliases": [
-        "android",
-        "tv",
-        "home channel",
-        "watch next",
-        "launcher",
-        "recommendations"
-      ],
-      "platforms": [
-        "android"
-      ]
-    },
-    "cinemaZoomMode": {
-      "label": "Cinema Zoom",
-      "description": "Crop or stretch wide 21:9 videos to fill your TV screen.",
-      "section": "playback",
-      "group": "Quality & Format",
-      "order": 5,
-      "control": "select",
-      "tier": "simple",
-      "options": {
-        "default": "Default",
-        "zoom": "Zoom (21:9)",
-        "stretch": "Stretch"
-      },
-      "searchAliases": [
-        "cinema",
-        "zoom",
-        "ultrawide",
-        "crop",
-        "aspect",
-        "stretch",
-        "21:9"
-      ]
-    },
-    "enableStartFromZero": {
-      "label": "Start videos at 0:00",
-      "description": "Always start videos from the beginning instead of resuming mid-way.",
-      "section": "playback",
-      "group": "Video Behavior",
-      "order": 6,
-      "control": "switch",
-      "searchAliases": [
-        "start from zero",
-        "beginning",
-        "restart",
-        "resume",
-        "timestamp"
-      ]
-    },
-    "enableGoHomeOnVideoEnd": {
-      "label": "Go Home on video end",
-      "description": "Return to the Home screen when a video finishes (skipped in playlists, queues, or loops).",
-      "section": "playback",
-      "group": "Video Behavior",
-      "order": 7,
-      "control": "switch",
-      "searchAliases": [
-        "go home",
-        "minimize",
-        "video end",
-        "end screen",
-        "recommendations",
-        "autoplay"
-      ]
-    },
-    "hideAskAiButton": {
-      "label": "Hide Ask AI button",
-      "description": "Hide the Ask AI button in the player and under videos.",
-      "section": "ads",
-      "group": "AI & Clutter",
-      "order": 30,
-      "control": "switch",
-      "searchAliases": [
-        "ask",
-        "ai",
-        "sparkles",
-        "chat"
-      ]
-    },
-    "hideAiDisclosedVideos": {
-      "label": "Hide AI-made videos",
-      "description": "Hide videos marked by YouTube as altered or AI-generated.",
-      "section": "ads",
-      "group": "AI & Clutter",
-      "order": 31,
-      "control": "switch",
-      "searchAliases": [
-        "ai",
-        "synthetic",
-        "altered",
-        "slop"
-      ]
-    },
-    "enableNoTranslationAudio": {
-      "label": "Original audio track",
-      "description": "Switch away from auto-dubbed audio to the video original language.",
-      "section": "subtitles",
-      "group": "Original Language",
-      "order": 10,
-      "control": "switch",
-      "tier": "simple",
-      "searchAliases": [
-        "audio",
-        "dub",
-        "dubbed",
-        "translation",
-        "original"
-      ]
-    },
-    "enableNoTranslationTitles": {
-      "label": "Original titles",
-      "description": "Show original untranslated video titles on the watch screen.",
-      "section": "subtitles",
-      "group": "Original Language",
-      "order": 11,
-      "control": "switch",
-      "searchAliases": [
-        "title",
-        "translation",
-        "original",
-        "oembed"
-      ]
-    },
-    "youtubeDataApiKey": {
-      "label": "YouTube Data API key",
-      "description": "Optional YouTube Data API v3 key for fetching full original descriptions alongside titles.",
-      "section": "subtitles",
-      "group": "Original Language",
-      "order": 16,
-      "control": "text",
-      "searchAliases": [
-        "api key",
-        "youtube data",
-        "original titles",
-        "descriptions"
-      ]
-    },
-    "enableExactUploadDate": {
-      "label": "Exact upload date",
-      "description": "Show the full upload date (for example, Mar 14, 2026) under the video title.",
-      "section": "playback",
-      "group": "Video Behavior",
-      "order": 9,
-      "control": "switch",
-      "searchAliases": [
-        "date",
-        "upload",
-        "publish",
-        "timestamp"
-      ]
-    },
     "numberKeyMode": {
       "label": "Number keys (0-9)",
       "description": "Use remote number keys 0-9 for quick shortcuts or jumping to 0%-90% of a video.",
@@ -2433,19 +2351,347 @@
         "remote"
       ]
     },
-    "sleepTimerExitApp": {
-      "label": "Exit app on timer end",
-      "description": "Close AxoTube when the sleep timer finishes instead of pausing on a dark screen.",
-      "section": "playback",
-      "group": "Sleep Timer",
-      "order": 50,
+    "enableQwertyKeyboard": {
+      "label": "QWERTY search board",
+      "description": "Show a compact D-pad QWERTY keyboard overlay on the Search screen.",
+      "section": "remote",
+      "group": "Keyboard",
+      "order": 20,
       "control": "switch",
       "searchAliases": [
-        "sleep",
-        "timer",
-        "exit",
-        "shutdown",
-        "bedtime"
+        "qwerty",
+        "keyboard",
+        "search",
+        "typing"
+      ]
+    },
+    "enableSystemKeyboard": {
+      "label": "Hardware keyboard",
+      "description": "Route physical USB or Bluetooth keyboard typing directly into the Search box.",
+      "section": "remote",
+      "group": "Keyboard",
+      "order": 21,
+      "control": "switch",
+      "searchAliases": [
+        "keyboard",
+        "usb",
+        "bluetooth",
+        "system keyboard",
+        "search"
+      ]
+    },
+    "enableRapidDpadQueue": {
+      "label": "Queue rapid D-pad",
+      "description": "Buffer rapid remote arrow taps so fast scrolling never drops key presses.",
+      "section": "remote",
+      "group": "Controls",
+      "order": 41,
+      "control": "switch",
+      "tier": "advanced",
+      "searchAliases": [
+        "dpad",
+        "remote",
+        "queue",
+        "scroll",
+        "rapid"
+      ]
+    },
+    "enableLongPressFeedbackFallback": {
+      "label": "Restore Not Interested",
+      "description": "Add Not Interested and Don't Recommend Channel to the long-press menu whenever YouTube hides them.",
+      "section": "remote",
+      "group": "Controls",
+      "order": 35,
+      "control": "switch",
+      "searchAliases": [
+        "not interested",
+        "dont recommend",
+        "long press",
+        "feedback"
+      ]
+    },
+    "enableLongPressPlayFromStart": {
+      "label": "Play from start menu",
+      "description": "Add a Play from start option to the long-press menu on Home and Browse rows.",
+      "section": "remote",
+      "group": "Controls",
+      "order": 36,
+      "control": "switch",
+      "searchAliases": [
+        "play from start",
+        "restart",
+        "long press",
+        "beginning"
+      ]
+    },
+    "routeColor": {
+      "label": "Background color",
+      "description": "Main background color. Picking a theme preset updates this too.",
+      "section": "appearance",
+      "group": "Theme & Colors",
+      "order": 2,
+      "control": "themeColor",
+      "searchAliases": [
+        "background",
+        "color",
+        "colour",
+        "theme"
+      ]
+    },
+    "routeBackgroundUrl": {
+      "label": "Background image",
+      "description": "Web link to an image shown behind AxoTube. Leave empty for none.",
+      "section": "appearance",
+      "group": "Theme & Colors",
+      "order": 4,
+      "control": "url",
+      "searchAliases": [
+        "wallpaper",
+        "image",
+        "background",
+        "picture"
+      ]
+    },
+    "useCustomBackground": {
+      "label": "Custom background",
+      "description": "Show the custom background image set on your phone.",
+      "section": "appearance",
+      "group": "Theme & Colors",
+      "order": 3,
+      "control": "switch",
+      "searchAliases": [
+        "background",
+        "wallpaper",
+        "image"
+      ]
+    },
+    "themePreset": {
+      "label": "Theme preset",
+      "description": "Pick a ready-made color theme for AxoTube.",
+      "section": "appearance",
+      "group": "Theme & Colors",
+      "order": 1,
+      "control": "select",
+      "tier": "simple",
+      "options": {
+        "default": "Default",
+        "black": "Black",
+        "darkGray": "Dark gray",
+        "charcoal": "Charcoal",
+        "navy": "Navy",
+        "darkRed": "Dark red",
+        "darkGreen": "Dark green",
+        "darkPurple": "Dark purple"
+      },
+      "searchAliases": [
+        "theme",
+        "preset",
+        "colour",
+        "color"
+      ]
+    },
+    "textTheme": {
+      "label": "Text color",
+      "description": "Color used for text across AxoTube.",
+      "section": "appearance",
+      "group": "Theme & Colors",
+      "order": 5,
+      "control": "select",
+      "options": {
+        "default": "Default",
+        "white": "White",
+        "gray": "Gray",
+        "red": "Red",
+        "blue": "Blue",
+        "green": "Green",
+        "purple": "Purple",
+        "yellow": "Yellow"
+      },
+      "searchAliases": [
+        "text",
+        "font colour",
+        "color",
+        "readability"
+      ]
+    },
+    "enableYouThereRenderer": {
+      "label": "Skip idle popups",
+      "description": "Automatically dismiss \"Are you still watching?\" prompts so playback continues.",
+      "section": "appearance",
+      "group": "Comfort",
+      "order": 11,
+      "control": "switch",
+      "searchAliases": [
+        "are you there",
+        "idle",
+        "inactivity",
+        "still watching"
+      ]
+    },
+    "enableScreenDimming": {
+      "label": "Dim when idle",
+      "description": "Dim the TV screen after a period with no remote presses.",
+      "section": "appearance",
+      "group": "Idle Dimming",
+      "order": 30,
+      "control": "switch",
+      "searchAliases": [
+        "dim",
+        "screensaver",
+        "burn-in",
+        "idle"
+      ]
+    },
+    "dimmingTimeout": {
+      "label": "Dim delay",
+      "description": "How long to wait before dimming the screen.",
+      "section": "appearance",
+      "group": "Idle Dimming",
+      "order": 31,
+      "control": "range",
+      "unit": "s",
+      "step": 1,
+      "dependencies": [
+        "enableScreenDimming"
+      ],
+      "searchAliases": [
+        "timeout",
+        "delay"
+      ]
+    },
+    "dimmingOpacity": {
+      "label": "Dim darkness",
+      "description": "How dark the screen becomes when dimmed.",
+      "section": "appearance",
+      "group": "Idle Dimming",
+      "order": 32,
+      "control": "range",
+      "unit": "%",
+      "scale": 100,
+      "step": 1,
+      "dependencies": [
+        "enableScreenDimming"
+      ],
+      "searchAliases": [
+        "brightness",
+        "dim level",
+        "darkness"
+      ]
+    },
+    "enablePanelShrink": {
+      "label": "Shrink side panel",
+      "description": "Make the description and comments side panel narrower.",
+      "section": "appearance",
+      "group": "Side Panel",
+      "order": 12,
+      "control": "switch",
+      "searchAliases": [
+        "panel",
+        "sidebar",
+        "shrink"
+      ]
+    },
+    "panelShrinkPercent": {
+      "label": "Panel width",
+      "description": "How wide the side panel stays when shrunk.",
+      "section": "appearance",
+      "group": "Side Panel",
+      "order": 13,
+      "control": "select",
+      "options": {
+        "50": "50%",
+        "60": "60%",
+        "70": "70%"
+      },
+      "dependencies": [
+        "enablePanelShrink"
+      ],
+      "searchAliases": [
+        "panel size",
+        "shrink percent"
+      ]
+    },
+    "clockMode": {
+      "label": "Show clock",
+      "description": "Choose when the clock appears on screen.",
+      "section": "appearance",
+      "group": "On-Screen Clock",
+      "order": 20,
+      "control": "select",
+      "options": {
+        "off": "Off",
+        "always": "Always",
+        "notPlaying": "When not playing"
+      },
+      "searchAliases": [
+        "time",
+        "clock",
+        "display time"
+      ]
+    },
+    "clockFormat": {
+      "label": "Clock format",
+      "description": "Choose 24-hour or 12-hour time display.",
+      "section": "appearance",
+      "group": "On-Screen Clock",
+      "order": 22,
+      "control": "select",
+      "options": {
+        "24h": "24-hour",
+        "12h": "12-hour",
+        "12hNoAmPm": "12-hour, no AM/PM"
+      },
+      "dependencies": [
+        {
+          "key": "clockMode",
+          "notValue": "off"
+        }
+      ],
+      "searchAliases": [
+        "12 hour",
+        "24 hour",
+        "am pm"
+      ]
+    },
+    "clockPosition": {
+      "label": "Clock corner",
+      "description": "Choose which corner of the screen shows the clock.",
+      "section": "appearance",
+      "group": "On-Screen Clock",
+      "order": 23,
+      "control": "select",
+      "options": {
+        "topLeft": "Top left",
+        "topRight": "Top right",
+        "bottomLeft": "Bottom left",
+        "bottomRight": "Bottom right"
+      },
+      "dependencies": [
+        {
+          "key": "clockMode",
+          "notValue": "off"
+        }
+      ],
+      "searchAliases": [
+        "corner",
+        "position"
+      ]
+    },
+    "clockShowSeconds": {
+      "label": "Show seconds",
+      "description": "Include seconds on the on-screen clock.",
+      "section": "appearance",
+      "group": "On-Screen Clock",
+      "order": 24,
+      "control": "switch",
+      "dependencies": [
+        {
+          "key": "clockMode",
+          "notValue": "off"
+        }
+      ],
+      "searchAliases": [
+        "seconds"
       ]
     },
     "clockOnlyWhenPaused": {
@@ -2484,46 +2730,542 @@
         "night"
       ]
     },
-    "watchedVideosMode": {
-      "label": "Watched videos",
-      "description": "Choose whether watched videos stay normal, look dimmed, or are hidden.",
-      "section": "browse",
-      "group": "Watched Videos",
+    "enableCleanWatchOverlay": {
+      "label": "Clean watch overlay",
+      "description": "Remove solid dark backdrop boxes behind the player title and progress bar on older TVs.",
+      "section": "appearance",
+      "group": "Comfort",
+      "order": 43,
+      "control": "switch",
+      "tier": "advanced",
+      "searchAliases": [
+        "overlay",
+        "watch",
+        "transparent",
+        "app-quality-root",
+        "hud"
+      ]
+    },
+    "enableWhoIsWatchingMenu": {
+      "label": "Profile picker",
+      "description": "Show the profile chooser when AxoTube opens.",
+      "section": "account",
+      "group": "Who's Watching",
+      "order": 1,
+      "control": "switch",
+      "searchAliases": [
+        "profiles",
+        "who is watching",
+        "profile picker",
+        "switch user"
+      ]
+    },
+    "permanentlyEnableWhoIsWatchingMenu": {
+      "label": "Always ask profile",
+      "description": "Show the profile chooser every time the app starts.",
+      "section": "account",
+      "group": "Who's Watching",
+      "order": 2,
+      "control": "switch",
+      "dependencies": [
+        "enableWhoIsWatchingMenu"
+      ],
+      "searchAliases": [
+        "always",
+        "profiles"
+      ]
+    },
+    "enableWhosWatchingMenuOnAppExit": {
+      "label": "Show on exit",
+      "description": "Show the profile chooser when you exit the app.",
+      "section": "account",
+      "group": "Who's Watching",
+      "order": 3,
+      "control": "switch",
+      "dependencies": [
+        "enableWhoIsWatchingMenu"
+      ],
+      "searchAliases": [
+        "exit",
+        "close",
+        "profiles"
+      ]
+    },
+    "enableSigninReminder": {
+      "label": "Sign-in reminder",
+      "description": "Remind guests to sign in when no account is active.",
+      "section": "account",
+      "group": "Account",
       "order": 10,
+      "control": "switch",
+      "searchAliases": [
+        "sign in",
+        "login",
+        "account",
+        "reminder"
+      ]
+    },
+    "enableAutoSelectProfileOnLaunch": {
+      "label": "Auto-pick on cast",
+      "description": "Automatically choose the first profile when casting from a phone.",
+      "section": "account",
+      "group": "Who's Watching",
+      "order": 4,
+      "control": "switch",
+      "searchAliases": [
+        "profile",
+        "cast",
+        "deep link",
+        "auto select",
+        "who is watching"
+      ]
+    },
+    "enableFcastReceiver": {
+      "label": "FCast receiver",
+      "description": "Enable the opt-in open-source FCast v4 TCP casting receiver on your local network.",
+      "section": "account",
+      "group": "Casting",
+      "order": 20,
+      "control": "switch",
+      "searchAliases": [
+        "fcast",
+        "cast",
+        "receiver",
+        "tcp",
+        "lan"
+      ]
+    },
+    "fcastPort": {
+      "label": "FCast TCP port",
+      "description": "TCP port for the FCast casting receiver (default 46899).",
+      "section": "account",
+      "group": "Casting",
+      "order": 21,
+      "control": "range",
+      "step": 1,
+      "searchAliases": [
+        "fcast",
+        "port",
+        "tcp",
+        "cast"
+      ]
+    },
+    "fcastLanOnlyMedia": {
+      "label": "FCast LAN media only",
+      "description": "Restrict FCast playback URLs strictly to local network addresses.",
+      "section": "account",
+      "group": "Casting",
+      "order": 22,
+      "control": "switch",
+      "searchAliases": [
+        "fcast",
+        "lan",
+        "local",
+        "security",
+        "cast"
+      ]
+    },
+    "blockViewStatsTelemetry": {
+      "label": "Block extra stats",
+      "description": "Block background playback quality reports. Watch history and resume position still work.",
+      "section": "system",
+      "group": "Speed & Memory",
+      "order": 16,
+      "control": "switch",
+      "searchAliases": [
+        "statistics",
+        "qoe",
+        "atr",
+        "attestation",
+        "telemetry"
+      ]
+    },
+    "userAgentProfile": {
+      "label": "TV identity",
+      "description": "Choose how AxoTube identifies your TV to YouTube. Applies after reload.",
+      "section": "system",
+      "group": "TV Extras",
+      "order": 32,
+      "control": "select",
+      "options": {
+        "auto": "Automatic",
+        "samsung": "Samsung TV",
+        "android": "Android",
+        "ps4": "PlayStation 4 (12.00)",
+        "rotate": "Auto-rotate TV pool"
+      },
+      "searchAliases": [
+        "user agent",
+        "device",
+        "samsung",
+        "android",
+        "profile",
+        "ps4",
+        "playstation",
+        "rotate",
+        "pool"
+      ],
+      "platforms": [
+        "tizen"
+      ]
+    },
+    "enableFixedUI": {
+      "label": "Smooth animations",
+      "description": "Use full menu animations. Automatically turned off in Low-Memory or Reduce motion mode.",
+      "section": "system",
+      "group": "Speed & Memory",
+      "order": 13,
+      "control": "switch",
+      "searchAliases": [
+        "animations",
+        "fixed ui",
+        "transitions"
+      ]
+    },
+    "enableDebugLogs": {
+      "label": "Detailed logs",
+      "description": "Save extra details to the diagnostic log for troubleshooting.",
+      "section": "system",
+      "group": "Experimental",
+      "order": 42,
+      "control": "switch",
+      "searchAliases": [
+        "logs",
+        "debug",
+        "console"
+      ]
+    },
+    "stripTrackingParams": {
+      "label": "Clean tracking links",
+      "description": "Remove extra tracking info from YouTube page data for faster loading.",
+      "section": "system",
+      "group": "Speed & Memory",
+      "order": 15,
+      "control": "switch",
+      "searchAliases": [
+        "tracking",
+        "parse",
+        "performance"
+      ]
+    },
+    "prefetchContinuations": {
+      "label": "Preload next rows",
+      "description": "Load upcoming video rows early for faster scrolling (uses more network data).",
+      "section": "system",
+      "group": "Speed & Memory",
+      "order": 14,
+      "control": "switch",
+      "searchAliases": [
+        "prefetch",
+        "scroll",
+        "continuation",
+        "network"
+      ]
+    },
+    "blockEventLogging": {
+      "label": "Block click tracking",
+      "description": "Block YouTube click tracking requests. May affect Home recommendations.",
+      "section": "system",
+      "group": "Speed & Memory",
+      "order": 17,
+      "control": "switch",
+      "searchAliases": [
+        "log",
+        "analytics",
+        "recommendations"
+      ]
+    },
+    "dontCheckUpdateUntil": {
+      "label": "Update check time",
+      "description": "Internal timestamp for the next update check.",
+      "section": "system",
+      "group": "Updates",
+      "order": 98,
+      "control": "hidden",
+      "hiddenReason": "An internal value the updater writes. It is not a setting."
+    },
+    "showWelcomeToast": {
+      "label": "Welcome message",
+      "description": "Show a short welcome banner when AxoTube starts.",
+      "section": "system",
+      "group": "General",
+      "order": 1,
+      "control": "switch",
+      "searchAliases": [
+        "welcome",
+        "toast",
+        "greeting"
+      ]
+    },
+    "enableLowMemoryMode": {
+      "label": "Low-Memory Mode",
+      "description": "Turn off heavy extras to save TV memory.",
+      "section": "system",
+      "group": "Speed & Memory",
+      "order": 11,
+      "control": "switch",
+      "searchAliases": [
+        "memory",
+        "ram",
+        "low memory",
+        "crash"
+      ]
+    },
+    "enableUpdater": {
+      "label": "Auto-check updates",
+      "description": "Check for new AxoTube versions when the app starts.",
+      "section": "system",
+      "group": "Updates",
+      "order": 20,
+      "control": "switch",
+      "searchAliases": [
+        "update",
+        "upgrade",
+        "new version"
+      ],
+      "platforms": [
+        "tizen",
+        "android"
+      ]
+    },
+    "autoFrameRate": {
+      "label": "Match frame rate",
+      "description": "Match the TV refresh rate to the video frame rate for smoother motion.",
+      "section": "system",
+      "group": "TV Extras",
+      "order": 37,
+      "control": "switch",
+      "searchAliases": [
+        "frame rate",
+        "fps",
+        "refresh rate",
+        "judder"
+      ],
+      "platforms": [
+        "android"
+      ]
+    },
+    "autoFrameRatePauseVideoFor": {
+      "label": "Frame-rate pause",
+      "description": "Pause playback briefly while the TV switches refresh rate.",
+      "section": "system",
+      "group": "TV Extras",
+      "order": 38,
+      "control": "range",
+      "unit": "s",
+      "scale": 0.001,
+      "step": 0.1,
+      "dependencies": [
+        "autoFrameRate"
+      ],
+      "searchAliases": [
+        "pause",
+        "switch delay"
+      ],
+      "platforms": [
+        "android"
+      ]
+    },
+    "enableReducedMotion": {
+      "label": "Reduce motion",
+      "description": "Turn off most menu animations and transitions.",
+      "section": "system",
+      "group": "Speed & Memory",
+      "order": 12,
+      "control": "switch",
+      "searchAliases": [
+        "animation",
+        "motion",
+        "accessibility"
+      ]
+    },
+    "performanceMode": {
+      "label": "Performance Mode",
+      "description": "Off: defaults. Medium: strips telemetry, keeps animations, previews, prefetching, and HQ thumbnails. Balanced: disables animations and previews for older TVs. Ultra: max speed.",
+      "section": "system",
+      "group": "Speed & Memory",
+      "order": 9,
       "control": "select",
       "tier": "simple",
       "options": {
         "off": "Off",
-        "dim": "Dim & Grayscale",
-        "hide": "Hide"
+        "medium": "Medium (Keep Visuals)",
+        "balanced": "Balanced (Old TVs)",
+        "ultra": "Ultra (Max Speed)"
       },
       "searchAliases": [
-        "watched",
-        "seen",
-        "hide",
-        "dim",
-        "grayscale"
+        "performance",
+        "speed",
+        "smooth",
+        "lag",
+        "slow",
+        "turbo",
+        "ultra",
+        "balanced",
+        "medium"
       ]
     },
-    "separateWatchedShelf": {
-      "label": "Separate Rewatch row",
-      "description": "Move watched videos on Home into their own Rewatch row.",
-      "section": "browse",
-      "group": "Watched Videos",
-      "order": 12,
+    "enablePerformanceMode": {
+      "label": "Performance Mode",
+      "description": "Reduce visual effects for smoother browsing on older TVs.",
+      "section": "system",
+      "group": "Speed & Memory",
+      "order": 10,
       "control": "switch",
+      "hiddenReason": "Legacy boolean alias kept in sync with performanceMode enum",
+      "searchAliases": [
+        "speed",
+        "smooth",
+        "lag",
+        "slow"
+      ]
+    },
+    "enableExperimentalResolution": {
+      "label": "Unlock 1440p / 4K",
+      "description": "Allow video resolutions higher than your TV default limit. May stutter on some TVs.",
+      "section": "system",
+      "group": "Experimental",
+      "order": 40,
+      "control": "switch",
+      "advanced": true,
+      "searchAliases": [
+        "experimental",
+        "4k",
+        "resolution",
+        "2160p",
+        "1440p"
+      ]
+    },
+    "experimentalMaxResolution": {
+      "label": "Max resolution",
+      "description": "Highest resolution allowed when Unlock 1440p / 4K is turned on.",
+      "section": "system",
+      "group": "Experimental",
+      "order": 41,
+      "control": "select",
+      "advanced": true,
+      "options": {
+        "1440p": "1440p (QHD)",
+        "2160p": "2160p (4K)"
+      },
       "dependencies": [
-        {
-          "key": "watchedVideosMode",
-          "notValue": "off"
-        }
+        "enableExperimentalResolution"
       ],
       "searchAliases": [
-        "watched",
-        "rewatch",
-        "shelf",
-        "home",
-        "continue"
+        "max",
+        "4k",
+        "highest"
+      ]
+    },
+    "enableTizenScreenWake": {
+      "label": "Keep screen awake",
+      "description": "Prevent the Samsung TV screen from sleeping while a video plays.",
+      "section": "system",
+      "group": "TV Extras",
+      "order": 31,
+      "control": "switch",
+      "searchAliases": [
+        "tizen",
+        "screen",
+        "wake",
+        "sleep",
+        "power",
+        "screensaver"
+      ],
+      "platforms": [
+        "tizen"
+      ]
+    },
+    "enableAndroidSystemPip": {
+      "label": "System PiP",
+      "description": "Use Android TV Picture-in-Picture when leaving the app during playback.",
+      "section": "system",
+      "group": "TV Extras",
+      "order": 36,
+      "control": "switch",
+      "searchAliases": [
+        "pip",
+        "picture in picture",
+        "android",
+        "background"
+      ],
+      "platforms": [
+        "android"
+      ]
+    },
+    "enableWebosNativeToasts": {
+      "label": "LG system toasts",
+      "description": "Also show AxoTube notices using LG webOS system popups.",
+      "section": "system",
+      "group": "TV Extras",
+      "order": 33,
+      "control": "switch",
+      "searchAliases": [
+        "webos",
+        "lg",
+        "toast",
+        "notification",
+        "luna"
+      ],
+      "platforms": [
+        "webos"
+      ]
+    },
+    "enableWebosExperimentalSpeed": {
+      "label": "Experimental speed",
+      "description": "Enable playback speed controls on LG webOS (may not work on all firmware).",
+      "section": "system",
+      "group": "TV Extras",
+      "order": 34,
+      "control": "switch",
+      "searchAliases": [
+        "webos",
+        "lg",
+        "speed",
+        "playback rate",
+        "experimental",
+        "2x"
+      ],
+      "platforms": [
+        "webos"
+      ]
+    },
+    "enableTizenSmartHubPreview": {
+      "label": "Smart Hub Preview",
+      "description": "Show recommended videos in the Samsung TV Smart Hub preview bar.",
+      "section": "system",
+      "group": "TV Extras",
+      "order": 30,
+      "control": "switch",
+      "searchAliases": [
+        "tizen",
+        "samsung",
+        "smart hub",
+        "preview",
+        "tiles",
+        "suggestions"
+      ],
+      "platforms": [
+        "tizen"
+      ]
+    },
+    "enableAndroidHomeChannel": {
+      "label": "Home & Watch Next",
+      "description": "Show recommended videos on the Android TV home screen and sync Watch Next.",
+      "section": "system",
+      "group": "TV Extras",
+      "order": 35,
+      "control": "switch",
+      "searchAliases": [
+        "android",
+        "tv",
+        "home channel",
+        "watch next",
+        "launcher",
+        "recommendations"
+      ],
+      "platforms": [
+        "android"
       ]
     },
     "settingsMode": {
@@ -2545,57 +3287,6 @@
         "easy",
         "basic",
         "beginner"
-      ]
-    },
-    "enableAutoUnstall": {
-      "label": "Auto-fix frozen video",
-      "description": "Automatically recover if video playback freezes or stalls while buffering.",
-      "section": "playback",
-      "group": "Video Behavior",
-      "order": 12,
-      "control": "switch",
-      "searchAliases": [
-        "freeze",
-        "frozen",
-        "stall",
-        "unstall",
-        "buffer",
-        "stuck",
-        "recover",
-        "watchdog"
-      ]
-    },
-    "enableChapterStrip": {
-      "label": "Chapter strip & jump",
-      "description": "Show chapter pills and jump between video chapters.",
-      "section": "playback",
-      "group": "Video Behavior",
-      "order": 10,
-      "control": "switch",
-      "searchAliases": [
-        "chapter",
-        "chapters",
-        "strip",
-        "jump",
-        "markers"
-      ]
-    },
-    "enableSponsorBlockSubmit": {
-      "label": "Submit SB segments",
-      "description": "Use Channel + and Channel - to mark and submit SponsorBlock segments.",
-      "section": "ads",
-      "group": "SponsorBlock",
-      "order": 16,
-      "control": "switch",
-      "dependencies": [
-        "enableSponsorBlock"
-      ],
-      "searchAliases": [
-        "submit",
-        "sponsorblock",
-        "segment",
-        "channel",
-        "contribute"
       ]
     },
     "enableWebosHardwareScreenOff": {
@@ -2632,335 +3323,6 @@
       ],
       "platforms": [
         "android"
-      ]
-    },
-    "enableLoopButton": {
-      "label": "Loop button",
-      "description": "Add a Loop button to the video player (hides it from the three-dots menu when enabled).",
-      "section": "playback",
-      "group": "Player Buttons",
-      "order": 22,
-      "control": "switch",
-      "dependencies": [
-        "enablePatchingVideoPlayer"
-      ],
-      "searchAliases": [
-        "loop",
-        "repeat",
-        "player button"
-      ]
-    },
-    "enableChaptersButton": {
-      "label": "Chapters button",
-      "description": "Add a Chapters button to the video player bar like stock YouTube (hides it from the three-dots menu when enabled).",
-      "section": "playback",
-      "group": "Player Buttons",
-      "order": 23,
-      "control": "switch",
-      "dependencies": [
-        "enablePatchingVideoPlayer"
-      ],
-      "searchAliases": [
-        "chapters",
-        "chapter strip",
-        "player button"
-      ]
-    },
-    "enableCinemaZoomButton": {
-      "label": "Cinema Zoom button",
-      "description": "Add a Cinema Zoom button to the video player (hides it from the three-dots menu when enabled).",
-      "section": "playback",
-      "group": "Player Buttons",
-      "order": 24,
-      "control": "switch",
-      "dependencies": [
-        "enablePatchingVideoPlayer"
-      ],
-      "searchAliases": [
-        "cinema zoom",
-        "zoom",
-        "stretch",
-        "21:9",
-        "player button"
-      ]
-    },
-    "enableCleanNetworkMachine": {
-      "label": "Clean network machine",
-      "description": "Disable YouTube's ad network machine via config flags and skip /player network hooks to avoid bot checks.",
-      "section": "ads",
-      "group": "Ads",
-      "order": 3,
-      "control": "switch",
-      "searchAliases": [
-        "network machine",
-        "clean",
-        "bot check",
-        "attestation",
-        "player hook",
-        "ads"
-      ]
-    },
-    "enableSsaiRecovery": {
-      "label": "Server-side ad recovery",
-      "description": "Detect and safely skip or fast-forward through server-stitched (USDAI/SSAI) ads with stall recovery.",
-      "section": "ads",
-      "group": "Ads",
-      "order": 2,
-      "control": "switch",
-      "searchAliases": [
-        "ssai",
-        "usdai",
-        "ssap",
-        "server side",
-        "stitched",
-        "ads",
-        "skip"
-      ]
-    },
-    "sabrFallbackMode": {
-      "label": "SABR stall fallback",
-      "description": "Fallback mode after repeated silent SABR freezes or attestation errors (auto, progressive 360p, or guest handoff).",
-      "section": "playback",
-      "group": "Video Behavior",
-      "order": 13,
-      "control": "select",
-      "options": {
-        "auto": "Auto",
-        "off": "Off",
-        "progressive360p": "Progressive 360p",
-        "guestHandoff": "Guest handoff"
-      },
-      "searchAliases": [
-        "sabr",
-        "stall",
-        "freeze",
-        "fallback",
-        "360p",
-        "attestation",
-        "457"
-      ]
-    },
-    "enableLongSessionRefresh": {
-      "label": "6-hour stream refresh",
-      "description": "Seamlessly refresh long playback sessions after ~5.5 hours before stream signatures expire.",
-      "section": "playback",
-      "group": "Video Behavior",
-      "order": 14,
-      "control": "switch",
-      "searchAliases": [
-        "6 hour",
-        "long session",
-        "refresh",
-        "expire",
-        "signature",
-        "stream"
-      ]
-    },
-    "sponsorBlockCategoryModes": {
-      "label": "Category modes (JSON)",
-      "description": "Per-category SponsorBlock mode overrides (skip, manual, mute, overlay, or off) as a JSON object.",
-      "section": "ads",
-      "group": "SponsorBlock",
-      "order": 91,
-      "control": "json",
-      "advanced": true,
-      "dependencies": [
-        "enableSponsorBlock"
-      ],
-      "searchAliases": [
-        "sponsorblock",
-        "category",
-        "modes",
-        "json",
-        "mute",
-        "overlay"
-      ]
-    },
-    "sponsorBlockMuteCategories": {
-      "label": "Mute-only categories",
-      "description": "Categories that mute audio during the segment instead of skipping.",
-      "section": "ads",
-      "group": "SponsorBlock",
-      "order": 92,
-      "control": "tags",
-      "suggestions": [
-        "sponsor",
-        "intro",
-        "outro",
-        "interaction",
-        "selfpromo",
-        "preview",
-        "filler",
-        "music_offtopic"
-      ],
-      "dependencies": [
-        "enableSponsorBlock"
-      ],
-      "searchAliases": [
-        "sponsorblock",
-        "mute",
-        "audio",
-        "categories",
-        "silent"
-      ]
-    },
-    "sponsorBlockUndoWindowMs": {
-      "label": "Skip notice duration",
-      "description": "How long the skip notice and Undo/Reskip window stay on screen.",
-      "section": "ads",
-      "group": "SponsorBlock",
-      "order": 14,
-      "control": "range",
-      "unit": "ms",
-      "step": 500,
-      "dependencies": [
-        "enableSponsorBlock"
-      ],
-      "searchAliases": [
-        "sponsorblock",
-        "undo",
-        "reskip",
-        "notice",
-        "duration",
-        "window",
-        "toast"
-      ]
-    },
-    "enableSponsorBlockExclusiveAccess": {
-      "label": "Exclusive access",
-      "description": "Mark videos flagged as exclusive access by SponsorBlock.",
-      "section": "ads",
-      "group": "SponsorBlock",
-      "order": 17,
-      "control": "switch",
-      "dependencies": [
-        "enableSponsorBlock"
-      ],
-      "searchAliases": [
-        "sponsorblock",
-        "exclusive",
-        "access",
-        "paid",
-        "early"
-      ]
-    },
-    "enableSponsorBlockChapter": {
-      "label": "Community chapters",
-      "description": "Show community-submitted SponsorBlock chapter markers on the progress bar.",
-      "section": "ads",
-      "group": "SponsorBlock",
-      "order": 18,
-      "control": "switch",
-      "dependencies": [
-        "enableSponsorBlock"
-      ],
-      "searchAliases": [
-        "sponsorblock",
-        "chapter",
-        "chapters",
-        "community",
-        "markers"
-      ]
-    },
-    "enableMostReplayedHeatmap": {
-      "label": "Most Replayed graph",
-      "description": "Show a translucent Most Replayed heatmap curve above the progress bar.",
-      "section": "playback",
-      "group": "Video Behavior",
-      "order": 20,
-      "control": "switch",
-      "searchAliases": [
-        "heatmap",
-        "most replayed",
-        "graph",
-        "peak",
-        "scrub"
-      ]
-    },
-    "enableJumpToPeak": {
-      "label": "Jump to Peak button",
-      "description": "Allow jumping directly to the Most Replayed peak in a video.",
-      "section": "playback",
-      "group": "Video Behavior",
-      "order": 21,
-      "control": "switch",
-      "searchAliases": [
-        "jump",
-        "peak",
-        "most replayed",
-        "skip ahead"
-      ]
-    },
-    "preferSponsorBlockHighlight": {
-      "label": "Prefer SB highlight",
-      "description": "When both SponsorBlock Highlight and Most Replayed peaks exist, jump to the SponsorBlock Highlight first.",
-      "section": "playback",
-      "group": "Video Behavior",
-      "order": 22,
-      "control": "switch",
-      "searchAliases": [
-        "sponsorblock",
-        "highlight",
-        "peak",
-        "jump ahead"
-      ]
-    },
-    "hidePremiumJumpAheadPrompt": {
-      "label": "Hide Jump Ahead ad",
-      "description": "Hide YouTube's Premium Jump Ahead upsell prompt while keeping AxoTube's own jump controls.",
-      "section": "playback",
-      "group": "Video Behavior",
-      "order": 23,
-      "control": "switch",
-      "searchAliases": [
-        "jump ahead",
-        "premium",
-        "upsell",
-        "prompt"
-      ]
-    },
-    "enableQwertyKeyboard": {
-      "label": "QWERTY search board",
-      "description": "Show a compact D-pad QWERTY keyboard overlay on the Search screen.",
-      "section": "remote",
-      "group": "Keyboard",
-      "order": 20,
-      "control": "switch",
-      "searchAliases": [
-        "qwerty",
-        "keyboard",
-        "search",
-        "typing"
-      ]
-    },
-    "enableSystemKeyboard": {
-      "label": "Hardware keyboard",
-      "description": "Route physical USB or Bluetooth keyboard typing directly into the Search box.",
-      "section": "remote",
-      "group": "Keyboard",
-      "order": 21,
-      "control": "switch",
-      "searchAliases": [
-        "keyboard",
-        "usb",
-        "bluetooth",
-        "system keyboard",
-        "search"
-      ]
-    },
-    "enableContinueWatchingShelf": {
-      "label": "Continue Watching",
-      "description": "Show a local Continue Watching shelf on Home for unfinished videos between 5% and 92%.",
-      "section": "browse",
-      "group": "Home Feed",
-      "order": 20,
-      "control": "switch",
-      "searchAliases": [
-        "continue watching",
-        "resume",
-        "shelf",
-        "history",
-        "home"
       ]
     },
     "enableFidelityMode": {
@@ -3021,21 +3383,6 @@
         "stability",
         "trim",
         "session"
-      ]
-    },
-    "enableKeylessOriginalTitles": {
-      "label": "Keyless orig. titles",
-      "description": "Restore original untranslated video titles via keyless oEmbed and InnerTube lookup.",
-      "section": "subtitles",
-      "group": "Original Language",
-      "order": 15,
-      "control": "switch",
-      "searchAliases": [
-        "original titles",
-        "untranslated",
-        "oembed",
-        "keyless",
-        "translation"
       ]
     },
     "enableWebosNoReloadSpeed": {
@@ -3101,51 +3448,6 @@
         "legacy",
         "network",
         "proxy"
-      ]
-    },
-    "enableFcastReceiver": {
-      "label": "FCast receiver",
-      "description": "Enable the opt-in open-source FCast v4 TCP casting receiver on your local network.",
-      "section": "account",
-      "group": "Casting",
-      "order": 20,
-      "control": "switch",
-      "searchAliases": [
-        "fcast",
-        "cast",
-        "receiver",
-        "tcp",
-        "lan"
-      ]
-    },
-    "fcastPort": {
-      "label": "FCast TCP port",
-      "description": "TCP port for the FCast casting receiver (default 46899).",
-      "section": "account",
-      "group": "Casting",
-      "order": 21,
-      "control": "range",
-      "step": 1,
-      "searchAliases": [
-        "fcast",
-        "port",
-        "tcp",
-        "cast"
-      ]
-    },
-    "fcastLanOnlyMedia": {
-      "label": "FCast LAN media only",
-      "description": "Restrict FCast playback URLs strictly to local network addresses.",
-      "section": "account",
-      "group": "Casting",
-      "order": 22,
-      "control": "switch",
-      "searchAliases": [
-        "fcast",
-        "lan",
-        "local",
-        "security",
-        "cast"
       ]
     },
     "enableAndroidVp9RedTintFix": {
@@ -3220,46 +3522,6 @@
         "android"
       ]
     },
-    "scrollSpeed": {
-      "label": "Menu scroll speed",
-      "description": "Speed up YouTube TV row and shelf scrolling up to 3x.",
-      "section": "browse",
-      "group": "Browsing",
-      "order": 40,
-      "control": "select",
-      "tier": "advanced",
-      "options": {
-        "1": "1x (Stock)",
-        "2": "2x",
-        "3": "3x (Fastest)",
-        "1.25": "1.25x",
-        "1.5": "1.5x",
-        "2.5": "2.5x"
-      },
-      "searchAliases": [
-        "scroll",
-        "speed",
-        "fast",
-        "kabuki",
-        "animation"
-      ]
-    },
-    "enableRapidDpadQueue": {
-      "label": "Queue rapid D-pad",
-      "description": "Buffer rapid remote arrow taps so fast scrolling never drops key presses.",
-      "section": "remote",
-      "group": "Controls",
-      "order": 41,
-      "control": "switch",
-      "tier": "advanced",
-      "searchAliases": [
-        "dpad",
-        "remote",
-        "queue",
-        "scroll",
-        "rapid"
-      ]
-    },
     "enableExitLifecycleFix": {
       "label": "Safe Back-key exit",
       "description": "Prevent stuck exit popups and background auto-closes on Tizen multitasking.",
@@ -3276,38 +3538,6 @@
         "lifecycle"
       ]
     },
-    "enableCleanWatchOverlay": {
-      "label": "Clean watch overlay",
-      "description": "Remove solid dark backdrop boxes behind the player title and progress bar on older TVs.",
-      "section": "appearance",
-      "group": "Comfort",
-      "order": 43,
-      "control": "switch",
-      "tier": "advanced",
-      "searchAliases": [
-        "overlay",
-        "watch",
-        "transparent",
-        "app-quality-root",
-        "hud"
-      ]
-    },
-    "enableDetachedMediaGuard": {
-      "label": "Stop ghost audio",
-      "description": "Force-pause detached video or audio elements shortly after leaving the watch page.",
-      "section": "playback",
-      "group": "Video Behavior",
-      "order": 44,
-      "control": "switch",
-      "tier": "advanced",
-      "searchAliases": [
-        "ghost",
-        "audio",
-        "detached",
-        "pause",
-        "background"
-      ]
-    },
     "enableVoiceCapabilityFix": {
       "label": "TV voice search fix",
       "description": "Tell YouTube TV this device supports microphone input so voice search appears.",
@@ -3321,39 +3551,6 @@
         "mic",
         "microphone",
         "search"
-      ]
-    },
-    "enableCreatorHearts": {
-      "label": "Creator heart badges",
-      "description": "Mark comments that the channel creator liked with a heart badge.",
-      "section": "browse",
-      "group": "Browsing",
-      "order": 46,
-      "control": "switch",
-      "tier": "advanced",
-      "searchAliases": [
-        "comments",
-        "heart",
-        "creator",
-        "liked"
-      ]
-    },
-    "enableCdnResilience": {
-      "label": "Auto-switch bad CDN",
-      "description": "Remember stalling video servers across restarts and switch to a backup server on stalls or 503 errors.",
-      "section": "playback",
-      "group": "Video Behavior",
-      "order": 47,
-      "control": "switch",
-      "tier": "advanced",
-      "searchAliases": [
-        "cdn",
-        "ggc",
-        "server",
-        "buffer",
-        "stall",
-        "fallback",
-        "503"
       ]
     },
     "enableDeviceBudget": {
@@ -3372,33 +3569,6 @@
         "low-ram"
       ]
     },
-    "disableEnlargingThumbnails": {
-      "label": "No enlarging thumbnails",
-      "description": "Keep focused video tiles at a steady size instead of zooming in.",
-      "section": "browse",
-      "group": "Thumbnails",
-      "order": 35,
-      "control": "switch",
-      "searchAliases": [
-        "enlarge",
-        "zoom",
-        "thumbnail",
-        "focus"
-      ]
-    },
-    "enableShrinkingThumbnails": {
-      "label": "Shrink unfocused tiles",
-      "description": "Slightly shrink surrounding video tiles so the focused tile stands out.",
-      "section": "browse",
-      "group": "Thumbnails",
-      "order": 36,
-      "control": "switch",
-      "searchAliases": [
-        "shrink",
-        "thumbnail",
-        "focus"
-      ]
-    },
     "enableCommentsPanelFix": {
       "label": "Fix blank comments",
       "description": "Prevent closing animations from collapsing the Comments and Description panel to zero height.",
@@ -3412,175 +3582,6 @@
         "blank",
         "zero height",
         "panel"
-      ]
-    },
-    "blockAiSuperResolution": {
-      "label": "Block AI upscaling",
-      "description": "Prefer original video streams over YouTube's AI super-resolution upscaled variants when originals exist.",
-      "section": "playback",
-      "group": "Quality & Format",
-      "order": 16,
-      "control": "switch",
-      "searchAliases": [
-        "ai",
-        "upscale",
-        "super resolution",
-        "sr",
-        "original"
-      ]
-    },
-    "preferRedirectEnd": {
-      "label": "Pin working CDN mirror",
-      "description": "Remember the final working video server after redirects so the next video starts faster.",
-      "section": "playback",
-      "group": "Video Behavior",
-      "order": 48,
-      "control": "switch",
-      "searchAliases": [
-        "cdn",
-        "redirect",
-        "mirror",
-        "buffering"
-      ]
-    },
-    "enableSpeedPerChannel": {
-      "label": "Speed per channel",
-      "description": "Save your chosen playback speed separately for each channel.",
-      "section": "playback",
-      "group": "Speed",
-      "order": 6,
-      "control": "switch",
-      "searchAliases": [
-        "speed",
-        "channel",
-        "per channel",
-        "playback rate"
-      ]
-    },
-    "showEndingTime": {
-      "label": "Show finish time",
-      "description": "Show the clock time when the current video will end beside the remaining time.",
-      "section": "playback",
-      "group": "Player Buttons",
-      "order": 27,
-      "control": "switch",
-      "searchAliases": [
-        "ends at",
-        "finish time",
-        "clock",
-        "remaining time"
-      ]
-    },
-    "enableLiveEdgeAutoSnap": {
-      "label": "Auto-snap to live",
-      "description": "Automatically catch back up to the live edge if a livestream drifts more than 15 seconds behind.",
-      "section": "playback",
-      "group": "Live Streams",
-      "order": 35,
-      "control": "switch",
-      "searchAliases": [
-        "live",
-        "snap",
-        "delay",
-        "catch up",
-        "drift"
-      ]
-    },
-    "sponsorBlockMinDurationSec": {
-      "label": "Min segment length",
-      "description": "Ignore SponsorBlock segments shorter than this many seconds (0 disables the filter).",
-      "section": "ads",
-      "group": "SponsorBlock",
-      "order": 16,
-      "control": "range",
-      "unit": "s",
-      "step": 0.5,
-      "dependencies": [
-        "enableSponsorBlock"
-      ],
-      "searchAliases": [
-        "sponsorblock",
-        "minimum",
-        "duration",
-        "short"
-      ]
-    },
-    "sponsorBlockExcludedChannels": {
-      "label": "Excluded channels",
-      "description": "Channels where SponsorBlock skipping is paused.",
-      "section": "ads",
-      "group": "SponsorBlock",
-      "order": 92,
-      "control": "hidden",
-      "hiddenReason": "Managed per channel via SponsorBlock controls",
-      "dependencies": [
-        "enableSponsorBlock"
-      ],
-      "searchAliases": [
-        "sponsorblock",
-        "whitelist",
-        "exclude",
-        "channel"
-      ]
-    },
-    "enableSponsorBlockHook": {
-      "label": "Hook / Teaser",
-      "description": "Cold opens, teasers, or greetings at the start of a video.",
-      "section": "ads",
-      "group": "Segment Categories",
-      "order": 28,
-      "control": "switch",
-      "dependencies": [
-        "enableSponsorBlock"
-      ],
-      "searchAliases": [
-        "hook",
-        "teaser",
-        "cold open",
-        "sponsorblock"
-      ]
-    },
-    "enableCaptionStylePersistence": {
-      "label": "Keep caption style",
-      "description": "Save your subtitle font, size, and background so YouTube never resets them after restarts.",
-      "section": "subtitles",
-      "group": "Auto Subtitles",
-      "order": 12,
-      "control": "switch",
-      "searchAliases": [
-        "captions",
-        "subtitles",
-        "font",
-        "style",
-        "persist"
-      ]
-    },
-    "enableLongPressFeedbackFallback": {
-      "label": "Restore Not Interested",
-      "description": "Add Not Interested and Don't Recommend Channel to the long-press menu whenever YouTube hides them.",
-      "section": "remote",
-      "group": "Controls",
-      "order": 35,
-      "control": "switch",
-      "searchAliases": [
-        "not interested",
-        "dont recommend",
-        "long press",
-        "feedback"
-      ]
-    },
-    "enableLongPressPlayFromStart": {
-      "label": "Play from start menu",
-      "description": "Add a Play from start option to the long-press menu on Home and Browse rows.",
-      "section": "remote",
-      "group": "Controls",
-      "order": 36,
-      "control": "switch",
-      "searchAliases": [
-        "play from start",
-        "restart",
-        "long press",
-        "beginning"
       ]
     }
   }

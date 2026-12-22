@@ -139,6 +139,32 @@ function getPageType(doc) {
   return "";
 }
 
+var TILE_NON_TITLE_ANCESTORS = {
+  "yt-badge": 1,
+  "ytlr-badge-renderer": 1,
+  "ytlr-line": 1,
+  "ytlr-line-renderer": 1,
+  "yt-metadata-row": 1,
+  "yt-thumbnail-badge-view-model": 1,
+};
+
+function isInsideTileBadgeOrLine(el, stopEl) {
+  var node = el;
+  var depth = 0;
+  while (node && node !== stopEl && depth < 8) {
+    var tag = node.tagName ? String(node.tagName).toLowerCase() : "";
+    if (TILE_NON_TITLE_ANCESTORS[tag]) return true;
+    if (typeof node.getAttribute === "function") {
+      try {
+        if (node.getAttribute("idomkey") === "label") return true;
+      } catch (e) {}
+    }
+    node = node.parentNode;
+    depth += 1;
+  }
+  return false;
+}
+
 function findTileTitleElement(tileEl) {
   if (!tileEl) return null;
   var ownerDoc = tileEl.ownerDocument || (typeof document !== "undefined" ? document : null);
@@ -157,16 +183,24 @@ function findTileTitleElement(tileEl) {
                   ? ownerDoc.getElementById(firstId)
                   : null) ||
                 tileEl.querySelector('[id="' + firstId.replace(/"/g, '\\"') + '"]');
-              if (byId) return byId;
+              if (byId && !isInsideTileBadgeOrLine(byId, tileEl)) return byId;
             }
           }
         }
       } catch (e) {}
     }
+    var hasQsa = typeof tileEl.querySelectorAll === "function";
     for (var i = 0; i < TILE_TITLE_FALLBACK_SELECTORS.length; i++) {
       try {
-        var el = tileEl.querySelector(TILE_TITLE_FALLBACK_SELECTORS[i]);
-        if (el) return el;
+        if (hasQsa) {
+          var list = tileEl.querySelectorAll(TILE_TITLE_FALLBACK_SELECTORS[i]);
+          for (var j = 0; list && j < list.length; j++) {
+            if (list[j] && !isInsideTileBadgeOrLine(list[j], tileEl)) return list[j];
+          }
+        } else {
+          var el = tileEl.querySelector(TILE_TITLE_FALLBACK_SELECTORS[i]);
+          if (el && !isInsideTileBadgeOrLine(el, tileEl)) return el;
+        }
       } catch (e) {}
     }
   }
@@ -745,7 +779,36 @@ function isInlinePreviewVideo(el) {
   return false;
 }
 
+
+var VIDEO_ID_RE = /^[A-Za-z0-9_-]{11}$/;
+var VIDEO_ID_PARAM_RE = /[?&#]v=([A-Za-z0-9_-]{11})/;
+var VIDEO_ID_PATH_RE = /(?:youtu\.be\/|\/shorts\/|\/embed\/|\/live\/)([A-Za-z0-9_-]{11})/;
+
+function extractVideoId(input) {
+  if (!input) return "";
+  var str = String(input).trim();
+  if (!str) return "";
+  if (VIDEO_ID_RE.test(str)) return str;
+  var m = VIDEO_ID_PARAM_RE.exec(str);
+  if (m && m[1]) return m[1];
+  var pMatch = VIDEO_ID_PATH_RE.exec(str);
+  if (pMatch && pMatch[1]) return pMatch[1];
+  return "";
+}
+
+function getCurrentVideoId(winOverride) {
+  var win = winOverride || (typeof window !== "undefined" ? window : null);
+  if (!win || !win.location) return "";
+  var hash = win.location.hash ? String(win.location.hash) : "";
+  var fromHash = extractVideoId(hash);
+  if (fromHash) return fromHash;
+  var href = win.location.href ? String(win.location.href) : "";
+  return extractVideoId(href);
+}
+
 export {
+  extractVideoId,
+  getCurrentVideoId,
   YT_SELECTORS,
   queryOne,
   queryAll,

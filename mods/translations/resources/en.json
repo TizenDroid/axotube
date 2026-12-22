@@ -141,7 +141,7 @@
       "launchMode": "🚀 Launch mode: {{mode}}",
       "launchUnknown": "🚀 Launch mode unknown while the service is not running",
       "socials": {
-        "title": "🔗 Socials",
+        "title": "Socials",
         "subtitle": "Pick one to show its QR code.",
         "githubHint": "Source code, releases and issues",
         "discordHint": "Community chat"

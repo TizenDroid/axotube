@@ -15,120 +15,54 @@ import { setStyle, removeStyle } from "../shared/styleManager.js";
 import { isElementClosingOrHidden, isWatchPageActive } from "../shared/ytSelectors.js";
 import { getCurrentVideoId } from "../shared/playerLifecycle.js";
 
-export var GIF_COMMENTS_STYLE_ID = "axotube-gif-comments-style";
-export var GIF_CACHE_MAX = 100;
-export var MAX_CONCURRENT_GIFS = 6;
+import { WEB_CLIENT_VERSION, buildWebContext } from "../shared/innertubeClient.js";
+import {
+  GIF_COMMENTS_STYLE_ID,
+  GIF_CACHE_MAX,
+  MAX_CONCURRENT_GIFS,
+  DEFAULT_UNSUPPORTED_TEXT,
+  TOKEN_RING_MAX,
+  VIEWPORT_MARGIN_PX,
+  MAX_ENTRIES_PER_VIDEO,
+  SLOT_CLASS,
+  WRAP_CLASS,
+  DETAIL_WRAP_CLASS,
+  IMG_CLASS,
+  BADGE_CLASS,
+  ORIG_TEXT_ATTR,
+  GIF_URL_ATTR,
+  GIF_SRC_ATTR,
+  GIF_LOADED_ATTR,
+  PANEL_SELECTOR,
+  COMMENT_SELECTOR,
+  LIST_MAX_W,
+  LIST_MAX_H,
+  DETAIL_MAX_W,
+  DETAIL_MAX_H,
+  GIF_COMMENTS_CSS,
+} from "./gifComments/styles.js";
+import {
+  isFinitePositive,
+  normalizeCommentText,
+  normalizeUnsupportedKey,
+  extractYtText,
+  isSafeImageUrl,
+  extractTvCommentGifStubs,
+  extractInitialCommentsContinuationToken,
+  extractWebGifAttachments,
+  matchCommentGifEntry,
+} from "./gifComments/parser.js";
 
-var DEFAULT_UNSUPPORTED_TEXT = "gifs are not supported on this device";
-var WEB_CLIENT_VERSION = "2.20261217.11.00";
-var TOKEN_RING_MAX = 16;
-var VIEWPORT_MARGIN_PX = 120;
-var MAX_ENTRIES_PER_VIDEO = 120;
-
-var SLOT_CLASS = "axo-gif-comment-slot";
-var WRAP_CLASS = "axo-gif-comment-wrap";
-var DETAIL_WRAP_CLASS = "axo-gif-comment-detail";
-var IMG_CLASS = "axo-gif-comment-img";
-var BADGE_CLASS = "axo-gif-comment-badge";
-var ORIG_TEXT_ATTR = "data-axotube-gif-orig-text";
-var GIF_URL_ATTR = "data-axotube-gif-url";
-var GIF_SRC_ATTR = "data-axo-gif-src";
-var GIF_LOADED_ATTR = "data-axo-gif-loaded";
-var PANEL_SELECTOR = "ytlr-engagement-panel-section-list-renderer, ytlr-overlay-panel-renderer";
-var COMMENT_SELECTOR = "ytlr-comment-renderer, ytlr-comment-detail-renderer, ytlr-comment-thread-renderer, ytlr-comment-view-model";
-var LIST_MAX_W = 72;
-var LIST_MAX_H = 40;
-var DETAIL_MAX_W = 240;
-var DETAIL_MAX_H = 148;
-
-var GIF_COMMENTS_CSS = [
-  "." + SLOT_CLASS + " {",
-  "  display: inline-block;",
-  "  font-size: 0 !important;",
-  "  line-height: 0 !important;",
-  "  color: transparent !important;",
-  "  vertical-align: top;",
-  "  margin-top: 2px;",
-  "  margin-bottom: 0;",
-  "  pointer-events: none;",
-  "}",
-  "." + WRAP_CLASS + " {",
-  "  position: relative;",
-  "  display: inline-block;",
-  "  max-width: 72px;",
-  "  max-height: 40px;",
-  "  min-width: 32px;",
-  "  min-height: 24px;",
-  "  border-radius: 6px;",
-  "  overflow: hidden;",
-  "  background-color: rgba(255, 255, 255, 0.06);",
-  "  vertical-align: top;",
-  "  pointer-events: none;",
-  "}",
-  "." + WRAP_CLASS + "." + DETAIL_WRAP_CLASS + " {",
-  "  max-width: 240px;",
-  "  max-height: 148px;",
-  "  min-width: 64px;",
-  "  min-height: 44px;",
-  "  margin-top: 4px;",
-  "  margin-bottom: 4px;",
-  "  border-radius: 8px;",
-  "}",
-  "." + IMG_CLASS + " {",
-  "  display: block;",
-  "  max-width: 72px;",
-  "  max-height: 40px;",
-  "  width: auto;",
-  "  height: auto;",
-  "  border-radius: 6px;",
-  "  object-fit: contain;",
-  "  pointer-events: none;",
-  "}",
-  "." + WRAP_CLASS + "." + DETAIL_WRAP_CLASS + " ." + IMG_CLASS + " {",
-  "  max-width: 240px;",
-  "  max-height: 148px;",
-  "  border-radius: 8px;",
-  "}",
-  "." + BADGE_CLASS + " {",
-  "  position: absolute;",
-  "  right: 3px;",
-  "  bottom: 2px;",
-  "  padding: 1px 3px;",
-  "  border-radius: 3px;",
-  "  background-color: rgba(0, 0, 0, 0.72);",
-  "  color: #ffffff;",
-  "  font-size: 9px;",
-  "  font-weight: 700;",
-  "  line-height: 10px;",
-  "  letter-spacing: 0.3px;",
-  "  pointer-events: none;",
-  "}",
-  "." + WRAP_CLASS + "." + DETAIL_WRAP_CLASS + " ." + BADGE_CLASS + " {",
-  "  right: 5px;",
-  "  bottom: 5px;",
-  "  padding: 2px 5px;",
-  "  border-radius: 4px;",
-  "  font-size: 11px;",
-  "  line-height: 13px;",
-  "}",
-].join("\n");
-
-var TRUSTED_HTTP_HOST_SUFFIXES = [
-  ".ytimg.com",
-  ".googleusercontent.com",
-  ".ggpht.com",
-  ".giphy.com",
-  ".tenor.com",
-  ".googleapis.com",
-];
-
-var TRUSTED_HTTP_HOSTS = {
-  "i.ytimg.com": true,
-  "yt3.ggpht.com": true,
-  "lh3.googleusercontent.com": true,
-  "media.giphy.com": true,
-  "media.tenor.com": true,
+export {
+  GIF_COMMENTS_STYLE_ID,
+  GIF_CACHE_MAX,
+  MAX_CONCURRENT_GIFS,
+  normalizeCommentText,
+  extractTvCommentGifStubs,
+  extractWebGifAttachments,
+  matchCommentGifEntry,
 };
+
 
 function createFifoCache(maxEntries) {
   var store = Object.create(null);
@@ -226,23 +160,6 @@ function checkIsElementClosingOrHidden(el, win) {
   return !!fn(el, win);
 }
 
-function isFinitePositive(n) {
-  return typeof n === "number" && isFinite(n) && n > 0;
-}
-
-export function normalizeCommentText(text) {
-  if (text === null || text === undefined) return "";
-  return String(text)
-    .replace(/[\u200b\u200c\u200d\ufeff]/g, "")
-    .replace(/\u00a0/g, " ")
-    .replace(/\s+/g, " ")
-    .trim()
-    .toLowerCase();
-}
-
-function normalizeUnsupportedKey(text) {
-  return normalizeCommentText(text).replace(/\.+$/, "");
-}
 
 function isKnownUnsupportedText(text) {
   var norm = normalizeUnsupportedKey(text);
@@ -257,326 +174,6 @@ function registerUnsupportedText(text) {
   }
 }
 
-function extractYtText(node) {
-  if (!node) return "";
-  if (typeof node === "string") return node;
-  if (typeof node.content === "string") return node.content;
-  if (typeof node.simpleText === "string") return node.simpleText;
-  if (Array.isArray(node.runs)) {
-    var out = "";
-    for (var i = 0; i < node.runs.length; i++) {
-      var run = node.runs[i];
-      if (run && typeof run.text === "string") {
-        out += run.text;
-      }
-    }
-    return out;
-  }
-  return "";
-}
-
-function isTrustedMediaHost(host) {
-  var h = String(host || "").toLowerCase();
-  if (!h) return false;
-  if (TRUSTED_HTTP_HOSTS[h]) return true;
-  for (var i = 0; i < TRUSTED_HTTP_HOST_SUFFIXES.length; i++) {
-    var suffix = TRUSTED_HTTP_HOST_SUFFIXES[i];
-    if (h.length > suffix.length && h.slice(-suffix.length) === suffix) {
-      return true;
-    }
-  }
-  return false;
-}
-
-function isSafeImageUrl(rawUrl) {
-  if (typeof rawUrl !== "string") return false;
-  var url = rawUrl.trim();
-  if (!url || url.length > 2048) return false;
-  if (/[\s<>"'`]/.test(url)) return false;
-  var match = /^(https?):\/\/([^\/?#:]+)(?::\d+)?(?:[\/?#]|$)/i.exec(url);
-  if (!match) return false;
-  var host = match[2].toLowerCase();
-  if (!host || host.indexOf(".") === -1) return false;
-  if (host === "localhost" || host.indexOf("127.") === 0 || host.indexOf("10.") === 0 || host.indexOf("192.168.") === 0 || host.indexOf("169.254.") === 0) return false;
-  return isTrustedMediaHost(host);
-}
-
-function extractCommentIdFromUrl(url) {
-  var m = /\/c_exp\/([^\/?#]+)\//.exec(String(url || ""));
-  return m ? m[1] : "";
-}
-
-function collectStubFromCommentRenderer(cr, out, seen) {
-  if (!cr || typeof cr !== "object") return;
-  var iavm = cr.imageAttachmentViewModel;
-  var vm = iavm && iavm.commentImageAttachmentViewModel;
-  if (!vm || typeof vm !== "object") return;
-
-  var externalImageId = typeof vm.externalImageId === "string" ? vm.externalImageId : "";
-  var unsupportedText = extractYtText(vm.unsupportedText);
-  if (!externalImageId && !unsupportedText) return;
-
-  var commentId = typeof cr.commentId === "string" ? cr.commentId : "";
-  var dedupeKey = (commentId || "") + "|" + (externalImageId || "") + "|" + unsupportedText;
-  if (seen[dedupeKey]) return;
-  seen[dedupeKey] = true;
-
-  out.push({
-    commentId: commentId,
-    externalImageId: externalImageId,
-    authorText: extractYtText(cr.authorText),
-    bodyText: extractYtText(cr.contentText),
-    timeText: extractYtText(cr.publishedTimeText),
-    unsupportedText: unsupportedText,
-  });
-}
-
-function collectStubsFromItemArray(items, out, seen) {
-  if (!Array.isArray(items)) return;
-  for (var i = 0; i < items.length; i++) {
-    var item = items[i];
-    if (!item || typeof item !== "object") continue;
-    var thread = item.commentThreadRenderer;
-    if (thread && typeof thread === "object") {
-      var cr = thread.comment && thread.comment.commentRenderer;
-      if (cr) collectStubFromCommentRenderer(cr, out, seen);
-      var replies = thread.replies && thread.replies.commentRepliesRenderer && thread.replies.commentRepliesRenderer.contents;
-      if (Array.isArray(replies)) {
-        for (var r = 0; r < replies.length; r++) {
-          var replyItem = replies[r];
-          if (replyItem && replyItem.commentRenderer) {
-            collectStubFromCommentRenderer(replyItem.commentRenderer, out, seen);
-          }
-        }
-      }
-    } else if (item.commentRenderer) {
-      collectStubFromCommentRenderer(item.commentRenderer, out, seen);
-    }
-  }
-}
-
-export function extractTvCommentGifStubs(tvResponse) {
-  var out = [];
-  if (!tvResponse || typeof tvResponse !== "object") return out;
-  var seen = Object.create(null);
-
-  var cont = tvResponse.continuationContents;
-  if (cont && cont.itemSectionContinuation && Array.isArray(cont.itemSectionContinuation.contents)) {
-    collectStubsFromItemArray(cont.itemSectionContinuation.contents, out, seen);
-  }
-
-  var endpoints = tvResponse.onResponseReceivedEndpoints;
-  if (Array.isArray(endpoints)) {
-    for (var i = 0; i < endpoints.length; i++) {
-      var ep = endpoints[i];
-      if (!ep || typeof ep !== "object") continue;
-      if (ep.appendContinuationItemsAction && Array.isArray(ep.appendContinuationItemsAction.continuationItems)) {
-        collectStubsFromItemArray(ep.appendContinuationItemsAction.continuationItems, out, seen);
-      }
-      if (ep.reloadContinuationItemsCommand && Array.isArray(ep.reloadContinuationItemsCommand.continuationItems)) {
-        collectStubsFromItemArray(ep.reloadContinuationItemsCommand.continuationItems, out, seen);
-      }
-    }
-  }
-
-  return out;
-}
-
-function extractInitialCommentsContinuationToken(tvResponse) {
-  if (!tvResponse || typeof tvResponse !== "object") return "";
-  var panels = tvResponse.engagementPanels;
-  if (!Array.isArray(panels)) return "";
-
-  for (var i = 0; i < panels.length; i++) {
-    var renderer = panels[i] && panels[i].engagementPanelSectionListRenderer;
-    if (!renderer || typeof renderer !== "object") continue;
-    var panelId = String(renderer.panelIdentifier || renderer.targetId || "").toLowerCase();
-    var isCommentsPanel = panelId.indexOf("comments") !== -1;
-    var contents = renderer.content && renderer.content.sectionListRenderer && renderer.content.sectionListRenderer.contents;
-    if (!Array.isArray(contents)) continue;
-    for (var c = 0; c < contents.length; c++) {
-      var section = contents[c] && contents[c].itemSectionRenderer;
-      if (!section || typeof section !== "object") continue;
-      var secId = String(section.sectionIdentifier || section.targetId || "").toLowerCase();
-      if (!isCommentsPanel && secId.indexOf("comments") === -1) continue;
-      var conts = section.continuations;
-      if (Array.isArray(conts)) {
-        for (var k = 0; k < conts.length; k++) {
-          var entry = conts[k];
-          if (!entry || typeof entry !== "object") continue;
-          if (entry.reloadContinuationData && typeof entry.reloadContinuationData.continuation === "string" && entry.reloadContinuationData.continuation) {
-            return entry.reloadContinuationData.continuation;
-          }
-          if (entry.nextContinuationData && typeof entry.nextContinuationData.continuation === "string" && entry.nextContinuationData.continuation) {
-            return entry.nextContinuationData.continuation;
-          }
-        }
-      }
-    }
-    if (isCommentsPanel) {
-      var hdr = renderer.header && renderer.header.engagementPanelTitleHeaderRenderer;
-      var menu = hdr && hdr.menu && hdr.menu.sortFilterSubMenuRenderer;
-      var items = menu && menu.subMenuItems;
-      if (Array.isArray(items)) {
-        for (var si = 0; si < items.length; si++) {
-          var sCont = items[si] && items[si].continuation && items[si].continuation.reloadContinuationData && items[si].continuation.reloadContinuationData.continuation;
-          if (typeof sCont === "string" && sCont) return sCont;
-        }
-      }
-    }
-  }
-  return "";
-}
-
-function pickImageSourceUrl(vm) {
-  var sources = vm && vm.image && vm.image.sources;
-  if (!Array.isArray(sources)) return "";
-  for (var i = 0; i < sources.length; i++) {
-    var candidate = sources[i] && sources[i].url;
-    if (isSafeImageUrl(candidate)) {
-      return candidate.trim();
-    }
-  }
-  return "";
-}
-
-function buildAttachmentFromVm(vm, fallbackCommentId) {
-  if (!vm || typeof vm !== "object") return null;
-  var url = pickImageSourceUrl(vm);
-  if (!url) return null;
-  var externalImageId = typeof vm.externalImageId === "string" ? vm.externalImageId : "";
-  var width = isFinitePositive(vm.width) ? vm.width : 0;
-  var height = isFinitePositive(vm.height) ? vm.height : 0;
-  var aspectRatio = isFinitePositive(vm.aspectRatio)
-    ? vm.aspectRatio
-    : width > 0 && height > 0
-      ? width / height
-      : 0;
-  var commentId = fallbackCommentId || extractCommentIdFromUrl(url);
-  return {
-    url: url,
-    width: width,
-    height: height,
-    aspectRatio: aspectRatio,
-    externalImageId: externalImageId,
-    commentId: commentId,
-    authorText: "",
-    bodyText: "",
-    timeText: "",
-  };
-}
-
-export function extractWebGifAttachments(webResponse) {
-  var out = [];
-  if (!webResponse || typeof webResponse !== "object") return out;
-  var updates = webResponse.frameworkUpdates;
-  var mutations = updates && updates.entityBatchUpdate && updates.entityBatchUpdate.mutations;
-  if (!Array.isArray(mutations) || !mutations.length) return out;
-
-  var surfaceAttachments = Object.create(null);
-  var surfaceKeys = [];
-  var commentIdBySurfaceKey = Object.create(null);
-  var commentIdByCommentKey = Object.create(null);
-  var commentMetaById = Object.create(null);
-  var commentMetaByKey = Object.create(null);
-  var directByCommentId = Object.create(null);
-
-  var i;
-  for (i = 0; i < mutations.length; i++) {
-    var m = mutations[i];
-    if (!m || typeof m !== "object" || !m.payload || typeof m.payload !== "object") continue;
-    var payload = m.payload;
-    var entityKey = typeof m.entityKey === "string" ? m.entityKey : "";
-
-    var surface = payload.commentSurfaceEntityPayload;
-    if (surface && typeof surface === "object") {
-      var sKey = (typeof surface.key === "string" && surface.key) || entityKey;
-      var sIavm = surface.imageAttachmentViewModel;
-      var sVm = sIavm && sIavm.commentImageAttachmentViewModel;
-      if (sKey && sVm && typeof sVm === "object") {
-        var att = buildAttachmentFromVm(sVm, "");
-        if (att) {
-          if (surfaceAttachments[sKey] === undefined) surfaceKeys.push(sKey);
-          surfaceAttachments[sKey] = att;
-        }
-      }
-    }
-
-    var cvm = payload.commentViewModel;
-    if (cvm && typeof cvm === "object") {
-      var vmCommentId = typeof cvm.commentId === "string" ? cvm.commentId : "";
-      var vmSurfaceKey = typeof cvm.commentSurfaceKey === "string" ? cvm.commentSurfaceKey : "";
-      var vmCommentKey = typeof cvm.commentKey === "string" ? cvm.commentKey : "";
-      if (vmCommentId && vmSurfaceKey) {
-        commentIdBySurfaceKey[vmSurfaceKey] = vmCommentId;
-      }
-      if (vmCommentId && vmCommentKey) {
-        commentIdByCommentKey[vmCommentKey] = vmCommentId;
-      }
-    }
-
-    var cep = payload.commentEntityPayload;
-    if (cep && typeof cep === "object") {
-      var props = cep.properties || {};
-      var author = cep.author || {};
-      var cepKey = (typeof cep.key === "string" && cep.key) || entityKey;
-      var cepCommentId =
-        (typeof props.commentId === "string" && props.commentId) ||
-        (cepKey && commentIdByCommentKey[cepKey]) ||
-        "";
-      var meta = {
-        commentId: cepCommentId,
-        authorText: extractYtText(author.displayName),
-        bodyText: extractYtText(props.content),
-        timeText: extractYtText(props.publishedTime),
-      };
-      if (cepCommentId) commentMetaById[cepCommentId] = meta;
-      if (cepKey) commentMetaByKey[cepKey] = meta;
-
-      var cepIavm = cep.imageAttachmentViewModel || props.imageAttachmentViewModel;
-      var cepVm = cepIavm && cepIavm.commentImageAttachmentViewModel;
-      if (cepVm && typeof cepVm === "object") {
-        var directAtt = buildAttachmentFromVm(cepVm, cepCommentId);
-        if (directAtt) {
-          directAtt.authorText = meta.authorText;
-          directAtt.bodyText = meta.bodyText;
-          directAtt.timeText = meta.timeText;
-          directByCommentId[cepCommentId || directAtt.externalImageId || directAtt.url] = directAtt;
-        }
-      }
-    }
-  }
-
-  var seenOut = Object.create(null);
-  function pushUnique(entry) {
-    if (!entry || !entry.url) return;
-    var k = entry.externalImageId || (entry.commentId ? "c:" + entry.commentId : "u:" + entry.url);
-    if (seenOut[k]) return;
-    seenOut[k] = true;
-    out.push(entry);
-  }
-
-  for (i = 0; i < surfaceKeys.length; i++) {
-    var key = surfaceKeys[i];
-    var item = surfaceAttachments[key];
-    var resolvedCommentId = commentIdBySurfaceKey[key] || item.commentId || "";
-    if (resolvedCommentId) item.commentId = resolvedCommentId;
-    var resolvedMeta = resolvedCommentId ? commentMetaById[resolvedCommentId] : null;
-    if (resolvedMeta) {
-      if (!item.authorText) item.authorText = resolvedMeta.authorText;
-      if (!item.bodyText) item.bodyText = resolvedMeta.bodyText;
-      if (!item.timeText) item.timeText = resolvedMeta.timeText;
-    }
-    pushUnique(item);
-  }
-
-  var directKeys = Object.keys(directByCommentId);
-  for (i = 0; i < directKeys.length; i++) {
-    pushUnique(directByCommentId[directKeys[i]]);
-  }
-
-  return out;
-}
 
 function getDirectElementChildren(el) {
   var list = [];
@@ -775,112 +372,7 @@ function isInsideVirtualList(el) {
   return false;
 }
 
-function stripAtPrefix(s) {
-  return s && s.charAt(0) === "@" ? s.slice(1) : s;
-}
 
-function stripEllipsis(s) {
-  return s.replace(/(?:\.\.\.|…)+$/, "").trim();
-}
-
-function scoreCommentMatch(normAuthor, normBody, normTime, entry) {
-  if (!entry || typeof entry !== "object") return -1000;
-  var eAuthor = normalizeCommentText(entry.authorText);
-  var eBody = normalizeCommentText(entry.bodyText);
-  var eTime = normalizeCommentText(entry.timeText);
-
-  var score = 0;
-  var authorConflict = false;
-  var bodyConflict = false;
-
-  if (normAuthor && eAuthor) {
-    var a1 = stripAtPrefix(normAuthor);
-    var a2 = stripAtPrefix(eAuthor);
-    if (normAuthor === eAuthor) {
-      score += 100;
-    } else if (a1 === a2) {
-      score += 90;
-    } else if (normAuthor.indexOf(eAuthor) === 0 || (a2.length >= 2 && a1.indexOf(a2) === 0)) {
-      score += 75;
-    } else if (eAuthor.indexOf(normAuthor) === 0 || (a1.length >= 2 && a2.indexOf(a1) === 0)) {
-      score += 70;
-    } else {
-      authorConflict = true;
-      score -= 100;
-    }
-  }
-
-  if (normBody && eBody) {
-    var b1 = stripEllipsis(normBody);
-    var b2 = stripEllipsis(eBody);
-    if (normBody === eBody) {
-      score += 80;
-    } else if (b1 && b2 && b1 === b2) {
-      score += 70;
-    } else if (b1.length >= 8 && b2.indexOf(b1) === 0) {
-      score += 50;
-    } else if (b2.length >= 8 && b1.indexOf(b2) === 0) {
-      score += 50;
-    } else if (b1.length >= 15 && b2.indexOf(b1) !== -1) {
-      score += 40;
-    } else if (b2.length >= 15 && b1.indexOf(b2) !== -1) {
-      score += 40;
-    } else {
-      bodyConflict = true;
-      score -= 50;
-    }
-  } else if (!normBody && !eBody) {
-    score += 30;
-  }
-
-  if (normTime && eTime) {
-    if (normTime === eTime) {
-      score += 20;
-    } else if (normTime.indexOf(eTime) !== -1 || eTime.indexOf(normTime) !== -1) {
-      score += 10;
-    }
-  } else if (normAuthor && eTime && normAuthor.indexOf(eTime) !== -1) {
-    score += 10;
-  }
-
-  if (authorConflict && bodyConflict) return -1000;
-  return score;
-}
-
-export function matchCommentGifEntry(authorText, bodyText, timeText, entries) {
-  if (!Array.isArray(entries) || !entries.length) return null;
-  var normAuthor = normalizeCommentText(authorText);
-  var normBody = normalizeCommentText(bodyText);
-  var normTime = normalizeCommentText(timeText);
-
-  var bestEntry = null;
-  var bestScore = -999;
-  var secondScore = -999;
-
-  for (var i = 0; i < entries.length; i++) {
-    var entry = entries[i];
-    if (!entry || !entry.url) continue;
-    var s = scoreCommentMatch(normAuthor, normBody, normTime, entry);
-    if (s > bestScore) {
-      secondScore = bestScore;
-      bestScore = s;
-      bestEntry = entry;
-    } else if (s > secondScore) {
-      secondScore = s;
-    }
-  }
-
-  if (bestEntry && bestScore >= 100 && bestScore > secondScore) {
-    return bestEntry;
-  }
-  if (bestEntry && bestScore >= 80 && bestScore > secondScore) {
-    return bestEntry;
-  }
-  if (entries.length === 1 && entries[0] && entries[0].url && bestScore >= 0) {
-    return entries[0];
-  }
-  return null;
-}
 
 function queryFirst(el, selectors) {
   if (!el || typeof el.querySelector !== "function") return null;
@@ -1184,14 +676,11 @@ function replayWebContinuation(token, stubsForBatch) {
     }
   } catch (locErr) {}
   var body = JSON.stringify({
-    context: {
-      client: {
-        clientName: "WEB",
-        clientVersion: WEB_CLIENT_VERSION,
-        hl: activeHl,
-        gl: activeGl,
-      },
-    },
+    context: buildWebContext({
+      clientVersion: WEB_CLIENT_VERSION,
+      hl: activeHl,
+      gl: activeGl,
+    }),
     continuation: token,
   });
 

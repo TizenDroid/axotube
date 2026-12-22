@@ -1,7 +1,7 @@
 {
   "name": "axotube",
   "appName": "axotube",
-  "version": "1.89.0",
+  "version": "1.90.0",
   "description": "YouTube TV for Samsung Tizen TVs with ad filtering, SponsorBlock and playback controls.",
   "packageType": "mods",
   "websiteURL": "https://youtube.com/tv?additionalDataUrl=http%3A%2F%2Flocalhost%3A8090%2Fdial%2Fapps%2FYouTube",
@@ -22,6 +22,10 @@
     "url": "https://github.com/TizenDroid/axotube"
   },
   "license": "GPL-3.0-only",
+  "workspaces": [
+    "mods",
+    "service"
+  ],
   "scripts": {
     "build": "node scripts/build.mjs",
     "build:dev": "node scripts/build.mjs --dev",
@@ -34,16 +38,24 @@
     "package:wgt": "powershell -ExecutionPolicy Bypass -File scripts/package-wgt.ps1",
     "package:ipk": "python3 scripts/package-ipk.py --output release/axotube.ipk --manifest release/org.axotube.tv.manifest.json",
     "lint": "node scripts/lint-invariants.mjs",
-    "test": "node --test tests/*.test.cjs",
+    "lint:android": "node scripts/lint-invariants.mjs --android-parity",
+    "check:i18n": "node scripts/check-i18n.cjs",
+    "check:version": "node scripts/sync-version.cjs --check",
+    "sync:version": "node scripts/sync-version.cjs",
+    "version": "node scripts/sync-version.cjs",
+    "test": "npm run test:lint && npm run test:unit && npm run test:output",
+    "test:lint": "node scripts/sync-version.cjs --check && node scripts/assemble-settings.cjs --check && node scripts/check-i18n.cjs && node scripts/lint-invariants.mjs",
+    "test:unit": "node scripts/run-tests.cjs --tier=unit",
+    "test:output": "node scripts/run-tests.cjs --tier=output",
+    "test:playwright": "node scripts/run-tests.cjs --tier=playwright",
+    "test:tv": "node scripts/tv-smoke-check.cjs",
+    "check:node4-smoke": "node scripts/node4-smoke.cjs",
     "check:node4-routes": "node scripts/node4-routes.cjs",
     "check:node4-routes:coverage": "node scripts/node4-routes.cjs --coverage",
-    "coverage:modules": "node scripts/module-coverage.cjs",
-    "sync:version": "node scripts/sync-version.cjs",
-    "check:version": "node scripts/sync-version.cjs --check",
-    "version": "node scripts/sync-version.cjs"
+    "coverage:modules": "node scripts/module-coverage.cjs"
   },
   "bundlePackage": "axotube",
   "devDependencies": {
-    "acorn": "^8.19.0"
+    "acorn": "^8.19.2"
   }
 }

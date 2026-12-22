@@ -1,7 +1,5 @@
+// On-demand chunk entry: Core watch-page features (chunks/watch.js).
 import { getSponsorBlock } from "../core/runtimeState.js";
-// On-demand chunk entry: Watch-only features (chunks/watch.js).
-// Bundles SponsorBlock (+ bar/controller/fetcher/hud/skipper), Return YouTube Dislike,
-// Cinema Zoom, Video Loop, Exact Upload Date, Remaining Time, and Live Tweaks.
 import { configRead } from "../config.js";
 import {
   initSponsorBlock,
@@ -17,6 +15,13 @@ import {
   voteLastSkippedSegment,
 } from "../features/sponsorblock.js";
 import { isWithinUndoWallWindow } from "../features/sponsorblock/skipper.js";
+import {
+  initSponsorBlockSubmitter,
+  destroySponsorBlockSubmitter,
+  markSegmentStart,
+  markSegmentEnd,
+  submitSponsorSegment,
+} from "../features/sponsorblock/submitter.js";
 import {
   initReturnDislike,
   destroyReturnDislike,
@@ -68,12 +73,13 @@ import {
   hasChaptersForVideo,
 } from "../features/chapterStrip.js";
 import {
-  initSponsorBlockSubmitter,
-  destroySponsorBlockSubmitter,
-  markSegmentStart,
-  markSegmentEnd,
-  submitSponsorSegment,
-} from "../features/sponsorblock/submitter.js";
+  initCleanWatchOverlay,
+  destroyCleanWatchOverlay,
+} from "../features/cleanWatchOverlay.js";
+import {
+  initDetachedMediaGuard,
+  destroyDetachedMediaGuard,
+} from "../features/detachedMediaGuard.js";
 
 var WATCH_FEATURE_INITS = [
   ["sponsorblock", initSponsorBlock],
@@ -83,6 +89,8 @@ var WATCH_FEATURE_INITS = [
   ["cinemaZoom", initCinemaZoom],
   ["videoLoop", initVideoLoop],
   ["sponsorBlockSubmitter", initSponsorBlockSubmitter],
+  ["cleanWatchOverlay", initCleanWatchOverlay],
+  ["detachedMediaGuard", initDetachedMediaGuard],
 ];
 
 function syncWatchFeatures(enabledFeatures, initializedFeatures, earlyDateResponses) {
@@ -137,6 +145,8 @@ function destroyWatchChunk() {
   try { destroyLiveTweaks(); } catch (e) {}
   try { destroyChapterStrip(); } catch (e) {}
   try { destroySponsorBlockSubmitter(); } catch (e) {}
+  try { destroyCleanWatchOverlay(); } catch (e) {}
+  try { destroyDetachedMediaGuard(); } catch (e) {}
 }
 
 (function () {
@@ -202,6 +212,10 @@ function destroyWatchChunk() {
     markSegmentStart: markSegmentStart,
     markSegmentEnd: markSegmentEnd,
     submitSponsorSegment: submitSponsorSegment,
+    initCleanWatchOverlay: initCleanWatchOverlay,
+    destroyCleanWatchOverlay: destroyCleanWatchOverlay,
+    initDetachedMediaGuard: initDetachedMediaGuard,
+    destroyDetachedMediaGuard: destroyDetachedMediaGuard,
     destroyWatchChunk: destroyWatchChunk,
   };
 })();

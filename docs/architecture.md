@@ -31,7 +31,7 @@ major version >= 88, falling back to `userScript.legacy.js` otherwise.
 
 ## Staged Feature Registry & Crash-Loop Safe Mode (`mods/core/featureRegistry.js`)
 
-`mods/userScript.js` imports `mods/core/registryManaged.js` first (setting
+`mods/userScript.js` imports `mods/core/runtimeBridge.js` and `mods/core/runtimeState.js` first (setting
 `window.__AXOTUBE_REGISTRY_MANAGED__ = true` before any feature module evaluates),
 then registers and boots all features in four ordered stages via `FeatureRegistry`:
 
@@ -204,9 +204,9 @@ All non-vendor `service/**/*.js` files are strictly **Node 4 ES5** (verified by
 
 ## Settings Manifest, Config Policy & Host Protocol
 
-- `settings-manifest.json` is the single source of truth for all **121 settings**
+- `settings-manifest.json` is the single source of truth for all **205 settings**
   (defaults, types, enums, ranges, UI sections/groups, capability gates, and
-  migrations). `scripts/generate-settings-artifacts.cjs` generates `config-schema.json`
+  migrations). `scripts/build-web-pages.cjs` generates `config-schema.json`
   and `service/web/config-ui.json` from it, and `scripts/build-web-pages.cjs`
   syncs `service/webConfigPage.js` and `service/diagnosticsPage.js`.
 - `shared/configPolicy.js` validates settings for both bundled browser and Node

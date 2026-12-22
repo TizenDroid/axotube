@@ -14,6 +14,7 @@ const ROOT = path.resolve(__dirname, "..", "..");
 function loadAcorn(options) {
   const optional = Boolean(options && options.optional);
   const candidates = [
+    path.join(ROOT, "node_modules", "acorn"),
     path.join(ROOT, "mods", "node_modules", "acorn"),
     path.join(ROOT, "service", "node_modules", "acorn"),
     "acorn",

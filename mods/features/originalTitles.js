@@ -1,3 +1,4 @@
+import { buildWebContext } from "../shared/innertubeClient.js";
 // 3.5 Keyless Original Titles (oEmbed primary + InnerTube neutral-locale fallback,
 // optional YouTube Data API v3 ONLY for full descriptions).
 // Strictly ES5 / Chromium 38-47 safe.
@@ -165,14 +166,7 @@ function fetchViaInnerTube(videoId, doFetch, timeoutMs, innerTubeUrl) {
   var endpoint = innerTubeUrl || "https://www.youtube.com/youtubei/v1/player?prettyPrint=false";
   var body = JSON.stringify({
     videoId: videoId,
-    context: {
-      client: {
-        clientName: "WEB",
-        clientVersion: "2.20240101.00.00",
-        hl: "en",
-        gl: "US",
-      },
-    },
+    context: buildWebContext({ hl: "en", gl: "US" }),
   });
 
   return doFetch(endpoint, {

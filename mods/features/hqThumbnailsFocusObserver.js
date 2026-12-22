@@ -230,9 +230,29 @@ function initFocusObserver() {
     return false;
   };
 
+  let isInsideWatchNextShelf = function (el) {
+    if (!el) return false;
+    var node = el;
+    var depth = 0;
+    while (node && depth < 14) {
+      var tag = node.tagName ? String(node.tagName).toLowerCase() : "";
+      if (
+        tag === "ytlr-pivot" ||
+        tag === "ytlr-watch-next-shelf" ||
+        tag === "ytlr-pivot-shelf-renderer" ||
+        tag === "ytlr-pivot-renderer"
+      ) {
+        return true;
+      }
+      node = node.parentNode || (node.getRootNode ? node.getRootNode().host : null) || null;
+      depth += 1;
+    }
+    return false;
+  };
+
   let processMutations = function (mutations) {
     if (getHqMode() === "off") return;
-    if (typeof isWatchPageActive === "function" && isWatchPageActive()) return;
+    const onWatchPage = typeof isWatchPageActive === "function" && isWatchPageActive();
     if (typeof hasOpenOverlayInDom === "function" && hasOpenOverlayInDom(typeof document !== "undefined" ? document : null)) return;
     try {
       let focusedEl = null;
@@ -245,6 +265,7 @@ function initFocusObserver() {
         if (mutation.type === "attributes" && mutation.attributeName === "class") {
           if (element && element.classList && element.classList.contains("zylon-focus")) {
             if (isInsideOverlayStage(element)) continue;
+            if (onWatchPage && !isInsideWatchNextShelf(element)) continue;
             scheduleUpgrade(element);
           }
           continue;
@@ -256,6 +277,7 @@ function initFocusObserver() {
           if (!bgStyle || !isYtimgThumbnailUrl(bgStyle)) continue;
           if (tag !== "ytlr-thumbnail-details" && bgStyle.indexOf("ytimg.com") === -1) continue;
           if (isInsideOverlayStage(element)) continue;
+          if (onWatchPage && !isInsideWatchNextShelf(element)) continue;
           let focusedBgParent = closestFocused(element);
           if (focusedBgParent) {
             let bgMatch = BG_URL_RE.exec(bgStyle);
@@ -277,6 +299,7 @@ function initFocusObserver() {
               : element.getAttribute("srcset");
           if (!isYtimgThumbnailUrl(attr)) continue;
           if (isInsideOverlayStage(element)) continue;
+          if (onWatchPage && !isInsideWatchNextShelf(element)) continue;
 
           let focusedParent = closestFocused(element);
           if (focusedParent) {
@@ -293,6 +316,7 @@ function initFocusObserver() {
 
         if (mutation.type === "childList") {
           if (isInsideOverlayStage(element)) continue;
+          if (onWatchPage && !isInsideWatchNextShelf(element)) continue;
           if (!focusedEl) {
             let scopeRoot = getScopeRoot();
             focusedEl = (scopeRoot && scopeRoot.querySelector ? scopeRoot.querySelector(".zylon-focus") : null) || document.querySelector(".zylon-focus");

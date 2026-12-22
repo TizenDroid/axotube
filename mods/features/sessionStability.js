@@ -14,9 +14,38 @@ import { onVideoChange, onWatchLeave, getCurrentPlayer, getCurrentVideo, getPlay
 import { isWatchPageActive } from "../shared/ytSelectors.js";
 import { getServiceUrl, getProxyUrl } from "../core/runtimeState.js";
 
+import {
+  createZeroGcThrottle,
+  createZeroGcDebounce,
+  createRafCoalescer,
+} from "./sessionStability/timers.js";
+import {
+  DEFAULT_MEMORY_PRESSURE_RATIO,
+  registerManagedCache,
+  unregisterManagedCache,
+  registerCleanupHook,
+  unregisterCleanupHook,
+  checkMemoryPressure,
+  flushManagedCaches,
+  getMemoryRegistryStats,
+  resetMemoryRegistry,
+} from "./sessionStability/memory.js";
+
+export {
+  DEFAULT_MEMORY_PRESSURE_RATIO,
+  createZeroGcThrottle,
+  createZeroGcDebounce,
+  createRafCoalescer,
+  registerManagedCache,
+  unregisterManagedCache,
+  registerCleanupHook,
+  unregisterCleanupHook,
+  checkMemoryPressure,
+  flushManagedCaches,
+};
+
 export var DEFAULT_MAX_RETAINED_SHELVES = 12;
 export var DEFAULT_IDLE_TRIM_INTERVAL_MS = 60000;
-export var DEFAULT_MEMORY_PRESSURE_RATIO = 0.8;
 export var HEARTBEAT_INTERVAL_MS = 3000;
 export var STANDBY_GAP_THRESHOLD_MS = 15000;
 export var LONG_SLEEP_THRESHOLD_MS = 300000; // 5 minutes
@@ -38,8 +67,6 @@ var STALE_OVERLAY_SELECTORS = [
   ".axo-stale-overlay",
 ];
 
-var managedCaches = Object.create ? Object.create(null) : {};
-var cleanupHooks = Object.create ? Object.create(null) : {};
 
 var initialized = false;
 var unsubscribers = [];
@@ -48,8 +75,6 @@ var configListener = null;
 
 var totalShelvesTrimmed = 0;
 var totalOverlaysPruned = 0;
-var totalCacheFlushes = 0;
-var totalPressureEvents = 0;
 
 // Smart Wake-Up & Standby Recovery state
 var heartbeatTimerId = null;
@@ -77,301 +102,6 @@ function defaultNow() {
   return Date.now ? Date.now() : new Date().getTime();
 }
 
-// ---------------------------------------------------------------------------
-// Zero-GC Hot Path Helpers
-// ---------------------------------------------------------------------------
-
-export function createZeroGcThrottle(fn, waitMs, nowFn) {
-  var wait = typeof waitMs === "number" && isFinite(waitMs) && waitMs > 0 ? waitMs : 16;
-  var clock = typeof nowFn === "function" ? nowFn : defaultNow;
-  var lastRun = 0;
-  var hasRun = false;
-
-  function throttled(a0, a1, a2, a3) {
-    var now = clock();
-    if (!hasRun || now - lastRun >= wait) {
-      hasRun = true;
-      lastRun = now;
-      return fn(a0, a1, a2, a3);
-    }
-    return undefined;
-  }
-
-  throttled.cancel = function () {
-    hasRun = false;
-    lastRun = 0;
-  };
-
-  return throttled;
-}
-
-export function createZeroGcDebounce(fn, waitMs, opts) {
-  var wait = typeof waitMs === "number" && isFinite(waitMs) && waitMs >= 0 ? waitMs : 100;
-  var o = opts || {};
-  var setFn = typeof o.setTimeout === "function" ? o.setTimeout : typeof setTimeout === "function" ? setTimeout : null;
-  var clearFn = typeof o.clearTimeout === "function" ? o.clearTimeout : typeof clearTimeout === "function" ? clearTimeout : null;
-
-  var timerId = null;
-  var pending = false;
-  var lastA0;
-  var lastA1;
-  var lastA2;
-  var lastA3;
-
-  function invoke() {
-    timerId = null;
-    if (!pending) return;
-    pending = false;
-    var a0 = lastA0;
-    var a1 = lastA1;
-    var a2 = lastA2;
-    var a3 = lastA3;
-    lastA0 = undefined;
-    lastA1 = undefined;
-    lastA2 = undefined;
-    lastA3 = undefined;
-    fn(a0, a1, a2, a3);
-  }
-
-  function debounced(a0, a1, a2, a3) {
-    lastA0 = a0;
-    lastA1 = a1;
-    lastA2 = a2;
-    lastA3 = a3;
-    pending = true;
-    if (timerId !== null && clearFn) {
-      try { clearFn(timerId); } catch (e) {}
-      timerId = null;
-    }
-    if (setFn) {
-      timerId = setFn(invoke, wait);
-    } else {
-      invoke();
-    }
-  }
-
-  debounced.cancel = function () {
-    pending = false;
-    lastA0 = undefined;
-    lastA1 = undefined;
-    lastA2 = undefined;
-    lastA3 = undefined;
-    if (timerId !== null && clearFn) {
-      try { clearFn(timerId); } catch (e) {}
-    }
-    timerId = null;
-  };
-
-  debounced.flush = function () {
-    if (timerId !== null && clearFn) {
-      try { clearFn(timerId); } catch (e) {}
-      timerId = null;
-    }
-    if (pending) invoke();
-  };
-
-  return debounced;
-}
-
-export function createRafCoalescer(fn, rafFn, cancelRafFn) {
-  var req =
-    typeof rafFn === "function"
-      ? rafFn
-      : typeof requestAnimationFrame === "function"
-        ? requestAnimationFrame
-        : null;
-  var cancelReq =
-    typeof cancelRafFn === "function"
-      ? cancelRafFn
-      : typeof cancelAnimationFrame === "function"
-        ? cancelAnimationFrame
-        : null;
-
-  var rafId = null;
-  var scheduled = false;
-  var lastA0;
-  var lastA1;
-  var lastA2;
-  var lastA3;
-
-  function flushFrame() {
-    rafId = null;
-    if (!scheduled) return;
-    scheduled = false;
-    var a0 = lastA0;
-    var a1 = lastA1;
-    var a2 = lastA2;
-    var a3 = lastA3;
-    lastA0 = undefined;
-    lastA1 = undefined;
-    lastA2 = undefined;
-    lastA3 = undefined;
-    fn(a0, a1, a2, a3);
-  }
-
-  function coalesced(a0, a1, a2, a3) {
-    lastA0 = a0;
-    lastA1 = a1;
-    lastA2 = a2;
-    lastA3 = a3;
-    if (scheduled) return;
-    scheduled = true;
-    if (req) {
-      rafId = req(flushFrame);
-    } else {
-      flushFrame();
-    }
-  }
-
-  coalesced.cancel = function () {
-    scheduled = false;
-    lastA0 = undefined;
-    lastA1 = undefined;
-    lastA2 = undefined;
-    lastA3 = undefined;
-    if (rafId !== null && cancelReq) {
-      try { cancelReq(rafId); } catch (e) {}
-    }
-    rafId = null;
-  };
-
-  return coalesced;
-}
-
-// ---------------------------------------------------------------------------
-// Central Managed Cache & Cleanup Hook Registry
-// ---------------------------------------------------------------------------
-
-export function registerManagedCache(name, cache) {
-  if (!name || typeof name !== "string" || !cache || typeof cache !== "object") {
-    return function () {};
-  }
-  managedCaches[name] = cache;
-  return function unregister() {
-    if (managedCaches[name] === cache) {
-      delete managedCaches[name];
-    }
-  };
-}
-
-export function unregisterManagedCache(name) {
-  if (!name || typeof name !== "string") return false;
-  if (Object.prototype.hasOwnProperty.call(managedCaches, name)) {
-    delete managedCaches[name];
-    return true;
-  }
-  return false;
-}
-
-export function registerCleanupHook(name, fn) {
-  if (!name || typeof name !== "string" || typeof fn !== "function") {
-    return function () {};
-  }
-  cleanupHooks[name] = fn;
-  return function unregister() {
-    if (cleanupHooks[name] === fn) {
-      delete cleanupHooks[name];
-    }
-  };
-}
-
-export function unregisterCleanupHook(name) {
-  if (!name || typeof name !== "string") return false;
-  if (Object.prototype.hasOwnProperty.call(cleanupHooks, name)) {
-    delete cleanupHooks[name];
-    return true;
-  }
-  return false;
-}
-
-export function checkMemoryPressure(perfOverride, thresholdOverride) {
-  var perf =
-    perfOverride !== undefined
-      ? perfOverride
-      : typeof performance !== "undefined"
-        ? performance
-        : null;
-  var threshold =
-    typeof thresholdOverride === "number" && isFinite(thresholdOverride) && thresholdOverride > 0
-      ? thresholdOverride
-      : DEFAULT_MEMORY_PRESSURE_RATIO;
-
-  if (!perf || !perf.memory) {
-    return {
-      supported: false,
-      ratio: 0,
-      usedBytes: 0,
-      limitBytes: 0,
-      pressured: false,
-    };
-  }
-  var used = Number(perf.memory.usedJSHeapSize) || 0;
-  var limit = Number(perf.memory.jsHeapSizeLimit) || 0;
-  if (limit <= 0) {
-    return {
-      supported: false,
-      ratio: 0,
-      usedBytes: used,
-      limitBytes: limit,
-      pressured: false,
-    };
-  }
-  var ratio = used / limit;
-  return {
-    supported: true,
-    ratio: ratio,
-    usedBytes: used,
-    limitBytes: limit,
-    pressured: ratio >= threshold,
-  };
-}
-
-export function flushManagedCaches(opts) {
-  var options = opts || {};
-  var aggressive = !!options.aggressive;
-  var reason = typeof options.reason === "string" ? options.reason : "manual";
-  var prunedEntries = 0;
-  var clearedCaches = 0;
-  var hooksRun = 0;
-
-  var cacheNames = Object.keys(managedCaches);
-  for (var i = 0; i < cacheNames.length; i++) {
-    var cache = managedCaches[cacheNames[i]];
-    if (!cache) continue;
-    try {
-      if (typeof cache.pruneExpired === "function") {
-        var pruned = cache.pruneExpired(options.now);
-        if (typeof pruned === "number" && pruned > 0) prunedEntries += pruned;
-      }
-      if (aggressive && !cache.preserveOnPressure && typeof cache.clear === "function") {
-        cache.clear();
-        clearedCaches++;
-      }
-    } catch (e) {}
-  }
-
-  var hookNames = Object.keys(cleanupHooks);
-  var hookCtx = { reason: reason, aggressive: aggressive };
-  for (var j = 0; j < hookNames.length; j++) {
-    var hook = cleanupHooks[hookNames[j]];
-    if (typeof hook !== "function") continue;
-    try {
-      hook(hookCtx);
-      hooksRun++;
-    } catch (e) {}
-  }
-
-  totalCacheFlushes++;
-  if (aggressive) totalPressureEvents++;
-
-  return {
-    reason: reason,
-    aggressive: aggressive,
-    prunedEntries: prunedEntries,
-    clearedCaches: clearedCaches,
-    hooksRun: hooksRun,
-  };
-}
 
 // ---------------------------------------------------------------------------
 // Idle DOM Trimming (Offscreen Shelves & Stale Overlays)
@@ -620,14 +350,15 @@ export function runMaintenancePass(opts) {
 }
 
 export function getSessionStabilityStats() {
+  var memStats = getMemoryRegistryStats();
   return {
     initialized: initialized,
-    registeredCaches: Object.keys(managedCaches).length,
-    registeredHooks: Object.keys(cleanupHooks).length,
+    registeredCaches: memStats.registeredCaches,
+    registeredHooks: memStats.registeredHooks,
     totalShelvesTrimmed: totalShelvesTrimmed,
     totalOverlaysPruned: totalOverlaysPruned,
-    totalCacheFlushes: totalCacheFlushes,
-    totalPressureEvents: totalPressureEvents,
+    totalCacheFlushes: memStats.totalCacheFlushes,
+    totalPressureEvents: memStats.totalPressureEvents,
     totalStandbyWakes: totalStandbyWakes,
     lastWakeGapMs: lastWakeGapMs,
     lastWakeAction: lastWakeAction,
@@ -1163,12 +894,9 @@ export function resetStandbyWakeStateForTests(opts) {
 }
 
 export function resetSessionStabilityRegistry() {
-  managedCaches = Object.create ? Object.create(null) : {};
-  cleanupHooks = Object.create ? Object.create(null) : {};
+  resetMemoryRegistry();
   totalShelvesTrimmed = 0;
   totalOverlaysPruned = 0;
-  totalCacheFlushes = 0;
-  totalPressureEvents = 0;
 }
 
 export function initSessionStability(opts) {

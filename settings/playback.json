@@ -1,0 +1,907 @@
+{
+  "videoSpeed": {
+    "type": "number",
+    "default": 1,
+    "section": "playback",
+    "group": "Speed",
+    "order": 3,
+    "label": "Default speed",
+    "description": "Playback speed used when a video starts.",
+    "control": "range",
+    "min": 0.05,
+    "max": 5,
+    "step": 0.05,
+    "unit": "\u00d7",
+    "searchAliases": [
+      "speed",
+      "rate",
+      "playback rate"
+    ]
+  },
+  "preferredVideoQuality": {
+    "type": "string",
+    "default": "auto",
+    "section": "playback",
+    "group": "Quality & Format",
+    "order": 1,
+    "label": "Video quality",
+    "description": "Preferred quality when a video starts. Automatic lets YouTube choose.",
+    "control": "select",
+    "options": {
+      "auto": "Automatic",
+      "2160p": "2160p (4K)",
+      "1440p": "1440p (QHD)",
+      "1080p": "1080p (Full HD)",
+      "720p": "720p (HD)",
+      "480p": "480p",
+      "360p": "360p",
+      "240p": "240p",
+      "144p": "144p"
+    },
+    "enum": [
+      "auto",
+      "2160p",
+      "1440p",
+      "1080p",
+      "720p",
+      "480p",
+      "360p",
+      "240p",
+      "144p"
+    ],
+    "searchAliases": [
+      "4k",
+      "1080p",
+      "resolution",
+      "quality",
+      "hd",
+      "qhd"
+    ],
+    "tier": "simple"
+  },
+  "enablePreviousNextButtons": {
+    "type": "boolean",
+    "default": true,
+    "section": "playback",
+    "group": "Player Buttons",
+    "order": 22,
+    "label": "Prev & Next buttons",
+    "description": "Add Previous and Next buttons to the video player.",
+    "control": "switch",
+    "dependencies": [
+      "enablePatchingVideoPlayer"
+    ],
+    "dependsOn": [
+      "enablePatchingVideoPlayer"
+    ],
+    "searchAliases": [
+      "skip track",
+      "previous",
+      "next"
+    ]
+  },
+  "enableSuperThanksButton": {
+    "type": "boolean",
+    "default": false,
+    "section": "playback",
+    "group": "Player Buttons",
+    "order": 25,
+    "label": "Super Thanks button",
+    "description": "Show the Super Thanks button under videos.",
+    "control": "switch",
+    "dependencies": [
+      "enablePatchingVideoPlayer"
+    ],
+    "dependsOn": [
+      "enablePatchingVideoPlayer"
+    ],
+    "searchAliases": [
+      "thanks",
+      "donate"
+    ]
+  },
+  "enableSpeedControlsButton": {
+    "type": "boolean",
+    "default": true,
+    "section": "playback",
+    "group": "Player Buttons",
+    "order": 21,
+    "label": "Speed button",
+    "description": "Add a playback speed button to the video player.",
+    "control": "switch",
+    "dependencies": [
+      "enablePatchingVideoPlayer"
+    ],
+    "dependsOn": [
+      "enablePatchingVideoPlayer"
+    ],
+    "searchAliases": [
+      "speed button"
+    ]
+  },
+  "enablePatchingVideoPlayer": {
+    "type": "boolean",
+    "default": true,
+    "section": "playback",
+    "group": "Player Buttons",
+    "order": 20,
+    "label": "Custom buttons",
+    "description": "Turn on extra AxoTube buttons in the video player. Off shows YouTube defaults only.",
+    "control": "switch",
+    "searchAliases": [
+      "player",
+      "controls",
+      "patch"
+    ]
+  },
+  "enableMPButton": {
+    "type": "boolean",
+    "default": true,
+    "section": "playback",
+    "group": "Player Buttons",
+    "order": 23,
+    "label": "Mini player button",
+    "description": "Add a button to shrink the video into a mini player.",
+    "control": "switch",
+    "dependencies": [
+      "enablePatchingVideoPlayer"
+    ],
+    "dependsOn": [
+      "enablePatchingVideoPlayer"
+    ],
+    "searchAliases": [
+      "mini player",
+      "miniplayer"
+    ]
+  },
+  "enableSwapMPWithPIP": {
+    "type": "boolean",
+    "default": false,
+    "section": "playback",
+    "group": "Player Buttons",
+    "order": 24,
+    "label": "Mini player opens PiP",
+    "description": "Make the mini player button open Picture-in-Picture instead.",
+    "control": "switch",
+    "dependencies": [
+      "enablePatchingVideoPlayer"
+    ],
+    "dependsOn": [
+      "enablePatchingVideoPlayer"
+    ],
+    "searchAliases": [
+      "pip",
+      "picture in picture"
+    ]
+  },
+  "enableRemainingTime": {
+    "type": "boolean",
+    "default": false,
+    "section": "playback",
+    "group": "Player Buttons",
+    "order": 26,
+    "label": "Show time left",
+    "description": "Show remaining time instead of total video length.",
+    "control": "switch",
+    "searchAliases": [
+      "time left",
+      "countdown",
+      "remaining"
+    ]
+  },
+  "enablePauseOnBlur": {
+    "type": "boolean",
+    "default": false,
+    "section": "playback",
+    "group": "Video Behavior",
+    "order": 10,
+    "label": "Pause on switch",
+    "description": "Pause playback when you switch to another app or open a system menu.",
+    "control": "switch",
+    "searchAliases": [
+      "blur",
+      "focus",
+      "pause"
+    ]
+  },
+  "enableAutoResumeOnMenuClose": {
+    "type": "boolean",
+    "default": false,
+    "section": "playback",
+    "group": "Video Behavior",
+    "order": 11,
+    "label": "Resume on menu close",
+    "description": "Resume playback automatically when a menu or side panel closes.",
+    "control": "switch",
+    "dependencies": [
+      "enablePauseOnBlur"
+    ],
+    "dependsOn": [
+      "enablePauseOnBlur"
+    ],
+    "searchAliases": [
+      "resume",
+      "auto resume",
+      "menu close",
+      "panel",
+      "pause"
+    ]
+  },
+  "speedSettingsIncrement": {
+    "type": "number",
+    "default": 0.25,
+    "section": "playback",
+    "group": "Speed",
+    "order": 4,
+    "label": "Speed step",
+    "description": "How much each button press changes playback speed.",
+    "control": "range",
+    "min": 0.01,
+    "max": 1,
+    "step": 0.01,
+    "unit": "\u00d7",
+    "searchAliases": [
+      "increment",
+      "step size"
+    ]
+  },
+  "videoPreferredCodec": {
+    "type": "string",
+    "default": "any",
+    "section": "playback",
+    "group": "Quality & Format",
+    "order": 2,
+    "label": "Video format",
+    "description": "Preferred video format when more than one is available.",
+    "control": "select",
+    "options": {
+      "any": "Any",
+      "vp9": "VP9",
+      "av01": "AV1",
+      "avc1": "H.264 / AVC"
+    },
+    "enum": [
+      "any",
+      "vp9",
+      "av01",
+      "avc1"
+    ],
+    "searchAliases": [
+      "codec",
+      "av1",
+      "vp9",
+      "h264",
+      "avc"
+    ]
+  },
+  "codecPriority": {
+    "type": "string",
+    "default": "resolution",
+    "section": "playback",
+    "group": "Quality & Format",
+    "order": 3,
+    "label": "Codec priority",
+    "description": "Prefer higher resolution when the chosen video format is unavailable at 1080p/4K, or strictly lock to the chosen codec.",
+    "control": "select",
+    "options": {
+      "resolution": "Prefer Higher Resolution",
+      "codec": "Strict Codec Lock"
+    },
+    "enum": [
+      "resolution",
+      "codec"
+    ],
+    "dependsOn": [
+      {
+        "key": "videoPreferredCodec",
+        "notValue": "any"
+      }
+    ],
+    "searchAliases": [
+      "codec priority",
+      "resolution priority",
+      "strict codec",
+      "h264 1080p",
+      "vp9 fallback"
+    ]
+  },
+  "enableReturnDislike": {
+    "type": "boolean",
+    "default": true,
+    "section": "playback",
+    "group": "Video Behavior",
+    "order": 8,
+    "label": "Show dislikes",
+    "description": "Show community dislike counts on the Dislike button.",
+    "control": "switch",
+    "searchAliases": [
+      "dislike",
+      "dislikes",
+      "ryd",
+      "return youtube dislike",
+      "votes"
+    ]
+  },
+  "enableAudioOnlyMode": {
+    "type": "boolean",
+    "default": true,
+    "section": "playback",
+    "group": "OLED Screen-Off",
+    "order": 40,
+    "label": "Audio-only screen off",
+    "description": "Allow turning the screen pure black while audio keeps playing (trigger from player menu or remote shortcut).",
+    "control": "switch",
+    "searchAliases": [
+      "oled",
+      "screen off",
+      "audio only",
+      "blackout",
+      "burn in",
+      "music"
+    ],
+    "tier": "simple"
+  },
+  "audioModeShowClock": {
+    "type": "boolean",
+    "default": true,
+    "section": "playback",
+    "group": "OLED Screen-Off",
+    "order": 41,
+    "label": "Drifting clock",
+    "description": "Show a dim clock and song title that slowly moves every 45 seconds to protect OLED screens.",
+    "control": "switch",
+    "dependsOn": [
+      "enableAudioOnlyMode"
+    ],
+    "searchAliases": [
+      "oled",
+      "clock",
+      "burn in",
+      "hud",
+      "audio mode"
+    ],
+    "dependencies": [
+      "enableAudioOnlyMode"
+    ]
+  },
+  "audioModeDropVideoQuality": {
+    "type": "boolean",
+    "default": true,
+    "section": "playback",
+    "group": "OLED Screen-Off",
+    "order": 42,
+    "label": "Lower video quality",
+    "description": "Use the lowest video quality while the screen is blacked out to save bandwidth.",
+    "control": "switch",
+    "dependsOn": [
+      "enableAudioOnlyMode"
+    ],
+    "searchAliases": [
+      "oled",
+      "bandwidth",
+      "quality",
+      "audio mode",
+      "tiny"
+    ],
+    "dependencies": [
+      "enableAudioOnlyMode"
+    ]
+  },
+  "enableDesktopLiveChat": {
+    "type": "boolean",
+    "default": true,
+    "section": "playback",
+    "group": "Live Streams",
+    "order": 30,
+    "label": "Live chat overlay",
+    "description": "Show Desktop-style live chat comments, SuperChats, and emojis on live streams.",
+    "control": "switch",
+    "searchAliases": [
+      "live",
+      "chat",
+      "comments",
+      "overlay",
+      "superchat"
+    ]
+  },
+  "enableGifComments": {
+    "type": "boolean",
+    "default": true,
+    "section": "playback",
+    "group": "Video Behavior",
+    "order": 21,
+    "label": "GIF comments",
+    "description": "Display animated GIF attachments inside the comments panel.",
+    "control": "switch",
+    "searchAliases": [
+      "gif",
+      "comments",
+      "animated",
+      "webp",
+      "images"
+    ]
+  },
+  "enableCompactLiveChat": {
+    "type": "boolean",
+    "default": false,
+    "section": "playback",
+    "group": "Live Streams",
+    "order": 31,
+    "label": "Compact live chat",
+    "description": "Use tighter spacing and smaller profile pictures in live chat.",
+    "control": "switch",
+    "searchAliases": [
+      "live",
+      "chat",
+      "compact",
+      "dense"
+    ]
+  },
+  "hideLiveSuperChats": {
+    "type": "boolean",
+    "default": false,
+    "section": "playback",
+    "group": "Live Streams",
+    "order": 32,
+    "label": "Hide SuperChats",
+    "description": "Hide paid SuperChat messages and stickers in live chat.",
+    "control": "switch",
+    "searchAliases": [
+      "live",
+      "superchat",
+      "paid",
+      "donations",
+      "chat"
+    ]
+  },
+  "hideLivePolls": {
+    "type": "boolean",
+    "default": false,
+    "section": "playback",
+    "group": "Live Streams",
+    "order": 33,
+    "label": "Hide live polls",
+    "description": "Hide poll popups inside live chat.",
+    "control": "switch",
+    "searchAliases": [
+      "live",
+      "polls",
+      "chat"
+    ]
+  },
+  "cinemaZoomMode": {
+    "type": "string",
+    "default": "default",
+    "section": "playback",
+    "group": "Quality & Format",
+    "order": 5,
+    "label": "Cinema Zoom",
+    "description": "Crop or stretch wide 21:9 videos to fill your TV screen.",
+    "control": "select",
+    "options": {
+      "default": "Default",
+      "zoom": "Zoom (21:9)",
+      "stretch": "Stretch"
+    },
+    "enum": [
+      "default",
+      "zoom",
+      "stretch"
+    ],
+    "searchAliases": [
+      "cinema",
+      "zoom",
+      "ultrawide",
+      "crop",
+      "aspect",
+      "stretch",
+      "21:9"
+    ],
+    "tier": "simple"
+  },
+  "enableStartFromZero": {
+    "type": "boolean",
+    "default": false,
+    "section": "playback",
+    "group": "Video Behavior",
+    "order": 6,
+    "label": "Start videos at 0:00",
+    "description": "Always start videos from the beginning instead of resuming mid-way.",
+    "control": "switch",
+    "searchAliases": [
+      "start from zero",
+      "beginning",
+      "restart",
+      "resume",
+      "timestamp"
+    ]
+  },
+  "enableGoHomeOnVideoEnd": {
+    "type": "boolean",
+    "default": false,
+    "section": "playback",
+    "group": "Video Behavior",
+    "order": 7,
+    "label": "Go Home on video end",
+    "description": "Return to the Home screen when a video finishes (skipped in playlists, queues, or loops).",
+    "control": "switch",
+    "searchAliases": [
+      "go home",
+      "minimize",
+      "video end",
+      "end screen",
+      "recommendations",
+      "autoplay"
+    ]
+  },
+  "enableExactUploadDate": {
+    "type": "boolean",
+    "default": false,
+    "section": "playback",
+    "group": "Video Behavior",
+    "order": 9,
+    "label": "Exact upload date",
+    "description": "Show the full upload date (for example, Mar 14, 2026) under the video title.",
+    "control": "switch",
+    "searchAliases": [
+      "date",
+      "upload",
+      "publish",
+      "timestamp"
+    ]
+  },
+  "sleepTimerExitApp": {
+    "type": "boolean",
+    "default": false,
+    "section": "playback",
+    "group": "Sleep Timer",
+    "order": 50,
+    "label": "Exit app on timer end",
+    "description": "Close AxoTube when the sleep timer finishes instead of pausing on a dark screen.",
+    "control": "switch",
+    "searchAliases": [
+      "sleep",
+      "timer",
+      "exit",
+      "shutdown",
+      "bedtime"
+    ]
+  },
+  "enableAutoUnstall": {
+    "type": "boolean",
+    "default": true,
+    "section": "playback",
+    "group": "Video Behavior",
+    "order": 12,
+    "label": "Auto-fix frozen video",
+    "description": "Automatically recover if video playback freezes or stalls while buffering.",
+    "control": "switch",
+    "searchAliases": [
+      "freeze",
+      "frozen",
+      "stall",
+      "unstall",
+      "buffer",
+      "stuck",
+      "recover",
+      "watchdog"
+    ]
+  },
+  "enableChapterStrip": {
+    "type": "boolean",
+    "default": true,
+    "section": "playback",
+    "group": "Video Behavior",
+    "order": 10,
+    "label": "Chapter strip & jump",
+    "description": "Show chapter pills and jump between video chapters.",
+    "control": "switch",
+    "icon": "PLAYLISTS",
+    "searchAliases": [
+      "chapter",
+      "chapters",
+      "strip",
+      "jump",
+      "markers"
+    ]
+  },
+  "enableLoopButton": {
+    "type": "boolean",
+    "default": false,
+    "section": "playback",
+    "group": "Player Buttons",
+    "order": 22,
+    "label": "Loop button",
+    "description": "Add a Loop button to the video player (hides it from the three-dots menu when enabled).",
+    "control": "switch",
+    "dependencies": [
+      "enablePatchingVideoPlayer"
+    ],
+    "dependsOn": [
+      "enablePatchingVideoPlayer"
+    ],
+    "searchAliases": [
+      "loop",
+      "repeat",
+      "player button"
+    ]
+  },
+  "enableChaptersButton": {
+    "type": "boolean",
+    "default": false,
+    "section": "playback",
+    "group": "Player Buttons",
+    "order": 23,
+    "label": "Chapters button",
+    "description": "Add a Chapters button to the video player bar like stock YouTube (hides it from the three-dots menu when enabled).",
+    "control": "switch",
+    "dependencies": [
+      "enablePatchingVideoPlayer"
+    ],
+    "dependsOn": [
+      "enablePatchingVideoPlayer"
+    ],
+    "searchAliases": [
+      "chapters",
+      "chapter strip",
+      "player button"
+    ]
+  },
+  "enableCinemaZoomButton": {
+    "type": "boolean",
+    "default": false,
+    "section": "playback",
+    "group": "Player Buttons",
+    "order": 24,
+    "label": "Cinema Zoom button",
+    "description": "Add a Cinema Zoom button to the video player (hides it from the three-dots menu when enabled).",
+    "control": "switch",
+    "dependencies": [
+      "enablePatchingVideoPlayer"
+    ],
+    "dependsOn": [
+      "enablePatchingVideoPlayer"
+    ],
+    "searchAliases": [
+      "cinema zoom",
+      "zoom",
+      "stretch",
+      "21:9",
+      "player button"
+    ]
+  },
+  "sabrFallbackMode": {
+    "type": "enum",
+    "enum": [
+      "auto",
+      "off",
+      "progressive360p",
+      "guestHandoff"
+    ],
+    "default": "auto",
+    "section": "playback",
+    "group": "Video Behavior",
+    "order": 13,
+    "label": "SABR stall fallback",
+    "description": "Fallback mode after repeated silent SABR freezes or attestation errors (auto, progressive 360p, or guest handoff).",
+    "control": "select",
+    "options": {
+      "auto": "Auto",
+      "off": "Off",
+      "progressive360p": "Progressive 360p",
+      "guestHandoff": "Guest handoff"
+    },
+    "searchAliases": [
+      "sabr",
+      "stall",
+      "freeze",
+      "fallback",
+      "360p",
+      "attestation",
+      "457"
+    ]
+  },
+  "enableLongSessionRefresh": {
+    "type": "boolean",
+    "default": true,
+    "section": "playback",
+    "group": "Video Behavior",
+    "order": 14,
+    "label": "6-hour stream refresh",
+    "description": "Seamlessly refresh long playback sessions after ~5.5 hours before stream signatures expire.",
+    "control": "switch",
+    "searchAliases": [
+      "6 hour",
+      "long session",
+      "refresh",
+      "expire",
+      "signature",
+      "stream"
+    ]
+  },
+  "enableMostReplayedHeatmap": {
+    "type": "boolean",
+    "default": true,
+    "section": "playback",
+    "group": "Video Behavior",
+    "order": 20,
+    "label": "Most Replayed graph",
+    "description": "Show a translucent Most Replayed heatmap curve above the progress bar.",
+    "control": "switch",
+    "searchAliases": [
+      "heatmap",
+      "most replayed",
+      "graph",
+      "peak",
+      "scrub"
+    ]
+  },
+  "enableJumpToPeak": {
+    "type": "boolean",
+    "default": true,
+    "section": "playback",
+    "group": "Video Behavior",
+    "order": 21,
+    "label": "Jump to Peak button",
+    "description": "Allow jumping directly to the Most Replayed peak in a video.",
+    "control": "switch",
+    "searchAliases": [
+      "jump",
+      "peak",
+      "most replayed",
+      "skip ahead"
+    ]
+  },
+  "preferSponsorBlockHighlight": {
+    "type": "boolean",
+    "default": true,
+    "section": "playback",
+    "group": "Video Behavior",
+    "order": 22,
+    "label": "Prefer SB highlight",
+    "description": "When both SponsorBlock Highlight and Most Replayed peaks exist, jump to the SponsorBlock Highlight first.",
+    "control": "switch",
+    "searchAliases": [
+      "sponsorblock",
+      "highlight",
+      "peak",
+      "jump ahead"
+    ]
+  },
+  "hidePremiumJumpAheadPrompt": {
+    "type": "boolean",
+    "default": true,
+    "section": "playback",
+    "group": "Video Behavior",
+    "order": 23,
+    "label": "Hide Jump Ahead ad",
+    "description": "Hide YouTube's Premium Jump Ahead upsell prompt while keeping AxoTube's own jump controls.",
+    "control": "switch",
+    "searchAliases": [
+      "jump ahead",
+      "premium",
+      "upsell",
+      "prompt"
+    ]
+  },
+  "enableDetachedMediaGuard": {
+    "type": "boolean",
+    "default": true,
+    "section": "playback",
+    "group": "Video Behavior",
+    "order": 44,
+    "label": "Stop ghost audio",
+    "description": "Force-pause detached video or audio elements shortly after leaving the watch page.",
+    "control": "switch",
+    "searchAliases": [
+      "ghost",
+      "audio",
+      "detached",
+      "pause",
+      "background"
+    ],
+    "tier": "advanced"
+  },
+  "enableCdnResilience": {
+    "type": "boolean",
+    "default": true,
+    "section": "playback",
+    "group": "Video Behavior",
+    "order": 47,
+    "label": "Auto-switch bad CDN",
+    "description": "Remember stalling video servers across restarts and switch to a backup server on stalls or 503 errors.",
+    "control": "switch",
+    "searchAliases": [
+      "cdn",
+      "ggc",
+      "server",
+      "buffer",
+      "stall",
+      "fallback",
+      "503"
+    ],
+    "tier": "advanced"
+  },
+  "blockAiSuperResolution": {
+    "type": "boolean",
+    "default": false,
+    "section": "playback",
+    "group": "Quality & Format",
+    "order": 16,
+    "label": "Block AI upscaling",
+    "description": "Prefer original video streams over YouTube's AI super-resolution upscaled variants when originals exist.",
+    "control": "switch",
+    "searchAliases": [
+      "ai",
+      "upscale",
+      "super resolution",
+      "sr",
+      "original"
+    ]
+  },
+  "preferRedirectEnd": {
+    "type": "boolean",
+    "default": true,
+    "section": "playback",
+    "group": "Video Behavior",
+    "order": 48,
+    "label": "Pin working CDN mirror",
+    "description": "Remember the final working video server after redirects so the next video starts faster.",
+    "control": "switch",
+    "searchAliases": [
+      "cdn",
+      "redirect",
+      "mirror",
+      "buffering"
+    ]
+  },
+  "enableSpeedPerChannel": {
+    "type": "boolean",
+    "default": false,
+    "section": "playback",
+    "group": "Speed",
+    "order": 6,
+    "label": "Speed per channel",
+    "description": "Save your chosen playback speed separately for each channel.",
+    "control": "switch",
+    "searchAliases": [
+      "speed",
+      "channel",
+      "per channel",
+      "playback rate"
+    ]
+  },
+  "showEndingTime": {
+    "type": "boolean",
+    "default": false,
+    "section": "playback",
+    "group": "Player Buttons",
+    "order": 27,
+    "label": "Show finish time",
+    "description": "Show the clock time when the current video will end beside the remaining time.",
+    "control": "switch",
+    "searchAliases": [
+      "ends at",
+      "finish time",
+      "clock",
+      "remaining time"
+    ]
+  },
+  "enableLiveEdgeAutoSnap": {
+    "type": "boolean",
+    "default": false,
+    "section": "playback",
+    "group": "Live Streams",
+    "order": 35,
+    "label": "Auto-snap to live",
+    "description": "Automatically catch back up to the live edge if a livestream drifts more than 15 seconds behind.",
+    "control": "switch",
+    "searchAliases": [
+      "live",
+      "snap",
+      "delay",
+      "catch up",
+      "drift"
+    ]
+  }
+}

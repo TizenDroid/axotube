@@ -13,9 +13,6 @@ import {
   initNoTranslation,
   destroyNoTranslation,
 } from "../features/noTranslation.js";
-import { initScrollBoost, destroyScrollBoost } from "../features/scrollBoost.js";
-import { initExitLifecycle, destroyExitLifecycle } from "../features/exitLifecycle.js";
-import { initVoiceCapability, destroyVoiceCapability } from "../features/voiceCapability.js";
 
 (function () {
   var win = typeof window !== "undefined" ? window : null;
@@ -36,11 +33,5 @@ import { initVoiceCapability, destroyVoiceCapability } from "../features/voiceCa
     restoreOriginalTitleInDom: restoreOriginalTitleInDom,
     initNoTranslation: initNoTranslation,
     destroyNoTranslation: destroyNoTranslation,
-    initScrollBoost: initScrollBoost,
-    destroyScrollBoost: destroyScrollBoost,
-    initExitLifecycle: initExitLifecycle,
-    destroyExitLifecycle: destroyExitLifecycle,
-    initVoiceCapability: initVoiceCapability,
-    destroyVoiceCapability: destroyVoiceCapability,
   };
 })();

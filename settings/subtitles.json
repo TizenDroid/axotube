@@ -1,0 +1,211 @@
+{
+  "enableShowUserLanguage": {
+    "type": "boolean",
+    "default": true,
+    "section": "subtitles",
+    "group": "Translate Menu",
+    "order": 20,
+    "label": "Pin my language",
+    "description": "Keep your account language at the top of the subtitle language menu.",
+    "control": "switch",
+    "searchAliases": [
+      "language menu",
+      "my language",
+      "user language"
+    ]
+  },
+  "enableShowOtherLanguages": {
+    "type": "boolean",
+    "default": false,
+    "section": "subtitles",
+    "group": "Translate Menu",
+    "order": 21,
+    "label": "Show all languages",
+    "description": "Show other languages in the subtitle translate menu.",
+    "control": "switch",
+    "searchAliases": [
+      "languages",
+      "other languages"
+    ]
+  },
+  "enableAutoSubtitles": {
+    "type": "boolean",
+    "default": true,
+    "section": "subtitles",
+    "group": "Auto Subtitles",
+    "order": 1,
+    "label": "Auto subtitles",
+    "description": "Turn on subtitles automatically when a video starts.",
+    "control": "switch",
+    "searchAliases": [
+      "subtitles",
+      "captions",
+      "cc"
+    ],
+    "tier": "simple"
+  },
+  "autoSubtitleLanguage": {
+    "type": "string",
+    "default": "en",
+    "section": "subtitles",
+    "group": "Auto Subtitles",
+    "order": 2,
+    "label": "Subtitle language",
+    "description": "Preferred language for automatic subtitles.",
+    "control": "select",
+    "options": {
+      "en": "English",
+      "hi": "Hindi",
+      "es": "Spanish",
+      "fr": "French",
+      "de": "German",
+      "pt": "Portuguese",
+      "ja": "Japanese",
+      "ko": "Korean",
+      "ru": "Russian"
+    },
+    "enum": [
+      "en",
+      "hi",
+      "es",
+      "fr",
+      "de",
+      "pt",
+      "ja",
+      "ko",
+      "ru"
+    ],
+    "dependencies": [
+      "enableAutoSubtitles"
+    ],
+    "dependsOn": [
+      "enableAutoSubtitles"
+    ],
+    "searchAliases": [
+      "language",
+      "captions language"
+    ]
+  },
+  "autoSubtitleAllowAuto": {
+    "type": "boolean",
+    "default": true,
+    "section": "subtitles",
+    "group": "Auto Subtitles",
+    "order": 3,
+    "label": "Allow auto-captions",
+    "description": "Use YouTube auto-generated captions when manual subtitles are not available.",
+    "control": "switch",
+    "dependencies": [
+      "enableAutoSubtitles"
+    ],
+    "dependsOn": [
+      "enableAutoSubtitles"
+    ],
+    "searchAliases": [
+      "auto generated",
+      "asr",
+      "machine subtitles"
+    ]
+  },
+  "autoSubtitleForceEnglishAuto": {
+    "type": "boolean",
+    "default": false,
+    "section": "subtitles",
+    "group": "Auto Subtitles",
+    "order": 4,
+    "label": "Force English captions",
+    "description": "Always turn on English captions (works even if Auto subtitles is off).",
+    "control": "switch",
+    "searchAliases": [
+      "english",
+      "asr",
+      "auto generated",
+      "force subtitles",
+      "translate"
+    ]
+  },
+  "enableNoTranslationAudio": {
+    "type": "boolean",
+    "default": false,
+    "section": "subtitles",
+    "group": "Original Language",
+    "order": 10,
+    "label": "Original audio track",
+    "description": "Switch away from auto-dubbed audio to the video original language.",
+    "control": "switch",
+    "searchAliases": [
+      "audio",
+      "dub",
+      "dubbed",
+      "translation",
+      "original"
+    ],
+    "tier": "simple"
+  },
+  "enableNoTranslationTitles": {
+    "type": "boolean",
+    "default": false,
+    "section": "subtitles",
+    "group": "Original Language",
+    "order": 11,
+    "label": "Original titles",
+    "description": "Show original untranslated video titles on the watch screen.",
+    "control": "switch",
+    "searchAliases": [
+      "title",
+      "translation",
+      "original",
+      "oembed"
+    ]
+  },
+  "youtubeDataApiKey": {
+    "type": "string",
+    "default": "",
+    "section": "subtitles",
+    "group": "Original Language",
+    "order": 16,
+    "label": "YouTube Data API key",
+    "description": "Optional YouTube Data API v3 key for fetching full original descriptions alongside titles.",
+    "control": "text",
+    "searchAliases": [
+      "api key",
+      "youtube data",
+      "original titles",
+      "descriptions"
+    ]
+  },
+  "enableKeylessOriginalTitles": {
+    "type": "boolean",
+    "default": false,
+    "section": "subtitles",
+    "group": "Original Language",
+    "order": 15,
+    "label": "Keyless orig. titles",
+    "description": "Restore original untranslated video titles via keyless oEmbed and InnerTube lookup.",
+    "control": "switch",
+    "searchAliases": [
+      "original titles",
+      "untranslated",
+      "oembed",
+      "keyless",
+      "translation"
+    ]
+  },
+  "enableCaptionStylePersistence": {
+    "type": "boolean",
+    "default": true,
+    "section": "subtitles",
+    "group": "Auto Subtitles",
+    "order": 12,
+    "label": "Keep caption style",
+    "description": "Save your subtitle font, size, and background so YouTube never resets them after restarts.",
+    "control": "switch",
+    "searchAliases": [
+      "captions",
+      "subtitles",
+      "font",
+      "style",
+      "persist"
+    ]
+  }
+}
