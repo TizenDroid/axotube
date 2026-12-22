@@ -4,6 +4,12 @@ All notable changes to AxoTube are documented in this file.
 
 Each release tag (`vX.Y.Z`) automatically pulls its matching `## vX.Y.Z` section from this file into the GitHub Release body (below `TBI_METADATA` and above GitHub's auto-generated changelog).
 
+## v1.91.1
+
+### Playback Fixes
+- **SABR Pre-Stream Quality Lock Fix (`streamFormats.js`):** Guarded `applyPreStreamQualityLock()` behind `!isSabr` so SABR streams (`serverAbrStreamingUrl`) keep all adaptive video formats intact instead of stripping them down to a single format and forcing YouTube's TV player to fall back to progressive `itag=18` (which caused ~1-minute playback freezes with the QR error screen and seek failures past 3–4 minutes in both proxy and SDB modes).
+- **Regression Test (`tests/unit/v191-native-feel-and-playback.test.cjs`):** Added unit coverage verifying `applyPreStreamQualityLock()` is skipped on SABR responses while continuing to lock quality on non-SABR streams.
+
 ## v1.91.0
 
 ### Native Samsung TV Feel & Playback

@@ -5,7 +5,7 @@ import { isAiSuperResolutionFormat, isVoiceBoostFormat } from "../shared/xtagsDe
 // 1. Optional AI Super-Resolution stripping (blockAiSuperResolution)
 // 2. Opt-in 30fps cap (cap30fps, default false — never a hard cap)
 // 3. Preferred video codec filtering with resolution/codec priority and black-screen guard
-// 4. Pre-stream quality lock (preferredVideoQuality, nearest <= target height, skipping hover previews)
+// 4. Pre-stream quality lock (preferredVideoQuality, nearest <= target height, skipping hover previews and SABR)
 // 5. Proper 5.1 Dolby passthrough (preferDolby51Passthrough: prioritize ac-3 itag 380 / ec-3 itag 328
 //    over non-Dolby 5.1 tracks that Samsung TVs flatten to stereo over HDMI-ARC/optical)
 // 6. Opt-in Voice Boost (vb=1 / isVb) audio blocking with silence guard
@@ -227,8 +227,17 @@ function applyVoiceBoostBlock(streamingData) {
   });
 }
 
+function isSabrStreamingData(streamingData) {
+  return !!(
+    streamingData &&
+    typeof streamingData.serverAbrStreamingUrl === "string" &&
+    streamingData.serverAbrStreamingUrl.length > 0
+  );
+}
+
 function filterStreamingData(streamingData, preferredCodec, codecPriority, f) {
   if (!streamingData || !Array.isArray(streamingData.adaptiveFormats)) return;
+  var isSabr = isSabrStreamingData(streamingData);
   if (f.blockAi) stripAiSuperResolution(streamingData);
   if (f.cap30) applyOptIn30fpsCap(streamingData);
 
@@ -255,9 +264,6 @@ function filterStreamingData(streamingData, preferredCodec, codecPriority, f) {
           return !(height > 0 && heights[height]) || matchesPreferredCodec(format.mimeType, preferredCodec);
         });
       } else {
-        var isSabr =
-          typeof streamingData.serverAbrStreamingUrl === "string" &&
-          streamingData.serverAbrStreamingUrl.length > 0;
         streamingData.adaptiveFormats = formats.filter(function (format) {
           if (!format) return false;
           if (isAudioMime(format.mimeType)) return true;
@@ -269,7 +275,14 @@ function filterStreamingData(streamingData, preferredCodec, codecPriority, f) {
     }
   }
 
-  if (!f.isPreview && f.targetHeight > 0) applyPreStreamQualityLock(streamingData, f.targetHeight, f.canPlayType);
+  // On SABR (serverAbrStreamingUrl present), stripping adaptiveFormats down to a
+  // single height breaks YouTube TV's server-driven ABR/MSE initialization and
+  // forces fallback to progressive itag=18 (HTTP 403 / ~60s stall / seek failure).
+  // Quality targeting on SABR is handled by preferredVideoQuality.js via
+  // localStorage['yt-player-quality'] and player.setPlaybackQualityRange().
+  if (!isSabr && !f.isPreview && f.targetHeight > 0) {
+    applyPreStreamQualityLock(streamingData, f.targetHeight, f.canPlayType);
+  }
   if (f.preferDolby) applyDolby51Passthrough(streamingData, f.canPlayType);
   if (f.blockVb) applyVoiceBoostBlock(streamingData);
 }

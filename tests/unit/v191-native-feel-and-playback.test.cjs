@@ -239,3 +239,52 @@ test("streamFormats Dolby 5.1 passthrough (itag 328/380) and Voice Boost (vb=1) 
     [248, 140]
   );
 });
+
+test("streamFormats preserves full SABR adaptiveFormats ABR ladder when preferredVideoQuality is locked", () => {
+  const { applyStreamFormatFilter } = loadMod("mods/features/streamFormats.js");
+
+  const makeSabrPayload = () => ({
+    playabilityStatus: { status: "OK" },
+    streamingData: {
+      serverAbrStreamingUrl: "https://rr1---sn-example.googlevideo.com/videoplayback?sabr=1&c=TVHTML5",
+      formats: [
+        { itag: 18, mimeType: 'video/mp4; codecs="avc1.42001E, mp4a.40.2"', height: 360, fps: 30 },
+      ],
+      adaptiveFormats: [
+        { itag: 313, mimeType: 'video/webm; codecs="vp9"', height: 2160, fps: 30 },
+        { itag: 308, mimeType: 'video/webm; codecs="vp9"', height: 1440, fps: 60 },
+        { itag: 248, mimeType: 'video/webm; codecs="vp9"', height: 1080, fps: 30 },
+        { itag: 247, mimeType: 'video/webm; codecs="vp9"', height: 720, fps: 30 },
+        { itag: 244, mimeType: 'video/webm; codecs="vp9"', height: 480, fps: 30 },
+        { itag: 134, mimeType: 'video/mp4; codecs="avc1.4d401e"', height: 360, fps: 30 },
+        { itag: 251, mimeType: 'audio/webm; codecs="opus"', audioChannels: 2 },
+      ],
+    },
+  });
+
+  // 1440p lock on SABR must NOT strip lower ABR rungs (prevents SABR rejection -> itag=18 403 / 60s stall)
+  const sabr1440 = makeSabrPayload();
+  applyStreamFormatFilter(sabr1440, "any", "resolution", {
+    preferredVideoQuality: "1440p",
+    cap30fps: false,
+    preferDolby51Passthrough: false,
+    blockVoiceBoostAudio: false,
+  });
+  assert.deepEqual(
+    sabr1440.streamingData.adaptiveFormats.map((f) => f.itag),
+    [313, 308, 248, 247, 244, 134, 251]
+  );
+
+  // 1080p lock on SABR (including nested playerResponse.streamingData) must also keep all ABR rungs
+  const sabrNested = { playerResponse: makeSabrPayload() };
+  applyStreamFormatFilter(sabrNested, "any", "resolution", {
+    preferredVideoQuality: "1080p",
+    cap30fps: false,
+    preferDolby51Passthrough: false,
+    blockVoiceBoostAudio: false,
+  });
+  assert.deepEqual(
+    sabrNested.playerResponse.streamingData.adaptiveFormats.map((f) => f.itag),
+    [313, 308, 248, 247, 244, 134, 251]
+  );
+});
