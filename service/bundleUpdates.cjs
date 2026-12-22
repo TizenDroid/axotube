@@ -13,6 +13,7 @@
 
 var fs = require("fs");
 var path = require("path");
+var crypto = require("crypto");
 var fsUtils = require("./shared/fsUtils.cjs");
 var semverUtils = require("./shared/semver.cjs");
 var mkdirp = fsUtils.mkdirp;
@@ -38,6 +39,31 @@ var RELEASE_DIR_RE = /^bundle-[0-9]+\.[0-9]+\.[0-9]+-[a-zA-Z0-9-]+$/;
 var MAX_BUNDLE_BYTES = 5 * 1024 * 1024;
 var MIN_BUNDLE_BYTES = 1000;
 var MIN_CHUNK_BYTES = 64;
+var SHA256_HEX_RE = /^[a-f0-9]{64}$/i;
+
+function computeSha256(text) {
+    return crypto.createHash("sha256").update(String(text || ""), "utf8").digest("hex");
+}
+
+function extractExpectedSha256(manifest, fileName) {
+    if (!manifest || typeof manifest !== "object") return null;
+    var map = manifest.sha256;
+    if (!map || typeof map !== "object") return null;
+    var candidate = map[fileName];
+    if (!candidate && fileName.indexOf("chunks/") === 0) {
+        candidate = map[fileName.slice("chunks/".length)];
+    }
+    if (typeof candidate !== "string") return null;
+    var normalized = candidate.trim().toLowerCase();
+    return normalized ? normalized : null;
+}
+
+function verifyDigest(text, expectedSha256) {
+    if (!expectedSha256) return true;
+    var normalized = String(expectedSha256).trim().toLowerCase();
+    if (!SHA256_HEX_RE.test(normalized)) return false;
+    return computeSha256(text) === normalized;
+}
 
 // Semver-style compare on major.minor.patch. Returns 1, 0 or -1. Pre-release tags
 // are ignored: this project does not publish them to the bundle channel.
@@ -166,13 +192,17 @@ function createBundleUpdater(options) {
         fs.renameSync(tmp, file);
     }
 
-    function downloadChunks(base) {
+    function downloadChunks(base, manifest) {
         return Promise.all(
             CHUNK_NAMES.map(function (chunkName) {
                 return fetchText(base + "chunks/" + chunkName).then(
                     function (text) {
                         if (!looksValidChunk(text)) {
                             throw new Error("downloaded chunk " + chunkName + " failed validation");
+                        }
+                        var expected = extractExpectedSha256(manifest, "chunks/" + chunkName);
+                        if (expected && !verifyDigest(text, expected)) {
+                            throw new Error("downloaded chunk " + chunkName + " failed sha256 verification");
                         }
                         return { name: chunkName, text: text };
                     },
@@ -193,13 +223,17 @@ function createBundleUpdater(options) {
         });
     }
 
-    function downloadOptionalBundles(base) {
+    function downloadOptionalBundles(base, manifest) {
         return Promise.all(
             OPTIONAL_BUNDLES.map(function (name) {
                 return fetchText(base + name).then(
                     function (text) {
                         if (!looksValid(text)) {
                             throw new Error("downloaded " + name + " failed validation");
+                        }
+                        var expected = extractExpectedSha256(manifest, name);
+                        if (expected && !verifyDigest(text, expected)) {
+                            throw new Error("downloaded " + name + " failed sha256 verification");
                         }
                         return { name: name, text: text };
                     },
@@ -219,7 +253,7 @@ function createBundleUpdater(options) {
         });
     }
 
-    function download(remoteVersion) {
+    function download(remoteVersion, manifest) {
         var base = CDN + packageName + "@" + remoteVersion + "/dist/";
         var corePromise = Promise.all(
             FILES.map(function (name) {
@@ -227,11 +261,15 @@ function createBundleUpdater(options) {
                     if (!looksValid(text)) {
                         throw new Error("downloaded " + name + " failed validation");
                     }
+                    var expected = extractExpectedSha256(manifest, name);
+                    if (expected && !verifyDigest(text, expected)) {
+                        throw new Error("downloaded " + name + " failed sha256 verification");
+                    }
                     return { name: name, text: text };
                 });
             })
         );
-        return Promise.all([corePromise, downloadOptionalBundles(base), downloadChunks(base)]).then(function (triple) {
+        return Promise.all([corePromise, downloadOptionalBundles(base, manifest), downloadChunks(base, manifest)]).then(function (triple) {
             return {
                 parts: triple[0].concat(triple[1]),
                 chunks: triple[2]
@@ -298,7 +336,8 @@ function createBundleUpdater(options) {
         var install = applyNow || !cachedMeta();
         return fetchText(CDN + packageName + "@latest/package.json")
             .then(function (text) {
-                var remote = JSON.parse(text).version;
+                var manifest = JSON.parse(text);
+                var remote = manifest.version;
                 if (!remote || !/^\d+\.\d+\.\d+/.test(String(remote))) {
                     throw new Error("remote package.json has no usable version");
                 }
@@ -314,7 +353,7 @@ function createBundleUpdater(options) {
                     log("bundle " + remote + " is available");
                     return latest;
                 }
-                return download(remote).then(function (downloaded) {
+                return download(remote, manifest).then(function (downloaded) {
                     swapIn(remote, downloaded);
                     log("bundle updated to " + remote);
                     latest = { version: remote };
@@ -379,6 +418,9 @@ module.exports = {
     createBundleUpdater: createBundleUpdater,
     looksValid: looksValid,
     looksValidChunk: looksValidChunk,
+    computeSha256: computeSha256,
+    extractExpectedSha256: extractExpectedSha256,
+    verifyDigest: verifyDigest,
     CDN: CDN,
     DEFAULT_PACKAGE: DEFAULT_PACKAGE,
     FILES: FILES,

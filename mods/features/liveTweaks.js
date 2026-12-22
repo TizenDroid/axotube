@@ -1,3 +1,4 @@
+import { scheduleInterval } from "../shared/scheduler.js";
 // Live Stream Edge Sync & Compact Chat tweaks.
 // Exports jumpToLiveEdge(), live stream / drift helpers, and toggles
 // compact chat / hide SuperChats / hide Polls body classes live.
@@ -169,9 +170,50 @@ export function jumpToLiveEdge(depsOverride) {
   return true;
 }
 
+var AUTO_SNAP_POLL_MS = 10000;
+var AUTO_SNAP_DRIFT_THRESHOLD_SEC = 15;
+var autoSnapTimer = null;
+
+export function maybeAutoSnapToLiveEdge(depsOverride) {
+  var d = resolveDeps(depsOverride);
+  if (d.configRead("enableLiveEdgeAutoSnap") !== true) return false;
+  if (!isWatchActive(d)) return false;
+  var doc = d.document;
+  var video = typeof d.getCurrentVideo === "function" ? d.getCurrentVideo() : null;
+  if (!video && doc) {
+    video =
+      typeof queryOne === "function"
+        ? queryOne("video", doc)
+        : typeof doc.querySelector === "function"
+          ? doc.querySelector("video")
+          : null;
+  }
+  if (!video || video.paused || video.ended || !isLiveStream(video, doc)) return false;
+  var drift = getLiveEdgeDrift(video);
+  if (drift <= AUTO_SNAP_DRIFT_THRESHOLD_SEC) return false;
+  return jumpToLiveEdge(d);
+}
+
+function syncAutoSnapTimer(d) {
+  var enabled = d.configRead("enableLiveEdgeAutoSnap") === true;
+  if (enabled && autoSnapTimer === null) {
+    if (typeof scheduleInterval === "function") {
+      autoSnapTimer = scheduleInterval(AUTO_SNAP_POLL_MS, function () {
+        maybeAutoSnapToLiveEdge(d);
+      }, { label: "liveTweaks:autoSnap" });
+    }
+  } else if (!enabled && autoSnapTimer !== null) {
+    if (typeof autoSnapTimer === "function") {
+      try { autoSnapTimer(); } catch (e) {}
+    }
+    autoSnapTimer = null;
+  }
+}
+
 export function initLiveTweaks(deps) {
   if (initialized) {
     applyLiveChatClasses(deps);
+    syncAutoSnapTimer(resolveDeps(deps));
     return false;
   }
   var d = resolveDeps(deps);
@@ -179,6 +221,7 @@ export function initLiveTweaks(deps) {
   initialized = true;
 
   applyLiveChatClasses(d);
+  syncAutoSnapTimer(d);
 
   if (d.configChangeEmitter && typeof d.configChangeEmitter.addEventListener === "function") {
     boundConfigEmitter = d.configChangeEmitter;
@@ -192,6 +235,9 @@ export function initLiveTweaks(deps) {
       ) {
         applyLiveChatClasses(d);
       }
+      if (!key || key === "enableLiveEdgeAutoSnap") {
+        syncAutoSnapTimer(d);
+      }
     };
     boundConfigEmitter.addEventListener("configChange", configListener);
   }
@@ -201,6 +247,13 @@ export function initLiveTweaks(deps) {
 
 export function destroyLiveTweaks() {
   if (!initialized) return false;
+
+  if (autoSnapTimer !== null) {
+    if (typeof autoSnapTimer === "function") {
+      try { autoSnapTimer(); } catch (e) {}
+    }
+    autoSnapTimer = null;
+  }
 
   if (boundConfigEmitter && configListener && typeof boundConfigEmitter.removeEventListener === "function") {
     try {

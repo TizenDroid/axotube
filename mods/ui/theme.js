@@ -234,15 +234,80 @@ function updateStyle() {
   });
 }
 
+var MIRRORED_STATE_PREFIXES = ["axotube-", "axo-"];
+
+function isMirroredStateClass(cls) {
+  if (!cls || typeof cls !== "string") return false;
+  for (var i = 0; i < MIRRORED_STATE_PREFIXES.length; i++) {
+    if (cls.indexOf(MIRRORED_STATE_PREFIXES[i]) === 0) return true;
+  }
+  return false;
+}
+
+export function syncHtmlStateClasses(docOverride) {
+  var doc = docOverride || (typeof document !== "undefined" ? document : null);
+  if (!doc || !doc.documentElement || !doc.documentElement.classList) return;
+  var htmlCls = doc.documentElement.classList;
+  var bodyCls = doc.body && doc.body.classList ? doc.body.classList : null;
+
+  var perfMode = typeof configRead === "function" ? configRead("performanceMode") : "off";
+  var wantMedium = perfMode === "medium";
+  var wantBalanced = perfMode === "balanced";
+  var wantUltra = perfMode === "ultra";
+  var wantReduced = wantBalanced || wantUltra || (typeof configRead === "function" && !!configRead("enableReducedMotion"));
+  var wantDimThumbs = typeof configRead === "function" && !!configRead("enableDimThumbnails");
+
+  var perfClasses = [
+    ["axotube-perf-medium", wantMedium],
+    ["axotube-perf-balanced", wantBalanced],
+    ["axotube-perf-ultra", wantUltra],
+    ["axotube-reduced-motion", wantReduced],
+    ["axo-dim-thumbnails", wantDimThumbs],
+  ];
+  for (var p = 0; p < perfClasses.length; p++) {
+    var name = perfClasses[p][0];
+    var active = perfClasses[p][1];
+    if (active) {
+      if (typeof htmlCls.add === "function") htmlCls.add(name);
+      if (bodyCls && typeof bodyCls.add === "function") bodyCls.add(name);
+    } else {
+      if (typeof htmlCls.remove === "function") htmlCls.remove(name);
+      if (bodyCls && typeof bodyCls.remove === "function") bodyCls.remove(name);
+    }
+  }
+
+  if (bodyCls && typeof doc.body.className === "string" && doc.body.className) {
+    var tokens = doc.body.className.split(/\s+/);
+    for (var t = 0; t < tokens.length; t++) {
+      var tok = tokens[t];
+      if (isMirroredStateClass(tok) && typeof htmlCls.add === "function") {
+        htmlCls.add(tok);
+      }
+    }
+  }
+}
+
 var reapplyTimer = null;
 var initialTimer = null;
 var hashListener = null;
 var themeConfigListener = null;
 var themeInitialized = false;
 
+var STATE_CLASS_KEYS = {
+  performanceMode: true,
+  enablePerformanceMode: true,
+  enableReducedMotion: true,
+  enableDimThumbnails: true,
+  watchedVideosMode: true,
+};
+
 function onThemeConfigChange(e) {
   var key = e && e.detail ? e.detail.key : null;
-  if (!key || !THEME_REACTIVE_KEYS[key]) return;
+  if (!key) return;
+  if (STATE_CLASS_KEYS[key]) {
+    syncHtmlStateClasses();
+  }
+  if (!THEME_REACTIVE_KEYS[key]) return;
   if (key === "themePreset") {
     lastColorSource = "themePreset";
   } else if (key === "routeColor") {
@@ -253,16 +318,24 @@ function onThemeConfigChange(e) {
 
 export function initTheme() {
   if (themeInitialized) {
+    syncHtmlStateClasses();
     updateStyle();
     return;
   }
   themeInitialized = true;
+  syncHtmlStateClasses();
   updateStyle();
-  initialTimer = scheduleTimeout(updateStyle, 1500);
+  initialTimer = scheduleTimeout(function () {
+    syncHtmlStateClasses();
+    updateStyle();
+  }, 1500);
   if (typeof window !== "undefined" && window.addEventListener) {
     hashListener = function () {
       if (typeof reapplyTimer === "function") reapplyTimer();
-      reapplyTimer = scheduleTimeout(updateStyle, 150);
+      reapplyTimer = scheduleTimeout(function () {
+        syncHtmlStateClasses();
+        updateStyle();
+      }, 150);
     };
     hashListener = subscribeRoute(hashListener);
   }

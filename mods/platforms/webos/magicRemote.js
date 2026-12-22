@@ -14,12 +14,55 @@ export var WEBOS_CURSOR_HIDDEN_CLASS = "axo-webos-cursor-hidden";
 export var WEBOS_POINTER_HIDE_MS = 3000;
 export var WEBOS_WHEEL_THROTTLE_MS = 250;
 
+export var WEBOS_POINTER_GRACE_MS = 400;
+export var WEBOS_POINTER_WAKE_DISTANCE_PX = 48;
+export var WEBOS_POINTER_WAKE_WINDOW_MS = 1000;
+
 export var WEBOS_COLOR_KEY_TO_SETTING = {
   403: "remoteKeyRed",
   404: "remoteKeyGreen",
   405: "remoteKeyYellow",
   406: "remoteKeyBlue",
+  172: "remoteKeyRed",
+  170: "remoteKeyGreen",
+  167: "remoteKeyYellow",
+  191: "remoteKeyBlue",
 };
+
+export function createPointerWakeGuard(opts) {
+  var o = opts || {};
+  var graceMs = typeof o.graceMs === "number" ? o.graceMs : WEBOS_POINTER_GRACE_MS;
+  var distPx = typeof o.distancePx === "number" ? o.distancePx : WEBOS_POINTER_WAKE_DISTANCE_PX;
+  var windowMs = typeof o.windowMs === "number" ? o.windowMs : WEBOS_POINTER_WAKE_WINDOW_MS;
+  var enteredAt = typeof o.enteredAt === "number" ? o.enteredAt : 0;
+  var anchor = null;
+
+  return {
+    reset: function (nowMs) {
+      enteredAt = typeof nowMs === "number" ? nowMs : 0;
+      anchor = null;
+    },
+    shouldWake: function (evt, nowMs) {
+      if (!evt) return false;
+      var now = typeof nowMs === "number" ? nowMs : Date.now();
+      if (enteredAt > 0 && now - enteredAt < graceMs) return false;
+      var x = typeof evt.clientX === "number" ? evt.clientX : (typeof evt.screenX === "number" ? evt.screenX : NaN);
+      var y = typeof evt.clientY === "number" ? evt.clientY : (typeof evt.screenY === "number" ? evt.screenY : NaN);
+      if (!isFinite(x) || !isFinite(y)) return false;
+      if (!anchor || now - anchor.ts > windowMs) {
+        anchor = { x: x, y: y, ts: now };
+        return false;
+      }
+      var dx = x - anchor.x;
+      var dy = y - anchor.y;
+      if (Math.sqrt(dx * dx + dy * dy) >= distPx) {
+        anchor = null;
+        return true;
+      }
+      return false;
+    },
+  };
+}
 
 var initialized = false;
 var boundDoc = null;
@@ -241,7 +284,8 @@ export function initWebOSMagicRemote(deps) {
     if (event.isTrusted === false) return false;
     if (typeof isTextInputActive === "function" && isTextInputActive(event, doc)) return false;
     if (isTextInputFocused(doc)) return false;
-    var settingKey = WEBOS_COLOR_KEY_TO_SETTING[event.keyCode];
+    var code = event.keyCode || event.which || event.charCode || 0;
+    var settingKey = WEBOS_COLOR_KEY_TO_SETTING[code];
     if (!settingKey) return false;
     var actionId = readCfg(settingKey);
     if (!actionId || actionId === "none") return false;

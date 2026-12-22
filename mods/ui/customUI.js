@@ -22,6 +22,7 @@ const DYNAMIC_BAR_CONFIG_KEYS = [
   "enableMPButton",
   "enableSwapMPWithPIP",
   "enableSuperThanksButton",
+  "hideAskAiButton",
 ];
 // fn -> bit flags (1: FEATURED_ACTION, 2: PLAYBACK_SETTINGS, 4: CONTAINER_MARKER, 8: transport helpers).
 // A function's source never changes, so each one is stringified once across scans and retries.
@@ -580,6 +581,14 @@ function applyPatches() {
                     item &&
                     item.type !== "TRANSPORT_CONTROLS_BUTTON_TYPE_SUPER_THANKS" &&
                     item.type !== "TRANSPORT_CONTROLS_BUTTON_TYPE_SHOPPING",
+                );
+              }
+              if (configRead("hideAskAiButton") !== false) {
+                res = res.filter(
+                  (item) =>
+                    item &&
+                    item.type !== "TRANSPORT_CONTROLS_BUTTON_TYPE_ASK" &&
+                    item.type !== "TRANSPORT_CONTROLS_BUTTON_TYPE_YOUCHAT_BUTTON",
                 );
               }
               if (res.length === raw.length && shallowArrayEqual(raw, res)) {

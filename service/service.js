@@ -220,9 +220,15 @@ function getDialServer() {
       modelName: "AxoTube",
       uuid: deviceUuid,
       getHttpPort: function () { return PORT; },
-      onLaunch: function (rawBody, parsedData) {
+      onLaunch: function (rawBody, parsedData, callback) {
         console.log("Got request to launch YouTube with launch data: " + rawBody);
-        if (parsedData && typeof parsedData.yumi !== "undefined") return;
+        if (parsedData && typeof parsedData.yumi !== "undefined") {
+          if (dialServerInstance && typeof dialServerInstance.setAppState === "function") {
+            dialServerInstance.setAppState("running");
+          }
+          if (typeof callback === "function") callback("");
+          return;
+        }
         launchYouTubeApp(rawBody);
       },
       onEvent: function (level, message) {

@@ -235,6 +235,12 @@ export function installCodecPreference(preference, hwCodecsOverride, priorityOve
     if (window.MediaSource && window.MediaSource.isTypeSupported && window.MediaSource.isTypeSupported.__axoNative) {
       window.MediaSource.isTypeSupported = window.MediaSource.isTypeSupported.__axoNative;
     }
+    var hveRestore = window.HTMLVideoElement;
+    if (hveRestore && hveRestore.prototype && hveRestore.prototype.canPlayType && hveRestore.prototype.canPlayType.__axoNative) {
+      try {
+        hveRestore.prototype.canPlayType = hveRestore.prototype.canPlayType.__axoNative;
+      } catch (e) {}
+    }
     var navRestore = window.navigator;
     var mcRestore = navRestore && navRestore.mediaCapabilities;
     if (mcRestore && mcRestore.decodingInfo && mcRestore.decodingInfo.__axoNative) {
@@ -256,6 +262,20 @@ export function installCodecPreference(preference, hwCodecsOverride, priorityOve
     wrappedIsTypeSupported.__axoNative = nativeIsTypeSupported;
     window.MediaSource.isTypeSupported = wrappedIsTypeSupported;
     installedAny = true;
+  }
+
+  var hve = window.HTMLVideoElement;
+  if (hve && hve.prototype && typeof hve.prototype.canPlayType === "function") {
+    var nativeCanPlayType = hve.prototype.canPlayType.__axoNative || hve.prototype.canPlayType;
+    var wrappedCanPlayType = function (type) {
+      if (isBlockedCodecString(type, blocked)) return "";
+      return nativeCanPlayType.call(this, type);
+    };
+    wrappedCanPlayType.__axoNative = nativeCanPlayType;
+    try {
+      hve.prototype.canPlayType = wrappedCanPlayType;
+      installedAny = true;
+    } catch (e) {}
   }
 
   var nav = window.navigator;

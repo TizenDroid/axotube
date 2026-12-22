@@ -4,6 +4,7 @@ import { addPreviews } from "../videoPreviews.js";
 import { hideVideo } from "../hideWatchedVideos.js";
 import {
   SHORTS_SHELF_TYPE,
+  SHORTS_GRID_SHELF_TYPE,
   isAdItem,
   isShortsItem,
   isAdShelf,
@@ -24,13 +25,54 @@ export function decorateItems(items, previews) {
   return hideVideo(items);
 }
 
+function applyShelfFocusEffects(sr, opts) {
+  if (!sr || typeof sr !== "object") return;
+  var disableEnlarge = !!opts.disableEnlargingThumbnails;
+  var enableShrink = !!opts.enableShrinkingThumbnails;
+  if (!disableEnlarge && !enableShrink) return;
+  if (!sr.tvhtml5Style || typeof sr.tvhtml5Style !== "object") {
+    sr.tvhtml5Style = {};
+  }
+  var effects = sr.tvhtml5Style.effects;
+  if (Array.isArray(effects)) {
+    if (disableEnlarge) {
+      for (var i = effects.length - 1; i >= 0; i--) {
+        var eff = effects[i];
+        if (
+          eff === "TVHTML5_SHELF_EFFECT_ENLARGE_FOCUSED_ITEM" ||
+          eff === "enlargeThumbnailOnFocus"
+        ) {
+          effects.splice(i, 1);
+        }
+      }
+    }
+    if (enableShrink && effects.indexOf("TVHTML5_SHELF_EFFECT_SHRINK_UNFOCUSED_ITEMS") === -1) {
+      effects.push("TVHTML5_SHELF_EFFECT_SHRINK_UNFOCUSED_ITEMS");
+    }
+  } else {
+    if (!effects || typeof effects !== "object") {
+      effects = {};
+      sr.tvhtml5Style.effects = effects;
+    }
+    if (disableEnlarge) {
+      effects.enlargeThumbnailOnFocus = false;
+      effects.disableEnlargingThumbnails = true;
+    }
+    if (enableShrink) {
+      effects.shrinkUnfocusedThumbnails = true;
+      effects.enableShrinkingThumbnails = true;
+    }
+  }
+}
+
 /**
- * opts: { removeAds, removeShorts, addPreviews, optional: { live, topLiveGames, mostRelevant } }
+ * opts: { removeAds, removeShorts, addPreviews, disableEnlargingThumbnails, enableShrinkingThumbnails, optional: { live, topLiveGames, mostRelevant } }
  *
  * A shelf is removed when this pass empties it. A shelf that YouTube already
  * sent empty is left alone.
  */
 export function processShelves(shelves, opts) {
+  if (!Array.isArray(shelves)) return;
   var o = opts || {};
   var optional = o.optional || {};
   for (var i = shelves.length - 1; i >= 0; i--) {
@@ -42,10 +84,18 @@ export function processShelves(shelves, opts) {
       shelves.splice(i, 1);
       continue;
     }
+
+    if (o.removeShorts && shelve.reelShelfRenderer) {
+      bump("itemRemoved");
+      shelves.splice(i, 1);
+      continue;
+    }
+
     var sr =
       shelve.shelfRenderer ||
       shelve.clusterShelfRenderer ||
-      shelve.clusterShelfViewModel;
+      shelve.clusterShelfViewModel ||
+      shelve.reelShelfRenderer;
     if (!sr) continue;
 
     var kind = optionalShelfKind(shelfTitle(sr));
@@ -59,6 +109,8 @@ export function processShelves(shelves, opts) {
       sr.content &&
       (sr.content.horizontalListRenderer ||
         sr.content.gridRenderer ||
+        sr.content.verticalListRenderer ||
+        sr.content.expandedShelfContentsRenderer ||
         sr.content.shelfListViewModel);
     var container = null;
     var itemsProp = null;
@@ -77,8 +129,11 @@ export function processShelves(shelves, opts) {
     if (
       o.removeShorts &&
       (sr.tvhtml5ShelfRendererType === SHORTS_SHELF_TYPE ||
-        sr.shelfType === SHORTS_SHELF_TYPE)
+        sr.tvhtml5ShelfRendererType === (typeof SHORTS_GRID_SHELF_TYPE !== "undefined" ? SHORTS_GRID_SHELF_TYPE : "TVHTML5_SHELF_RENDERER_TYPE_SHORTS_GRID") ||
+        sr.shelfType === SHORTS_SHELF_TYPE ||
+        sr.shelfType === (typeof SHORTS_GRID_SHELF_TYPE !== "undefined" ? SHORTS_GRID_SHELF_TYPE : "TVHTML5_SHELF_RENDERER_TYPE_SHORTS_GRID"))
     ) {
+      bump("itemRemoved");
       shelves.splice(i, 1);
       continue;
     }
@@ -103,6 +158,7 @@ export function processShelves(shelves, opts) {
       continue;
     }
 
+    applyShelfFocusEffects(sr, o);
     container[itemsProp] = decorateItems(items, o.addPreviews !== false);
   }
 }

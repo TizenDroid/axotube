@@ -8,6 +8,7 @@
 //
 // Only XMLHttpRequest is handled. The TV app sends its browse requests that way.
 import { configRead } from "../config.js";
+import { canPreloadExtraRows } from "../core/deviceBudget.js";
 import { bump, debugLog } from "./ads/stats.js";
 import { registerResponseVisitor, walkJsonTree } from "../shared/responsePipeline.js";
 import { scheduleTimeout } from "../shared/scheduler.js";
@@ -15,6 +16,57 @@ import { scheduleTimeout } from "../shared/scheduler.js";
 export var PREFETCH_TTL_MS = 60000;
 export var PREFETCH_KEEP = 2;
 export var BROWSE_PATH = "/youtubei/v1/browse";
+export var BOT_CHECK_COOLDOWN_MS = 900000; // 15 minutes
+export var DEFAULT_AUTOLOAD_THRESHOLD = 1;
+export var PRELOAD_AUTOLOAD_THRESHOLD = 4;
+
+var botCheckBlockedUntil = 0;
+
+function monotonicNowMs() {
+  if (typeof performance !== "undefined" && performance && typeof performance.now === "function") {
+    return performance.now();
+  }
+  return Date.now();
+}
+
+export function isBotCheckResponse(text) {
+  if (typeof text !== "string" || !text) return false;
+  return (
+    text.indexOf("LOGIN_REQUIRED") !== -1 ||
+    text.indexOf("Sign in to confirm you") !== -1 ||
+    text.indexOf("bot") !== -1 && text.indexOf("confirm you're not a bot") !== -1
+  );
+}
+
+export function tripBotCheckCircuitBreaker(nowMs) {
+  var t = typeof nowMs === "number" && isFinite(nowMs) ? nowMs : monotonicNowMs();
+  botCheckBlockedUntil = t + BOT_CHECK_COOLDOWN_MS;
+  return botCheckBlockedUntil;
+}
+
+export function isBotCheckCircuitOpen(nowMs) {
+  if (botCheckBlockedUntil <= 0) return false;
+  var t = typeof nowMs === "number" && isFinite(nowMs) ? nowMs : monotonicNowMs();
+  if (t >= botCheckBlockedUntil) {
+    botCheckBlockedUntil = 0;
+    return false;
+  }
+  return true;
+}
+
+export function resetBotCheckCircuitBreaker() {
+  botCheckBlockedUntil = 0;
+}
+
+export function computeAutoloadThreshold(env) {
+  if (!enabled() || isBotCheckCircuitOpen()) return DEFAULT_AUTOLOAD_THRESHOLD;
+  try {
+    if (typeof canPreloadExtraRows === "function" && canPreloadExtraRows(env)) {
+      return PRELOAD_AUTOLOAD_THRESHOLD;
+    }
+  } catch (e) {}
+  return DEFAULT_AUTOLOAD_THRESHOLD;
+}
 
 var NEXT_TOKEN_PATTERNS = [
   /"continuationCommand":\s*\{\s*"token":\s*"([^"]+)"/,
@@ -176,6 +228,7 @@ function deliver(xhr, text) {
 
 // Requests the page that follows, with the same headers, as an internal request (not hooked).
 function requestEarly(win, info, body, fromToken, toToken, store) {
+  if (isBotCheckCircuitOpen()) return;
   var early = new win.XMLHttpRequest();
   early.__axoInternal = true;
   early.open("POST", info.url, true);
@@ -183,6 +236,10 @@ function requestEarly(win, info, body, fromToken, toToken, store) {
     early.setRequestHeader(name, info.headers[name]);
   });
   early.addEventListener("load", function () {
+    if (isBotCheckResponse(early.responseText)) {
+      tripBotCheckCircuitBreaker();
+      return;
+    }
     if (early.status === 200) {
       store.put(toToken, early.responseText);
       bump("continuationPrefetched");
@@ -240,6 +297,11 @@ export function installContinuationPrefetch(win, store) {
     var xhr = this;
     this.addEventListener("load", function () {
       if (!enabled() || !asked || xhr.status !== 200) return;
+      if (isBotCheckResponse(xhr.responseText)) {
+        tripBotCheckCircuitBreaker();
+        return;
+      }
+      if (isBotCheckCircuitOpen()) return;
       var next = nextContinuationToken(xhr.responseText);
       if (!next || next === asked || store.has(next)) return;
       requestEarly(win, info, body, asked, next, store);
@@ -269,6 +331,9 @@ export function initContinuationPrefetch() {
           node.continuation
         ) {
           lastExtractedToken = node.continuation;
+          if (typeof node.autoloadThresholdItemsFromEnd === "number") {
+            node.autoloadThresholdItemsFromEnd = computeAutoloadThreshold();
+          }
         }
       },
       {

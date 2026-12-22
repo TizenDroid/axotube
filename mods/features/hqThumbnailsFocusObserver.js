@@ -10,7 +10,8 @@
 import { configChangeEmitter, configRead } from "../config.js";
 import { subscribeDom } from "../shared/domBus.js";
 import { isWatchPageActive, hasOpenOverlayInDom } from "../shared/ytSelectors.js";
-import { hqThumbnailMode } from "../shared/performanceMode.js";
+import { hqThumbnailMode, isUltraPerformance } from "../shared/performanceMode.js";
+import { getDeviceBudget } from "../core/deviceBudget.js";
 import {
   resolveThumbnailFile,
   resolveThumbnailQuality,
@@ -19,7 +20,8 @@ import {
 import { scheduleTimeout } from "../shared/scheduler.js";
 
 var YTIMG_VIDEO_ID_RE = /(?:^|\/\/)[^/]*ytimg\.com\/vi(?:_webp)?\/([a-zA-Z0-9_-]+)\//i;
-var YTIMG_FILE_RE = /\/(maxresdefault|sddefault|hqdefault|mqdefault|default)\.(?:jpg|webp)(?:[?#]|$)/i;
+var YTIMG_FILE_RE = /\/(maxresdefault|sddefault|hqdefault|mqdefault|default)(_live)?\.(?:jpg|webp)(?:[?#]|$)/i;
+var AB_YTIMG_HOST_RE = /^https?:\/\/i[1-9]\d*\.ytimg\.com\//i;
 var BG_URL_RE = /url\(['"]?([^'")]+)['"]?\)/i;
 
 function getHqMode() {
@@ -30,7 +32,9 @@ function getHqMode() {
 }
 
 function isYtimgThumbnailUrl(url) {
-  return typeof url === "string" && YTIMG_VIDEO_ID_RE.test(url);
+  if (typeof url !== "string") return false;
+  if (AB_YTIMG_HOST_RE.test(url)) return false;
+  return YTIMG_VIDEO_ID_RE.test(url);
 }
 
 function extractVideoIdFromUrl(url) {
@@ -42,7 +46,19 @@ function extractVideoIdFromUrl(url) {
 function extractFileFromUrl(url) {
   if (!url || typeof url !== "string") return "default.jpg";
   var m = YTIMG_FILE_RE.exec(url);
-  return m ? m[1].toLowerCase() + ".jpg" : "default.jpg";
+  return m ? m[1].toLowerCase() + (m[2] ? m[2].toLowerCase() : "") + ".jpg" : "default.jpg";
+}
+
+function hasLiveSuffix(url) {
+  if (!url || typeof url !== "string") return false;
+  var m = YTIMG_FILE_RE.exec(url);
+  return !!(m && m[2]);
+}
+
+function applyLiveSuffix(file, isLive) {
+  if (!isLive || typeof file !== "string") return file;
+  if (/_live\.(?:jpg|webp)$/i.test(file)) return file;
+  return file.replace(/(\.(?:jpg|webp))$/i, "_live$1");
 }
 
 // Marks a tile as handled for one preference and one video.
@@ -53,8 +69,17 @@ function lockFor(preferred, videoId) {
 function currentPreference() {
   var preferred = resolveThumbnailQuality(configRead("hqThumbnailQuality"));
   if (getHqMode() === "hover" && preferred === "max") {
-    return "sd";
+    preferred = "sd";
   }
+  try {
+    var ultra = typeof isUltraPerformance === "function" && isUltraPerformance();
+    var budget = typeof getDeviceBudget === "function" ? getDeviceBudget() : null;
+    if (ultra) {
+      if (preferred === "max" || preferred === "sd" || preferred === "hq") return "mq";
+    } else if (budget && budget.tier === 0) {
+      if (preferred === "max" || preferred === "sd") return "hq";
+    }
+  } catch (e) {}
   return preferred;
 }
 
@@ -90,11 +115,13 @@ export function upgradeThumbnailQuality(element) {
   element.setAttribute("data-hq-upgraded", lock);
 
   const currentFile = extractFileFromUrl(currentUrl);
+  const isLive = hasLiveSuffix(currentUrl);
 
   const applyFile = function (file) {
     if (!element || element.isConnected === false) return;
-    if (file === currentFile && currentUrl.indexOf("/vi_webp/") === -1) return;
-    const finalUrl = "https://i.ytimg.com/vi/" + videoId + "/" + file;
+    const finalFile = applyLiveSuffix(file, isLive);
+    if (finalFile === currentFile && currentUrl.indexOf("/vi_webp/") === -1) return;
+    const finalUrl = "https://i.ytimg.com/vi/" + videoId + "/" + finalFile;
     // resolveThumbnailFile has already loaded this image, so the swap is not seen.
     if (isBackgroundImage) {
       element.style.backgroundImage = 'url("' + finalUrl + '")';
@@ -212,11 +239,12 @@ function initFocusObserver() {
       const preferred = currentPreference();
       for (let m = 0; m < mutations.length; m++) {
         let mutation = mutations[m];
+        if (!mutation || !mutation.type) continue;
         let element = mutation.target;
-        if (isInsideOverlayStage(element)) continue;
 
         if (mutation.type === "attributes" && mutation.attributeName === "class") {
-          if (element.classList && element.classList.contains("zylon-focus")) {
+          if (element && element.classList && element.classList.contains("zylon-focus")) {
+            if (isInsideOverlayStage(element)) continue;
             scheduleUpgrade(element);
           }
           continue;
@@ -227,6 +255,7 @@ function initFocusObserver() {
           let bgStyle = element && element.style ? element.style.backgroundImage : "";
           if (!bgStyle || !isYtimgThumbnailUrl(bgStyle)) continue;
           if (tag !== "ytlr-thumbnail-details" && bgStyle.indexOf("ytimg.com") === -1) continue;
+          if (isInsideOverlayStage(element)) continue;
           let focusedBgParent = closestFocused(element);
           if (focusedBgParent) {
             let bgMatch = BG_URL_RE.exec(bgStyle);
@@ -241,12 +270,13 @@ function initFocusObserver() {
 
         if (mutation.type === "attributes") {
           if (mutation.attributeName !== "src" && mutation.attributeName !== "srcset") continue;
-          if (element.tagName !== "IMG") continue;
+          if (!element || element.tagName !== "IMG") continue;
           let attr =
             mutation.attributeName === "src"
               ? element.getAttribute("src")
               : element.getAttribute("srcset");
           if (!isYtimgThumbnailUrl(attr)) continue;
+          if (isInsideOverlayStage(element)) continue;
 
           let focusedParent = closestFocused(element);
           if (focusedParent) {
@@ -262,6 +292,7 @@ function initFocusObserver() {
         }
 
         if (mutation.type === "childList") {
+          if (isInsideOverlayStage(element)) continue;
           if (!focusedEl) {
             let scopeRoot = getScopeRoot();
             focusedEl = (scopeRoot && scopeRoot.querySelector ? scopeRoot.querySelector(".zylon-focus") : null) || document.querySelector(".zylon-focus");

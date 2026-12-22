@@ -14,6 +14,11 @@ export var SERVERS = [
   "https://sponsorblock.inf.re/api",
 ];
 
+// 3rd fallback mirror used ONLY if both primary and mirror fail.
+export var FALLBACK_SERVERS = [
+  "https://api.sponsor.ajay.app/api",
+];
+
 export var CATEGORIES = [
   "sponsor",
   "intro",
@@ -26,6 +31,7 @@ export var CATEGORIES = [
   "poi_highlight",
   "exclusive_access",
   "chapter",
+  "hook",
 ];
 
 export var ACTION_TYPES = ["skip", "mute", "poi", "full", "chapter"];
@@ -44,6 +50,7 @@ export var ENABLE_KEYS = {
   music_offtopic: "enableSponsorBlockMusicOfftopic",
   exclusive_access: "enableSponsorBlockExclusiveAccess",
   chapter: "enableSponsorBlockChapter",
+  hook: "enableSponsorBlockHook",
 };
 
 export var COLORS = {
@@ -58,6 +65,7 @@ export var COLORS = {
   poi_highlight: "#ff1684",
   exclusive_access: "#008a5c",
   chapter: "#ffd700",
+  hook: "#395699",
 };
 
 export var segmentCache = createBoundedCache(60);
@@ -233,6 +241,7 @@ export function normalize(entries) {
       segment: [start, end],
       start: start,
       end: end,
+      apiEnd: end,
       mode: "off",
     };
     if (isHighlight && !highlight) {
@@ -252,14 +261,19 @@ export function normalize(entries) {
   return out;
 }
 
-// Asks both servers for the segments of one video, by its full ID. The first answer
+// Asks both primary servers for the segments of one video, by its full ID. The first answer
 // wins: a 404 is an answer (no segments), a list is an answer, a failure is not.
-// Resolves null only when neither server answered. abort() drops both requests.
+// Falls back to FALLBACK_SERVERS (api.sponsor.ajay.app/api) ONLY if both primary and mirror fail.
+// Resolves null only when no server answered. abort() drops all active requests.
 export function requestSegments(videoID) {
   var requests = [];
   var settled = false;
   var abortAll = function () {
-    for (var i = 0; i < requests.length; i++) requests[i].abort();
+    for (var i = 0; i < requests.length; i++) {
+      if (requests[i] && typeof requests[i].abort === "function") {
+        requests[i].abort();
+      }
+    }
   };
   var query =
     "videoID=" +
@@ -269,6 +283,18 @@ export function requestSegments(videoID) {
     "&actionTypes=" +
     encodeURIComponent(JSON.stringify(ACTION_TYPES));
 
+  function makeReq(url) {
+    return typeof requestJsonWithRetry === "function"
+      ? requestJsonWithRetry(url, {
+          service: "sponsorblock",
+          timeoutMs: FETCH_TIMEOUT_MS,
+          maxRetries: 2,
+          backoffMs: [400, 1000],
+          requestKey: url,
+        })
+      : getJSON(url, FETCH_TIMEOUT_MS);
+  }
+
   var promise = new Promise(function (resolve) {
     var failures = 0;
     var finish = function (value) {
@@ -277,22 +303,34 @@ export function requestSegments(videoID) {
       abortAll();
       resolve(value);
     };
+    var tryFallbacks = function (idx) {
+      if (settled) return;
+      if (!FALLBACK_SERVERS || idx >= FALLBACK_SERVERS.length) {
+        finish(null);
+        return;
+      }
+      var fbUrl = FALLBACK_SERVERS[idx] + "/skipSegments?" + query;
+      var fbReq = makeReq(fbUrl);
+      requests.push(fbReq);
+      fbReq.promise.then(
+        function (data) {
+          if (data === null) finish([]);
+          else if (Array.isArray(data)) finish(data);
+          else tryFallbacks(idx + 1);
+        },
+        function () {
+          tryFallbacks(idx + 1);
+        },
+      );
+    };
     var fail = function () {
+      if (settled) return;
       failures += 1;
-      if (failures === SERVERS.length) finish(null);
+      if (failures === SERVERS.length) tryFallbacks(0);
     };
     for (var i = 0; i < SERVERS.length; i++) {
       var url = SERVERS[i] + "/skipSegments?" + query;
-      var request =
-        typeof requestJsonWithRetry === "function"
-          ? requestJsonWithRetry(url, {
-              service: "sponsorblock",
-              timeoutMs: FETCH_TIMEOUT_MS,
-              maxRetries: 2,
-              backoffMs: [400, 1000],
-              requestKey: url,
-            })
-          : getJSON(url, FETCH_TIMEOUT_MS);
+      var request = makeReq(url);
       requests.push(request);
       request.promise.then(function (data) {
         if (data === null) finish([]);

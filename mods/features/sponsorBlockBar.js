@@ -26,6 +26,7 @@ export var SEGMENT_COLORS = {
   poi_highlight: "#ff1684",
   exclusive_access: "#008a5c",
   chapter: "#ffd700",
+  hook: "#395699",
 };
 
 export var BAR_CONTAINER_SELECTORS =
@@ -53,6 +54,27 @@ function disconnectSbObserver() {
   sbContainer = null;
 }
 
+function isOverlayOnlyMutation(mutations, overlayEl) {
+  if (!mutations || !mutations.length || !overlayEl) return false;
+  for (var i = 0; i < mutations.length; i++) {
+    var m = mutations[i];
+    if (!m) continue;
+    var removed = m.removedNodes;
+    var added = m.addedNodes;
+    if (removed && removed.length) {
+      for (var r = 0; r < removed.length; r++) {
+        if (removed[r] === overlayEl) return false;
+      }
+    }
+    if (added && added.length) {
+      for (var a = 0; a < added.length; a++) {
+        if (added[a] !== overlayEl) return false;
+      }
+    }
+  }
+  return true;
+}
+
 function observeSbContainer(container, doc) {
   if (!container) return;
   if (sbObserver && sbContainer === container) return;
@@ -61,6 +83,7 @@ function observeSbContainer(container, doc) {
   sbContainer = container;
   sbObserver = observeDirectChildren(container, function (mutations) {
     if (sbIntentionalClear || !sbContainer || sbContainer.isConnected === false || !sbOverlayEl) return;
+    if (isOverlayOnlyMutation(mutations, sbOverlayEl)) return;
     for (var i = 0; i < mutations.length; i++) {
       var removed = mutations[i] && mutations[i].removedNodes;
       if (!removed || !removed.length) continue;

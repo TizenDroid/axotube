@@ -113,6 +113,7 @@ import {
 import { initPauseOnBlur, destroyPauseOnBlur } from "./features/pauseOnBlur.js";
 import { initOnePressMode, destroyOnePressMode } from "./features/onePressMode.js";
 import { initAutoSubtitles, destroyAutoSubtitles } from "./features/autoSubtitles.js";
+import { initCaptionStylePersistence, destroyCaptionStylePersistence } from "./features/captionStylePersistence.js";
 import { initPlaybackRecovery } from "./features/playbackRecovery.js";
 import { initPreferredVideoQuality, seedYtPlayerQuality } from "./features/preferredVideoQuality.js";
 import { initVideoQueuing } from "./features/videoQueuing.js";
@@ -360,6 +361,13 @@ registerFeature({
   init: initAutoSubtitles,
   destroy: destroyAutoSubtitles,
 });
+registerFeature({
+  id: "captionStylePersistence",
+  stage: "player",
+  enabledWhen: "enableCaptionStylePersistence",
+  init: initCaptionStylePersistence,
+  destroy: destroyCaptionStylePersistence,
+});
 registerFeature({ id: "playbackRecovery", stage: "player", init: initPlaybackRecovery });
 registerFeature({
   id: "preferredVideoQuality",
@@ -400,7 +408,8 @@ registerFeature({
     return !!(
       ctx.configRead("enableCompactLiveChat") ||
       ctx.configRead("hideLiveSuperChats") ||
-      ctx.configRead("hideLivePolls")
+      ctx.configRead("hideLivePolls") ||
+      ctx.configRead("enableLiveEdgeAutoSnap")
     );
   },
   init: initLiveTweaksLazy,

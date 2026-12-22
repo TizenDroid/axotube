@@ -3,6 +3,7 @@
  * content. Pure functions: no config reads and no side effects.
  */
 export const SHORTS_SHELF_TYPE = "TVHTML5_SHELF_RENDERER_TYPE_SHORTS";
+export const SHORTS_GRID_SHELF_TYPE = "TVHTML5_SHELF_RENDERER_TYPE_SHORTS_GRID";
 
 // Any response that contains none of these substrings cannot contain the ad
 // structures below, so the ad pass can be skipped for it. Keep in sync with the
@@ -20,6 +21,9 @@ var AD_TEXT_MARKERS = [
   "tvMasthead",
   "adBreak",
   "adClientParams",
+  "REEL_VIDEO_TYPE_AD",
+  "TILE_CONTENT_TYPE_VIDEO_AD",
+  "playback-cap",
   "inFeedAd",
   "displayAd",
   "adBadge",
@@ -255,6 +259,19 @@ function hasAdBadgeOrMeta(node, depth) {
   return false;
 }
 
+function isReelAdEndpoint(ep) {
+  if (!ep || typeof ep !== "object") return false;
+  if (ep.reelVideoType === "REEL_VIDEO_TYPE_AD") return true;
+  if (
+    ep.adClientParams &&
+    (ep.adClientParams.isAd === true || ep.adClientParams.isAd === "true")
+  ) {
+    return true;
+  }
+  if (ep.adSlotRenderer || ep.adLayoutLoggingData) return true;
+  return false;
+}
+
 export function isAdItem(item) {
   if (!item || typeof item !== "object") return false;
   for (var i = 0; i < AD_ITEM_KEYS.length; i++) {
@@ -263,27 +280,61 @@ export function isAdItem(item) {
   for (var key in item) {
     if (hasOwn(item, key) && isDynamicAdOrQrKey(key)) return true;
   }
-  if (item.tileRenderer && hasAdBadgeOrMeta(item.tileRenderer, 0)) {
+  if (item.tileRenderer) {
+    if (item.tileRenderer.contentType === "TILE_CONTENT_TYPE_VIDEO_AD") return true;
+    if (
+      item.tileRenderer.onSelectCommand &&
+      isReelAdEndpoint(item.tileRenderer.onSelectCommand.reelWatchEndpoint)
+    ) {
+      return true;
+    }
+    if (hasAdBadgeOrMeta(item.tileRenderer, 0)) return true;
+  }
+  if (item.lockupViewModel) {
+    if (item.lockupViewModel.contentType === "TILE_CONTENT_TYPE_VIDEO_AD") return true;
+    if (hasAdBadgeOrMeta(item.lockupViewModel, 0)) return true;
+  }
+  if (item.reelWatchEndpoint && isReelAdEndpoint(item.reelWatchEndpoint)) {
     return true;
   }
-  if (item.lockupViewModel && hasAdBadgeOrMeta(item.lockupViewModel, 0)) {
+  if (item.command && isReelAdEndpoint(item.command.reelWatchEndpoint)) {
     return true;
+  }
+  if (
+    item.reelItemRenderer &&
+    item.reelItemRenderer.navigationEndpoint &&
+    isReelAdEndpoint(item.reelItemRenderer.navigationEndpoint.reelWatchEndpoint)
+  ) {
+    return true;
+  }
+  if (item.shortsLockupViewModel) {
+    var slv = item.shortsLockupViewModel;
+    var slvEp =
+      slv.onTap &&
+      slv.onTap.innertubeCommand &&
+      slv.onTap.innertubeCommand.reelWatchEndpoint;
+    if (isReelAdEndpoint(slvEp)) return true;
   }
   return false;
 }
 
 export function isShortsItem(item) {
   if (!item || typeof item !== "object") return false;
+  if (item.isShorts === true) return true;
+  if (item.reelItemRenderer || item.shortsLockupViewModel || item.reelShelfRenderer) {
+    return true;
+  }
   if (
     item.tileRenderer &&
-    (item.tileRenderer.tvhtml5ShelfRendererType === "TVHTML5_TILE_RENDERER_TYPE_SHORTS" ||
+    (item.tileRenderer.isShorts === true ||
+      item.tileRenderer.tvhtml5ShelfRendererType === "TVHTML5_TILE_RENDERER_TYPE_SHORTS" ||
       (item.tileRenderer.onSelectCommand && item.tileRenderer.onSelectCommand.reelWatchEndpoint))
   ) {
     return true;
   }
   var lvm = item.lockupViewModel;
   if (lvm && typeof lvm === "object") {
-    if (lvm.contentType === "LOCKUP_CONTENT_TYPE_SHORT") return true;
+    if (lvm.isShorts === true || lvm.contentType === "LOCKUP_CONTENT_TYPE_SHORT") return true;
     var rc = lvm.rendererContext;
     var cc = rc && rc.commandContext;
     var onTap = (cc && cc.onTap) || lvm.onTap;

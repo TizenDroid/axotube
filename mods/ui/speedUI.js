@@ -21,6 +21,96 @@ var fallbackKeyHandler = null;
 var applyingSpeedGuard = false;
 var MAX_SPEED_OPTIONS = 100;
 var MAX_SPEED = 5;
+var MAX_CHANNEL_SPEED_ENTRIES = 64;
+var channelSpeedMap = Object.create(null);
+var channelSpeedOrder = [];
+var lastNonDefaultSpeed = 1.5;
+
+function isSpeedPerChannelEnabled() {
+  if (typeof configRead === "function") {
+    try {
+      return configRead("enableSpeedPerChannel") === true;
+    } catch (e) {}
+  }
+  return false;
+}
+
+export function setChannelSpeed(channelId, speed) {
+  if (!channelId || !isSpeedPerChannelEnabled()) return false;
+  var rate = Number(speed);
+  if (!isFinite(rate) || rate <= 0) return false;
+  var key = String(channelId);
+  var existingIdx = channelSpeedOrder.indexOf(key);
+  if (existingIdx !== -1) channelSpeedOrder.splice(existingIdx, 1);
+
+  if (rate === 1) {
+    delete channelSpeedMap[key];
+    return true;
+  }
+  channelSpeedMap[key] = rate;
+  channelSpeedOrder.push(key);
+  while (channelSpeedOrder.length > MAX_CHANNEL_SPEED_ENTRIES) {
+    var evicted = channelSpeedOrder.shift();
+    delete channelSpeedMap[evicted];
+  }
+  return true;
+}
+
+export function getChannelSpeed(channelId) {
+  if (!channelId || !isSpeedPerChannelEnabled()) return null;
+  var key = String(channelId);
+  if (!Object.prototype.hasOwnProperty.call(channelSpeedMap, key)) return null;
+  var idx = channelSpeedOrder.indexOf(key);
+  if (idx !== -1) {
+    channelSpeedOrder.splice(idx, 1);
+    channelSpeedOrder.push(key);
+  }
+  return channelSpeedMap[key];
+}
+
+export function getChannelSpeedMapSize() {
+  return channelSpeedOrder.length;
+}
+
+export function clearChannelSpeedsForTests() {
+  channelSpeedMap = Object.create(null);
+  channelSpeedOrder = [];
+  lastNonDefaultSpeed = 1.5;
+}
+
+function getActiveChannelId() {
+  try {
+    if (typeof document !== "undefined" && document) {
+      var player =
+        document.getElementById("movie_player") ||
+        document.querySelector(".html5-video-player");
+      if (player && typeof player.getVideoData === "function") {
+        var data = player.getVideoData();
+        if (data && data.channel_id) return String(data.channel_id);
+        if (data && data.author) return String(data.author);
+      }
+    }
+  } catch (e) {}
+  return "";
+}
+
+export function toggleLastSpeed(targetVideo) {
+  if (!isSpeedControlAllowed()) return null;
+  var video = targetVideo || boundVideo || getCurrentVideo();
+  var current =
+    video && typeof video.playbackRate === "number" && isFinite(video.playbackRate)
+      ? video.playbackRate
+      : Number(configRead("videoSpeed")) || 1;
+  var nextRate;
+  if (current !== 1) {
+    lastNonDefaultSpeed = current;
+    nextRate = 1;
+  } else {
+    nextRate = lastNonDefaultSpeed !== 1 ? lastNonDefaultSpeed : 1.5;
+  }
+  applySpeedToPlayer(nextRate, video || null);
+  return nextRate;
+}
 
 export function isSpeedControlAllowed() {
   if (typeof isWebOS === "function" && isWebOS()) {
@@ -57,6 +147,7 @@ function isAdPlaybackActive() {
 export function applySpeedToPlayer(speed, targetVideo) {
   var rate = Number(speed);
   if (!isFinite(rate) || rate <= 0) return false;
+  if (rate !== 1) lastNonDefaultSpeed = rate;
   var applied = false;
   applyingSpeedGuard = true;
   try {
@@ -105,7 +196,9 @@ function applyConfiguredSpeed(video) {
     return;
   }
   if (!video) return;
-  var configuredSpeed = Number(configRead("videoSpeed")) || 1;
+  var channelId = getActiveChannelId();
+  var channelRate = channelId ? getChannelSpeed(channelId) : null;
+  var configuredSpeed = channelRate !== null ? channelRate : Number(configRead("videoSpeed")) || 1;
   if (
     configuredSpeed !== 1 &&
     typeof isWatchPageActive === "function" &&

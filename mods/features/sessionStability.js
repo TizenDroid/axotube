@@ -487,6 +487,37 @@ export function pruneStaleOverlays(opts) {
   return removed;
 }
 
+function releaseShelfMediaTextures(node) {
+  if (!node) return;
+  try {
+    if (node.style && node.style.backgroundImage) {
+      node.style.backgroundImage = "";
+    }
+  } catch (e) {}
+  try {
+    if (typeof node.querySelectorAll === "function") {
+      var imgs = node.querySelectorAll("img");
+      for (var i = 0; i < imgs.length; i++) {
+        var img = imgs[i];
+        if (!img) continue;
+        try {
+          if (typeof img.removeAttribute === "function") img.removeAttribute("srcset");
+        } catch (e) {}
+        try {
+          img.src = "";
+        } catch (e) {}
+      }
+      var bgNodes = node.querySelectorAll('[style*="background-image"]');
+      for (var j = 0; j < bgNodes.length; j++) {
+        var bgEl = bgNodes[j];
+        if (bgEl && bgEl.style && bgEl.style.backgroundImage) {
+          bgEl.style.backgroundImage = "";
+        }
+      }
+    }
+  } catch (e) {}
+}
+
 export function trimOffscreenShelves(opts) {
   var options = opts || {};
   var win = options.window !== undefined ? options.window : typeof window !== "undefined" ? window : null;
@@ -498,28 +529,32 @@ export function trimOffscreenShelves(opts) {
 
   var overlaysRemoved = pruneStaleOverlays({ document: doc });
 
-  // Never trim browse shelves while watch page is active.
+  if (!doc) {
+    return { shelvesTrimmed: 0, overlaysPruned: overlaysRemoved };
+  }
+
   var watchActive =
     typeof options.isWatchPageActive === "function"
       ? options.isWatchPageActive(win, doc)
       : typeof isWatchPageActive === "function"
         ? isWatchPageActive(win, doc)
         : false;
-  if (watchActive || !doc) {
+  if (watchActive) {
     return { shelvesTrimmed: 0, overlaysPruned: overlaysRemoved };
   }
-
   var shelves = collectShelves(doc);
   if (shelves.length <= maxRetained) {
     return { shelvesTrimmed: 0, overlaysPruned: overlaysRemoved };
   }
 
   var activeEl = doc.activeElement || null;
+  var protectedFlags = [];
   var anchorIdx = -1;
   for (var i = 0; i < shelves.length; i++) {
-    if (isProtectedNode(shelves[i], activeEl)) {
+    var isProt = isProtectedNode(shelves[i], activeEl);
+    protectedFlags.push(isProt);
+    if (isProt && anchorIdx === -1) {
       anchorIdx = i;
-      break;
     }
   }
   if (anchorIdx === -1) {
@@ -528,9 +563,16 @@ export function trimOffscreenShelves(opts) {
 
   var excess = shelves.length - maxRetained;
   // Build candidate indices sorted by farthest distance from anchorIdx.
+  // Never trim protected nodes (focused shelf, active video/player, watch container).
   var candidates = [];
   for (var j = 0; j < shelves.length; j++) {
-    if (isProtectedNode(shelves[j], activeEl)) continue;
+    if (protectedFlags[j]) continue;
+    // During Watch, only trim browse shelves strictly outside watch-default/player-page.
+    if (watchActive && shelves[j] && typeof shelves[j].closest === "function") {
+      try {
+        if (shelves[j].closest("ytlr-watch-default, ytlr-player-page, #movie_player")) continue;
+      } catch (e) {}
+    }
     candidates.push({ index: j, dist: Math.abs(j - anchorIdx) });
   }
   candidates.sort(function (a, b) {
@@ -540,6 +582,7 @@ export function trimOffscreenShelves(opts) {
   var trimmed = 0;
   for (var k = 0; k < candidates.length && trimmed < excess; k++) {
     var shelf = shelves[candidates[k].index];
+    releaseShelfMediaTextures(shelf);
     if (removeDomNode(shelf)) {
       trimmed++;
       totalShelvesTrimmed++;

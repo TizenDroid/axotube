@@ -494,9 +494,28 @@ export function syncWatchedDimMode() {
     scanWatchedTiles(document);
     if (!dimmerObserver && typeof subscribeDom === "function") {
       dimmerObserver = subscribeDom(
-        function () {
+        function (mutations) {
           if (typeof isWatchPageActive === "function" && isWatchPageActive()) return;
-          scanWatchedTiles();
+          if (!mutations || !mutations.length) {
+            scanWatchedTiles();
+            return;
+          }
+          var scanned = [];
+          for (var mi = 0; mi < mutations.length; mi++) {
+            var mut = mutations[mi];
+            if (!mut) continue;
+            if (mut.type === "childList" && mut.addedNodes && mut.addedNodes.length) {
+              for (var ni = 0; ni < mut.addedNodes.length; ni++) {
+                var added = mut.addedNodes[ni];
+                if (!added || added.nodeType !== 1 || scanned.indexOf(added) !== -1) continue;
+                scanned.push(added);
+                scanWatchedTiles(added);
+              }
+            } else if (mut.target && mut.target.nodeType === 1 && scanned.indexOf(mut.target) === -1) {
+              scanned.push(mut.target);
+              scanWatchedTiles(mut.target);
+            }
+          }
         },
         { debounceMs: 150, ignoreFocusClass: true },
       );
@@ -530,11 +549,7 @@ export function syncWatchedDimMode() {
       } catch (e) {}
       dimmerBodyClassUnsub = null;
     }
-    if (typeof dimmerBodyClassUnsub === "function") {
-    try { dimmerBodyClassUnsub(); } catch (e) {}
-    dimmerBodyClassUnsub = null;
-  }
-  if (typeof dimmerObserver === "function") {
+    if (typeof dimmerObserver === "function") {
       try {
         dimmerObserver();
       } catch (e) {}

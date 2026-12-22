@@ -209,7 +209,13 @@ function rewriteNonCorsRedirect(location, fromUrl, portOrOrigin) {
   }
   var parsed = URL.parse(absolute);
   var host = String((parsed && parsed.hostname) || "").toLowerCase();
-  if (host === "www.youtube.com" || host === "youtube.com") {
+  if (
+    host === "www.youtube.com" ||
+    host === "youtube.com" ||
+    host === "m.youtube.com" ||
+    host === "music.youtube.com" ||
+    host === "tv.youtube.com"
+  ) {
     return originPrefix + (parsed.path || "/") + (parsed.hash || "");
   }
   if (parseCorsTarget(absolute, originPrefix)) {

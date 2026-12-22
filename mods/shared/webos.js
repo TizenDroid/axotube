@@ -27,6 +27,29 @@ var YOUTUBE_ORIGIN_RE = /^https:\/\/www\.youtube\.com(?::443)?(\/|\?|#|$)/i;
 var YOUTUBE_TV_PATH = "https://www.youtube.com/tv";
 var YOUTUBE_TV_HASH = "#/";
 
+export var WEBOS_ALT_COLOR_KEYCODES = {
+  172: "remoteKeyRed",
+  170: "remoteKeyGreen",
+  167: "remoteKeyYellow",
+  191: "remoteKeyBlue",
+};
+
+export var WEBOS_COLOR_KEYCODES = {
+  403: "remoteKeyRed",
+  404: "remoteKeyGreen",
+  405: "remoteKeyYellow",
+  406: "remoteKeyBlue",
+  172: "remoteKeyRed",
+  170: "remoteKeyGreen",
+  167: "remoteKeyYellow",
+  191: "remoteKeyBlue",
+};
+
+export function getWebOSKeyCode(evt) {
+  if (!evt || typeof evt !== "object") return 0;
+  return evt.keyCode || evt.which || evt.charCode || 0;
+}
+
 var cachedUa = null;
 var cachedVersion = undefined;
 var cachedLaunchParamsRaw = null;

@@ -11,7 +11,6 @@ var ROOT_CFG = {
   childList: true,
   subtree: true,
   attributes: true,
-  attributeOldValue: true,
   attributeFilter: ["class", "style", "aria-hidden", "src", "srcset"],
 };
 var rootBuses = [];
@@ -77,7 +76,15 @@ function isPureFocusClassBatch(batch) {
     }
     if (t.classList && typeof t.classList.contains === "function") {
       try {
-        if (t.classList.contains("axo-settings-open") || t.classList.contains("zylon-hidden") || t.classList.contains("closing")) return false;
+        var hasOverlayCls = t.classList.contains("axo-settings-open") || t.classList.contains("zylon-hidden") || t.classList.contains("closing");
+        if (hasOverlayCls) {
+          try { t.__axoOverlayCls = true; } catch (e2) {}
+          return false;
+        }
+        if (t.__axoOverlayCls) {
+          try { t.__axoOverlayCls = false; } catch (e3) {}
+          return false;
+        }
       } catch (e) {}
     }
     if (typeof m.oldValue === "string" && m.oldValue) {
@@ -116,6 +123,7 @@ function killBus(b) {
     b.fh = null;
   }
   b.pm = null;
+  b.pf = null;
 }
 
 function attachObs(b, target, cfg, doc, onFlush) {
@@ -123,17 +131,27 @@ function attachObs(b, target, cfg, doc, onFlush) {
   if (b.obs) try { b.obs.disconnect(); } catch (e) {}
   else {
     b.obs = new MutationObserver(function (muts) {
-      if (!muts || !muts.length) { if (!b.pm) b.pm = []; }
-      else if (b.pm) { for (var i = 0; i < muts.length; i++) b.pm.push(muts[i]); }
-      else b.pm = Array.prototype.slice.call(muts);
+      if (!muts || !muts.length) {
+        if (!b.pm) {
+          b.pm = [];
+          b.pf = false;
+        }
+      } else if (b.pm) {
+        for (var i = 0; i < muts.length; i++) b.pm.push(muts[i]);
+        if (b.pf === true) b.pf = isPureFocusClassBatch(muts);
+      } else {
+        b.pm = Array.prototype.slice.call(muts);
+        b.pf = isPureFocusClassBatch(b.pm);
+      }
       if (b.fh !== null) return;
       var done = false;
       var run = function () {
         done = true;
         b.fh = null;
         var batch = b.pm || [];
+        var pureFocus = b.pf === true;
         b.pm = null;
-        var pureFocus = isPureFocusClassBatch(batch);
+        b.pf = null;
         if (!pureFocus) {
           if (typeof beginOverlayCacheFlush === "function") {
             try { beginOverlayCacheFlush(); } catch (e) {}
@@ -152,7 +170,7 @@ function attachObs(b, target, cfg, doc, onFlush) {
       var baseCoalesce = readCoalesceMs();
       var coalesceMs = !isWatchLocation(doc)
         ? baseCoalesce
-        : (isPureFocusClassBatch(b.pm) ? (baseCoalesce > 0 ? Math.min(baseCoalesce, 32) : 32) : 0);
+        : (b.pf === true ? (baseCoalesce > 0 ? Math.min(baseCoalesce, 32) : 32) : 0);
       if (coalesceMs > 0 && typeof setTimeout === "function") b.fh = { r: 0, id: setTimeout(run, coalesceMs) };
       else if (typeof requestAnimationFrame === "function" && !isHidden(doc)) b.fh = { r: 1, id: requestAnimationFrame(run) };
       else if (typeof setTimeout === "function") b.fh = { r: 0, id: setTimeout(run, 16) };

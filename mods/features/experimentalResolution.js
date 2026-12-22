@@ -24,7 +24,7 @@ var CAP_SIZES = { "1440p": "2560x1440", "2160p": "3840x2160" };
 var checks = {
   width: function (value) { return Number(value) > 0 && Number(value) <= 7680; },
   height: function (value) { return Number(value) > 0 && Number(value) <= 4320; },
-  framerate: function (value) { return Number(value) > 0 && Number(value) <= 60; },
+  framerate: function (value) { return Number(value) > 0 && Number(value) <= 120; },
   bitrate: function (value) { return Number(value) > 0 && Number(value) <= 200000000; },
   eotf: function (value) {
     return value === "bt709" || ((value === "smpte2084" || value === "arib-std-b67") && isHdrDisplay());
@@ -33,6 +33,33 @@ var checks = {
   cryptoblockformat: function (value) { return value === "subsample"; },
   "decode-to-texture": function (value) { return value === "true" || value === "false"; },
 };
+
+function getActivePlaybackRate() {
+  try {
+    if (typeof document !== "undefined" && document && typeof document.querySelector === "function") {
+      var video = document.querySelector("video");
+      if (video && typeof video.playbackRate === "number" && isFinite(video.playbackRate)) {
+        return video.playbackRate;
+      }
+    }
+  } catch (e) {}
+  return 1;
+}
+
+function isVp9OrAv1Codec(codecValue) {
+  var lower = String(codecValue || "").toLowerCase();
+  return lower.indexOf("vp9") !== -1 || lower.indexOf("vp09") !== -1 || lower.indexOf("av01") !== -1;
+}
+
+function normalizeSpeedFramerate(framerateVal, probeHeight, probeCodec) {
+  var fps = Number(framerateVal);
+  if (!isFinite(fps) || fps <= 0) return fps;
+  var rate = getActivePlaybackRate();
+  if (rate > 1 && rate <= 2 && probeHeight <= 1080 && isVp9OrAv1Codec(probeCodec)) {
+    return fps / rate;
+  }
+  return fps;
+}
 
 function isHdrDisplay() {
   return !!(window.matchMedia && window.matchMedia("(dynamic-range: high)").matches);
@@ -61,6 +88,17 @@ function installCapabilityChecks() {
   MediaSource.isTypeSupported = function (type) {
     var parts = String(type).split(";");
     var kept = [parts[0].trim()];
+    var probeHeight = 0;
+    var probeCodec = "";
+    var p;
+    for (p = 1; p < parts.length; p++) {
+      var prm = parts[p].trim();
+      var eqIdx = prm.indexOf("=");
+      var k = (eqIdx === -1 ? prm : prm.slice(0, eqIdx)).trim().toLowerCase();
+      var v = (eqIdx === -1 ? "" : prm.slice(eqIdx + 1)).trim().replace(/^"|"$/g, "");
+      if (k === "height") probeHeight = Number(v) || 0;
+      else if (k === "codecs") probeCodec = v;
+    }
 
     for (var i = 1; i < parts.length; i++) {
       var param = parts[i].trim();
@@ -76,6 +114,9 @@ function installCapabilityChecks() {
           if (isHdrCodec(codecs[c].trim()) && !isHdrDisplay()) return false;
         }
         kept.push(param);
+      } else if (key === "framerate") {
+        var normalizedFps = normalizeSpeedFramerate(value, probeHeight, probeCodec);
+        if (!checks.framerate(normalizedFps)) return false;
       } else if (checks[key]) {
         // Sane values are validated above and then dropped, so the native check
         // sees only the base type and codecs. Absurd values are rejected.

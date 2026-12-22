@@ -853,7 +853,7 @@ test("E2E: longPressMenu does NOT inject watch-only actions onto Home tiles, and
     const ctx = injectRuntimeBuses(chrome47.createContext({
       window: win,
       document: doc,
-      configRead: () => true,
+      configRead: (k) => (k === "enableLongPressFeedbackFallback" || k === "enableLongPressPlayFromStart" ? false : true),
       cloneJSON: (v) => JSON.parse(JSON.stringify(v)),
       longPressData: (data) => ({
         showMenuCommand: {

@@ -114,9 +114,16 @@ function getGzipCacheStats() {
   };
 }
 
+function hasVersionQueryParam(req) {
+  var rawUrl = String((req && (req.originalUrl || req.url)) || "");
+  var qIdx = rawUrl.indexOf("?");
+  if (qIdx === -1) return false;
+  var query = rawUrl.substring(qIdx + 1).split("#")[0];
+  return /(?:^|&)v=[^&]+/.test(query);
+}
+
 // Scripts are revalidated on every load, but a 304 avoids the transfer when the
-// file has not changed. The tag is built from size and mtime, which change on
-// every build, so no content hashing is needed.
+// file has not changed. Versioned URLs (?v=...) are served as immutable.
 function serveScript(file, req, res, extraVary) {
   fs.stat(file, function (statErr, stat) {
     if (statErr) return res.status(404).end();
@@ -124,7 +131,7 @@ function serveScript(file, req, res, extraVary) {
     var useGzip = acceptsGzip(req);
     var etag = '"' + stat.size.toString(16) + "-" + Math.floor(mtimeMs).toString(16) + (useGzip ? "-gzip" : "") + '"';
     res.setHeader("ETag", etag);
-    res.setHeader("Cache-Control", "no-cache");
+    res.setHeader("Cache-Control", hasVersionQueryParam(req) ? "public, max-age=31536000, immutable" : "no-cache");
     res.setHeader("Vary", extraVary ? "Accept-Encoding, " + extraVary : "Accept-Encoding");
     if (req.headers["if-none-match"] === etag) return res.status(304).end();
     res.setHeader("Content-Type", "application/javascript; charset=utf-8");

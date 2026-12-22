@@ -3371,6 +3371,217 @@
         "cache",
         "low-ram"
       ]
+    },
+    "disableEnlargingThumbnails": {
+      "label": "No enlarging thumbnails",
+      "description": "Keep focused video tiles at a steady size instead of zooming in.",
+      "section": "browse",
+      "group": "Thumbnails",
+      "order": 35,
+      "control": "switch",
+      "searchAliases": [
+        "enlarge",
+        "zoom",
+        "thumbnail",
+        "focus"
+      ]
+    },
+    "enableShrinkingThumbnails": {
+      "label": "Shrink unfocused tiles",
+      "description": "Slightly shrink surrounding video tiles so the focused tile stands out.",
+      "section": "browse",
+      "group": "Thumbnails",
+      "order": 36,
+      "control": "switch",
+      "searchAliases": [
+        "shrink",
+        "thumbnail",
+        "focus"
+      ]
+    },
+    "enableCommentsPanelFix": {
+      "label": "Fix blank comments",
+      "description": "Prevent closing animations from collapsing the Comments and Description panel to zero height.",
+      "section": "system",
+      "group": "Speed & Memory",
+      "order": 60,
+      "control": "switch",
+      "searchAliases": [
+        "comments",
+        "description",
+        "blank",
+        "zero height",
+        "panel"
+      ]
+    },
+    "blockAiSuperResolution": {
+      "label": "Block AI upscaling",
+      "description": "Prefer original video streams over YouTube's AI super-resolution upscaled variants when originals exist.",
+      "section": "playback",
+      "group": "Quality & Format",
+      "order": 16,
+      "control": "switch",
+      "searchAliases": [
+        "ai",
+        "upscale",
+        "super resolution",
+        "sr",
+        "original"
+      ]
+    },
+    "preferRedirectEnd": {
+      "label": "Pin working CDN mirror",
+      "description": "Remember the final working video server after redirects so the next video starts faster.",
+      "section": "playback",
+      "group": "Video Behavior",
+      "order": 48,
+      "control": "switch",
+      "searchAliases": [
+        "cdn",
+        "redirect",
+        "mirror",
+        "buffering"
+      ]
+    },
+    "enableSpeedPerChannel": {
+      "label": "Speed per channel",
+      "description": "Save your chosen playback speed separately for each channel.",
+      "section": "playback",
+      "group": "Speed",
+      "order": 6,
+      "control": "switch",
+      "searchAliases": [
+        "speed",
+        "channel",
+        "per channel",
+        "playback rate"
+      ]
+    },
+    "showEndingTime": {
+      "label": "Show finish time",
+      "description": "Show the clock time when the current video will end beside the remaining time.",
+      "section": "playback",
+      "group": "Player Buttons",
+      "order": 27,
+      "control": "switch",
+      "searchAliases": [
+        "ends at",
+        "finish time",
+        "clock",
+        "remaining time"
+      ]
+    },
+    "enableLiveEdgeAutoSnap": {
+      "label": "Auto-snap to live",
+      "description": "Automatically catch back up to the live edge if a livestream drifts more than 15 seconds behind.",
+      "section": "playback",
+      "group": "Live Streams",
+      "order": 35,
+      "control": "switch",
+      "searchAliases": [
+        "live",
+        "snap",
+        "delay",
+        "catch up",
+        "drift"
+      ]
+    },
+    "sponsorBlockMinDurationSec": {
+      "label": "Min segment length",
+      "description": "Ignore SponsorBlock segments shorter than this many seconds (0 disables the filter).",
+      "section": "ads",
+      "group": "SponsorBlock",
+      "order": 16,
+      "control": "range",
+      "unit": "s",
+      "step": 0.5,
+      "dependencies": [
+        "enableSponsorBlock"
+      ],
+      "searchAliases": [
+        "sponsorblock",
+        "minimum",
+        "duration",
+        "short"
+      ]
+    },
+    "sponsorBlockExcludedChannels": {
+      "label": "Excluded channels",
+      "description": "Channels where SponsorBlock skipping is paused.",
+      "section": "ads",
+      "group": "SponsorBlock",
+      "order": 92,
+      "control": "hidden",
+      "hiddenReason": "Managed per channel via SponsorBlock controls",
+      "dependencies": [
+        "enableSponsorBlock"
+      ],
+      "searchAliases": [
+        "sponsorblock",
+        "whitelist",
+        "exclude",
+        "channel"
+      ]
+    },
+    "enableSponsorBlockHook": {
+      "label": "Hook / Teaser",
+      "description": "Cold opens, teasers, or greetings at the start of a video.",
+      "section": "ads",
+      "group": "Segment Categories",
+      "order": 28,
+      "control": "switch",
+      "dependencies": [
+        "enableSponsorBlock"
+      ],
+      "searchAliases": [
+        "hook",
+        "teaser",
+        "cold open",
+        "sponsorblock"
+      ]
+    },
+    "enableCaptionStylePersistence": {
+      "label": "Keep caption style",
+      "description": "Save your subtitle font, size, and background so YouTube never resets them after restarts.",
+      "section": "subtitles",
+      "group": "Auto Subtitles",
+      "order": 12,
+      "control": "switch",
+      "searchAliases": [
+        "captions",
+        "subtitles",
+        "font",
+        "style",
+        "persist"
+      ]
+    },
+    "enableLongPressFeedbackFallback": {
+      "label": "Restore Not Interested",
+      "description": "Add Not Interested and Don't Recommend Channel to the long-press menu whenever YouTube hides them.",
+      "section": "remote",
+      "group": "Controls",
+      "order": 35,
+      "control": "switch",
+      "searchAliases": [
+        "not interested",
+        "dont recommend",
+        "long press",
+        "feedback"
+      ]
+    },
+    "enableLongPressPlayFromStart": {
+      "label": "Play from start menu",
+      "description": "Add a Play from start option to the long-press menu on Home and Browse rows.",
+      "section": "remote",
+      "group": "Controls",
+      "order": 36,
+      "control": "switch",
+      "searchAliases": [
+        "play from start",
+        "restart",
+        "long press",
+        "beginning"
+      ]
     }
   }
 }

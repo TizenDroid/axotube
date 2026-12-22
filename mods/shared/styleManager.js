@@ -46,19 +46,47 @@ function readElementNonce(el) {
   return "";
 }
 
+var pageNonceCache = typeof WeakMap === "function" ? new WeakMap() : null;
+var lastNonceDoc = null;
+var lastNonceValue = "";
+var hasLastNonce = false;
+
 function getPageNonce(doc) {
   if (!doc) return "";
+  if (pageNonceCache) {
+    if (pageNonceCache.has(doc)) return pageNonceCache.get(doc);
+  } else if (hasLastNonce && lastNonceDoc === doc) {
+    return lastNonceValue;
+  }
+  var found = "";
   var n;
   try {
     var list = typeof doc.querySelectorAll === "function" ? doc.querySelectorAll("style[nonce]") : null;
     for (var i = (list ? list.length : 0) - 1; i >= 0; i--) {
-      if ((n = readElementNonce(list[i]))) return n;
+      if ((n = readElementNonce(list[i]))) {
+        found = n;
+        break;
+      }
     }
-    if (typeof doc.querySelector === "function") {
-      return readElementNonce(doc.querySelector("style[nonce]")) || readElementNonce(doc.querySelector("script[nonce]")) || "";
+    if (!found && typeof doc.querySelector === "function") {
+      found = readElementNonce(doc.querySelector("style[nonce]")) || readElementNonce(doc.querySelector("script[nonce]")) || "";
     }
   } catch (e) {}
-  return "";
+  if (pageNonceCache) {
+    try { pageNonceCache.set(doc, found); } catch (e) {}
+  } else {
+    lastNonceDoc = doc;
+    lastNonceValue = found;
+    hasLastNonce = true;
+  }
+  return found;
+}
+
+export function resetNonceCache() {
+  pageNonceCache = typeof WeakMap === "function" ? new WeakMap() : null;
+  lastNonceDoc = null;
+  lastNonceValue = "";
+  hasLastNonce = false;
 }
 
 function getLastNonceStyleElement(doc) {

@@ -9,6 +9,9 @@ var MB = 1048576;
 var HEAP_LEAN_BYTES = 192 * MB;
 var HEAP_BALANCED_BYTES = 384 * MB;
 var TIZEN_UA_RE = /Tizen[/ ](\d+)/i;
+var WEBOS_UA_RE = /\b(?:Web0S|webOS)\b/i;
+var CHROME_UA_RE = /\bChrome\/(\d+)/i;
+var HEADROOM_HEAP_MAX_RATIO = 0.72;
 
 var TIER_BUDGETS = [
   {
@@ -56,6 +59,10 @@ function defaultEnv() {
   var perf = typeof performance !== "undefined" ? performance : null;
   return {
     deviceMemory: nav && typeof nav.deviceMemory === "number" ? nav.deviceMemory : undefined,
+    usedJSHeapSize:
+      perf && perf.memory && typeof perf.memory.usedJSHeapSize === "number"
+        ? perf.memory.usedJSHeapSize
+        : undefined,
     jsHeapSizeLimit:
       perf && perf.memory && typeof perf.memory.jsHeapSizeLimit === "number"
         ? perf.memory.jsHeapSizeLimit
@@ -76,6 +83,15 @@ function extractSignals(env) {
         ? nav.deviceMemory
         : undefined;
 
+  var usedJSHeapSize =
+    typeof src.usedJSHeapSize === "number"
+      ? src.usedJSHeapSize
+      : perf && perf.memory && typeof perf.memory.usedJSHeapSize === "number"
+        ? perf.memory.usedJSHeapSize
+        : src.memory && typeof src.memory.usedJSHeapSize === "number"
+          ? src.memory.usedJSHeapSize
+          : undefined;
+
   var jsHeapSizeLimit =
     typeof src.jsHeapSizeLimit === "number"
       ? src.jsHeapSizeLimit
@@ -94,20 +110,32 @@ function extractSignals(env) {
 
   return {
     deviceMemory: deviceMemory,
+    usedJSHeapSize: usedJSHeapSize,
     jsHeapSizeLimit: jsHeapSizeLimit,
     userAgent: userAgent,
   };
 }
 
-function isDeviceBudgetEnabled() {
-  if (typeof configRead === "function") {
+function safeConfigRead(key, env) {
+  if (env && typeof env.configRead === "function") {
     try {
-      return configRead("enableDeviceBudget") !== false;
+      return env.configRead(key);
     } catch (e) {
-      return true;
+      return undefined;
     }
   }
-  return true;
+  if (typeof configRead === "function") {
+    try {
+      return configRead(key);
+    } catch (e) {
+      return undefined;
+    }
+  }
+  return undefined;
+}
+
+function isDeviceBudgetEnabled(env) {
+  return safeConfigRead("enableDeviceBudget", env) !== false;
 }
 
 export function classifyDeviceBudget(env) {
@@ -146,6 +174,19 @@ export function classifyDeviceBudget(env) {
         }
       }
     }
+    if (WEBOS_UA_RE.test(signals.userAgent)) {
+      var chromeMatch = CHROME_UA_RE.exec(signals.userAgent);
+      if (chromeMatch && chromeMatch[1]) {
+        var chromeMajor = parseInt(chromeMatch[1], 10);
+        if (isFinite(chromeMajor)) {
+          if (chromeMajor < 68) {
+            if (0 < tier) tier = 0;
+          } else if (chromeMajor < 87) {
+            if (1 < tier) tier = 1;
+          }
+        }
+      }
+    }
   }
 
   return cloneBudget(TIER_BUDGETS[tier]);
@@ -162,6 +203,102 @@ export function getDeviceBudget() {
   cachedEnabled = true;
   cachedBudget = classifyDeviceBudget();
   return cloneBudget(cachedBudget);
+}
+
+export function getMemoryHeadroom(env) {
+  var signals = extractSignals(env);
+  var lowMemory = safeConfigRead("enableLowMemoryMode", env) === true;
+  var perfMode = safeConfigRead("performanceMode", env);
+  if (perfMode !== "ultra" && perfMode !== "balanced" && perfMode !== "medium" && perfMode !== "off") {
+    perfMode = safeConfigRead("enablePerformanceMode", env) === true ? "balanced" : "off";
+  }
+  var budget = env && typeof env === "object" ? classifyDeviceBudget(env) : getDeviceBudget();
+  var heapRatio = null;
+  if (
+    typeof signals.usedJSHeapSize === "number" &&
+    isFinite(signals.usedJSHeapSize) &&
+    signals.usedJSHeapSize >= 0 &&
+    typeof signals.jsHeapSizeLimit === "number" &&
+    isFinite(signals.jsHeapSizeLimit) &&
+    signals.jsHeapSizeLimit > 0
+  ) {
+    heapRatio = signals.usedJSHeapSize / signals.jsHeapSizeLimit;
+  }
+
+  if (lowMemory) {
+    return {
+      ok: false,
+      reason: "low-memory-mode",
+      heapRatio: heapRatio,
+      deviceMemory: signals.deviceMemory,
+      tier: budget.tier,
+      performanceMode: perfMode,
+      lowMemory: true,
+    };
+  }
+  if (perfMode === "ultra" || perfMode === "balanced") {
+    return {
+      ok: false,
+      reason: "performance-mode-" + perfMode,
+      heapRatio: heapRatio,
+      deviceMemory: signals.deviceMemory,
+      tier: budget.tier,
+      performanceMode: perfMode,
+      lowMemory: false,
+    };
+  }
+  if (budget.tier < 2) {
+    return {
+      ok: false,
+      reason: "device-tier-" + budget.name,
+      heapRatio: heapRatio,
+      deviceMemory: signals.deviceMemory,
+      tier: budget.tier,
+      performanceMode: perfMode,
+      lowMemory: false,
+    };
+  }
+  if (
+    typeof signals.deviceMemory === "number" &&
+    isFinite(signals.deviceMemory) &&
+    signals.deviceMemory > 0 &&
+    signals.deviceMemory <= 2
+  ) {
+    return {
+      ok: false,
+      reason: "low-device-memory",
+      heapRatio: heapRatio,
+      deviceMemory: signals.deviceMemory,
+      tier: budget.tier,
+      performanceMode: perfMode,
+      lowMemory: false,
+    };
+  }
+  if (heapRatio !== null && heapRatio >= HEADROOM_HEAP_MAX_RATIO) {
+    return {
+      ok: false,
+      reason: "heap-pressure",
+      heapRatio: heapRatio,
+      deviceMemory: signals.deviceMemory,
+      tier: budget.tier,
+      performanceMode: perfMode,
+      lowMemory: false,
+    };
+  }
+
+  return {
+    ok: true,
+    reason: "headroom-ok",
+    heapRatio: heapRatio,
+    deviceMemory: signals.deviceMemory,
+    tier: budget.tier,
+    performanceMode: perfMode,
+    lowMemory: false,
+  };
+}
+
+export function canPreloadExtraRows(env) {
+  return getMemoryHeadroom(env).ok === true;
 }
 
 export function resetDeviceBudgetCache() {

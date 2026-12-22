@@ -27,18 +27,62 @@ export var VIEW_STATS_PATHS = [
   "/api/stats/qoe",
 ];
 
-function matchesAny(url, paths) {
+var AD_TELEMETRY_DOMAINS = ["doubleclick.net", "googleadservices.com"];
+
+function extractUrlParts(url) {
+  var qIdx = url.indexOf("?");
+  var hIdx = url.indexOf("#");
+  var cut = qIdx !== -1 && (hIdx === -1 || qIdx < hIdx) ? qIdx : hIdx;
+  var withoutQuery = cut !== -1 ? url.slice(0, cut) : url;
+  var schemeIdx = withoutQuery.indexOf("://");
+  if (schemeIdx !== -1) {
+    var afterScheme = withoutQuery.slice(schemeIdx + 3);
+    var slashIdx = afterScheme.indexOf("/");
+    if (slashIdx !== -1) {
+      return {
+        host: afterScheme.slice(0, slashIdx).toLowerCase(),
+        pathname: afterScheme.slice(slashIdx),
+      };
+    }
+    return {
+      host: afterScheme.toLowerCase(),
+      pathname: "/",
+    };
+  }
+  return { host: "", pathname: withoutQuery };
+}
+
+function matchesAny(str, paths) {
   for (var i = 0; i < paths.length; i++) {
-    if (url.indexOf(paths[i]) !== -1) return true;
+    if (str.indexOf(paths[i]) !== -1) return true;
+  }
+  return false;
+}
+
+function matchesHost(host, domains) {
+  if (!host) return false;
+  for (var i = 0; i < domains.length; i++) {
+    var d = domains[i];
+    if (host === d || host.slice(-(d.length + 1)) === "." + d) return true;
   }
   return false;
 }
 
 export function shouldBlockRequestUrl(url, flags) {
   if (typeof url !== "string" || !url) return false;
-  if (flags.ads && (matchesAny(url, AD_TELEMETRY_PATHS) || matchesAny(url, EXTRA_AD_TELEMETRY_PATHS))) return true;
-  if (flags.adBlock && matchesAny(url, AD_BREAK_PATHS)) return true;
-  if (flags.viewStats && matchesAny(url, VIEW_STATS_PATHS)) return true;
-  if (flags.eventLogging && matchesAny(url, EVENT_LOG_PATHS)) return true;
+  var parts = extractUrlParts(url);
+  var pathname = parts.pathname;
+  var host = parts.host;
+  if (flags.ads) {
+    if (matchesAny(pathname, AD_TELEMETRY_PATHS)) return true;
+    if (matchesAny(pathname, EXTRA_AD_TELEMETRY_PATHS)) return true;
+    if (matchesHost(host, AD_TELEMETRY_DOMAINS)) {
+      if (host.indexOf("doubleclick.net") !== -1) return true;
+      if (pathname.indexOf("/pagead/") !== -1) return true;
+    }
+  }
+  if (flags.adBlock && matchesAny(pathname, AD_BREAK_PATHS)) return true;
+  if (flags.viewStats && matchesAny(pathname, VIEW_STATS_PATHS)) return true;
+  if (flags.eventLogging && matchesAny(pathname, EVENT_LOG_PATHS)) return true;
   return false;
 }

@@ -210,6 +210,22 @@ function createIpv4FirstLookup(baseLookup) {
   };
 }
 
+function getNodeMajorVersion() {
+  var raw = (typeof process !== "undefined" && process.versions && process.versions.node)
+    ? String(process.versions.node)
+    : "0";
+  var m = /^(\d+)/.exec(raw);
+  return m ? parseInt(m[1], 10) : 0;
+}
+
+var AGENT_MAX_HEADER_SIZE = 1024 * 1024;
+function buildAgentOptions(base) {
+  if (getNodeMajorVersion() >= 10) {
+    base.maxHeaderSize = AGENT_MAX_HEADER_SIZE;
+  }
+  return base;
+}
+
 var boundedDnsLookup = dnsCache.createBoundedLookup({});
 
 var resilientDnsLookup = dohResolver.createResilientDnsLookup({
@@ -217,34 +233,41 @@ var resilientDnsLookup = dohResolver.createResilientDnsLookup({
   systemTimeoutMs: dohResolver.DEFAULT_SYSTEM_DNS_TIMEOUT_MS
 });
 
-var cachedDnsLookup = createDnsLookupCache({
-  ttlMs: DEFAULT_DNS_TTL_MS,
-  maxEntries: DEFAULT_DNS_MAX_ENTRIES,
-  lookup: resilientDnsLookup
-});
+// Single consolidated DNS cache layer (boundedDnsLookup inside resilientDnsLookup).
+var cachedDnsLookup = function (hostname, opts, cb) {
+  return resilientDnsLookup(hostname, opts, cb);
+};
+cachedDnsLookup.clear = function () {
+  if (typeof boundedDnsLookup.clear === "function") boundedDnsLookup.clear();
+};
+cachedDnsLookup.stats = function () {
+  return typeof boundedDnsLookup.stats === "function"
+    ? boundedDnsLookup.stats()
+    : { entries: 0, hits: 0, misses: 0, maxEntries: 0, ttlMs: 0 };
+};
 
-var defaultHttpAgent = new http.Agent({
+var defaultHttpAgent = new http.Agent(buildAgentOptions({
   keepAlive: true,
   keepAliveMsecs: 15000,
   maxSockets: 24,
   lookup: cachedDnsLookup
-});
+}));
 
-var defaultHttpsAgent = new https.Agent({
+var defaultHttpsAgent = new https.Agent(buildAgentOptions({
   keepAlive: true,
   keepAliveMsecs: 15000,
   maxSockets: 24,
   lookup: cachedDnsLookup
-});
+}));
 
 // Dedicated separate socket pool for thumbnail/image/static asset hosts so slow
 // thumbnail fetches can never starve YouTube API or videoplayback sockets.
-var assetPools = legacyTlsProxy.createAssetSocketPools({
+var assetPools = legacyTlsProxy.createAssetSocketPools(buildAgentOptions({
   maxSockets: legacyTlsProxy.DEFAULT_ASSET_MAX_SOCKETS,
   keepAlive: true,
   keepAliveMsecs: 15000,
   lookup: cachedDnsLookup
-});
+}));
 var assetHttpAgent = assetPools.assetHttpAgent;
 var assetHttpsAgent = assetPools.assetHttpsAgent;
 

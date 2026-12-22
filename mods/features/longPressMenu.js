@@ -517,6 +517,240 @@ function appendWave2Actions(menuItems) {
   }
 }
 
+function hasPlayFromStartItem(items) {
+  return items.some(function (menuItem) {
+    var r = menuItem && (menuItem.menuServiceItemRenderer || menuItem.menuNavigationItemRenderer || menuItem.compactLinkRenderer);
+    if (!r) return false;
+    var txt = readTextNode(r.text).toLowerCase();
+    if (txt === "play from start") return true;
+    return !!(
+      r.serviceEndpoint &&
+      r.serviceEndpoint.signalAction &&
+      r.serviceEndpoint.signalAction.customAction &&
+      r.serviceEndpoint.signalAction.customAction.action === "AXO_PLAY_FROM_START"
+    );
+  });
+}
+
+export function hasDismissalItem(items) {
+  if (!Array.isArray(items)) return false;
+  for (var i = 0; i < items.length; i++) {
+    var menuItem = items[i];
+    if (!menuItem || typeof menuItem !== "object") continue;
+    var r = menuItem.menuServiceItemRenderer || menuItem.menuNavigationItemRenderer || menuItem.compactLinkRenderer;
+    if (!r) continue;
+    var txt = readTextNode(r.text).toLowerCase();
+    if (
+      txt.indexOf("not interested") !== -1 ||
+      txt.indexOf("don't recommend") !== -1 ||
+      txt.indexOf("dont recommend") !== -1
+    ) {
+      return true;
+    }
+    var action =
+      r.serviceEndpoint &&
+      r.serviceEndpoint.signalAction &&
+      r.serviceEndpoint.signalAction.customAction &&
+      r.serviceEndpoint.signalAction.customAction.action;
+    if (action === "AXO_NOT_INTERESTED" || action === "AXO_DONT_RECOMMEND_CHANNEL") {
+      return true;
+    }
+  }
+  return false;
+}
+
+export function extractFeedbackTokens(root, targetAction) {
+  var results = [];
+  if (!root || typeof root !== "object") return results;
+  var stack = [{ node: root, label: "" }];
+  var seen = [];
+  var steps = 0;
+  var maxSteps = 5000;
+  var target = typeof targetAction === "string" ? targetAction.toLowerCase() : "";
+
+  while (stack.length > 0 && steps < maxSteps) {
+    steps += 1;
+    var cur = stack.pop();
+    var obj = cur.node;
+    if (!obj || typeof obj !== "object") continue;
+    if (seen.indexOf(obj) !== -1) continue;
+    seen.push(obj);
+
+    var ctxLabel = cur.label;
+    if (obj.text) {
+      var maybeText = readTextNode(obj.text).toLowerCase();
+      if (maybeText) ctxLabel = maybeText;
+    }
+
+    if (typeof obj.feedbackToken === "string" && obj.feedbackToken) {
+      results.push({ token: obj.feedbackToken, label: ctxLabel });
+    }
+    if (obj.feedbackEndpoint && typeof obj.feedbackEndpoint.feedbackToken === "string" && obj.feedbackEndpoint.feedbackToken) {
+      results.push({ token: obj.feedbackEndpoint.feedbackToken, label: ctxLabel });
+    }
+
+    if (Array.isArray(obj)) {
+      for (var i = obj.length - 1; i >= 0; i--) {
+        if (obj[i] && typeof obj[i] === "object") {
+          stack.push({ node: obj[i], label: ctxLabel });
+        }
+      }
+    } else {
+      var keys = Object.keys(obj);
+      for (var k = 0; k < keys.length; k++) {
+        var val = obj[keys[k]];
+        if (val && typeof val === "object") {
+          stack.push({ node: val, label: ctxLabel });
+        }
+      }
+    }
+  }
+
+  if (!target) return results;
+  var matched = [];
+  for (var m = 0; m < results.length; m++) {
+    if (results[m].label && results[m].label.indexOf(target) !== -1) {
+      matched.push(results[m]);
+    }
+  }
+  return matched.length > 0 ? matched : results;
+}
+
+function buildYouTubeiHeaders(extraHeaders) {
+  var headers = { "Content-Type": "application/json" };
+  try {
+    var cfg = typeof window !== "undefined" && window.ytcfg && typeof window.ytcfg.get === "function" ? window.ytcfg : null;
+    if (cfg) {
+      var clientName = cfg.get("INNERTUBE_CONTEXT_CLIENT_NAME");
+      var clientVer = cfg.get("INNERTUBE_CONTEXT_CLIENT_VERSION");
+      var authUser = cfg.get("SESSION_INDEX");
+      var visitorId = cfg.get("VISITOR_DATA");
+      if (clientName !== undefined && clientName !== null && clientName !== "") {
+        headers["X-YouTube-Client-Name"] = String(clientName);
+      }
+      if (clientVer) headers["X-YouTube-Client-Version"] = String(clientVer);
+      if (authUser !== undefined && authUser !== null && authUser !== "") {
+        headers["X-Goog-AuthUser"] = String(authUser);
+      }
+      if (visitorId) headers["X-Goog-Visitor-Id"] = String(visitorId);
+    }
+  } catch (e) {}
+  if (extraHeaders && typeof extraHeaders === "object") {
+    var keys = Object.keys(extraHeaders);
+    for (var i = 0; i < keys.length; i++) {
+      headers[keys[i]] = extraHeaders[keys[i]];
+    }
+  }
+  return headers;
+}
+
+export function sendLongPressFeedback(opts) {
+  var o = opts || {};
+  var fetchFn = typeof o.fetch === "function" ? o.fetch : (typeof fetch === "function" ? fetch : null);
+  if (!fetchFn) {
+    return Promise.resolve({ ok: false, error: "no_fetch" });
+  }
+  var videoId = o.videoId || "";
+  var actionType = o.action === "AXO_DONT_RECOMMEND_CHANNEL" ? "don't recommend" : "not interested";
+  var reqHeaders = buildYouTubeiHeaders(o.headers);
+  var panelPayload = o.panelPayload || {
+    context: o.context || {},
+    videoId: videoId,
+  };
+  return fetchFn("/youtubei/v1/get_panel", {
+    method: "POST",
+    credentials: "include",
+    headers: reqHeaders,
+    body: JSON.stringify(panelPayload),
+  })
+    .then(function (res) {
+      if (!res || (res.ok === false)) throw new Error("get_panel_failed");
+      return typeof res.json === "function" ? res.json() : res;
+    })
+    .then(function (panelData) {
+      var tokens = extractFeedbackTokens(panelData, actionType);
+      if (!tokens.length || !tokens[0].token) {
+        return { ok: false, error: "no_feedback_token" };
+      }
+      var token = tokens[0].token;
+      return fetchFn("/youtubei/v1/feedback", {
+        method: "POST",
+        credentials: "include",
+        headers: reqHeaders,
+        body: JSON.stringify({
+          context: o.context || {},
+          feedbackTokens: [token],
+        }),
+      }).then(function (fbRes) {
+        if (!fbRes || (fbRes.ok === false)) {
+          return { ok: false, error: "feedback_failed", token: token };
+        }
+        return { ok: true, token: token, action: o.action || "AXO_NOT_INTERESTED" };
+      });
+    })
+    .catch(function (err) {
+      return { ok: false, error: err && err.message ? err.message : "request_failed" };
+    });
+}
+
+export function playFromStartMenuItem(videoId, watchEndpointData) {
+  var ep = {};
+  if (watchEndpointData && typeof watchEndpointData === "object") {
+    for (var k in watchEndpointData) {
+      if (Object.prototype.hasOwnProperty.call(watchEndpointData, k)) {
+        ep[k] = watchEndpointData[k];
+      }
+    }
+  }
+  if (videoId) ep.videoId = videoId;
+  ep.startTimeSeconds = 0;
+  return {
+    menuNavigationItemRenderer: {
+      text: { runs: [{ text: "Play from start" }] },
+      navigationEndpoint: {
+        clickTrackingParams: null,
+        watchEndpoint: ep,
+      },
+    },
+  };
+}
+
+function fallbackDismissMenuItem(label, actionName, videoId) {
+  return {
+    menuServiceItemRenderer: {
+      text: { runs: [{ text: label }] },
+      serviceEndpoint: {
+        clickTrackingParams: null,
+        signalAction: {
+          customAction: {
+            action: actionName,
+            parameters: { videoId: videoId || "" },
+          },
+        },
+      },
+    },
+  };
+}
+
+function resolveItemVideoAndEndpoint(item) {
+  if (!item || typeof item !== "object") return { videoId: "", watchEndpoint: null };
+  if (item.lockupViewModel) {
+    var lvTap = getLockupTapCommand(item.lockupViewModel);
+    return {
+      videoId: getLockupVideoId(item.lockupViewModel) || "",
+      watchEndpoint: lvTap && lvTap.watchEndpoint ? copyPrimitiveFields(lvTap.watchEndpoint) : null,
+    };
+  }
+  var tile = item.tileRenderer;
+  return {
+    videoId: resolveTileVideoId(tile) || "",
+    watchEndpoint:
+      tile && tile.onSelectCommand && tile.onSelectCommand.watchEndpoint
+        ? copyPrimitiveFields(tile.onSelectCommand.watchEndpoint)
+        : null,
+  };
+}
+
 function appendAxoActionsToMenu(existingItems, item) {
   if (!Array.isArray(existingItems)) return;
   if (!hasQueueItem(existingItems)) {
@@ -524,6 +758,23 @@ function appendAxoActionsToMenu(existingItems, item) {
   }
   if (typeof videoDetailsMenuItem === "function" && !hasSignalAction(existingItems, "AXO_VIDEO_DETAILS")) {
     existingItems.push(videoDetailsMenuItem(makeVideoDetailsPayload(item)));
+  }
+  var info = resolveItemVideoAndEndpoint(item);
+  if (
+    !isWatchContext() &&
+    info.videoId &&
+    configRead("enableLongPressPlayFromStart") === true &&
+    !hasPlayFromStartItem(existingItems)
+  ) {
+    existingItems.push(playFromStartMenuItem(info.videoId, info.watchEndpoint));
+  }
+  if (
+    info.videoId &&
+    configRead("enableLongPressFeedbackFallback") === true &&
+    !hasDismissalItem(existingItems)
+  ) {
+    existingItems.push(fallbackDismissMenuItem("Not interested", "AXO_NOT_INTERESTED", info.videoId));
+    existingItems.push(fallbackDismissMenuItem("Don't recommend channel", "AXO_DONT_RECOMMEND_CHANNEL", info.videoId));
   }
   if (
     isWatchContext() &&

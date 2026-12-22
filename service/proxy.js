@@ -148,27 +148,43 @@ function proxyDnsLookup(hostname, options, callback) {
   });
 }
 
-var upstreamHttpsAgent = new https.Agent({
+function getNodeMajorVersion() {
+  var raw = (typeof process !== "undefined" && process.versions && process.versions.node)
+    ? String(process.versions.node)
+    : "0";
+  var m = /^(\d+)/.exec(raw);
+  return m ? parseInt(m[1], 10) : 0;
+}
+
+var AGENT_MAX_HEADER_SIZE = 1024 * 1024;
+function buildAgentOptions(base) {
+  if (getNodeMajorVersion() >= 10) {
+    base.maxHeaderSize = AGENT_MAX_HEADER_SIZE;
+  }
+  return base;
+}
+
+var upstreamHttpsAgent = new https.Agent(buildAgentOptions({
   keepAlive: true,
   keepAliveMsecs: 15000,
   maxSockets: 24,
   lookup: proxyDnsLookup
-});
-var upstreamHttpAgent = new http.Agent({
+}));
+var upstreamHttpAgent = new http.Agent(buildAgentOptions({
   keepAlive: true,
   keepAliveMsecs: 15000,
   maxSockets: 24,
   lookup: proxyDnsLookup
-});
+}));
 
 // Dedicated separate socket pool for thumbnail/image/static asset hosts so slow
 // thumbnail fetches can never starve YouTube API or videoplayback sockets.
-var assetSocketPools = legacyTlsProxyLib.createAssetSocketPools({
+var assetSocketPools = legacyTlsProxyLib.createAssetSocketPools(buildAgentOptions({
   maxSockets: legacyTlsProxyLib.DEFAULT_ASSET_MAX_SOCKETS,
   keepAlive: true,
   keepAliveMsecs: 15000,
   lookup: proxyDnsLookup
-});
+}));
 var assetHttpsAgent = assetSocketPools.assetHttpsAgent;
 var assetHttpAgent = assetSocketPools.assetHttpAgent;
 
@@ -221,7 +237,13 @@ var PASSTHROUGH_SKIP_HEADERS = {
   "content-security-policy": true,
   "alt-svc": true,
   "access-control-allow-origin": true,
-  connection: true
+  connection: true,
+  "keep-alive": true,
+  "cross-origin-opener-policy": true,
+  "cross-origin-embedder-policy": true,
+  "cross-origin-resource-policy": true,
+  "report-to": true,
+  nel: true
 };
 
 var REWRITE_SKIP_HEADERS = {
@@ -230,9 +252,79 @@ var REWRITE_SKIP_HEADERS = {
   "alt-svc": true,
   "access-control-allow-origin": true,
   connection: true,
+  "keep-alive": true,
+  "cross-origin-opener-policy": true,
+  "cross-origin-embedder-policy": true,
+  "cross-origin-resource-policy": true,
+  "report-to": true,
+  nel: true,
   "content-encoding": true,
   "content-length": true
 };
+
+function isLoopbackClient(req) {
+  var addr = "";
+  if (req && req.socket && req.socket.remoteAddress) {
+    addr = String(req.socket.remoteAddress);
+  } else if (req && req.connection && req.connection.remoteAddress) {
+    addr = String(req.connection.remoteAddress);
+  } else if (req && typeof req.ip === "string") {
+    addr = req.ip;
+  }
+  addr = addr.trim().toLowerCase();
+  if (!addr) return false;
+  if (addr === "127.0.0.1" || addr === "::1" || addr === "::ffff:127.0.0.1") return true;
+  if (addr.indexOf("127.") === 0) return true;
+  return false;
+}
+
+function isImmutableBundleUrl(urlStr) {
+  var raw = String(urlStr || "");
+  var pathname = stripQueryString(raw).toLowerCase();
+  if (!/\/s\/(?:tv|player)\/(?:html5\/)?[0-9a-f]{6,}\//i.test(pathname)) {
+    return false;
+  }
+  return /\.(?:js|mjs|css)$/.test(pathname);
+}
+
+function ensurePrettyPrintFalse(parsedTarget, method) {
+  if (!parsedTarget || String(method || "").toUpperCase() !== "POST") return parsedTarget;
+  var pathname = String(parsedTarget.pathname || "");
+  if (pathname.indexOf("/youtubei/v1/") !== 0) return parsedTarget;
+  var search = String(parsedTarget.search || "");
+  if (/[?&]prettyPrint=/i.test(search)) return parsedTarget;
+  var sep = search ? "&" : "?";
+  var nextSearch = search + sep + "prettyPrint=false";
+  var updated = {};
+  var keys = Object.keys(parsedTarget);
+  for (var i = 0; i < keys.length; i++) updated[keys[i]] = parsedTarget[keys[i]];
+  updated.search = nextSearch;
+  updated.path = pathname + nextSearch;
+  return updated;
+}
+
+function isAdTrackingEndpoint(parsedTarget) {
+  if (!parsedTarget) return false;
+  var p = stripQueryString(parsedTarget.pathname || "").toLowerCase();
+  // Never block watch-history / playback progress endpoints.
+  if (
+    p.indexOf("/api/stats/playback") === 0 ||
+    p.indexOf("/api/stats/watchtime") === 0 ||
+    p === "/ptracking" ||
+    p.indexOf("/ptracking/") === 0
+  ) {
+    return false;
+  }
+  return (
+    p.indexOf("/pagead/") === 0 ||
+    p === "/pcs/activeview" ||
+    p.indexOf("/pcs/activeview/") === 0 ||
+    p === "/api/stats/atr" ||
+    p.indexOf("/api/stats/atr/") === 0 ||
+    p === "/api/stats/qoe" ||
+    p.indexOf("/api/stats/qoe/") === 0
+  );
+}
 
 function stripQueryString(reqUrl) {
   var raw = String(reqUrl || "");
@@ -312,6 +404,7 @@ function createRewriteCache(maxEntries, maxBytes) {
       raw: entry.raw,
       gzip: entry.gzip || null,
       contentType: entry.contentType || "",
+      etag: entry.etag || "",
       bytes: size
     };
     map[key] = stored;
@@ -1176,7 +1269,45 @@ app.all("*", function (req, res) {
     parsedTarget = URL.parse("https://www.youtube.com" + req.url);
   }
 
+  if (isAdBlockEnabled() && isAdTrackingEndpoint(parsedTarget)) {
+    res.status(204);
+    authHeaders.applyCors(req, res);
+    res.end();
+    return;
+  }
+
+  parsedTarget = ensurePrettyPrintFalse(parsedTarget, req.method);
+
   var targetUrl = URL.format(parsedTarget);
+  var isImmutableReq = req.method === "GET" && isImmutableBundleUrl(targetUrl);
+  var immutableCacheKey = isImmutableReq ? (reqOrigin + "|" + targetUrl) : "";
+  if (isImmutableReq) {
+    var immCached = rewriteCache.get(immutableCacheKey);
+    if (immCached) {
+      var ifNoneMatch = req.headers && req.headers["if-none-match"];
+      if (immCached.etag) {
+        res.setHeader("ETag", immCached.etag);
+      }
+      res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
+      res.setHeader("X-AxoTube-Rewrite-Cache", "HIT");
+      authHeaders.applyCors(req, res);
+      if (ifNoneMatch && immCached.etag && String(ifNoneMatch).indexOf(immCached.etag) !== -1) {
+        res.status(304).end();
+        return;
+      }
+      res.status(200);
+      if (immCached.contentType) {
+        res.setHeader("Content-Type", immCached.contentType);
+      }
+      var immWantsGzip = bundleServe.acceptsGzip(req);
+      if (immWantsGzip && immCached.gzip) {
+        sendBufferResponse(res, immCached.gzip, true);
+        return;
+      }
+      sendBufferResponse(res, immCached.raw, false);
+      return;
+    }
+  }
   var isTimedtextReq = req.method === "GET" && isTimedtextTarget(parsedTarget);
   var timedtextKey = isTimedtextReq ? timedtextGuard.buildCacheKey(targetUrl) : null;
   if (isTimedtextReq) {
@@ -1444,33 +1575,46 @@ app.all("*", function (req, res) {
             var umpChunks = [];
             var umpBytes = 0;
             var UMP_SNIFF_LIMIT = 4096;
-            var onUmpData = function (chunk) {
+            var finishUmpSniff = function () {
               if (umpDone) return;
+              umpDone = true;
+              if (typeof response.body.removeListener === "function") {
+                response.body.removeListener("data", onUmpData);
+              }
+              var chunks = umpChunks;
+              umpChunks = null;
+              if (!chunks || !chunks.length) return;
               try {
-                var buf = Buffer.isBuffer(chunk) ? chunk : toBuffer(chunk);
-                umpChunks.push(buf);
-                umpBytes += buf.length;
-                var combined = umpChunks.length === 1 ? umpChunks[0] : Buffer.concat(umpChunks);
+                var combined = chunks.length === 1 ? chunks[0] : Buffer.concat(chunks, umpBytes);
                 var umpStatus = umpProtection.parseUmpProtectionStatus(combined);
                 if (umpStatus) {
-                  umpDone = true;
-                  umpChunks = null;
-                  if (typeof response.body.removeListener === "function") {
-                    response.body.removeListener("data", onUmpData);
-                  }
                   diagnostics.recordUmpProtectionStatus(umpStatus);
                   diagnostics.record(
                     umpStatus.statusLabel === "required" ? "warn" : "info",
                     "UMP protection=" + umpStatus.statusLabel + " (code=" + umpStatus.statusCode + ")"
                   );
+                }
+              } catch (e) {}
+            };
+            var onUmpData = function (chunk) {
+              if (umpDone) return;
+              try {
+                var buf = Buffer.isBuffer(chunk) ? chunk : toBuffer(chunk);
+                var remaining = UMP_SNIFF_LIMIT - umpBytes;
+                if (remaining <= 0) {
+                  finishUmpSniff();
                   return;
                 }
+                if (buf.length > remaining) {
+                  umpChunks.push(buf.slice(0, remaining));
+                  umpBytes += remaining;
+                  finishUmpSniff();
+                  return;
+                }
+                umpChunks.push(buf);
+                umpBytes += buf.length;
                 if (umpBytes >= UMP_SNIFF_LIMIT) {
-                  umpDone = true;
-                  umpChunks = null;
-                  if (typeof response.body.removeListener === "function") {
-                    response.body.removeListener("data", onUmpData);
-                  }
+                  finishUmpSniff();
                 }
               } catch (e) {
                 umpDone = true;
@@ -1478,6 +1622,9 @@ app.all("*", function (req, res) {
               }
             };
             response.body.on("data", onUmpData);
+            if (typeof response.body.once === "function") {
+              response.body.once("end", finishUmpSniff);
+            }
           }
           response.body.on("error", function () {
             if (!res.finished) res.end();
@@ -1490,12 +1637,16 @@ app.all("*", function (req, res) {
       }
 
       var clientWantsGzip = bundleServe.acceptsGzip(req);
+      var clientIsLoopback = isLoopbackClient(req);
       var canCacheAsset = req.method === "GET" && isCacheableStaticAsset(targetUrl, contentType, response);
       var cacheKey = "";
+      var assetEtag = "";
       if (canCacheAsset) {
-        var etag = response.headers.get("etag") || "";
+        assetEtag = response.headers.get("etag") || "";
         var lastModified = response.headers.get("last-modified") || "";
-        cacheKey = reqOrigin + "|" + targetUrl + "|" + (etag || lastModified || "");
+        cacheKey = isImmutableReq
+          ? immutableCacheKey
+          : (reqOrigin + "|" + targetUrl + "|" + (assetEtag || lastModified || ""));
         var cached = rewriteCache.get(cacheKey);
         if (cached) {
           if (response.body) {
@@ -1576,8 +1727,6 @@ app.all("*", function (req, res) {
                 console.log("[AxoTube:proxy] adStrip stripped=" + stripResult.strippedCount + " path=" + stripQueryString(req.url));
               }
             }
-          } else if (lowerCt.indexOf("application/json") !== -1 && isBrowseJsonPath(req.url)) {
-            if (typeof rewrite.filterPreBootHomeAds === "function") text = rewrite.filterPreBootHomeAds(text, contentType);
           }
         }
         if (isTvHtml && response.status === 200) {
@@ -1600,19 +1749,29 @@ app.all("*", function (req, res) {
         }
         text = rewrite.rewriteTrustedText(text, { port: PORT, origin: reqOrigin, contentType: contentType });
         var rawBuf = toBuffer(text);
+        var effectiveEtag = assetEtag;
+        if (isImmutableReq && !effectiveEtag) {
+          effectiveEtag = '"ax-' + rawBuf.length.toString(16) + "-" +
+            crypto.createHash("sha1").update(rawBuf).digest("hex").slice(0, 12) + '"';
+        }
+        if (isImmutableReq && effectiveEtag && !res.headersSent) {
+          res.setHeader("ETag", effectiveEtag);
+          res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
+        }
 
-        if (clientWantsGzip && rawBuf.length >= GZIP_MIN_BYTES) {
+        var skipLoopbackGzip = clientIsLoopback && !canCacheAsset && !isTvHtml && req.method === "POST";
+        if (clientWantsGzip && !skipLoopbackGzip && rawBuf.length >= GZIP_MIN_BYTES) {
           zlib.gzip(rawBuf, function (gzErr, gzBuf) {
             if (clientAborted || res.finished) return;
             if (gzErr) {
               if (canCacheAsset) {
-                rewriteCache.set(cacheKey, { raw: rawBuf, gzip: null, contentType: contentType });
+                rewriteCache.set(cacheKey, { raw: rawBuf, gzip: null, contentType: contentType, etag: effectiveEtag });
               }
               sendBufferResponse(res, rawBuf, false);
               return;
             }
             if (canCacheAsset) {
-              rewriteCache.set(cacheKey, { raw: rawBuf, gzip: gzBuf, contentType: contentType });
+              rewriteCache.set(cacheKey, { raw: rawBuf, gzip: gzBuf, contentType: contentType, etag: effectiveEtag });
             }
             sendBufferResponse(res, gzBuf, true);
           });
@@ -1620,7 +1779,7 @@ app.all("*", function (req, res) {
         }
 
         if (canCacheAsset) {
-          rewriteCache.set(cacheKey, { raw: rawBuf, gzip: null, contentType: contentType });
+          rewriteCache.set(cacheKey, { raw: rawBuf, gzip: null, contentType: contentType, etag: effectiveEtag });
           if (rawBuf.length >= GZIP_MIN_BYTES) {
             zlib.gzip(rawBuf, function (bgErr, bgGz) {
               if (!bgErr && bgGz) rewriteCache.attachGzip(cacheKey, bgGz);
@@ -1797,5 +1956,12 @@ module.exports = {
   isGenerateItPath: isGenerateItPath,
   getAttestationEndpointLabel: getAttestationEndpointLabel,
   formatGenerateItDiagnostic: formatGenerateItDiagnostic,
-  isProxyDebugEnabled: isProxyDebugEnabled
+  isProxyDebugEnabled: isProxyDebugEnabled,
+  isLoopbackClient: isLoopbackClient,
+  isImmutableBundleUrl: isImmutableBundleUrl,
+  ensurePrettyPrintFalse: ensurePrettyPrintFalse,
+  isAdTrackingEndpoint: isAdTrackingEndpoint,
+  PASSTHROUGH_SKIP_HEADERS: PASSTHROUGH_SKIP_HEADERS,
+  REWRITE_SKIP_HEADERS: REWRITE_SKIP_HEADERS,
+  AGENT_MAX_HEADER_SIZE: AGENT_MAX_HEADER_SIZE
 };

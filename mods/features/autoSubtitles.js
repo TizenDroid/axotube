@@ -147,10 +147,74 @@ function playerVideoId(player) {
   }
 }
 
+var manualOverrideVideoIds = {};
+
+export function markManualSubtitleAction(videoId, disabled) {
+  var vid = videoId ? String(videoId) : "";
+  if (!vid) return false;
+  if (disabled === false) {
+    delete manualOverrideVideoIds[vid];
+    if (typeof window !== "undefined" && window && window.__axotubeUserCaptionOffVideoId === vid) {
+      window.__axotubeUserCaptionOffVideoId = null;
+    }
+    return false;
+  }
+  manualOverrideVideoIds[vid] = true;
+  if (typeof window !== "undefined" && window) {
+    window.__axotubeUserCaptionOffVideoId = vid;
+  }
+  return true;
+}
+
+export function isManualTrackCommand(videoId) {
+  if (!videoId) return false;
+  var vid = String(videoId);
+  if (manualOverrideVideoIds[vid]) return true;
+  if (typeof window !== "undefined" && window && window.__axotubeUserCaptionOffVideoId === vid) {
+    return true;
+  }
+  return false;
+}
+
+export function triggerNativeCcButtonFallback(docOverride) {
+  var doc = docOverride !== undefined ? docOverride : typeof document !== "undefined" ? document : null;
+  if (!doc || typeof doc.querySelector !== "function") return false;
+  var selectors = [
+    'ytlr-toggle-button-renderer[aria-label*="Subtitles"]',
+    'ytlr-toggle-button-renderer[aria-label*="Captions"]',
+    'ytlr-button-renderer[aria-label*="Captions"]',
+    '[idomkey*="caption"]',
+    '[aria-label*="Subtitles/closed captions"]',
+    'button[aria-label*="Captions"]',
+  ];
+  var btn = null;
+  for (var i = 0; i < selectors.length; i++) {
+    try {
+      btn = doc.querySelector(selectors[i]);
+      if (btn) break;
+    } catch (e) {}
+  }
+  if (!btn) return false;
+  if (btn.__instance && typeof btn.__instance.onSelect === "function") {
+    try {
+      btn.__instance.onSelect();
+      return true;
+    } catch (e) {}
+  }
+  if (typeof btn.click === "function") {
+    try {
+      btn.click();
+      return true;
+    } catch (e) {}
+  }
+  return false;
+}
+
 // "set": a track was set now. "done": nothing to set. "retry": the player is not ready for this
 // video yet (it still reports the previous video, or its caption list is not loaded).
 // refresh: only put back a track that is already set; never turn captions on (unless forceEnglishAuto is true).
 export function tryEnable(player, videoId, language, allowAuto, refresh, forceEnglishAuto) {
+  if (isManualTrackCommand(videoId)) return "done";
   if (!player || typeof player.getOptions !== "function" || typeof player.getOption !== "function") {
     return "retry";
   }
@@ -169,11 +233,20 @@ export function tryEnable(player, videoId, language, allowAuto, refresh, forceEn
   if (options.indexOf("captions") === -1) return "retry";
   var current = player.getOption("captions", "track");
   if (refresh && !forceEnglishAuto && !(current && current.languageCode)) return "done";
-  var tracks = player.getOption("captions", "tracklist", { includeAsr: true });
-  if (!Array.isArray(tracks) || !tracks.length) {
-    tracks = player.getOption("captions", "tracklist") || [];
+  var rawTracks = player.getOption("captions", "tracklist", { includeAsr: true });
+  var hasTracklistApi = Array.isArray(rawTracks);
+  var tracks = hasTracklistApi && rawTracks.length ? rawTracks : null;
+  if (!tracks) {
+    var fallbackTracks = player.getOption("captions", "tracklist");
+    if (Array.isArray(fallbackTracks)) hasTracklistApi = true;
+    tracks = Array.isArray(fallbackTracks) ? fallbackTracks : [];
   }
-  if (!tracks.length) return "retry";
+  if (!tracks.length) {
+    if (!refresh && !hasTracklistApi && triggerNativeCcButtonFallback()) {
+      return "set";
+    }
+    return "retry";
+  }
   var pick = chooseTrack(tracks, language, allowAuto, !!forceEnglishAuto);
   debugLog(
     "subtitles",
@@ -355,12 +428,7 @@ var unsubWatchEnter = null;
 var unsubWatchLeave = null;
 
 function isUserCaptionOffForVideo(videoId) {
-  return !!(
-    videoId &&
-    typeof window !== "undefined" &&
-    window &&
-    window.__axotubeUserCaptionOffVideoId === videoId
-  );
+  return isManualTrackCommand(videoId);
 }
 
 function clearVerifyTimer() {

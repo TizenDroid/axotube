@@ -187,11 +187,86 @@ export function patchResolveCommand() {
   return registerNativeResolverPatcher(patchNativeResolverInstance);
 }
 
+export function monotonicNow() {
+  if (typeof performance !== "undefined" && performance && typeof performance.now === "function") {
+    return performance.now();
+  }
+  return Date.now ? Date.now() : new Date().getTime();
+}
+
+export function updatePrefCookieLanguage(existingCookie, lang) {
+  var prefVal = "";
+  var cookies = typeof existingCookie === "string" ? existingCookie.split(";") : [];
+  for (var i = 0; i < cookies.length; i++) {
+    var part = cookies[i].replace(/^\s+|\s+$/g, "");
+    if (part.indexOf("PREF=") === 0) {
+      prefVal = part.slice(5);
+      break;
+    }
+  }
+  var pairs = prefVal ? prefVal.split("&") : [];
+  var foundHl = false;
+  var out = [];
+  for (var j = 0; j < pairs.length; j++) {
+    var pair = pairs[j];
+    if (!pair) continue;
+    if (pair.indexOf("hl=") === 0) {
+      out.push("hl=" + lang);
+      foundHl = true;
+    } else {
+      out.push(pair);
+    }
+  }
+  if (!foundHl) {
+    out.push("hl=" + lang);
+  }
+  return out.join("&");
+}
+
+function getLoadedWatchVideoId(loc) {
+  var l = loc || (typeof location !== "undefined" ? location : null);
+  var hash = (l && l.hash) || "";
+  var match = /[?&]v=([A-Za-z0-9_-]{11})/.exec(hash);
+  if (match && match[1]) return match[1];
+  var search = (l && l.search) || "";
+  var sMatch = /[?&]v=([A-Za-z0-9_-]{11})/.exec(search);
+  return sMatch && sMatch[1] ? sMatch[1] : null;
+}
+
+export function shouldBlockInlinePlaybackOnWatch(cmd, doc, loc) {
+  if (!cmd || !cmd.startInlinePlaybackCommand) return false;
+  var l = loc || (typeof location !== "undefined" ? location : null);
+  var hash = (l && l.hash) || "";
+  if (!/#\/watch/.test(hash)) return false;
+  var d = doc || (typeof document !== "undefined" ? document : null);
+  if (!d || typeof d.querySelector !== "function") return false;
+  var video = null;
+  try {
+    video = d.querySelector("video");
+  } catch (e) {
+    return false;
+  }
+  if (!video || video.paused || video.ended) return false;
+  var sip = cmd.startInlinePlaybackCommand;
+  var targetVid =
+    sip.videoId ||
+    (sip.playbackEndpoint && sip.playbackEndpoint.watchEndpoint && sip.playbackEndpoint.watchEndpoint.videoId) ||
+    null;
+  var loadedVid = getLoadedWatchVideoId(l);
+  if (targetVid && loadedVid && targetVid !== loadedVid) {
+    return true;
+  }
+  return false;
+}
+
 function patchNativeResolverInstance(instance) {
   const ogResolve = instance.resolveCommand;
   if (ogResolve.__axotubePatched) return true;
   const patchedResolve = function (cmd, _) {
     if (!cmd || typeof cmd !== "object") return ogResolve.call(this, cmd, _);
+    if (shouldBlockInlinePlaybackOnWatch(cmd)) {
+      return false;
+    }
     applyDeArrowPeek(cmd);
     handleOverlayCommand(cmd);
     if (
@@ -226,7 +301,8 @@ function patchNativeResolverInstance(instance) {
           if (typeof lang !== "string" || !lang) continue;
           const date = new Date();
           date.setFullYear(date.getFullYear() + 10);
-          document.cookie = `PREF=hl=${lang}; expires=${date.toUTCString()};`;
+          const nextPref = updatePrefCookieLanguage(document.cookie, lang);
+          document.cookie = "PREF=" + nextPref + "; expires=" + date.toUTCString() + "; path=/";
           resolveCommand({ signalAction: { signal: "RELOAD_PAGE" } });
           return true;
         }

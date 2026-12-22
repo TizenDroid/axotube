@@ -1,6 +1,7 @@
 import { timelyAction, ButtonRenderer } from "../ui/ytUI.js";
 import { t } from "../translations/t.js";
 import { getSponsorBlock } from "../core/runtimeState.js";
+import { configRead } from "../config.js";
 
 // SponsorBlock skip actions are added as timely actions and marked by the
 // engagement-panel SKIP command. Native timely actions are kept.
@@ -23,13 +24,24 @@ function isAxotubeSponsorTimelyAction(action) {
   return false;
 }
 
-function mergeSponsorTimelyActions(renderer, axotubeActions) {
+var BLOCKED_TIMELY_ACTION_TYPES = {
+  TIMELY_ACTION_TYPE_SHOPPING: true,
+  TIMELY_ACTION_TYPE_NFL_WATERMARK: true,
+};
+
+function isBlockedTimelyAction(action) {
+  if (!action || typeof action !== "object") return false;
+  var type = action.type || (action.timelyActionRenderer && action.timelyActionRenderer.type) || "";
+  return !!BLOCKED_TIMELY_ACTION_TYPES[type];
+}
+
+function mergeSponsorTimelyActions(renderer, axotubeActions, stripAdActions) {
   var existing = Array.isArray(renderer.timelyActionRenderers) ? renderer.timelyActionRenderers : [];
   var nativeActions = [];
   for (var i = 0; i < existing.length; i++) {
-    if (!isAxotubeSponsorTimelyAction(existing[i])) {
-      nativeActions.push(existing[i]);
-    }
+    if (isAxotubeSponsorTimelyAction(existing[i])) continue;
+    if (stripAdActions && isBlockedTimelyAction(existing[i])) continue;
+    nativeActions.push(existing[i]);
   }
   renderer.timelyActionRenderers = nativeActions.concat(axotubeActions);
 }
@@ -96,7 +108,8 @@ export function reskipLastSegment(handlerOverride) {
 
 export function applySponsorBlockActions(r, flags) {
   var overlayRenderer = r && r.playerOverlays && r.playerOverlays.playerOverlayRenderer;
-  if (overlayRenderer) mergeSponsorTimelyActions(overlayRenderer, manualSkipActions(flags));
+  var stripAdActions = !!(flags && flags.adBlock === true) || configRead("enableAdBlock") === true;
+  if (overlayRenderer) mergeSponsorTimelyActions(overlayRenderer, manualSkipActions(flags), stripAdActions);
 
   var promoted =
     r &&

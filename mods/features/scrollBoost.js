@@ -102,7 +102,17 @@ function flushAllQueues() {
   activeDrainStates = [];
 }
 
-function hasBlockingUi(docOverride) {
+var BLOCKING_UI_TTL_MS = 250;
+var blockingUiCacheVal = false;
+var blockingUiCacheAt = -1;
+var blockingUiCacheDoc = null;
+
+export function invalidateBlockingUiCache() {
+  blockingUiCacheAt = -1;
+  blockingUiCacheDoc = null;
+}
+
+function hasBlockingUi(docOverride, clockFn) {
   var doc = docOverride || (typeof document !== "undefined" ? document : null);
   if (!doc) return false;
   var active = doc.activeElement;
@@ -112,6 +122,11 @@ function hasBlockingUi(docOverride) {
       return true;
     }
   }
+  var now = typeof clockFn === "function" ? clockFn() : nowMs();
+  if (blockingUiCacheDoc === doc && blockingUiCacheAt >= 0 && now - blockingUiCacheAt < BLOCKING_UI_TTL_MS) {
+    return blockingUiCacheVal;
+  }
+  var blocked = false;
   if (typeof doc.querySelector === "function") {
     try {
       var dialog = doc.querySelector('#axotube-settings-overlay, [role="dialog"]');
@@ -121,15 +136,19 @@ function hasBlockingUi(docOverride) {
         (dialog.id === "axotube-settings-overlay" ||
           (typeof dialog.getAttribute === "function" && dialog.getAttribute("role") === "dialog"))
       ) {
-        return true;
-      }
-      var popup = doc.querySelector("ytlr-popup-container");
-      if (popup && popup.children && popup.children.length > 0) {
-        return true;
+        blocked = true;
+      } else {
+        var popup = doc.querySelector("ytlr-popup-container");
+        if (popup && popup.children && popup.children.length > 0) {
+          blocked = true;
+        }
       }
     } catch (e) {}
   }
-  return false;
+  blockingUiCacheDoc = doc;
+  blockingUiCacheVal = blocked;
+  blockingUiCacheAt = now;
+  return blocked;
 }
 
 function clearComponentQueue(component) {
@@ -244,7 +263,7 @@ export function wrapVirtualListPrototype(docOverride, opts) {
   var clockFn = opts && typeof opts.now === "function" ? opts.now : nowMs;
 
   function wrappedOnKeyDown(event) {
-    if (!enabledCheck() || hasBlockingUi(doc)) {
+    if (!enabledCheck() || hasBlockingUi(doc, clockFn)) {
       clearComponentQueue(this);
       return orig.call(this, event);
     }
@@ -266,7 +285,9 @@ export function wrapVirtualListPrototype(docOverride, opts) {
       if (state.queue.length < MAX_QUEUE_LEN) {
         state.queue.push(event);
       }
-      ensureDrainLoop(this, state, orig);
+      if (state.queue.length > 0) {
+        ensureDrainLoop(this, state, orig);
+      }
       return undefined;
     }
 
@@ -343,4 +364,5 @@ export function destroyScrollBoost() {
   queueStore = null;
   applyScrollSpeed("1");
   savedSwitchDefaults = null;
+  invalidateBlockingUiCache();
 }

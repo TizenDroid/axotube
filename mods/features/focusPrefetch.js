@@ -16,6 +16,7 @@ import { isWatchPageActive, hasOpenOverlayInDom } from "../shared/ytSelectors.js
 import { prefetchSponsorBlock, prefetchReturnDislike } from "../chunks/watchLazy.js";
 
 import { scheduleTimeout } from "../shared/scheduler.js";
+import { isBotCheckCircuitOpen } from "./continuationPrefetch.js";
 export var FOCUS_DWELL_MS = 400;
 
 var VIDEO_ID_RE = /^[a-zA-Z0-9_-]{11}$/;
@@ -90,6 +91,12 @@ export function createFocusPrefetcher(deps) {
   var d = deps || {};
   var doc = d.document || (typeof document !== "undefined" ? document : null);
   var isPrefetchBlocked = function () {
+    var circuitFn = typeof d.isBotCheckCircuitOpen === "function"
+      ? d.isBotCheckCircuitOpen
+      : (typeof isBotCheckCircuitOpen === "function" ? isBotCheckCircuitOpen : null);
+    try {
+      if (circuitFn && circuitFn()) return true;
+    } catch (e) {}
     if (typeof d.shouldAllowFocusPrefetch === "function") {
       return !d.shouldAllowFocusPrefetch();
     }

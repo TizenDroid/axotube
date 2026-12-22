@@ -141,9 +141,11 @@ export function isTizenPreviewTeardownTarget(win, opts) {
   try {
     ua = String((w && w.navigator && w.navigator.userAgent) || "");
   } catch (e) {}
-  if (/Tizen/i.test(ua)) return true;
+  if (/Tizen|Web0S|webOS|NetCast/i.test(ua)) return true;
   try {
     if (w && typeof w.tizen !== "undefined" && w.tizen) return true;
+    if (w && typeof w.webOS !== "undefined" && w.webOS) return true;
+    if (w && typeof w.PalmSystem !== "undefined" && w.PalmSystem) return true;
   } catch (e2) {}
   return false;
 }
@@ -408,6 +410,7 @@ export function initPreviewTeardown(opts) {
 
   onFocusOutHandler = function (event) {
     if (!teardownInitialized) return;
+    if (!previewsEnabled() && trackedPreviewVideos.length === 0) return;
     var target = event && event.target;
     var related = event && event.relatedTarget;
     var leavingTile = findTileRoot(target) || lastFocusedTile;
@@ -426,6 +429,7 @@ export function initPreviewTeardown(opts) {
 
   onFocusInHandler = function (event) {
     if (!teardownInitialized) return;
+    if (!previewsEnabled() && trackedPreviewVideos.length === 0) return;
     var target = event && event.target;
     var nextTile = findTileRoot(target);
     if (lastFocusedTile && lastFocusedTile !== nextTile) {

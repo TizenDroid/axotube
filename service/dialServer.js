@@ -6,6 +6,7 @@
 
 var dgram = require("dgram");
 var crypto = require("crypto");
+var os = require("os");
 var url = require("url");
 var authRoutes = require("./routes/auth.js");
 
@@ -352,6 +353,7 @@ function createDialServer(options) {
   var ssdpBound = false;
   var ssdpActivePort = ssdpPort;
   var ssdpNotifyTimer = null;
+  var ssdpRejoinTimer = null;
   var stopped = false;
 
   function primaryLocationHost(req) {
@@ -416,9 +418,88 @@ function createDialServer(options) {
     return lines.join("\n");
   }
 
-  function buildSsdpResponse() {
+  function getNonInternalIpv4Interfaces() {
+    var list = [];
+    try {
+      var ifaces = os.networkInterfaces();
+      var names = Object.keys(ifaces || {});
+      for (var i = 0; i < names.length; i++) {
+        var entries = ifaces[names[i]] || [];
+        for (var j = 0; j < entries.length; j++) {
+          var info = entries[j];
+          if (info && info.family === "IPv4" && !info.internal && info.address) {
+            list.push({
+              address: info.address,
+              netmask: info.netmask || "255.255.255.0"
+            });
+          }
+        }
+      }
+    } catch (e) {}
+    return list;
+  }
+
+  function ipv4ToInt(ip) {
+    if (typeof ip !== "string") return null;
+    var clean = ip.trim().toLowerCase();
+    if (!clean) return null;
+    if (clean.charAt(0) === "[" && clean.charAt(clean.length - 1) === "]") {
+      clean = clean.slice(1, -1);
+    }
+    var pctIdx = clean.indexOf("%");
+    if (pctIdx !== -1) clean = clean.slice(0, pctIdx);
+    if (clean.indexOf("::ffff:") === 0) clean = clean.slice(7);
+    var octets = parseStrictIpv4(clean);
+    if (!octets) return null;
+    return (((octets[0] << 24) >>> 0) + ((octets[1] << 16) >>> 0) + ((octets[2] << 8) >>> 0) + (octets[3] >>> 0)) >>> 0;
+  }
+
+  function selectLocationIpForRemote(remoteIp, interfacesOverride) {
+    var ifaces = Array.isArray(interfacesOverride) ? interfacesOverride : getNonInternalIpv4Interfaces();
+    var remoteInt = remoteIp ? ipv4ToInt(remoteIp) : null;
+    if (remoteInt !== null && ifaces.length > 0) {
+      for (var i = 0; i < ifaces.length; i++) {
+        var ifaceInt = ipv4ToInt(ifaces[i].address);
+        var maskInt = ipv4ToInt(ifaces[i].netmask || "255.255.255.0");
+        if (ifaceInt !== null && maskInt !== null && ((remoteInt & maskInt) >>> 0) === ((ifaceInt & maskInt) >>> 0)) {
+          return ifaces[i].address;
+        }
+      }
+    }
+    if (ifaces.length > 0 && ifaces[0].address) {
+      return ifaces[0].address;
+    }
     var lan = authRoutes.getLanAddresses();
-    var ip = lan.length ? lan[0] : "127.0.0.1";
+    return lan.length ? lan[0] : "127.0.0.1";
+  }
+
+  function rejoinSsdpMulticast(sock) {
+    if (!sock) return;
+    var ifaces = getNonInternalIpv4Interfaces();
+    if (ifaces.length === 0) {
+      try {
+        sock.addMembership(ssdpMulticastAddr);
+      } catch (e) {
+        if (!e || e.code !== "EADDRINUSE") {
+          onEvent("warn", "DIAL SSDP multicast join skipped: " + e.message);
+        }
+      }
+      return;
+    }
+    for (var i = 0; i < ifaces.length; i++) {
+      try {
+        sock.addMembership(ssdpMulticastAddr, ifaces[i].address);
+      } catch (e) {
+        // Ignore already-joined errors on periodic rejoin.
+        if (!e || (e.code !== "EADDRINUSE" && String(e.message || "").indexOf("already") === -1)) {
+          onEvent("warn", "DIAL SSDP multicast join skipped on " + ifaces[i].address + ": " + e.message);
+        }
+      }
+    }
+  }
+
+  function buildSsdpResponse(remoteIp) {
+    var ip = selectLocationIpForRemote(remoteIp);
     var locationUrl = "http://" + ip + ":" + getHttpPort() + "/ssdp/device-desc.xml";
     return [
       "HTTP/1.1 200 OK",
@@ -466,6 +547,10 @@ function createDialServer(options) {
     if (ssdpNotifyTimer !== null) {
       clearInterval(ssdpNotifyTimer);
       ssdpNotifyTimer = null;
+    }
+    if (ssdpRejoinTimer !== null) {
+      clearInterval(ssdpRejoinTimer);
+      ssdpRejoinTimer = null;
     }
     if (ssdpSocket) {
       if (ssdpBound) sendSsdpNotify("ssdp:byebye");
@@ -531,7 +616,7 @@ function createDialServer(options) {
         lower.indexOf("st: ssdp:all") !== -1 ||
         lower.indexOf("st: upnp:rootdevice") !== -1;
       if (!matchesDial) return;
-      var reply = toBuffer(buildSsdpResponse());
+      var reply = toBuffer(buildSsdpResponse(rinfo.address));
       try {
         sock.send(reply, 0, reply.length, rinfo.port, rinfo.address, function () {});
       } catch (e) {}
@@ -546,17 +631,25 @@ function createDialServer(options) {
       try {
         sock.setMulticastTTL(4);
       } catch (e) {}
-      try {
-        sock.addMembership(ssdpMulticastAddr);
-      } catch (e) {
-        onEvent("warn", "DIAL SSDP multicast join skipped: " + e.message);
-      }
+      rejoinSsdpMulticast(sock);
       sendSsdpNotify("ssdp:alive");
       ssdpNotifyTimer = setInterval(function () {
         if (!stopped && ssdpBound) sendSsdpNotify("ssdp:alive");
       }, ssdpNotifyIntervalMs);
       if (ssdpNotifyTimer && typeof ssdpNotifyTimer.unref === "function") {
         ssdpNotifyTimer.unref();
+      }
+      var ssdpRejoinIntervalMs =
+        typeof opts.ssdpRejoinIntervalMs === "number" && opts.ssdpRejoinIntervalMs >= 1000
+          ? opts.ssdpRejoinIntervalMs
+          : 30000;
+      ssdpRejoinTimer = setInterval(function () {
+        if (!stopped && ssdpBound && ssdpSocket === sock) {
+          rejoinSsdpMulticast(sock);
+        }
+      }, ssdpRejoinIntervalMs);
+      if (ssdpRejoinTimer && typeof ssdpRejoinTimer.unref === "function") {
+        ssdpRejoinTimer.unref();
       }
       onEvent("info", "DIAL SSDP listening on UDP port " + ssdpActivePort);
       finish(null, true);
@@ -682,7 +775,7 @@ function createDialServer(options) {
           params: clonePlainObject(sanitized),
           timestamp: youtubeApp.lastStateChangeAt,
         };
-        onLaunch(rawStr, sanitized);
+        onLaunch(rawStr, sanitized, function () {});
 
         var runPath = pathname.indexOf("/dial/") === 0 ? "/dial/apps/YouTube/run" : "/apps/YouTube/run";
         helpers.setCorsHeaders(req, res);
@@ -793,6 +886,8 @@ function createDialServer(options) {
     getSsdpPort: function () { return ssdpActivePort; },
     isSsdpBound: function () { return ssdpBound; },
     getYouTubeApp: function () { return youtubeApp; },
+    selectLocationIpForRemote: selectLocationIpForRemote,
+    getNonInternalIpv4Interfaces: getNonInternalIpv4Interfaces,
   };
 }
 

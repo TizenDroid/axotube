@@ -40,9 +40,11 @@ export function installTelemetryHooks(win) {
     var origOpen = XHR.prototype.open;
     XHR.prototype.open = function (method, url) {
       var args = Array.prototype.slice.call(arguments);
+      this.__axotubeBlockedTelemetry = false;
       try {
         var resolvedUrl = coerceUrl(url);
         if (isBlocked(resolvedUrl)) {
+          this.__axotubeBlockedTelemetry = true;
           bump("telemetryBlocked");
           debugLog("blocked XHR", resolvedUrl);
           args[0] = "GET";
@@ -53,6 +55,16 @@ export function installTelemetryHooks(win) {
       }
       return origOpen.apply(this, args);
     };
+    if (typeof XHR.prototype.send === "function") {
+      var origSend = XHR.prototype.send;
+      XHR.prototype.send = function () {
+        if (this.__axotubeBlockedTelemetry) {
+          this.__axotubeBlockedTelemetry = false;
+          return origSend.call(this);
+        }
+        return origSend.apply(this, arguments);
+      };
+    }
   }
 
   if (typeof win.fetch === "function") {

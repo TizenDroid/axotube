@@ -252,17 +252,17 @@ export function buildSettingsTree() {
   var presetColors = manifestThemeColors();
 
   // 1. Playback
-  var qualityFormatSub = sec("settings.submenus.qualityFormat", "VIDEO_QUALITY_4K", picks(["preferredVideoQuality", "videoPreferredCodec", "codecPriority", "cinemaZoomMode"]));
+  var qualityFormatSub = sec("settings.submenus.qualityFormat", "VIDEO_QUALITY_4K", picks(["preferredVideoQuality", "videoPreferredCodec", "codecPriority", "blockAiSuperResolution", "cinemaZoomMode"]));
   if (typeof getResolutionClampInfo === "function") {
     var qfClamp = getResolutionClampInfo();
     if (qfClamp && qfClamp.clamped && qfClamp.hint) {
       withHint(qualityFormatSub, qfClamp.hint);
     }
   }
-  var speedSub = sec("settings.submenus.speed", "SPEED_RUN", picks(["videoSpeed", "speedSettingsIncrement"]));
-  var videoBehaviorSub = sec("settings.submenus.videoBehavior", "REPLAY", picks(["enableStartFromZero", "enableGoHomeOnVideoEnd", "enableReturnDislike", "enableExactUploadDate", "enableChapterStrip", "enablePauseOnBlur", "enableAutoResumeOnMenuClose", "enableAutoUnstall", "sabrFallbackMode", "enableLongSessionRefresh", "enableMostReplayedHeatmap", "enableJumpToPeak", "preferSponsorBlockHighlight", "hidePremiumJumpAheadPrompt", "enableGifComments", "enableDetachedMediaGuard", "enableCdnResilience"]));
-  var playerButtonsSub = sec("settings.submenus.playerButtons", "EQUALIZER", picks(["enablePatchingVideoPlayer", "enableSpeedControlsButton", "enableLoopButton", "enableChaptersButton", "enableCinemaZoomButton", "enablePreviousNextButtons", "enableMPButton", "enableSwapMPWithPIP", "enableSuperThanksButton", "enableRemainingTime"]));
-  var liveStreamsSub = sec("settings.submenus.liveStreams", "LIVE", picks(["enableDesktopLiveChat", "enableCompactLiveChat", "hideLiveSuperChats", "hideLivePolls"]));
+  var speedSub = sec("settings.submenus.speed", "SPEED_RUN", picks(["videoSpeed", "speedSettingsIncrement", "enableSpeedPerChannel"]));
+  var videoBehaviorSub = sec("settings.submenus.videoBehavior", "REPLAY", picks(["enableStartFromZero", "enableGoHomeOnVideoEnd", "enableReturnDislike", "enableExactUploadDate", "enableChapterStrip", "enablePauseOnBlur", "enableAutoResumeOnMenuClose", "enableAutoUnstall", "sabrFallbackMode", "enableLongSessionRefresh", "enableMostReplayedHeatmap", "enableJumpToPeak", "preferSponsorBlockHighlight", "hidePremiumJumpAheadPrompt", "enableGifComments", "enableDetachedMediaGuard", "enableCdnResilience", "preferRedirectEnd"]));
+  var playerButtonsSub = sec("settings.submenus.playerButtons", "EQUALIZER", picks(["enablePatchingVideoPlayer", "enableSpeedControlsButton", "enableLoopButton", "enableChaptersButton", "enableCinemaZoomButton", "enablePreviousNextButtons", "enableMPButton", "enableSwapMPWithPIP", "enableSuperThanksButton", "enableRemainingTime", "showEndingTime"]));
+  var liveStreamsSub = sec("settings.submenus.liveStreams", "LIVE", picks(["enableDesktopLiveChat", "enableCompactLiveChat", "hideLiveSuperChats", "hideLivePolls", "enableLiveEdgeAutoSnap"]));
   var oledScreenOffSub = sec("settings.submenus.oledScreenOff", "HEADSET", picks(["enableAudioOnlyMode", "audioModeShowClock", "audioModeDropVideoQuality"]));
   var sleepTimerSub = sec("settings.submenus.sleepTimer", "TIMER", [sleepTimerRow(), pick("sleepTimerExitApp")]);
   var playbackSection = sec("settings.sections.playback", "VIDEO_QUALITY", [qualityFormatSub, speedSub, videoBehaviorSub, playerButtonsSub, liveStreamsSub, oledScreenOffSub, sleepTimerSub].concat(_toConsumableArray(renderSection("playback")), [resetSectionRow("playback")]));
@@ -274,7 +274,7 @@ export function buildSettingsTree() {
       icon: e.icon,
       segment: e.type
     };
-  })) : null].concat(_toConsumableArray(picks(["enableSponsorBlockBar", "enableSponsorBlockToasts", "enableSponsorBlockUndoSkip", "sponsorBlockUndoWindowMs", "enableSponsorBlockFullBadge", "enableSponsorBlockHighlight", "enableSponsorBlockExclusiveAccess", "enableSponsorBlockChapter", "enableSponsorBlockSubmit"]))));
+  })) : null].concat(_toConsumableArray(picks(["enableSponsorBlockBar", "enableSponsorBlockToasts", "enableSponsorBlockUndoSkip", "sponsorBlockUndoWindowMs", "enableSponsorBlockFullBadge", "enableSponsorBlockHighlight", "enableSponsorBlockExclusiveAccess", "enableSponsorBlockHook", "sponsorBlockMinDurationSec", "enableSponsorBlockChapter", "enableSponsorBlockSubmit"]))));
   var aiClutterSub = sec("settings.submenus.aiClutter", "SLASH_CIRCLE_LEFT", picks(["hideAskAiButton", "hideAiDisclosedVideos", "enableHideEndScreenCards"]));
   var adsSection = sec("settings.sections.ads", "HEALTH_AND_SAFETY", [].concat(_toConsumableArray(picks(["enableAdBlock", "enableSsaiRecovery", "enableCleanNetworkMachine", "enablePaidPromotionOverlay"])), [sponsorBlockSub, aiClutterSub], _toConsumableArray(renderSection("ads")), [resetSectionRow("ads")]));
 
@@ -283,7 +283,7 @@ export function buildSettingsTree() {
   var watchedSub = sec("settings.browsing.hideWatched", "WATCH_HISTORY", [].concat(_toConsumableArray(picks(["watchedVideosMode", "hideWatchedVideosThreshold", "separateWatchedShelf"])), [watchedPagesNode]));
   var deArrowSub = sec("settings.submenus.deArrow", "SPARKLE", picks(["enableDeArrowTitles", "enableDeArrowThumbnails", "enableDeArrowPeek"]));
   var hoverPreviewsSub = sec("settings.submenus.hoverPreviews", "MULTIVIEW", picks(["enablePreviews", "previewLengthSeconds", "previewMaxQuality", "previewSound"]));
-  var thumbnailsSub = sec("settings.submenus.thumbnails", "VIDEO_QUALITY", picks(["enableHqThumbnails", "hqThumbnailQuality"]));
+  var thumbnailsSub = sec("settings.submenus.thumbnails", "VIDEO_QUALITY", picks(["enableHqThumbnails", "hqThumbnailQuality", "disableEnlargingThumbnails", "enableShrinkingThumbnails"]));
   var homeFeedSub = sec("settings.submenus.homeFeed", "HOME", [sec("settings.home.startup", "HOME", tables.startupPages), {
     name: t("settings.home.refreshFeed"),
     icon: "REPLAY", action: "AXO_REFRESH_FEED"
@@ -292,12 +292,12 @@ export function buildSettingsTree() {
   var browseSection = sec("settings.sections.browse", "EXPLORE", [pick("enableShorts"), watchedSub, deArrowSub, hoverPreviewsSub, thumbnailsSub, homeFeedSub, sidebarSub].concat(_toConsumableArray(renderSection("browse")), [resetSectionRow("browse")]));
 
   // 4. Subtitles & Language
-  var subtitlesSection = sec("settings.sections.subtitles", "CLOSED_CAPTION", [sec("settings.submenus.autoSubtitles", "CAPTIONS", picks(["enableAutoSubtitles", "autoSubtitleLanguage", "autoSubtitleAllowAuto", "autoSubtitleForceEnglishAuto"])), sec("settings.submenus.originalLanguage", "TRANSLATE", picks(["enableNoTranslationAudio", "enableNoTranslationTitles", "enableKeylessOriginalTitles"])), sec("settings.submenus.translateMenu", "LANGUAGE", picks(["enableShowUserLanguage", "enableShowOtherLanguages"]))].concat(_toConsumableArray(renderSection("subtitles")), [resetSectionRow("subtitles")]));
+  var subtitlesSection = sec("settings.sections.subtitles", "CLOSED_CAPTION", [sec("settings.submenus.autoSubtitles", "CAPTIONS", picks(["enableAutoSubtitles", "autoSubtitleLanguage", "autoSubtitleAllowAuto", "autoSubtitleForceEnglishAuto", "enableCaptionStylePersistence"])), sec("settings.submenus.originalLanguage", "TRANSLATE", picks(["enableNoTranslationAudio", "enableNoTranslationTitles", "enableKeylessOriginalTitles"])), sec("settings.submenus.translateMenu", "LANGUAGE", picks(["enableShowUserLanguage", "enableShowOtherLanguages"]))].concat(_toConsumableArray(renderSection("subtitles")), [resetSectionRow("subtitles")]));
 
   // 5. Remote & Controls
   var remoteButtonItems = picks(["remoteKeyRed", "remoteKeyGreen", "remoteKeyYellow", "remoteKeyBlue", "remoteKeyInfo", "remoteKeyChannelUp", "remoteKeyChannelDown"]);
   var magicRemoteItems = picks(["webosWheelAction", "enableWebosPointerAutoHide"]);
-  var remoteSection = sec("settings.sections.remote", "SETTINGS_REMOTE", [].concat(_toConsumableArray(picks(["enableOnePressMode", "enableLongPress", "numberKeyMode", "enableQwertyKeyboard", "enableSystemKeyboard"])), [remoteButtonItems.some(Boolean) ? sec("settings.submenus.remoteButtons", "GAMEPAD", remoteButtonItems) : null, magicRemoteItems.some(Boolean) ? sec("settings.submenus.lgMagicRemote", "SETTINGS_REMOTE", magicRemoteItems) : null], _toConsumableArray(renderSection("remote")), [resetSectionRow("remote")]));
+  var remoteSection = sec("settings.sections.remote", "SETTINGS_REMOTE", [].concat(_toConsumableArray(picks(["enableOnePressMode", "enableLongPress", "enableLongPressFeedbackFallback", "enableLongPressPlayFromStart", "numberKeyMode", "enableQwertyKeyboard", "enableSystemKeyboard"])), [remoteButtonItems.some(Boolean) ? sec("settings.submenus.remoteButtons", "GAMEPAD", remoteButtonItems) : null, magicRemoteItems.some(Boolean) ? sec("settings.submenus.lgMagicRemote", "SETTINGS_REMOTE", magicRemoteItems) : null], _toConsumableArray(renderSection("remote")), [resetSectionRow("remote")]));
 
   // 6. Look & Comfort
   var themeColorsSub = sec("settings.submenus.themeColors", "LENS_BLUE", [pick("themePreset"), sec("settings.appearance.theme.background", "LENS_BLACK", [pick("useCustomBackground")].concat(_toConsumableArray(manifestEnum("themePreset").map(function (n) {
@@ -316,7 +316,7 @@ export function buildSettingsTree() {
   }].concat(_toConsumableArray(picks(["enableFcastReceiver", "fcastPort", "fcastLanOnlyMedia"])), _toConsumableArray(renderSection("account")), [resetSectionRow("account")]));
 
   // 8. TV & System
-  var speedMemorySub = sec("settings.submenus.speedMemory", "SPARK", picks(["performanceMode", "enablePerformanceMode", "enableLowMemoryMode", "enableReducedMotion", "enableFixedUI", "prefetchContinuations", "stripTrackingParams", "blockViewStatsTelemetry", "blockEventLogging", "enableSessionMemoryGuard", "enableFidelityMode", "enableDwellPrefetch", "enableThumbnailOverSpinner", "enableDohFallback", "dohTimeoutMs", "enableLegacyTlsProxy", "enableDeviceBudget", "enableExitLifecycleFix"]));
+  var speedMemorySub = sec("settings.submenus.speedMemory", "SPARK", picks(["performanceMode", "enablePerformanceMode", "enableLowMemoryMode", "enableReducedMotion", "enableFixedUI", "prefetchContinuations", "stripTrackingParams", "blockViewStatsTelemetry", "blockEventLogging", "enableSessionMemoryGuard", "enableFidelityMode", "enableDwellPrefetch", "enableThumbnailOverSpinner", "enableDohFallback", "dohTimeoutMs", "enableLegacyTlsProxy", "enableDeviceBudget", "enableExitLifecycleFix", "enableCommentsPanelFix"]));
   var updaterRow = pick("enableUpdater");
   var updatesSub = !caps.hasNativeUpdater ? null : submenu(t("settings.system.updates.title"), "SYSTEM_UPDATE", [{
     name: t("settings.system.updates.checkNow"),

@@ -1,3 +1,6 @@
+import { configRead } from "../config.js";
+import { isAiSuperResolutionFormat } from "../shared/xtagsDecoder.js";
+
 // Keeps only the preferred video codec in adaptive formats when one is available.
 // Audio formats are always kept. Handles nested playerResponse.streamingData and
 // preserves SABR-compatible formats unless codec preference explicitly blocks them.
@@ -5,6 +8,10 @@
 // resolutions (e.g. 1080p/4K VP9/AV1) are preserved when the preferred codec is
 // unavailable at that height. Strictly ES5 safe.
 var KNOWN_VIDEO_CODEC_MARKERS = ["avc1", "vp9", "vp09", "av01", "hev1", "hvc1"];
+
+function isAudioMime(mimeType) {
+  return !!(mimeType && typeof mimeType === "string" && mimeType.toLowerCase().indexOf("audio/") === 0);
+}
 
 function matchesPreferredCodec(mimeType, preferredCodec) {
   if (!mimeType || typeof mimeType !== "string") return false;
@@ -41,10 +48,78 @@ function getFormatHeight(format) {
   return 0;
 }
 
-function filterStreamingData(streamingData, preferredCodec, codecPriority) {
+function getCanPlayTypeChecker() {
+  if (typeof document === "undefined" || !document) return null;
+  try {
+    var video =
+      typeof document.querySelector === "function"
+        ? document.querySelector("video")
+        : null;
+    if (!video && typeof document.createElement === "function") {
+      video = document.createElement("video");
+    }
+    if (video && typeof video.canPlayType === "function") {
+      return function (mimeType) {
+        try {
+          return video.canPlayType(mimeType);
+        } catch (e) {
+          return "";
+        }
+      };
+    }
+  } catch (e) {}
+  return null;
+}
+
+function shouldBlockAiSuperResolution(opts) {
+  if (opts && typeof opts.blockAiSuperResolution === "boolean") {
+    return opts.blockAiSuperResolution;
+  }
+  if (typeof configRead === "function") {
+    try {
+      return configRead("blockAiSuperResolution") === true;
+    } catch (e) {}
+  }
+  return false;
+}
+
+function stripAiSuperResolution(streamingData) {
   if (!streamingData || !Array.isArray(streamingData.adaptiveFormats)) return;
   var formats = streamingData.adaptiveFormats;
+  var nonUpscaledVideoCount = 0;
+  var hasUpscaledVideo = false;
+  var i;
+  for (i = 0; i < formats.length; i++) {
+    var fmt = formats[i];
+    if (!fmt || isAudioMime(fmt.mimeType)) continue;
+    if (typeof isAiSuperResolutionFormat === "function" && isAiSuperResolutionFormat(fmt)) {
+      hasUpscaledVideo = true;
+    } else {
+      nonUpscaledVideoCount++;
+    }
+  }
+  if (!hasUpscaledVideo || nonUpscaledVideoCount === 0) return;
+
+  streamingData.adaptiveFormats = formats.filter(function (format) {
+    if (!format) return false;
+    if (isAudioMime(format.mimeType)) return true;
+    return !(typeof isAiSuperResolutionFormat === "function" && isAiSuperResolutionFormat(format));
+  });
+}
+
+function filterStreamingData(streamingData, preferredCodec, codecPriority, opts) {
+  if (!streamingData || !Array.isArray(streamingData.adaptiveFormats)) return;
+
+  if (shouldBlockAiSuperResolution(opts)) {
+    stripAiSuperResolution(streamingData);
+  }
+
+  if (!preferredCodec || preferredCodec === "any") return;
+
+  var formats = streamingData.adaptiveFormats;
   var hasPreferredCodec = false;
+  var hasPlayablePreferred = false;
+  var canPlayType = getCanPlayTypeChecker();
   var heightsWithPreferred = {};
   var i;
   for (i = 0; i < formats.length; i++) {
@@ -53,9 +128,19 @@ function filterStreamingData(streamingData, preferredCodec, codecPriority) {
       hasPreferredCodec = true;
       var h = getFormatHeight(fmt);
       if (h > 0) heightsWithPreferred[h] = true;
+      if (canPlayType) {
+        if (canPlayType(fmt.mimeType) !== "") {
+          hasPlayablePreferred = true;
+        }
+      } else {
+        hasPlayablePreferred = true;
+      }
     }
   }
   if (!hasPreferredCodec) return;
+  // Black-screen guard: if the TV engine reports none of the preferred formats
+  // are playable, leave adaptiveFormats untouched.
+  if (canPlayType && !hasPlayablePreferred) return;
 
   if (codecPriority === "resolution") {
     streamingData.adaptiveFormats = formats.filter(function (format) {
@@ -81,13 +166,14 @@ function filterStreamingData(streamingData, preferredCodec, codecPriority) {
   });
 }
 
-export function applyStreamFormatFilter(r, preferredCodec, codecPriority) {
+export function applyStreamFormatFilter(r, preferredCodec, codecPriority, opts) {
   if (!r || typeof r !== "object") return;
-  if (!preferredCodec || preferredCodec === "any") return;
+  var blockAi = shouldBlockAiSuperResolution(opts);
+  if ((!preferredCodec || preferredCodec === "any") && !blockAi) return;
   if (r.streamingData) {
-    filterStreamingData(r.streamingData, preferredCodec, codecPriority);
+    filterStreamingData(r.streamingData, preferredCodec, codecPriority, opts);
   }
   if (r.playerResponse && r.playerResponse.streamingData) {
-    filterStreamingData(r.playerResponse.streamingData, preferredCodec, codecPriority);
+    filterStreamingData(r.playerResponse.streamingData, preferredCodec, codecPriority, opts);
   }
 }

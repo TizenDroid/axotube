@@ -29,6 +29,7 @@ import {
   DURATION_TOLERANCE_S,
   categoryName,
   getUndoWindowMs,
+  getMinSegmentDurationSec,
   findDueSegmentIndex,
   findActiveMuteSegment,
   isNearMuteBoundary,
@@ -174,9 +175,92 @@ function emitOutroEndEvent(detail) {
   } catch (e) {}
 }
 
+var EXCLUDED_CHANNELS_STORAGE_KEY = "axotube:sb:excludedChannels";
+var memoryExcludedChannels = null;
+
+export function getExcludedChannels(readCfgFn) {
+  var fn = typeof readCfgFn === "function" ? readCfgFn : configRead;
+  var raw;
+  try {
+    raw = typeof fn === "function" ? fn("sponsorBlockExcludedChannels") : undefined;
+  } catch (e) {
+    raw = undefined;
+  }
+  if (raw === undefined && Array.isArray(memoryExcludedChannels)) {
+    return memoryExcludedChannels.slice();
+  }
+  if (raw === undefined && typeof localStorage !== "undefined" && localStorage && typeof localStorage.getItem === "function") {
+    try {
+      var stored = localStorage.getItem(EXCLUDED_CHANNELS_STORAGE_KEY);
+      if (stored) raw = JSON.parse(stored);
+    } catch (e) {}
+  }
+  if (typeof raw === "string") {
+    try {
+      raw = JSON.parse(raw);
+    } catch (e) {
+      raw = [];
+    }
+  }
+  if (!Array.isArray(raw)) return [];
+  var out = [];
+  for (var i = 0; i < raw.length; i++) {
+    var id = typeof raw[i] === "string" ? raw[i].replace(/^\s+|\s+$/g, "") : "";
+    if (id && out.indexOf(id) === -1) out.push(id);
+  }
+  return out;
+}
+
+export function isChannelExcluded(channelId, readCfgFn) {
+  var target = typeof channelId === "string" ? channelId.replace(/^\s+|\s+$/g, "").toLowerCase() : "";
+  if (!target) return false;
+  var list = getExcludedChannels(readCfgFn);
+  for (var i = 0; i < list.length; i++) {
+    if (list[i].toLowerCase() === target) return true;
+  }
+  return false;
+}
+
+export function toggleChannelExclusion(channelId, opts) {
+  var id = typeof channelId === "string" ? channelId.replace(/^\s+|\s+$/g, "") : "";
+  if (!id) return { excluded: false, channels: getExcludedChannels(opts && opts.configRead) };
+  var o = opts || {};
+  var list = getExcludedChannels(o.configRead);
+  var lower = id.toLowerCase();
+  var foundIdx = -1;
+  for (var i = 0; i < list.length; i++) {
+    if (list[i].toLowerCase() === lower) {
+      foundIdx = i;
+      break;
+    }
+  }
+  var excluded;
+  if (foundIdx !== -1) {
+    list.splice(foundIdx, 1);
+    excluded = false;
+  } else {
+    list.push(id);
+    excluded = true;
+  }
+  memoryExcludedChannels = list.slice();
+  if (typeof o.writeConfig === "function") {
+    try {
+      o.writeConfig("sponsorBlockExcludedChannels", list.slice());
+    } catch (e) {}
+  }
+  var store = o.storage !== undefined ? o.storage : (typeof localStorage !== "undefined" ? localStorage : null);
+  if (store && typeof store.setItem === "function") {
+    try {
+      store.setItem(EXCLUDED_CHANNELS_STORAGE_KEY, JSON.stringify(list));
+    } catch (e) {}
+  }
+  return { excluded: excluded, channels: list };
+}
+
 export class SponsorBlockHandler {
   constructor(videoID) {
     this.videoID = videoID;
+    this.channelId = null;
     this.destroyed = false;
     this.segments = [];
     this.active = [];
@@ -457,18 +541,26 @@ export class SponsorBlockHandler {
     if (time < this.lastT - REARM_MARGIN_S && !this.settling(time)) this.rearm(time);
     this.lastT = time;
 
+    // Skip SponsorBlock actions when the current channel is in the exclusion list.
+    if (this.channelId && isChannelExcluded(this.channelId, configRead)) {
+      this.restoreMuteState();
+      return;
+    }
+
     // Sync mute-only segments (never skips; restores prior mute state immediately on exit).
     this.syncMuteState(time);
 
-    var index = findDueSegmentIndex(this.active, this.done, this.exemptUuids, time);
+    var rate = video && typeof video.playbackRate === "number" && isFinite(video.playbackRate) ? video.playbackRate : 1;
+    var minDur = typeof getMinSegmentDurationSec === "function" ? getMinSegmentDurationSec(configRead) : 0;
+    var index = findDueSegmentIndex(this.active, this.done, this.exemptUuids, time, rate, minDur);
     if (index !== -1) this.skipAt(index, time);
 
     var curTime = getCurrentTime({ video: this.video });
     if (
       this.video &&
       this.frameId === null &&
-      (isNearNextSegment(this.active, this.done, this.exemptUuids, curTime) ||
-        (typeof isNearMuteBoundary === "function" && isNearMuteBoundary(this.muteSegments, curTime)))
+      (isNearNextSegment(this.active, this.done, this.exemptUuids, curTime, rate) ||
+        (typeof isNearMuteBoundary === "function" && isNearMuteBoundary(this.muteSegments, curTime, rate)))
     ) {
       this.frameId = requestAnimationFrame(this.frame);
     }

@@ -18,6 +18,7 @@ var PIN_TTL_MS = 300000; // 5 minutes
 var PIN_LIMIT = 32;
 var STALL_THRESHOLD_MS = 7000;
 var GUARD_POLL_MS = 2000;
+var REFUSAL_RING_LIMIT = 4;
 var GGC_HOST_RE = /\.googlevideo\.com$/i;
 var POP_CODE_RE = /^rr\d+---sn-([a-z0-9]{3})/i;
 
@@ -31,6 +32,8 @@ var blacklistOrder = []; // oldest-first list of hosts
 var candidates = Object.create(null); // host -> { firstTs, requestId }
 var hostPins = Object.create(null); // originalHost -> { fallbackHost, ts }
 var hostPinOrder = []; // oldest-first list of pinned original hosts
+var recentRefusals = []; // 4-entry ring buffer: { host, status, sessionAgeMs }
+var sessionStartedAt = 0;
 
 var fallbackCount = 0;
 var lastFallbackHost = "";
@@ -188,9 +191,45 @@ function setQueryParam(url, name, value) {
   return url + (url.indexOf("?") === -1 ? "?" : "&") + name + "=" + encodeURIComponent(value);
 }
 
-function deriveAlternateHost(origHost, url, tsNow) {
+export function forgetFailuresIfAllFailed() {
+  if (blacklistOrder.length === 0) return false;
+  blacklisted = Object.create(null);
+  blacklistOrder = [];
+  candidates = Object.create(null);
+  saveBlacklist();
+  return true;
+}
+
+function recordRefusal(hostOrUrl, status, tsNow) {
+  var host = normalizeHost(hostOrUrl);
+  if (!host) return;
+  if (sessionStartedAt <= 0) sessionStartedAt = tsNow;
+  recentRefusals.push({
+    host: host,
+    status: status,
+    sessionAgeMs: Math.max(0, tsNow - sessionStartedAt),
+  });
+  while (recentRefusals.length > REFUSAL_RING_LIMIT) {
+    recentRefusals.shift();
+  }
+}
+
+export function getRecentRefusals() {
+  return recentRefusals.slice();
+}
+
+function isPreferRedirectEndEnabled() {
+  if (typeof configRead === "function") {
+    try {
+      return configRead("preferRedirectEnd") !== false;
+    } catch (e) {}
+  }
+  return true;
+}
+
+function deriveAlternateHost(origHost, url, tsNow, _retried) {
   var existingPin = hostPins[origHost];
-  if (existingPin && tsNow - existingPin.ts < PIN_TTL_MS) {
+  if (existingPin && tsNow - existingPin.ts < PIN_TTL_MS && !blacklisted[existingPin.fallbackHost]) {
     return existingPin.fallbackHost;
   }
 
@@ -223,6 +262,10 @@ function deriveAlternateHost(origHost, url, tsNow) {
         return candidate;
       }
     }
+  }
+
+  if (!_retried && forgetFailuresIfAllFailed()) {
+    return deriveAlternateHost(origHost, url, tsNow, true);
   }
 
   return "";
@@ -326,6 +369,7 @@ export function getCdnResilienceStats(nowOverride) {
     fallbackCount: fallbackCount,
     lastFallbackHost: lastFallbackHost,
     lastPopCode: lastPopCode,
+    recentRefusals: recentRefusals.slice(),
   };
 }
 
@@ -409,9 +453,36 @@ function hookFetchFor503() {
       return promise;
     }
     return promise.then(function (res) {
-      if (isEnabled() && res && res.status === 503) {
-        var reqId = "http503:" + nowMs() + ":" + Math.random().toString(36).slice(2, 8);
-        recordCdnFailure(url, { requestId: reqId, reason: "http-503" });
+      if (isEnabled() && res) {
+        var ts = nowMs();
+        if (res.status === 401 || res.status === 403 || res.status === 503) {
+          recordRefusal(res.url || url, res.status, ts);
+        }
+        if (res.status === 503) {
+          var reqId = "http503:" + ts + ":" + Math.random().toString(36).slice(2, 8);
+          recordCdnFailure(url, { now: ts, requestId: reqId, reason: "http-503" });
+        } else if (
+          res.status >= 200 &&
+          res.status < 300 &&
+          isPreferRedirectEndEnabled() &&
+          typeof res.url === "string" &&
+          res.url
+        ) {
+          var origHost = normalizeHost(url);
+          var finalHost = normalizeHost(res.url);
+          if (
+            origHost &&
+            finalHost &&
+            finalHost !== origHost &&
+            isGgcHost(origHost) &&
+            isGgcHost(finalHost) &&
+            !blacklisted[finalHost]
+          ) {
+            setPin(origHost, finalHost, ts);
+            lastFallbackHost = finalHost;
+            lastPopCode = cdnCode(finalHost);
+          }
+        }
       }
       return res;
     });
@@ -425,6 +496,7 @@ function hookFetchFor503() {
 export function initCdnResilience() {
   if (initialized) return;
   initialized = true;
+  if (sessionStartedAt <= 0) sessionStartedAt = nowMs();
   loadBlacklist();
   hookFetchFor503();
   if (typeof scheduleInterval === "function") {

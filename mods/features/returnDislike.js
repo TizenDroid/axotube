@@ -262,6 +262,7 @@ function parseLikeFromAria(aria) {
 
 export function patchDislikeCountInResponse(response, count, videoId) {
   if (!response || typeof response !== "object") return 0;
+  if (!validNum(count) || count <= 0) return 0;
   const formatted = formatDislikeCount(count);
   if (!formatted) return 0;
   const respVid = getRespVid(response);
@@ -472,6 +473,7 @@ function updateButtonAccessibility(btn, formatted, videoId) {
 
 export function applyDislikeCountToDom(count, videoId, docOverride) {
   const doc = docOverride || (typeof document !== "undefined" ? document : null);
+  if (!validNum(count) || count <= 0) return false;
   const formatted = formatDislikeCount(count);
   if (!doc || !formatted) return false;
   const button = findDislikeButton(doc);
@@ -571,7 +573,7 @@ export function fetchVoteData(videoId, options) {
 }
 
 export function fetchDislikes(videoId) {
-  return fetchVoteData(videoId, { trackActive: true }).then((v) => (v ? v.dislikes : null));
+  return fetchVoteData(videoId, { trackActive: true }).then((v) => (v && v.dislikes > 0 ? v.dislikes : null));
 }
 
 export function prefetchReturnDislike(videoId) {
@@ -585,7 +587,7 @@ export function syncReturnDislike(videoId) {
   activeVideoId = videoId || null;
   if (!rydEnabled() || !videoId) return;
   fetchDislikes(videoId).then((count) => {
-    if (seq !== requestSeq || activeVideoId !== videoId || !rydEnabled() || count === null) return;
+    if (seq !== requestSeq || activeVideoId !== videoId || !rydEnabled() || count === null || !(count > 0)) return;
     scheduleDomApply(videoId, count, seq);
   });
 }

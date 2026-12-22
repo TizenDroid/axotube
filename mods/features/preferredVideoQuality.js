@@ -551,32 +551,85 @@ class PreferredQualityHandler {
   try {
     var availableQualities = getAvailableQualityData({ player: this._player });
     if (!Array.isArray(availableQualities) || availableQualities.length === 0) return null;
-    var below = nearestBelow(availableQualities, preference);
-    if (below) return below;
-
-    // If no quality exists at or below target, pick the closest available above it.
-    var targetValue = parseQualityHeight(preference);
-    var bestAbove = null;
-    var bestAboveHeight = Infinity;
-    for (var i = 0; i < availableQualities.length; i++) {
-      var entry = availableQualities[i];
-      if (!entry) continue;
-      var h = parseQualityHeight(entry.qualityLabel || entry.quality);
-      if (h > targetValue && h < bestAboveHeight) {
-        bestAboveHeight = h;
-        bestAbove = entry.quality || null;
-      }
-    }
-    return bestAbove;
+    // Preferred resolution is a strict ceiling: never pick a higher rung.
+    return nearestBelow(availableQualities, preference);
   } catch (e) {
     console.warn("[AxoTube:preferredVideoQuality] Quality determination failed:", e);
     return null;
   }
   }
 
+  _stepDownQualityOnError() {
+  if (this._fallbackAttempted || !this._player) return false;
+  var available = getAvailableQualityData({ player: this._player });
+  if (!Array.isArray(available) || available.length === 0) return false;
+  var currentRange = this._appliedRange ? this._appliedRange.split("|") : [];
+  var currentMax = currentRange.length === 3 ? currentRange[2] : "";
+  var currentHeight = parseQualityHeight(currentMax);
+  if (!currentHeight) {
+    var pref = typeof configRead === "function" ? configRead(CONFIG_KEYS.QUALITY) : null;
+    currentHeight = parseQualityHeight(pref);
+  }
+  if (!currentHeight) return false;
+  var nextLower = nearestBelow(available, currentHeight - 1);
+  if (!nextLower) return false;
+  this._fallbackAttempted = true;
+  var ok = this._setRange(nextLower, nextLower);
+  if (ok) {
+    this.restorePositionAfterReload();
+  }
+  return ok;
+  }
+
+  restorePositionAfterReload(savedPositionOverride) {
+  var self = this;
+  var player = this._player;
+  if (!player) return false;
+  var savedPos = typeof savedPositionOverride === "number" && isFinite(savedPositionOverride)
+    ? savedPositionOverride
+    : (typeof player.getCurrentTime === "function" ? player.getCurrentTime() : 0);
+  if (!isFinite(savedPos) || savedPos <= 0) return false;
+  if (this._restorePosStop) {
+    try { this._restorePosStop(); } catch (e) {}
+    this._restorePosStop = null;
+  }
+  var startTs = Date.now ? Date.now() : new Date().getTime();
+  this._restorePosStop = scheduleInterval(500, function () {
+    var nowTs = Date.now ? Date.now() : new Date().getTime();
+    if (!self._player || nowTs - startTs >= 15000) {
+      if (self._restorePosStop) {
+        try { self._restorePosStop(); } catch (e1) {}
+        self._restorePosStop = null;
+      }
+      return;
+    }
+    var cur = 0;
+    try {
+      cur = typeof self._player.getCurrentTime === "function" ? self._player.getCurrentTime() : 0;
+    } catch (e2) {}
+    if (typeof cur === "number" && isFinite(cur) && cur >= savedPos - 1) {
+      if (self._restorePosStop) {
+        try { self._restorePosStop(); } catch (e3) {}
+        self._restorePosStop = null;
+      }
+      return;
+    }
+    try {
+      if (typeof self._player.seekTo === "function") {
+        self._player.seekTo(savedPos, true);
+      }
+    } catch (e4) {}
+  });
+  return true;
+  }
+
   destroy() {
   this._clearApplyRetry();
   this._stopPreStreamPoll();
+  if (this._restorePosStop) {
+    try { this._restorePosStop(); } catch (e) {}
+    this._restorePosStop = null;
+  }
   if (this._player) {
     try {
       this._player.removeEventListener(EVENTS.YT_STATE_CHANGE, this._handleStateChange);
@@ -603,6 +656,7 @@ class PreferredQualityHandler {
   this._lastVideoId = null;
   this._appliedRange = null;
   this._hasAppliedQuality = false;
+  this._fallbackAttempted = false;
   this._lastAppliedByKey = {};
   this._manualOverrides = {};
   }

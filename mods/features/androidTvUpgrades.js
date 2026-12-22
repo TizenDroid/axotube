@@ -596,7 +596,7 @@ export function initAndroidTvUpgrades(deps) {
   if (activeDeps.customTimers && typeof activeDeps.setInterval === "function") {
     watchNextTimer = activeDeps.setInterval(watchNextTick, WATCH_NEXT_THROTTLE_MS);
   } else if (typeof scheduleInterval === "function") {
-    cancelWatchNextTimer = scheduleInterval(watchNextTick, WATCH_NEXT_THROTTLE_MS);
+    cancelWatchNextTimer = scheduleInterval(WATCH_NEXT_THROTTLE_MS, watchNextTick);
   } else if (typeof activeDeps.setInterval === "function") {
     watchNextTimer = activeDeps.setInterval(watchNextTick, WATCH_NEXT_THROTTLE_MS);
   }

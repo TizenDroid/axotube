@@ -124,29 +124,58 @@ function removeNodeData(el, datasetKey, attrName) {
   }
 }
 
-export function deArrowTitleFor(data) {
-  if (!data || !data.titles || data.titles.length === 0) return null;
-  var best = data.titles[0];
-  for (var i = 1; i < data.titles.length; i++) {
-    if (data.titles[i].votes > best.votes) best = data.titles[i];
+function selectBestDeArrowEntry(entries, isValid) {
+  if (!Array.isArray(entries) || entries.length === 0) return null;
+  var best = null;
+  for (var i = 0; i < entries.length; i++) {
+    var entry = entries[i];
+    if (!entry || typeof entry !== "object") continue;
+    if (entry.original === true) continue;
+    if (typeof entry.votes === "number" && entry.votes < 0) continue;
+    if (isValid && !isValid(entry)) continue;
+    if (!best) {
+      best = entry;
+      continue;
+    }
+    var entryLocked = entry.locked === true;
+    var bestLocked = best.locked === true;
+    if (entryLocked && !bestLocked) {
+      best = entry;
+    } else if (entryLocked === bestLocked) {
+      var entryVotes = typeof entry.votes === "number" ? entry.votes : 0;
+      var bestVotes = typeof best.votes === "number" ? best.votes : 0;
+      if (entryVotes > bestVotes) best = entry;
+    }
   }
-  return best ? best.title : null;
+  return best;
+}
+
+export function deArrowTitleFor(data) {
+  if (!data || !Array.isArray(data.titles) || data.titles.length === 0) return null;
+  var best = selectBestDeArrowEntry(data.titles, function (entry) {
+    return typeof entry.title === "string" && entry.title.length > 0;
+  });
+  if (!best) return null;
+  var cleaned = best.title.replace(/>/g, "");
+  return cleaned.length > 0 ? cleaned : null;
 }
 
 // Returns the thumbnail array DeArrow would show, or null.
 export function deArrowThumbnailsFor(videoId, data) {
-  if (!data || !data.thumbnails || data.thumbnails.length === 0) return null;
-  var best = data.thumbnails[0];
-  for (var i = 1; i < data.thumbnails.length; i++) {
-    if (data.thumbnails[i].votes > best.votes) best = data.thumbnails[i];
-  }
-  if (!best || best.timestamp === undefined || best.timestamp === null) return null;
-  if (!isFinite(Number(best.timestamp))) return null;
+  if (!data || !Array.isArray(data.thumbnails) || data.thumbnails.length === 0) return null;
+  var best = selectBestDeArrowEntry(data.thumbnails, function (entry) {
+    return (
+      entry.timestamp !== undefined &&
+      entry.timestamp !== null &&
+      isFinite(Number(entry.timestamp))
+    );
+  });
+  if (!best) return null;
   return [
     {
       url: "https://dearrow-thumb.ajay.app/api/v1/getThumbnail?videoID=" + encodeURIComponent(videoId) + "&time=" + best.timestamp,
       width: 1280,
-      height: 640,
+      height: 720,
     },
   ];
 }

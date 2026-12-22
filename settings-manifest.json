@@ -4285,6 +4285,256 @@
         "low-ram"
       ],
       "tier": "advanced"
+    },
+    "disableEnlargingThumbnails": {
+      "type": "boolean",
+      "default": false,
+      "section": "browse",
+      "group": "Thumbnails",
+      "order": 35,
+      "label": "No enlarging thumbnails",
+      "description": "Keep focused video tiles at a steady size instead of zooming in.",
+      "control": "switch",
+      "searchAliases": [
+        "enlarge",
+        "zoom",
+        "thumbnail",
+        "focus"
+      ]
+    },
+    "enableShrinkingThumbnails": {
+      "type": "boolean",
+      "default": false,
+      "section": "browse",
+      "group": "Thumbnails",
+      "order": 36,
+      "label": "Shrink unfocused tiles",
+      "description": "Slightly shrink surrounding video tiles so the focused tile stands out.",
+      "control": "switch",
+      "searchAliases": [
+        "shrink",
+        "thumbnail",
+        "focus"
+      ]
+    },
+    "enableCommentsPanelFix": {
+      "type": "boolean",
+      "default": true,
+      "section": "system",
+      "group": "Speed & Memory",
+      "order": 60,
+      "label": "Fix blank comments",
+      "description": "Prevent closing animations from collapsing the Comments and Description panel to zero height.",
+      "control": "switch",
+      "searchAliases": [
+        "comments",
+        "description",
+        "blank",
+        "zero height",
+        "panel"
+      ]
+    },
+    "blockAiSuperResolution": {
+      "type": "boolean",
+      "default": false,
+      "section": "playback",
+      "group": "Quality & Format",
+      "order": 16,
+      "label": "Block AI upscaling",
+      "description": "Prefer original video streams over YouTube's AI super-resolution upscaled variants when originals exist.",
+      "control": "switch",
+      "searchAliases": [
+        "ai",
+        "upscale",
+        "super resolution",
+        "sr",
+        "original"
+      ]
+    },
+    "preferRedirectEnd": {
+      "type": "boolean",
+      "default": true,
+      "section": "playback",
+      "group": "Video Behavior",
+      "order": 48,
+      "label": "Pin working CDN mirror",
+      "description": "Remember the final working video server after redirects so the next video starts faster.",
+      "control": "switch",
+      "searchAliases": [
+        "cdn",
+        "redirect",
+        "mirror",
+        "buffering"
+      ]
+    },
+    "enableSpeedPerChannel": {
+      "type": "boolean",
+      "default": false,
+      "section": "playback",
+      "group": "Speed",
+      "order": 6,
+      "label": "Speed per channel",
+      "description": "Save your chosen playback speed separately for each channel.",
+      "control": "switch",
+      "searchAliases": [
+        "speed",
+        "channel",
+        "per channel",
+        "playback rate"
+      ]
+    },
+    "showEndingTime": {
+      "type": "boolean",
+      "default": false,
+      "section": "playback",
+      "group": "Player Buttons",
+      "order": 27,
+      "label": "Show finish time",
+      "description": "Show the clock time when the current video will end beside the remaining time.",
+      "control": "switch",
+      "searchAliases": [
+        "ends at",
+        "finish time",
+        "clock",
+        "remaining time"
+      ]
+    },
+    "enableLiveEdgeAutoSnap": {
+      "type": "boolean",
+      "default": false,
+      "section": "playback",
+      "group": "Live Streams",
+      "order": 35,
+      "label": "Auto-snap to live",
+      "description": "Automatically catch back up to the live edge if a livestream drifts more than 15 seconds behind.",
+      "control": "switch",
+      "searchAliases": [
+        "live",
+        "snap",
+        "delay",
+        "catch up",
+        "drift"
+      ]
+    },
+    "sponsorBlockMinDurationSec": {
+      "type": "number",
+      "default": 0,
+      "section": "ads",
+      "group": "SponsorBlock",
+      "order": 16,
+      "label": "Min segment length",
+      "description": "Ignore SponsorBlock segments shorter than this many seconds (0 disables the filter).",
+      "control": "range",
+      "min": 0,
+      "max": 30,
+      "step": 0.5,
+      "unit": "s",
+      "dependencies": [
+        "enableSponsorBlock"
+      ],
+      "dependsOn": [
+        "enableSponsorBlock"
+      ],
+      "searchAliases": [
+        "sponsorblock",
+        "minimum",
+        "duration",
+        "short"
+      ]
+    },
+    "sponsorBlockExcludedChannels": {
+      "type": "array",
+      "default": [],
+      "section": "ads",
+      "group": "SponsorBlock",
+      "order": 92,
+      "label": "Excluded channels",
+      "description": "Channels where SponsorBlock skipping is paused.",
+      "control": "hidden",
+      "dependencies": [
+        "enableSponsorBlock"
+      ],
+      "dependsOn": [
+        "enableSponsorBlock"
+      ],
+      "searchAliases": [
+        "sponsorblock",
+        "whitelist",
+        "exclude",
+        "channel"
+      ],
+      "hiddenReason": "Managed per channel via SponsorBlock controls"
+    },
+    "enableSponsorBlockHook": {
+      "type": "boolean",
+      "default": false,
+      "section": "ads",
+      "group": "Segment Categories",
+      "order": 28,
+      "label": "Hook / Teaser",
+      "description": "Cold opens, teasers, or greetings at the start of a video.",
+      "control": "switch",
+      "dependencies": [
+        "enableSponsorBlock"
+      ],
+      "dependsOn": [
+        "enableSponsorBlock"
+      ],
+      "searchAliases": [
+        "hook",
+        "teaser",
+        "cold open",
+        "sponsorblock"
+      ]
+    },
+    "enableCaptionStylePersistence": {
+      "type": "boolean",
+      "default": true,
+      "section": "subtitles",
+      "group": "Auto Subtitles",
+      "order": 12,
+      "label": "Keep caption style",
+      "description": "Save your subtitle font, size, and background so YouTube never resets them after restarts.",
+      "control": "switch",
+      "searchAliases": [
+        "captions",
+        "subtitles",
+        "font",
+        "style",
+        "persist"
+      ]
+    },
+    "enableLongPressFeedbackFallback": {
+      "type": "boolean",
+      "default": false,
+      "section": "remote",
+      "group": "Controls",
+      "order": 35,
+      "label": "Restore Not Interested",
+      "description": "Add Not Interested and Don't Recommend Channel to the long-press menu whenever YouTube hides them.",
+      "control": "switch",
+      "searchAliases": [
+        "not interested",
+        "dont recommend",
+        "long press",
+        "feedback"
+      ]
+    },
+    "enableLongPressPlayFromStart": {
+      "type": "boolean",
+      "default": false,
+      "section": "remote",
+      "group": "Controls",
+      "order": 36,
+      "label": "Play from start menu",
+      "description": "Add a Play from start option to the long-press menu on Home and Browse rows.",
+      "control": "switch",
+      "searchAliases": [
+        "play from start",
+        "restart",
+        "long press",
+        "beginning"
+      ]
     }
   },
   "migrations": [

@@ -14,6 +14,7 @@ export var LEAD_S = 0.1;
 export var CHAIN_GAP_S = 0.25;
 export var MIN_MOVE_S = 0.25;
 export var END_CLAMP_S = 1;
+export var TERMINAL_TAIL_S = 1.0;
 export var END_AUTOPLAY_MARGIN_S = 1.5;
 export var END_AUTOPLAY_CATEGORIES = {
   outro: true,
@@ -48,7 +49,28 @@ var FALLBACK_CATEGORY_NAMES = {
   poi_highlight: "Highlight",
   exclusive_access: "Exclusive Access",
   chapter: "Chapter",
+  hook: "Hook",
 };
+
+function resolveRateScale(playbackRate) {
+  var r = Number(playbackRate);
+  if (!isFinite(r) || r <= 1) return 1;
+  return r;
+}
+
+// Resolves optional minimum segment duration filter in seconds (default 0).
+export function getMinSegmentDurationSec(readCfgFn) {
+  var fn = typeof readCfgFn === "function" ? readCfgFn : configRead;
+  var raw;
+  try {
+    raw = typeof fn === "function" ? fn("sponsorBlockMinDurationSec") : undefined;
+  } catch (e) {
+    raw = undefined;
+  }
+  var num = Number(raw);
+  if (!isFinite(num) || num <= 0) return 0;
+  return num;
+}
 
 export function categoryName(category) {
   var segKey = "sponsorblock.segments." + category;
@@ -113,17 +135,23 @@ export function isInManualSegment(active, time) {
 
 // Returns the index of the first segment to auto-skip at `time`, or -1.
 // Skips segments already in `done` or exempted via `exemptUuids`.
-export function findDueSegmentIndex(active, done, exemptUuids, time) {
+// Scales LEAD_S by Math.max(1, playbackRate) so high playback speeds do not miss short segments.
+export function findDueSegmentIndex(active, done, exemptUuids, time, playbackRate, minDurationSec) {
   if (isInManualSegment(active, time)) return -1;
+  var lead = LEAD_S * resolveRateScale(playbackRate);
+  var minDur = typeof minDurationSec === "number" && isFinite(minDurationSec) && minDurationSec > 0 ? minDurationSec : 0;
   for (var i = 0; i < active.length; i++) {
     var seg = active[i];
-    if (seg.start - LEAD_S > time) break;
+    if (seg.start - lead > time) break;
     if (
       seg.mode !== "skip" ||
       seg.end <= time ||
       done[seg.key] ||
       (exemptUuids && (exemptUuids[seg.key] || (seg.uuid && exemptUuids[seg.uuid])))
     ) {
+      continue;
+    }
+    if (minDur > 0 && seg.end - seg.start < minDur) {
       continue;
     }
     return i;
@@ -146,22 +174,28 @@ export function findActiveMuteSegment(muteSegments, time) {
 }
 
 // Returns true if playback is close to entering or exiting a mute segment.
-export function isNearMuteBoundary(muteSegments, time) {
+export function isNearMuteBoundary(muteSegments, time, playbackRate) {
   if (!Array.isArray(muteSegments) || !(time >= 0)) return false;
+  var near = NEAR_S * resolveRateScale(playbackRate);
   for (var i = 0; i < muteSegments.length; i++) {
     var seg = muteSegments[i];
     if (!seg || seg.mode !== "mute") continue;
     if (seg.end <= time) continue;
-    if (time < seg.start && seg.start - time < NEAR_S) return true;
-    if (time >= seg.start && seg.end - time < NEAR_S) return true;
+    if (time < seg.start && seg.start - time < near) return true;
+    if (time >= seg.start && seg.end - time < near) return true;
   }
   return false;
 }
 
 // Computes chained jump target starting at `index`.
+// Preserves `segment.apiEnd` before applying terminal clamp (0.25s tail + currentTime < naturalEndTarget guard).
 export function computeJumpTarget(active, index, time, duration) {
   var first = active[index];
+  if (first && first.apiEnd === undefined) {
+    first.apiEnd = first.end;
+  }
   var to = first.end;
+  var rawEnd = first.apiEnd !== undefined ? first.apiEnd : first.end;
   var cut = false;
   var members = [first];
   for (var j = index + 1; j < active.length; j++) {
@@ -175,8 +209,14 @@ export function computeJumpTarget(active, index, time, duration) {
       break;
     }
     if (next.mode !== "skip") break;
+    if (next.apiEnd === undefined) {
+      next.apiEnd = next.end;
+    }
     members.push(next);
-    if (next.end > to) to = next.end;
+    if (next.end > to) {
+      to = next.end;
+      rawEnd = next.apiEnd !== undefined ? next.apiEnd : next.end;
+    }
   }
   var hasEndAutoplayCategory = false;
   var hasOutro = false;
@@ -190,9 +230,14 @@ export function computeJumpTarget(active, index, time, duration) {
   }
   var clampedToEnd = false;
   if (duration > 0) {
+    var naturalEndTarget = Math.max(0, duration - TERMINAL_TAIL_S);
     var clampThreshold = hasEndAutoplayCategory ? END_AUTOPLAY_MARGIN_S : END_CLAMP_S;
-    if (to >= duration - clampThreshold) {
-      to = Math.max(0, duration - END_CLAMP_S);
+    if (to >= duration - clampThreshold || to > naturalEndTarget) {
+      if (time >= naturalEndTarget) {
+        to = time;
+      } else {
+        to = naturalEndTarget;
+      }
       clampedToEnd = true;
     }
   }
@@ -201,7 +246,7 @@ export function computeJumpTarget(active, index, time, duration) {
   var names = [];
   for (var m = 0; m < members.length; m++) {
     var seg = members[m];
-    if (seg.start >= to) continue;
+    if (seg.start >= to && !(clampedToEnd && seg.start < duration)) continue;
     names.push(categoryName(seg.category));
     if (!cut || seg.end <= to) {
       keys.push(seg.key);
@@ -210,6 +255,7 @@ export function computeJumpTarget(active, index, time, duration) {
   }
   return {
     to: to,
+    apiEnd: rawEnd,
     keys: keys,
     uuids: uuids,
     names: names,
@@ -234,7 +280,8 @@ export function rearmSegments(active, done, exemptUuids, time) {
 }
 
 // Whether the next unskipped segment is close enough to check every animation frame.
-export function isNearNextSegment(active, done, exemptUuids, time) {
+export function isNearNextSegment(active, done, exemptUuids, time, playbackRate) {
+  var near = NEAR_S * resolveRateScale(playbackRate);
   for (var i = 0; i < active.length; i++) {
     var seg = active[i];
     if (
@@ -245,7 +292,7 @@ export function isNearNextSegment(active, done, exemptUuids, time) {
     ) {
       continue;
     }
-    return seg.start - time < NEAR_S;
+    return seg.start - time < near;
   }
   return false;
 }

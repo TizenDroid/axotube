@@ -12,20 +12,55 @@ function clearAdFieldsOn(obj) {
   if (Object.prototype.hasOwnProperty.call(obj, "playerAdParams")) delete obj.playerAdParams;
 }
 
+export function isAdFlagTrue(val) {
+  return val === true || val === "true";
+}
+
+export function isReelAdEntry(elm) {
+  if (!elm || typeof elm !== "object") return false;
+  var ep =
+    (elm.command && elm.command.reelWatchEndpoint) ||
+    elm.reelWatchEndpoint ||
+    (elm.reelItemRenderer && elm.reelItemRenderer.navigationEndpoint && elm.reelItemRenderer.navigationEndpoint.reelWatchEndpoint) ||
+    null;
+  if (!ep || typeof ep !== "object") return false;
+  if (ep.reelVideoType === "REEL_VIDEO_TYPE_AD") return true;
+  if (ep.adClientParams && isAdFlagTrue(ep.adClientParams.isAd)) return true;
+  if (ep.adSlotRenderer || ep.adLayoutLoggingData) return true;
+  return false;
+}
+
+export function stripPlaybackCapActions(r) {
+  if (!r || typeof r !== "object") return 0;
+  var actionKeys = [
+    "onResponseReceivedActions",
+    "onResponseReceivedEndpoints",
+    "onResponseReceivedCommands",
+    "actions",
+  ];
+  var removed = 0;
+  for (var k = 0; k < actionKeys.length; k++) {
+    var list = r[actionKeys[k]];
+    if (!Array.isArray(list)) continue;
+    for (var i = list.length - 1; i >= 0; i--) {
+      var entry = list[i];
+      if (entry && entry.openPopupAction && entry.openPopupAction.uniqueId === "playback-cap") {
+        list.splice(i, 1);
+        removed++;
+      }
+    }
+  }
+  return removed;
+}
+
 export function applyTopLevelAdFields(r) {
   clearAdFieldsOn(r);
   if (r && r.playerResponse && typeof r.playerResponse === "object") {
     clearAdFieldsOn(r.playerResponse);
   }
-  if (!Array.isArray(r) && r.entries) {
+  if (!Array.isArray(r) && Array.isArray(r.entries)) {
     r.entries = r.entries.filter(function (elm) {
-      return !(
-        elm &&
-        elm.command &&
-        elm.command.reelWatchEndpoint &&
-        elm.command.reelWatchEndpoint.adClientParams &&
-        elm.command.reelWatchEndpoint.adClientParams.isAd
-      );
+      return !isReelAdEntry(elm);
     });
   }
 }
@@ -199,7 +234,7 @@ var SINGLE_PASS_EXTRA_SHOPPING_PROPS = [
 ];
 
 var COMMERCE_TEXT_RE =
-  /SUPER_THANKS|MONEY_HEART|HANDS_HEART|SHOPPING|LOCAL_MALL|STOREFRONT|QR_CODE|productsInVideo|shoppingOverlayRenderer|shoppingShelfRenderer|featuredProducts|productListRenderer|merchandiseShelfRenderer|productShelfRenderer|qrCodeOverlayRenderer|qrCodeRenderer|inVideoQrCode|qrCodeImage|qrCodeUrl|adInfoRenderer|adActionInterstitial|visitAdvertiserLink|brandInteractionRenderer|shoppingTimelyAction|shoppingTimelyShelf|productOverlayRenderer|productStickerRenderer|productCardRenderer|productItemRenderer|productDetailsRenderer|productOfferRenderer|shoppingCardRenderer|shoppingCarouselRenderer|shoppingPanelRenderer|merchandiseCardRenderer|featuredProduct|inVideoProductOverlay|tvSurfaceQrCodeRenderer|timelyActionRenderer|engagement-panel-shopping|PAproduct_list|singleQuestionSurvey|multiQuestionSurvey|inlineSurveyRenderer|surveyTriggerRenderer|checkboxSurveyRenderer|brandLiftSurveyRenderer|super thanks|view products|featured products|tagged products|see products|shop products|scan with|scan code|scan the qr|TRANSPORT_CONTROLS_BUTTON_TYPE_ASK|"ASK"|"SPARK"|"SPARKLES"|"AI_CHAT"|ask about this video|chat_ai|conversation|hasAlteredContent|syntheticMedia|alteredContentDisclosure|altered or synthetic content|"THANKS"|"TAG"|"OFFER"|"SELL"|"Thanks"|"Shop"|"Ask"/i;
+  /SUPER_THANKS|MONEY_HEART|HANDS_HEART|SHOPPING|LOCAL_MALL|STOREFRONT|QR_CODE|productsInVideo|shoppingOverlayRenderer|shoppingShelfRenderer|featuredProducts|productListRenderer|merchandiseShelfRenderer|productShelfRenderer|qrCodeOverlayRenderer|qrCodeRenderer|inVideoQrCode|qrCodeImage|qrCodeUrl|adInfoRenderer|adActionInterstitial|visitAdvertiserLink|brandInteractionRenderer|shoppingTimelyAction|shoppingTimelyShelf|productOverlayRenderer|productStickerRenderer|productCardRenderer|productItemRenderer|productDetailsRenderer|productOfferRenderer|shoppingCardRenderer|shoppingCarouselRenderer|shoppingPanelRenderer|merchandiseCardRenderer|featuredProduct|inVideoProductOverlay|tvSurfaceQrCodeRenderer|timelyActionRenderer|engagement-panel-shopping|PAproduct_list|singleQuestionSurvey|multiQuestionSurvey|inlineSurveyRenderer|surveyTriggerRenderer|checkboxSurveyRenderer|brandLiftSurveyRenderer|super thanks|view products|featured products|tagged products|see products|shop products|scan with|scan code|scan the qr|TRANSPORT_CONTROLS_BUTTON_TYPE_ASK|TRANSPORT_CONTROLS_BUTTON_TYPE_YOUCHAT_BUTTON|"ASK"|"SPARK"|"SPARKLES"|"AI_CHAT"|ask about this video|chat_ai|conversation|hasAlteredContent|syntheticMedia|alteredContentDisclosure|altered or synthetic content|"THANKS"|"TAG"|"OFFER"|"SELL"|"Thanks"|"Shop"|"Ask"/i;
 
 export function textMayHaveCommerceClutter(text) {
   if (typeof text !== "string") return true;
@@ -533,7 +568,12 @@ export function isShoppingItem(item) {
 
 export function isAskAiItem(item) {
   if (!item || typeof item !== "object") return false;
-  if (item.type === "TRANSPORT_CONTROLS_BUTTON_TYPE_ASK") return true;
+  if (
+    item.type === "TRANSPORT_CONTROLS_BUTTON_TYPE_ASK" ||
+    item.type === "TRANSPORT_CONTROLS_BUTTON_TYPE_YOUCHAT_BUTTON"
+  ) {
+    return true;
+  }
   var br =
     (item.button &&
       (item.button.buttonRenderer ||

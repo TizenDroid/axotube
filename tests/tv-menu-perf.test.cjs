@@ -521,8 +521,9 @@ test("focusPrefetch, hideWatchedVideos, and noTranslation skip work during /watc
   ntCtx.destroyNoTranslation();
 });
 
-test("domBus invalidates overlay cache when closing/zylon-hidden/axo-settings-open is removed (oldValue)", () => {
+test("domBus invalidates overlay cache when closing/zylon-hidden/axo-settings-open is removed without attributeOldValue", () => {
   const src = fs.readFileSync(path.join(ROOT, "mods", "shared", "domBus.js"), "utf8");
-  assert.ok(src.includes("attributeOldValue: true"), "ROOT_CFG must capture attributeOldValue");
-  assert.ok(src.includes("m.oldValue"), "isPureFocusClassBatch must inspect m.oldValue for removed overlay classes");
+  assert.ok(!src.includes("attributeOldValue: true"), "ROOT_CFG should omit attributeOldValue to avoid cloning old class/style strings");
+  assert.ok(src.includes("__axoOverlayCls"), "isPureFocusClassBatch must track overlay class transitions via __axoOverlayCls");
+  assert.ok(src.includes("m.oldValue"), "isPureFocusClassBatch still handles m.oldValue when supplied");
 });

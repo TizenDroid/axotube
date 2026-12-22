@@ -16,12 +16,28 @@ import {
 } from "../shared/hqThumbnails.js";
 import { createBoundedCache } from "../shared/boundedCache.js";
 import { installThumbnailFallback, uninstallThumbnailFallback } from "./thumbnailFallback.js";
-import { hqThumbnailMode } from "../shared/performanceMode.js";
+import { hqThumbnailMode, isUltraPerformance } from "../shared/performanceMode.js";
+import { getDeviceBudget } from "../core/deviceBudget.js";
 import { configRead, configChangeEmitter } from "../config.js";
 import { registerNodeVisitor } from "../shared/responsePipeline.js";
 
 const hqThumbnailsCache = createBoundedCache(MAX_HQ_CACHE_ENTRIES);
 const RE_VALID_VIDEO_ID = /^[A-Za-z0-9_-]{11}$/;
+const RE_AB_YTIMG_HOST = /^https?:\/\/i[1-9]\d*\.ytimg\.com\//i;
+const RE_LIVE_THUMB = /_live(?:\.(?:jpg|webp))?(?:[?#]|$)/i;
+
+function isSkippableThumbUrl(url) {
+  if (typeof url !== "string" || !url) return false;
+  return RE_AB_YTIMG_HOST.test(url) || RE_LIVE_THUMB.test(url);
+}
+
+function hasSkippableThumbnails(list) {
+  if (!Array.isArray(list) || !list.length) return false;
+  for (let i = 0; i < list.length; i++) {
+    if (list[i] && isSkippableThumbUrl(list[i].url)) return true;
+  }
+  return false;
+}
 
 function getHqMode() {
   if (typeof hqThumbnailMode === "function") {
@@ -31,10 +47,20 @@ function getHqMode() {
 }
 
 function capPreferredForMode(preferred, mode) {
-  if (mode === "hover" && preferred === "max") {
-    return "sd";
+  let out = preferred;
+  if (mode === "hover" && out === "max") {
+    out = "sd";
   }
-  return preferred;
+  try {
+    const ultra = typeof isUltraPerformance === "function" && isUltraPerformance();
+    const budget = typeof getDeviceBudget === "function" ? getDeviceBudget() : null;
+    if (ultra) {
+      if (out === "max" || out === "sd" || out === "hq") return "mq";
+    } else if (budget && budget.tier === 0) {
+      if (out === "max" || out === "sd") return "hq";
+    }
+  } catch (e) {}
+  return out;
 }
 
 // The browser fetches each new tile's preferred image before the TV asks for it. Created on
@@ -60,6 +86,7 @@ function deepSetThumbnails(obj, thumbnails) {
   if (!obj || typeof obj !== "object") return;
   for (const key in obj) {
     if ((key === "thumbnails" || key === "sources") && isVideoThumbnailArray(obj[key])) {
+      if (hasSkippableThumbnails(obj[key])) continue;
       obj[key] = thumbnails;
     } else if (typeof obj[key] === "object") {
       deepSetThumbnails(obj[key], thumbnails);
@@ -77,8 +104,10 @@ export function hqifyTileRenderer(tileRenderer, preferredOverride, warmOut) {
     const videoID = tileRenderer.onSelectCommand?.watchEndpoint?.videoId;
     if (!videoID) return;
 
-    const cacheKey = preferred + ":" + videoID;
     const primaryThumbnails = tileRenderer.header?.tileHeaderRenderer?.thumbnail?.thumbnails;
+    if (hasSkippableThumbnails(primaryThumbnails)) return;
+
+    const cacheKey = preferred + ":" + videoID;
     if (primaryThumbnails === hqThumbnailsCache.get(cacheKey)) return;
 
     let thumbnails = hqThumbnailsCache.get(cacheKey);
@@ -131,6 +160,7 @@ export function hqifyLockupViewModel(lockupViewModel, preferredOverride, warmOut
     if (!videoID) return;
 
     const imageObj = lockupViewModel.contentImage?.thumbnailViewModel?.image;
+    if (imageObj && hasSkippableThumbnails(imageObj.sources)) return;
     const cacheKey = preferred + ":" + videoID;
     if (imageObj && imageObj.sources === hqThumbnailsCache.get(cacheKey)) return;
 

@@ -4,6 +4,7 @@ import { configRead } from "../../config.js";
 import { getCurrentPlayer, getPlayerVideoId } from "../../shared/playerLifecycle.js";
 import { isWatchPageActive } from "../../shared/ytSelectors.js";
 import { hasSwitchedAudio, markSwitchedAudio } from "./cache.js";
+import { isAutoDubbedXtags, isOriginalXtags } from "../../shared/xtagsDecoder.js";
 
 function getTrackField(track, key) {
   if (!track || typeof track !== "object") return undefined;
@@ -113,8 +114,9 @@ export function isOriginalAudioTrack(track) {
   }
   var infoName = String(readLangInfoField(langInfo, "getName", "name") || "").toLowerCase();
   if (infoName.indexOf("original") !== -1) return true;
-  var infoXtags = String(readLangInfoField(langInfo, "getXtags", "xtags") || "").toLowerCase();
-  if (infoXtags.indexOf("acont=original") !== -1) return true;
+  var infoXtagsRaw = String(readLangInfoField(langInfo, "getXtags", "xtags") || "");
+  if (infoXtagsRaw.toLowerCase().indexOf("acont=original") !== -1) return true;
+  if (typeof isOriginalXtags === "function" && isOriginalXtags(infoXtagsRaw)) return true;
 
   var strName = getTrackStringName(track).toLowerCase();
   if (strName.indexOf("original") !== -1) return true;
@@ -130,8 +132,9 @@ export function isOriginalAudioTrack(track) {
   if (name.indexOf("original") !== -1) return true;
   var id = String(getTrackField(track, "id") || "").toLowerCase();
   if (id.indexOf("original") !== -1 || /\.4$/.test(id)) return true;
-  var xtags = String(getTrackField(track, "xtags") || "").toLowerCase();
-  if (xtags.indexOf("acont=original") !== -1) return true;
+  var xtagsRaw = String(getTrackField(track, "xtags") || "");
+  if (xtagsRaw.toLowerCase().indexOf("acont=original") !== -1) return true;
+  if (typeof isOriginalXtags === "function" && isOriginalXtags(xtagsRaw)) return true;
   return false;
 }
 
@@ -165,8 +168,12 @@ export function isAutoDubbedAudioTrack(track) {
   ) {
     return true;
   }
-  var xtags = String(getTrackField(track, "xtags") || "").toLowerCase();
-  if (xtags.indexOf("acont=dubbed") !== -1) return true;
+  var infoXtagsRaw = String(readLangInfoField(langInfo, "getXtags", "xtags") || "");
+  if (infoXtagsRaw.toLowerCase().indexOf("acont=dubbed") !== -1) return true;
+  if (typeof isAutoDubbedXtags === "function" && isAutoDubbedXtags(infoXtagsRaw)) return true;
+  var xtagsRaw = String(getTrackField(track, "xtags") || "");
+  if (xtagsRaw.toLowerCase().indexOf("acont=dubbed") !== -1) return true;
+  if (typeof isAutoDubbedXtags === "function" && isAutoDubbedXtags(xtagsRaw)) return true;
   return false;
 }
 

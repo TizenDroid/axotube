@@ -38,8 +38,14 @@ export var SABR_SILENT_NUDGE_MS = 6000;
 export var SABR_SILENT_RELOAD_MS = 12000;
 export var SABR_SILENT_FALLBACK_MS = 20000;
 export var AUTO_UNSTALL_FALLBACK_MS = 24000;
+export var LIVE_AUTO_UNSTALL_NUDGE_MS = 45000;
+export var LIVE_AUTO_UNSTALL_RELOAD_MS = 45000;
+export var LIVE_AUTO_UNSTALL_FALLBACK_MS = 60000;
+export var LIVE_EDGE_WINDOW_SEC = 30;
 export var LONG_SESSION_REFRESH_MS = 330 * 60 * 1000; // 5.5 hours (330 min)
 export var IPV6_TIP_COOLDOWN_MS = 600000; // 10 minutes
+export var RESTRICTION_TEXT =
+  /age[- ]restricted|sign in to confirm your age|not available in your country|region[- ]blocked|country|members[- ]only|join this channel|private video|video is private|copyright|removed by the uploader/i;
 
 var UNSTALL_STORAGE_KEY = "axotube_unstall_reload";
 var IPV6_TIP_STORAGE_KEY = "axotube_ipv6_tip_ts";
@@ -358,11 +364,80 @@ export function maybeShowIpv6TipToast(reason, nowOverride) {
   return true;
 }
 
+export function isRestrictedError(player, doc) {
+  if (player && typeof player.getPlayerResponse === "function") {
+    try {
+      var resp = player.getPlayerResponse();
+      var ps = resp && resp.playabilityStatus;
+      if (ps) {
+        var psText = "";
+        if (typeof ps.reason === "string") psText += " " + ps.reason;
+        if (ps.errorScreen) {
+          try { psText += " " + JSON.stringify(ps.errorScreen); } catch (eJson) {}
+        }
+        if (RESTRICTION_TEXT.test(psText)) return true;
+      }
+    } catch (eResp) {}
+  }
+  if (doc && typeof doc.querySelector === "function") {
+    try {
+      var el = doc.querySelector(TV_ERROR_OVERLAY_SELECTOR);
+      var txt = el ? String(el.textContent || "") : "";
+      if (RESTRICTION_TEXT.test(txt)) return true;
+    } catch (eDom) {}
+  }
+  return false;
+}
+
+function getSeekableEndSec(video) {
+  if (!video || !video.seekable) return NaN;
+  try {
+    if (typeof video.seekable.length === "number" && video.seekable.length > 0) {
+      var end = video.seekable.end(video.seekable.length - 1);
+      return typeof end === "number" && isFinite(end) ? end : NaN;
+    }
+  } catch (e) {}
+  return NaN;
+}
+
+function isLiveStreamVideo(video, player) {
+  if (video && video.duration === Infinity) return true;
+  if (player && typeof player.getVideoData === "function") {
+    try {
+      var data = player.getVideoData();
+      if (data && data.isLive === true) return true;
+    } catch (e) {}
+  }
+  return false;
+}
+
+export function isAtLiveEdge(video, player) {
+  if (!isLiveStreamVideo(video, player)) return false;
+  var end = getSeekableEndSec(video);
+  var ct = getCurrentTime({ video: video });
+  if (!isFinite(end) || typeof ct !== "number" || !isFinite(ct)) return true;
+  return end - ct <= LIVE_EDGE_WINDOW_SEC;
+}
+
+function hashWithoutStartTime(hash) {
+  var q = hash.indexOf("?");
+  if (q === -1 || !/\/watch$/.test(hash.slice(0, q))) return null;
+  var parts = hash.slice(q + 1).split("&").filter(function (part) {
+    return part && part.split("=")[0] !== "t";
+  });
+  return hash.slice(0, q + 1) + parts.join("&");
+}
+
 function reloadAtTimestamp(player, videoId, sec, hash, loc, extraOpts) {
   var opts = extraOpts || {};
+  var omitStartTime = !!opts.liveEdge;
   if (player && typeof player.loadVideoById === "function" && videoId && videoId !== "__watch__") {
     try {
-      if (opts.suggestedQuality) {
+      if (omitStartTime) {
+        var livePayload = { videoId: videoId };
+        if (opts.suggestedQuality) livePayload.suggestedQuality = opts.suggestedQuality;
+        player.loadVideoById(livePayload);
+      } else if (opts.suggestedQuality) {
         player.loadVideoById({
           videoId: videoId,
           startSeconds: sec,
@@ -374,11 +449,11 @@ function reloadAtTimestamp(player, videoId, sec, hash, loc, extraOpts) {
       return "loadVideoById";
     } catch (eLoad) {}
   }
-  var nextHash = hashWithStartTime(hash, sec, true);
+  var nextHash = omitStartTime ? hashWithoutStartTime(hash) : hashWithStartTime(hash, sec, true);
   if (nextHash && loc) {
     loc.hash = nextHash;
   } else if (videoId && videoId !== "__watch__" && loc) {
-    loc.hash = "#/watch?v=" + videoId + "&t=" + sec + "s";
+    loc.hash = omitStartTime ? "#/watch?v=" + videoId : "#/watch?v=" + videoId + "&t=" + sec + "s";
   }
   if (typeof window !== "undefined" && window && window.location && typeof window.location.reload === "function") {
     window.location.reload();
@@ -601,6 +676,15 @@ export function checkAutoUnstallTick(nowOverride) {
   }
   lastObservedVideoId = vid;
 
+  // Never auto-retry age-restricted, region-blocked, members-only, or private video errors.
+  if (isRestrictedError(player, doc)) {
+    resetStallState();
+    return "restricted";
+  }
+
+  var isLive = isLiveStreamVideo(video, player);
+  var atLiveEdge = isLive && isAtLiveEdge(video, player);
+
   // 2.3 Server-Side Ad (SSAI / USDAI / SSAP) detection and bounded safe recovery.
   if (isSsaiRecoveryEnabled() && typeof detectSsaiAdState === "function" && typeof attemptSsaiAdRecovery === "function") {
     var ssaiInfo = detectSsaiAdState(player, video, doc);
@@ -614,7 +698,7 @@ export function checkAutoUnstallTick(nowOverride) {
         videoId: vid,
         ssaiState: ssaiInfo,
         onReload: function (targetVid, resumeSec) {
-          reloadAtTimestamp(player, targetVid, resumeSec, hash, loc, {});
+          reloadAtTimestamp(player, targetVid, resumeSec, hash, loc, { liveEdge: atLiveEdge });
         },
       });
       return "ssai-" + ssaiOutcome;
@@ -627,7 +711,7 @@ export function checkAutoUnstallTick(nowOverride) {
       videoId: vid,
       ssaiState: ssaiInfo,
       onReload: function (targetVid, resumeSec) {
-        reloadAtTimestamp(player, targetVid, resumeSec, hash, loc, {});
+        reloadAtTimestamp(player, targetVid, resumeSec, hash, loc, { liveEdge: atLiveEdge });
       },
     });
     if (postAdOutcome === "post-ad-nudge" || postAdOutcome === "post-ad-reload" || postAdOutcome === "restored") {
@@ -640,7 +724,7 @@ export function checkAutoUnstallTick(nowOverride) {
     enforcementReloadedVideoId = vid;
     resetStallState();
     var enforceSec = Math.max(0, Math.floor(getCurrentTime({ video: video }) || 0));
-    reloadAtTimestamp(player, vid, enforceSec, hash, loc, {});
+    reloadAtTimestamp(player, vid, enforceSec, hash, loc, { liveEdge: atLiveEdge });
     return "enforcement-reload";
   }
   if (isAdPlaying()) {
@@ -722,9 +806,21 @@ export function checkAutoUnstallTick(nowOverride) {
   }
 
   var isSabrSilent = isSilentFreeze && (sabrInfo.isSabr || sabrNet.count > 0);
-  var nudgeThreshold = isSabrSilent ? SABR_SILENT_NUDGE_MS : AUTO_UNSTALL_NUDGE_MS;
-  var softReinitThreshold = isSabrSilent ? SABR_SILENT_RELOAD_MS : AUTO_UNSTALL_RELOAD_MS;
-  var fallbackThreshold = isSabrSilent ? SABR_SILENT_FALLBACK_MS : AUTO_UNSTALL_FALLBACK_MS;
+  var nudgeThreshold = isLive
+    ? LIVE_AUTO_UNSTALL_NUDGE_MS
+    : isSabrSilent
+      ? SABR_SILENT_NUDGE_MS
+      : AUTO_UNSTALL_NUDGE_MS;
+  var softReinitThreshold = isLive
+    ? LIVE_AUTO_UNSTALL_RELOAD_MS
+    : isSabrSilent
+      ? SABR_SILENT_RELOAD_MS
+      : AUTO_UNSTALL_RELOAD_MS;
+  var fallbackThreshold = isLive
+    ? LIVE_AUTO_UNSTALL_FALLBACK_MS
+    : isSabrSilent
+      ? SABR_SILENT_FALLBACK_MS
+      : AUTO_UNSTALL_FALLBACK_MS;
 
   var stalledMs = now - stallStartedAt;
 
@@ -771,13 +867,18 @@ export function checkAutoUnstallTick(nowOverride) {
           now: now,
           isAttestation: isAttestation,
           stallCount: stallCount,
+          liveEdge: atLiveEdge,
           reason: isAttestation ? "ATTESTATION_REQUIRED" : "SABR",
         });
         return "reloaded";
       }
 
       try {
-        player.loadVideoById(vid, sec);
+        if (atLiveEdge) {
+          player.loadVideoById({ videoId: vid });
+        } else {
+          player.loadVideoById(vid, sec);
+        }
         lastObservedTime = ct;
         return "reloaded";
       } catch (e2) {
@@ -802,7 +903,7 @@ export function checkAutoUnstallTick(nowOverride) {
     resetStallState();
     sabrStallCountByVideo[vid] = (sabrStallCountByVideo[vid] || 0) + 1;
 
-    var reloadMethod = reloadAtTimestamp(null, vid, sec, hash, loc, { forcePageReload: true });
+    var reloadMethod = reloadAtTimestamp(null, vid, sec, hash, loc, { forcePageReload: true, liveEdge: atLiveEdge });
     if (reloadMethod === "pageReload") {
       stopUnstallPoll();
     }

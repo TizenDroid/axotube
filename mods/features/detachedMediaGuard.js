@@ -57,12 +57,20 @@ function isWatchHashActive() {
 
 export function recordMediaElement(el) {
   if (!isMediaElement(el) || isInlinePreviewMedia(el)) return false;
+  var freeIdx = -1;
   for (var i = 0; i < mediaSeen.length; i++) {
     if (mediaSeen[i] === el) return false;
+    if (mediaSeen[i] === null && freeIdx === -1) freeIdx = i;
   }
-  if (mediaSeen.length < MAX_MEDIA_SEEN) {
+  if (freeIdx !== -1) {
+    mediaSeen[freeIdx] = el;
+  } else if (mediaSeen.length < MAX_MEDIA_SEEN) {
     mediaSeen.push(el);
   } else {
+    var evicted = mediaSeen[writeIndex];
+    if (evicted && isElementDetached(evicted)) {
+      releaseMediaElement(evicted);
+    }
     mediaSeen[writeIndex] = el;
     writeIndex = (writeIndex + 1) % MAX_MEDIA_SEEN;
   }
@@ -109,6 +117,38 @@ function scanMediaElements(docOverride) {
   } catch (e) {}
 }
 
+function releaseMediaElement(el) {
+  if (!el) return;
+  try {
+    if (typeof el.pause === "function") el.pause();
+  } catch (e) {}
+  try {
+    if (typeof el.removeAttribute === "function") el.removeAttribute("src");
+  } catch (e) {}
+  try {
+    el.src = "";
+  } catch (e) {}
+  try {
+    el.srcObject = null;
+  } catch (e) {}
+  try {
+    if (typeof el.querySelectorAll === "function") {
+      var sources = el.querySelectorAll("source");
+      for (var s = sources.length - 1; s >= 0; s--) {
+        var srcEl = sources[s];
+        if (srcEl && srcEl.parentNode && typeof srcEl.parentNode.removeChild === "function") {
+          srcEl.parentNode.removeChild(srcEl);
+        } else if (srcEl && typeof srcEl.remove === "function") {
+          srcEl.remove();
+        }
+      }
+    }
+  } catch (e) {}
+  try {
+    if (typeof el.load === "function") el.load();
+  } catch (e) {}
+}
+
 export function sweepDetachedMedia(docOverride) {
   var doc = getDoc(docOverride);
   var onWatch = isBodyOnWatch(doc);
@@ -120,10 +160,16 @@ export function sweepDetachedMedia(docOverride) {
     if (!detached && isInlinePreviewMedia(el)) continue;
     var playingOffWatch = !onWatch && !isWatchHashActive() && el.paused === false;
     if (detached || playingOffWatch) {
-      try {
-        el.pause();
+      if (detached) {
+        releaseMediaElement(el);
+        mediaSeen[i] = null;
         pausedCount++;
-      } catch (e) {}
+      } else {
+        try {
+          el.pause();
+          pausedCount++;
+        } catch (e) {}
+      }
     }
   }
   return pausedCount;

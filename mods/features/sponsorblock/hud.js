@@ -47,6 +47,38 @@ export function isOverlayOpen(docOverride) {
   return false;
 }
 
+// Returns true if Picture-in-Picture or a fullscreen/PiP overlay is active.
+export function isPipOrFullscreenOverlayActive(docOverride) {
+  var doc = getDoc(docOverride);
+  if (!doc) return false;
+  if (doc.pictureInPictureElement || doc.webkitPictureInPictureElement) return true;
+  if (isOverlayOpen(doc)) return true;
+  if (typeof doc.querySelector === "function") {
+    try {
+      if (doc.querySelector(".axo-pip-overlay, [data-axo-pip='true'], [data-axo-fullscreen-overlay='true']")) {
+        return true;
+      }
+    } catch (e) {}
+  }
+  return false;
+}
+
+// Computes Rec. 709 luma contrast text color ("#000" or "#fff") for a hex background color.
+export function getContrastTextColor(hexColor) {
+  if (typeof hexColor !== "string") return "#fff";
+  var clean = hexColor.replace(/^\s+|\s+$/g, "");
+  if (clean.charAt(0) === "#") clean = clean.substring(1);
+  if (clean.length === 3) {
+    clean = clean.charAt(0) + clean.charAt(0) + clean.charAt(1) + clean.charAt(1) + clean.charAt(2) + clean.charAt(2);
+  }
+  if (!/^[0-9a-fA-F]{6}$/.test(clean)) return "#fff";
+  var r = parseInt(clean.substring(0, 2), 16);
+  var g = parseInt(clean.substring(2, 4), 16);
+  var b = parseInt(clean.substring(4, 6), 16);
+  var luma = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  return luma > 128 ? "#000" : "#fff";
+}
+
 function clearSkipNoticeTimer(clearFn) {
   if (skipNoticeTimer !== null) {
     try {
@@ -129,6 +161,7 @@ export function showSkipToast(names, canUndo, deps) {
   var d = deps || {};
   var readCfg = typeof d.configRead === "function" ? d.configRead : configRead;
   if (readCfg("enableSponsorBlockToasts") === false) return false;
+  if (isPipOrFullscreenOverlayActive(d.document)) return false;
   var toast = typeof d.showToast === "function" ? d.showToast : showToast;
   var translate = typeof d.t === "function" ? d.t : t;
   var segmentLabel = joinNames(names || []);

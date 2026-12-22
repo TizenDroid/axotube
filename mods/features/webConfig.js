@@ -24,6 +24,8 @@ import {
 import { scheduleTimeout } from "../shared/scheduler.js";
 const WEB_CONFIG_URL = "http://127.0.0.1:8090";
 const POLL_INTERVAL_MS = 5000;
+const IDLE_STEP_MS = 2500;
+const IDLE_MAX_POLL_INTERVAL_MS = 15000;
 // How often the pairing code is re-read while the service answers. It changes only
 // when the service restarts, but the phone address can change with the network.
 const PAIRING_REFRESH_MS = 60000;
@@ -48,8 +50,10 @@ let lastExecutedCommandId = null;
 let lastExecutedCommandNeedsReload = false;
 
 let pollFailures = 0;
+let idlePolls = 0;
 let circuitOpen = false;
 let onlineListener = null;
+let userActivityListener = null;
 
 function serviceBaseUrl() {
   const url = getServiceUrl();
@@ -185,6 +189,7 @@ function pushIfChanged() {
 
 function schedulePush() {
   if (!serviceHost()) return;
+  (typeof noteCompanionActivity === "function" && noteCompanionActivity());
   if (circuitOpen && webConfigActive) {
     resetWebConfigBackoff();
   }
@@ -216,6 +221,8 @@ function pullAndApply() {
       showServiceToast();
       pollFailures = 0;
       circuitOpen = false;
+      const revisionChanged = appliedRevision !== -1 && data.revision !== appliedRevision;
+      let configChanged = false;
       const remote = data.config;
       // On a stale push, preserve only keys edited locally. Everything else
       // comes from the latest server snapshot before a new full push is sent.
@@ -225,8 +232,11 @@ function pullAndApply() {
         Object.keys(remote).forEach((key) => {
           if (dirtyKeys.has(key) || typeof remote[key] === "undefined") return;
           try {
-            if (!valuesEqual(configRead(key), remote[key]) && !configWrite(key, remote[key])) {
-              appliedSuccessfully = false;
+            if (!valuesEqual(configRead(key), remote[key])) {
+              configChanged = true;
+              if (!configWrite(key, remote[key])) {
+                appliedSuccessfully = false;
+              }
             }
           } catch (err) {
             appliedSuccessfully = false;
@@ -242,6 +252,7 @@ function pullAndApply() {
       });
       serverConfig = remote;
       if (appliedSuccessfully) appliedRevision = data.revision;
+      if (revisionChanged || configChanged) (typeof noteCompanionActivity === "function" && noteCompanionActivity());
     })
     .catch(() => {
       // Service unreachable: the poll loop backs off and opens the circuit breaker
@@ -393,6 +404,7 @@ function consumeCommand() {
     })
     .then((data) => {
       if (!data || !data.command || !data.id) return;
+      noteCompanionActivity();
       const id = data.id;
 
       if (data.id === lastExecutedCommandId) {
@@ -491,8 +503,10 @@ function pushNowPlaying() {
   if (identity === lastNowPlayingIdentity && now - lastNowPlayingPushAt < NOW_PLAYING_PROGRESS_INTERVAL_MS) {
     return;
   }
+  const identityChanged = identity !== lastNowPlayingIdentity;
   lastNowPlayingIdentity = identity;
   lastNowPlayingPushAt = now;
+  if (identityChanged) (typeof noteCompanionActivity === "function" && noteCompanionActivity());
 
   const serialized = info ? nativeJSONStringify(info) : "none";
   nowPlayingPushing = true;
@@ -513,18 +527,31 @@ function pushNowPlaying() {
     });
 }
 
-// Poll every POLL_INTERVAL_MS while the service answers. Each failed pull
+// Poll every POLL_INTERVAL_MS when active, gently backing off up to
+// IDLE_MAX_POLL_INTERVAL_MS (15s) when completely idle. Each failed pull
 // doubles the wait (capped at 5 minutes) and opens a circuit breaker after
 // MAX_CONSECUTIVE_FAILURES so an unreachable local service stops spamming.
 function nextPollDelayMs() {
-  if (pollFailures === 0) return POLL_INTERVAL_MS;
+  if (pollFailures === 0) {
+    return Math.min(POLL_INTERVAL_MS + idlePolls * IDLE_STEP_MS, IDLE_MAX_POLL_INTERVAL_MS);
+  }
   const backoff = POLL_INTERVAL_MS * Math.pow(2, Math.min(pollFailures, 6));
   return Math.min(backoff, MAX_POLL_INTERVAL_MS);
+}
+
+export function noteCompanionActivity() {
+  const wasIdle = idlePolls > 0;
+  idlePolls = 0;
+  if (wasIdle && webConfigActive && !circuitOpen && pollFailures === 0 && webConfigPollTimer) {
+    if (typeof webConfigPollTimer === "function") webConfigPollTimer();
+    webConfigPollTimer = scheduleTimeout(pollOnce, POLL_INTERVAL_MS);
+  }
 }
 
 export function getWebConfigPollState() {
   return {
     pollFailures,
+    idlePolls,
     circuitOpen,
     nextDelayMs: nextPollDelayMs(),
     baseUrl: serviceBaseUrl(),
@@ -533,6 +560,7 @@ export function getWebConfigPollState() {
 
 export function resetWebConfigBackoff() {
   pollFailures = 0;
+  idlePolls = 0;
   circuitOpen = false;
   if (webConfigActive && !webConfigPollTimer) {
     webConfigPollTimer = scheduleTimeout(pollOnce, POLL_INTERVAL_MS);
@@ -549,6 +577,8 @@ function pollOnce() {
     consumeCommand();
     pushNowPlaying();
     if (serviceHost() && pairingInfoAge() > PAIRING_REFRESH_MS) fetchPairingInfo();
+    const maxIdleSteps = Math.ceil((IDLE_MAX_POLL_INTERVAL_MS - POLL_INTERVAL_MS) / IDLE_STEP_MS);
+    if (idlePolls < maxIdleSteps) idlePolls += 1;
   }
   if (webConfigActive && !circuitOpen) {
     webConfigPollTimer = scheduleTimeout(pollOnce, nextPollDelayMs());
@@ -559,6 +589,7 @@ export function initWebConfig() {
   if (webConfigActive) return;
   webConfigActive = true;
   pollFailures = 0;
+  idlePolls = 0;
   circuitOpen = false;
   if (configChangeEmitter && typeof configChangeEmitter.addEventListener === "function") {
     webConfigListener = (event) => {
@@ -570,11 +601,16 @@ export function initWebConfig() {
   }
   if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
     onlineListener = () => {
+      noteCompanionActivity();
       if (circuitOpen) {
         resetWebConfigBackoff();
       }
     };
+    userActivityListener = () => {
+      if (idlePolls > 0) noteCompanionActivity();
+    };
     window.addEventListener("online", onlineListener);
+    window.addEventListener("keydown", userActivityListener, true);
   }
   webConfigPollTimer = scheduleTimeout(pollOnce, 3000);
 }
@@ -582,6 +618,7 @@ export function initWebConfig() {
 export function destroyWebConfig() {
   webConfigActive = false;
   pollFailures = 0;
+  idlePolls = 0;
   circuitOpen = false;
   if (typeof pairingCodeTimer === "function") {
     pairingCodeTimer();
@@ -599,8 +636,14 @@ export function destroyWebConfig() {
     configChangeEmitter.removeEventListener("configChange", webConfigListener);
     webConfigListener = null;
   }
-  if (onlineListener && typeof window !== "undefined" && typeof window.removeEventListener === "function") {
-    window.removeEventListener("online", onlineListener);
-    onlineListener = null;
+  if (typeof window !== "undefined" && typeof window.removeEventListener === "function") {
+    if (onlineListener) {
+      window.removeEventListener("online", onlineListener);
+      onlineListener = null;
+    }
+    if (userActivityListener) {
+      window.removeEventListener("keydown", userActivityListener, true);
+      userActivityListener = null;
+    }
   }
 }

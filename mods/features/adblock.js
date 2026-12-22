@@ -54,6 +54,7 @@ import { runGuarded } from "./ads/breaker.js";
 import { bump, debugLog } from "./ads/stats.js";
 import {
   applyTopLevelAdFields,
+  stripPlaybackCapActions,
   removeBrowseAdSlots,
   isSuperThanksItem,
   isShoppingItem,
@@ -73,7 +74,12 @@ import { processShelves, decorateItems } from "./ads/shelves.js";
 import { boundedAdSearch, FALLBACK_MIN_TEXT_LENGTH } from "./ads/fallback.js";
 import { installDomAdFallback } from "./ads/domFallback.js";
 import { applyStreamFormatFilter } from "./streamFormats.js";
-import { applyPlayerNotices, applySigninPromptFilter } from "./playerNotices.js";
+import {
+  applyPlayerNotices,
+  applySigninPromptFilter,
+  initYouThereActivityKeepalive,
+} from "./playerNotices.js";
+import { initCommentsPanelFix } from "./commentsPanelFix.js";
 import { applySponsorBlockActions } from "./sponsorBlockActions.js";
 import { injectQueuedVideosShelf } from "./queuedVideosShelf.js";
 import { applySeparateWatchedShelf } from "./hideWatchedVideos.js";
@@ -112,6 +118,8 @@ function readFlags() {
     removeTopLiveGames: !!configRead("removeTopLiveGames"),
     removeMostRelevant: !!configRead("removeMostRelevant"),
     hideUpdateReminder: configRead("hideUpdateReminder") !== false,
+    disableEnlargingThumbnails: configRead("disableEnlargingThumbnails") === true,
+    enableShrinkingThumbnails: configRead("enableShrinkingThumbnails") === true,
     sponsorManualSkips: configRead("sponsorBlockManualSkips"),
     sponsorHighlight: !!configRead("enableSponsorBlockHighlight"),
   };
@@ -122,6 +130,8 @@ function shelfOptions(flags, adsOn, previews) {
     removeAds: adsOn,
     removeShorts: !flags.shorts,
     addPreviews: previews,
+    disableEnlargingThumbnails: !!flags.disableEnlargingThumbnails,
+    enableShrinkingThumbnails: !!flags.enableShrinkingThumbnails,
     optional: {
       live: flags.removeLiveVideos,
       topLiveGames: flags.removeTopLiveGames,
@@ -360,6 +370,12 @@ function filterYoutubeResponse(r, text) {
   }
 
   if (adsOn) runGuarded("topLevelAds", function () { applyTopLevelAdFields(r); });
+  if (flags.adBlock && !flags.signin) {
+    runGuarded("playbackCap", function () {
+      var capRemoved = stripPlaybackCapActions(r);
+      if (capRemoved) bump("itemRemoved", capRemoved);
+    });
+  }
   if (!playerTrackingHandledByVisitor && scanAds && flags.blockPlayerTracking) {
     runGuarded("playerTracking", function () { stripPlayerTracking(r); });
   }
@@ -392,6 +408,9 @@ function filterYoutubeResponse(r, text) {
       if (flags.hideUpdateReminder) {
         r.contents.sectionListRenderer.contents = stripUpdateReminderItems(r.contents.sectionListRenderer.contents, true);
       }
+      if (adsOn) {
+        r.contents.sectionListRenderer.contents = removeBrowseAdSlots(r.contents.sectionListRenderer.contents);
+      }
       processShelves(r.contents.sectionListRenderer.contents, shelfOptions(flags, adsOn, true));
     });
   }
@@ -403,16 +422,15 @@ function filterYoutubeResponse(r, text) {
     r.continuationContents.sectionListContinuation.contents
   ) {
     runGuarded("sectionContinuation", function () {
+      var slc = r.continuationContents.sectionListContinuation;
+      slc.contents = applySigninPromptFilter(slc.contents, "feedNudgeRenderer", flags);
       if (flags.hideUpdateReminder) {
-        r.continuationContents.sectionListContinuation.contents = stripUpdateReminderItems(
-          r.continuationContents.sectionListContinuation.contents,
-          true,
-        );
+        slc.contents = stripUpdateReminderItems(slc.contents, true);
       }
-      processShelves(
-        r.continuationContents.sectionListContinuation.contents,
-        shelfOptions(flags, adsOn, true),
-      );
+      if (adsOn) {
+        slc.contents = removeBrowseAdSlots(slc.contents);
+      }
+      processShelves(slc.contents, shelfOptions(flags, adsOn, true));
     });
   }
 
@@ -434,6 +452,27 @@ function filterYoutubeResponse(r, text) {
         if (dropped) bump("itemRemoved", dropped);
       }
       list.items = decorateItems(items, false);
+    });
+  }
+
+  if (
+    r &&
+    r.continuationContents &&
+    r.continuationContents.gridContinuation &&
+    Array.isArray(r.continuationContents.gridContinuation.items)
+  ) {
+    runGuarded("gridContinuation", function () {
+      var grid = r.continuationContents.gridContinuation;
+      var items = grid.items;
+      if (adsOn || !flags.shorts) {
+        var before = items.length;
+        items = items.filter(function (item) {
+          return !(adsOn && isAdItem(item)) && !(!flags.shorts && isShortsItem(item));
+        });
+        var dropped = before - items.length;
+        if (dropped) bump("itemRemoved", dropped);
+      }
+      grid.items = decorateItems(items, false);
     });
   }
 
@@ -459,6 +498,22 @@ function filterYoutubeResponse(r, text) {
             tab.tabRenderer.content.tvSurfaceContentRenderer &&
             tab.tabRenderer.content.tvSurfaceContentRenderer.content;
           if (surface && surface.sectionListRenderer && surface.sectionListRenderer.contents) {
+            surface.sectionListRenderer.contents = applySigninPromptFilter(
+              surface.sectionListRenderer.contents,
+              "feedNudgeRenderer",
+              flags,
+            );
+            if (flags.hideUpdateReminder) {
+              surface.sectionListRenderer.contents = stripUpdateReminderItems(
+                surface.sectionListRenderer.contents,
+                true,
+              );
+            }
+            if (adsOn) {
+              surface.sectionListRenderer.contents = removeBrowseAdSlots(
+                surface.sectionListRenderer.contents,
+              );
+            }
             processShelves(surface.sectionListRenderer.contents, shelfOptions(flags, adsOn, true));
           }
         }
@@ -476,6 +531,7 @@ function filterYoutubeResponse(r, text) {
     runGuarded("watchNext", function () {
       watchNext.contents = applySigninPromptFilter(watchNext.contents, "alertWithActionsRenderer", flags);
       if (flags.hideUpdateReminder) watchNext.contents = stripUpdateReminderItems(watchNext.contents, true);
+      if (adsOn) watchNext.contents = removeBrowseAdSlots(watchNext.contents);
       processShelves(watchNext.contents, shelfOptions(flags, adsOn, false));
       injectQueuedVideosShelf(watchNext.contents);
     });
@@ -809,11 +865,48 @@ export function initAdblock() {
   // When enableCleanNetworkMachine is active, skip aggressive fetch/XHR and
   // JSON.stringify request mutation hooks on /youtubei/v1/player, relying on
   // clean ytcfg flags + JSON response pruning to avoid bot/attestation triggers.
+  var targetWin = typeof window !== "undefined" ? window : null;
   if (!isCleanNetworkMachineEnabled()) {
-    installTelemetryHooks(typeof window !== "undefined" ? window : null);
+    installTelemetryHooks(targetWin);
     installPlaybackStringifyFix();
   }
   installResponsePipeline([filterYoutubeResponse, filterGuideItems]);
-  installResponseJsonFastPath(typeof window !== "undefined" ? window : null, filterYoutubeResponse);
+  installResponseJsonFastPath(targetWin, filterYoutubeResponse);
+  hookPendingEarlyBrowse(targetWin, filterYoutubeResponse);
+  if (typeof initYouThereActivityKeepalive === "function") initYouThereActivityKeepalive();
+  if (typeof initCommentsPanelFix === "function") initCommentsPanelFix(targetWin);
   if (typeof installDomAdFallback === "function") installDomAdFallback();
+}
+
+export function hookPendingEarlyBrowse(win, filterFn) {
+  var targetWin = win || (typeof window !== "undefined" ? window : null);
+  if (
+    !targetWin ||
+    !targetWin.pendingEarlyBrowse ||
+    typeof targetWin.pendingEarlyBrowse.then !== "function" ||
+    targetWin.pendingEarlyBrowse.__axotubeEarlyBrowseHooked
+  ) {
+    return false;
+  }
+  var runFilter = typeof filterFn === "function" ? filterFn : filterYoutubeResponse;
+  var wrapped = targetWin.pendingEarlyBrowse.then(function (data) {
+    if (data && typeof data === "object") {
+      if (isInnertubePayload(data) && !isPayloadCleaned(data)) {
+        runFilter(data, undefined);
+      } else if (
+        data.response &&
+        typeof data.response === "object" &&
+        isInnertubePayload(data.response) &&
+        !isPayloadCleaned(data.response)
+      ) {
+        runFilter(data.response, undefined);
+      }
+    }
+    return data;
+  });
+  try {
+    wrapped.__axotubeEarlyBrowseHooked = true;
+    targetWin.pendingEarlyBrowse = wrapped;
+  } catch (e) {}
+  return true;
 }

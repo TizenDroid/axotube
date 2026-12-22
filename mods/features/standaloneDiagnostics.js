@@ -4,7 +4,7 @@
 // non-fatal diagnostic telemetry, YouTube TV DOM selector health, and an on-screen
 // DNS fallback warning banner when /api/dns-status reports degraded TV DNS.
 import { configRead } from "../config.js";
-import { scheduleInterval } from "../shared/scheduler.js";
+import { scheduleTimeout, scheduleInterval } from "../shared/scheduler.js";
 import { checkSelectorHealth, hasOpenOverlayInDom, isTextInputActive } from "../shared/ytSelectors.js";
 import { isAudioModeActive } from "../chunks/audioModeLazy.js";
 import { registerKeyHandler, KEY_PRIORITIES } from "../shared/keyDispatcher.js";
@@ -29,6 +29,7 @@ var fallbackKeyDown = null;
 
 // DNS status check & on-screen warning banner state
 export var DNS_STATUS_POLL_MS = 60000;
+export var DNS_STATUS_DEGRADED_POLL_MS = 10000;
 export var DNS_WARNING_COOLDOWN_MS = 120000;
 export var DNS_BANNER_AUTO_HIDE_MS = 8000;
 export var DNS_BANNER_ID = "axo-dns-warning-banner";
@@ -39,6 +40,7 @@ var dnsOnlineListener = null;
 var dnsWakeListener = null;
 var lastDnsWarningAt = 0;
 var lastDnsStatus = null;
+var lastDnsPollDelayMs = DNS_STATUS_POLL_MS;
 
 function proxyBase() {
   var proxyUrl = typeof getProxyUrl === "function" ? getProxyUrl() : (typeof window !== "undefined" ? window.__axotubeProxyUrl : null);
@@ -393,30 +395,52 @@ export function initStandaloneDiagnostics(opts) {
 
   // Startup, periodic, and wake/online DNS health check for on-screen fallback warning banner.
   if (options.enableDnsMonitor !== false) {
-    checkDnsStatus(options);
-    var pollMs =
+    var healthyPollMs =
       typeof options.dnsPollMs === "number" && isFinite(options.dnsPollMs) && options.dnsPollMs > 0
         ? options.dnsPollMs
         : DNS_STATUS_POLL_MS;
-    if (typeof scheduleInterval === "function") {
-      dnsPollTimer = scheduleInterval(
-        pollMs,
-        function () {
-          if (!initialized) return;
-          checkDnsStatus(options);
-        },
-        { label: "standaloneDiagnostics:dnsPoll" }
-      );
-    }
+    var degradedPollMs =
+      typeof options.dnsDegradedPollMs === "number" && isFinite(options.dnsDegradedPollMs) && options.dnsDegradedPollMs > 0
+        ? options.dnsDegradedPollMs
+        : DNS_STATUS_DEGRADED_POLL_MS;
+    var cancelDnsPoll = function () {
+      if (typeof dnsPollTimer === "function") {
+        try {
+          dnsPollTimer();
+        } catch (e) {}
+        dnsPollTimer = null;
+      }
+    };
+    var nextDnsPollAt = 0;
+    var scheduleNextDnsPoll = function (result) {
+      if (!initialized) return;
+      var isDegradedOrError = !result || result.ok === false || result.degraded === true;
+      var delayMs = isDegradedOrError ? degradedPollMs : healthyPollMs;
+      lastDnsPollDelayMs = delayMs;
+      nextDnsPollAt = Date.now() + delayMs;
+      if (!dnsPollTimer && typeof scheduleInterval === "function") {
+        dnsPollTimer = scheduleInterval(
+          degradedPollMs,
+          function () {
+            if (!initialized) return;
+            if (Date.now() < nextDnsPollAt) return;
+            nextDnsPollAt = Date.now() + lastDnsPollDelayMs;
+            checkDnsStatus(options, scheduleNextDnsPoll);
+          },
+          { label: "standaloneDiagnostics:dnsPoll" }
+        );
+      }
+    };
+    checkDnsStatus(options, scheduleNextDnsPoll);
     var w = options.window || (typeof window !== "undefined" ? window : null);
     if (w && typeof w.addEventListener === "function") {
       dnsOnlineListener = function () {
         if (!initialized) return;
-        checkDnsStatus(options);
+        checkDnsStatus(options, scheduleNextDnsPoll);
       };
       dnsWakeListener = function () {
         if (!initialized) return;
-        checkDnsStatus(options);
+        checkDnsStatus(options, scheduleNextDnsPoll);
       };
       w.addEventListener("online", dnsOnlineListener, false);
       w.addEventListener("axotube:standbywake", dnsWakeListener, false);
@@ -443,6 +467,7 @@ export function destroyStandaloneDiagnostics() {
     } catch (e2) {}
     dnsPollTimer = null;
   }
+  lastDnsPollDelayMs = DNS_STATUS_POLL_MS;
   if (typeof window !== "undefined" && window && typeof window.removeEventListener === "function") {
     if (dnsOnlineListener) {
       window.removeEventListener("online", dnsOnlineListener, false);
@@ -454,6 +479,15 @@ export function destroyStandaloneDiagnostics() {
     }
   }
   dismissDnsWarningBanner();
+}
+
+export function getDnsPollState() {
+  return {
+    lastDelayMs: lastDnsPollDelayMs,
+    healthyPollMs: DNS_STATUS_POLL_MS,
+    degradedPollMs: DNS_STATUS_DEGRADED_POLL_MS,
+    lastStatus: lastDnsStatus,
+  };
 }
 
 export function getDiagnosticsSummary() {

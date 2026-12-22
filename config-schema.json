@@ -194,7 +194,21 @@
     "enableVoiceCapabilityFix": true,
     "enableCreatorHearts": true,
     "enableCdnResilience": true,
-    "enableDeviceBudget": true
+    "enableDeviceBudget": true,
+    "disableEnlargingThumbnails": false,
+    "enableShrinkingThumbnails": false,
+    "enableCommentsPanelFix": true,
+    "blockAiSuperResolution": false,
+    "preferRedirectEnd": true,
+    "enableSpeedPerChannel": false,
+    "showEndingTime": false,
+    "enableLiveEdgeAutoSnap": false,
+    "sponsorBlockMinDurationSec": 0,
+    "sponsorBlockExcludedChannels": [],
+    "enableSponsorBlockHook": false,
+    "enableCaptionStylePersistence": true,
+    "enableLongPressFeedbackFallback": false,
+    "enableLongPressPlayFromStart": false
   },
   "ranges": {
     "videoSpeed": [
@@ -240,6 +254,10 @@
     "fcastPort": [
       1024,
       65535
+    ],
+    "sponsorBlockMinDurationSec": [
+      0,
+      30
     ]
   },
   "enums": {

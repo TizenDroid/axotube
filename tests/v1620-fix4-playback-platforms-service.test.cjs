@@ -438,7 +438,7 @@ test("returnDislike.js skips like-dislike-container, appends .axo-ryd-count on i
     module: { exports: {} },
     document: doc,
     console,
-    configRead: () => true,
+    configRead: (k) => (k === "showEndingTime" ? false : true),
     configChangeEmitter: makeEmitter(),
     getJSON: () => ({ promise: Promise.resolve({ dislikes: 522600 }), abort() {} }),
     requestJsonWithRetry: () => ({ promise: Promise.resolve({ dislikes: 522600 }), abort() {} }),
@@ -523,7 +523,7 @@ test("remainingTime.js skips empty ytlr-time-counter shell and renders/restores 
     document: doc,
     window: { location: { hash: "#/watch?v=dQw4w9WgXcQ" } },
     Node: { TEXT_NODE: 3 },
-    configRead: () => enabled,
+    configRead: (k) => (k === "showEndingTime" ? false : enabled),
     configChangeEmitter: emitter,
     getCurrentPlayer: () => ({
       getVideoData: () => ({ isLive: false }),
@@ -591,7 +591,7 @@ test("remainingTime.js subscribes to domBus when controls mount lazily while pau
     document: doc,
     window: { location: { hash: "#/watch?v=dQw4w9WgXcQ" } },
     Node: { TEXT_NODE: 3 },
-    configRead: () => true,
+    configRead: (k) => (k === "showEndingTime" ? false : true),
     configChangeEmitter: emitter,
     getCurrentPlayer: () => ({
       getVideoData: () => ({ isLive: false }),
@@ -894,7 +894,7 @@ test("audioMode.js dynamically drops and restores video quality when audioModeDr
     resolveAudioModeDeps: () => ({
       window: { addEventListener() {}, removeEventListener() {} },
       document: doc,
-      configRead: () => true,
+      configRead: (k) => (k === "showEndingTime" ? false : true),
       configChangeEmitter: emitter,
       playerController: null,
     }),
@@ -1075,7 +1075,7 @@ test("smartHubBridge.js imports VIDEO_ID_RE and PLAYLIST_ID_RE from smartHubExtr
   const sandbox = {
     module: { exports: {} },
     getQueuedVideos: () => null,
-    configRead: () => true,
+    configRead: (k) => (k === "showEndingTime" ? false : true),
     configChangeEmitter: null,
     registerNodeVisitor: () => () => {},
     PlayerController: null,

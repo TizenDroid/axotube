@@ -37,10 +37,21 @@ export {
   HUD_POSITIONS,
 };
 
+export var SCREEN_OFF_CONFIRM_MS = 1500;
+export var POINTER_GRACE_MS = 400;
+export var POINTER_WAKE_DISTANCE_PX = 48;
+export var POINTER_WAKE_WINDOW_MS = 1000;
+
 var initialized = false;
 var active = false;
 var activeDeps = null;
 var initDeps = null;
+var enteredAtMs = 0;
+var confirmPendingUntilMs = 0;
+var confirmTimerId = null;
+var pointerAnchor = null;
+var pointerMoveTarget = null;
+var pointerMoveHandler = null;
 var keydownHandler = null;
 var keydownTarget = null;
 var unregisterKeys = null;
@@ -52,6 +63,77 @@ var configListener = null;
 var unsubVideoChange = null;
 var boundHashWindow = null;
 var hashChangeListener = null;
+
+export function clearScreenOffConfirm(clearFn) {
+  confirmPendingUntilMs = 0;
+  if (confirmTimerId !== null) {
+    var fn = typeof clearFn === "function" ? clearFn : (typeof clearTimeout === "function" ? clearTimeout : null);
+    if (fn) {
+      try { fn(confirmTimerId); } catch (e) {}
+    }
+    confirmTimerId = null;
+  }
+}
+
+export function isScreenOffConfirmPending(nowMs) {
+  var now = typeof nowMs === "number" ? nowMs : Date.now();
+  return confirmPendingUntilMs > 0 && now <= confirmPendingUntilMs;
+}
+
+export function requestAudioModeWithConfirm(deps) {
+  if (active) {
+    exitAudioMode(deps);
+    return { confirmed: false, active: false };
+  }
+  var d = resolveDeps(deps);
+  var now = typeof d.now === "function" ? d.now() : Date.now();
+  if (isScreenOffConfirmPending(now)) {
+    clearScreenOffConfirm(d.clearTimeout);
+    var entered = enterAudioMode(d);
+    return { confirmed: true, active: entered };
+  }
+  clearScreenOffConfirm(d.clearTimeout);
+  confirmPendingUntilMs = now + SCREEN_OFF_CONFIRM_MS;
+  var setFn = typeof d.setTimeout === "function" ? d.setTimeout : (typeof setTimeout === "function" ? setTimeout : null);
+  if (setFn) {
+    confirmTimerId = setFn(function () {
+      confirmTimerId = null;
+      confirmPendingUntilMs = 0;
+    }, SCREEN_OFF_CONFIRM_MS);
+  }
+  if (typeof d.showToast === "function") {
+    try {
+      d.showToast("OLED Audio-Only Mode", "Press again to turn off screen");
+    } catch (e) {}
+  }
+  return { confirmed: false, pending: true, timeoutMs: SCREEN_OFF_CONFIRM_MS };
+}
+
+export function evaluatePointerWake(evt, nowMs) {
+  if (!active || !evt) return false;
+  var now = typeof nowMs === "number" ? nowMs : Date.now();
+  if (now - enteredAtMs < POINTER_GRACE_MS) return false;
+  var x = typeof evt.clientX === "number" ? evt.clientX : (typeof evt.screenX === "number" ? evt.screenX : NaN);
+  var y = typeof evt.clientY === "number" ? evt.clientY : (typeof evt.screenY === "number" ? evt.screenY : NaN);
+  if (!isFinite(x) || !isFinite(y)) return false;
+  if (!pointerAnchor || now - pointerAnchor.ts > POINTER_WAKE_WINDOW_MS) {
+    pointerAnchor = { x: x, y: y, ts: now };
+    return false;
+  }
+  var dx = x - pointerAnchor.x;
+  var dy = y - pointerAnchor.y;
+  var dist = Math.sqrt(dx * dx + dy * dy);
+  if (dist >= POINTER_WAKE_DISTANCE_PX) {
+    pointerAnchor = null;
+    return true;
+  }
+  return false;
+}
+
+export function resetPointerWakeState(enteredAtOverride) {
+  pointerAnchor = null;
+  if (typeof enteredAtOverride === "number") enteredAtMs = enteredAtOverride;
+}
 
 function resolveDeps(deps) {
   return resolveAudioModeDeps(deps, activeDeps, initDeps);
@@ -162,6 +244,14 @@ function detachKeydownCapture() {
   }
   keyupSwallowTarget = null;
   keyupSwallowHandler = null;
+  if (pointerMoveTarget && pointerMoveHandler && typeof pointerMoveTarget.removeEventListener === "function") {
+    try {
+      pointerMoveTarget.removeEventListener("mousemove", pointerMoveHandler, true);
+    } catch (e) {}
+  }
+  pointerMoveTarget = null;
+  pointerMoveHandler = null;
+  pointerAnchor = null;
 }
 
 export function isAudioModeActive() {
@@ -189,6 +279,8 @@ export function enterAudioMode(deps) {
 
   active = true;
   activeDeps = d;
+  enteredAtMs = typeof d.now === "function" ? d.now() : Date.now();
+  pointerAnchor = null;
 
   // Remove any stale overlay with the same ID if present.
   if (typeof doc.getElementById === "function") {
@@ -229,6 +321,25 @@ export function enterAudioMode(deps) {
 
   dropVideoQuality(d);
   attachKeydownCapture(d);
+
+  var moveTarget =
+    d.document && typeof d.document.addEventListener === "function"
+      ? d.document
+      : d.window && typeof d.window.addEventListener === "function"
+        ? d.window
+        : null;
+  if (moveTarget) {
+    pointerMoveTarget = moveTarget;
+    pointerMoveHandler = function onAudioModePointerMove(evt) {
+      var now = typeof d.now === "function" ? d.now() : Date.now();
+      if (evaluatePointerWake(evt, now)) {
+        exitAudioMode();
+      }
+    };
+    try {
+      moveTarget.addEventListener("mousemove", pointerMoveHandler, true);
+    } catch (e) {}
+  }
 
   return true;
 }
@@ -327,6 +438,7 @@ export function initAudioMode(deps) {
 export function destroyAudioMode() {
   var teardownDeps = activeDeps || initDeps;
   pendingWakeCode = 0;
+  clearScreenOffConfirm(teardownDeps && teardownDeps.clearTimeout);
   if (active || getOverlayEl()) {
     exitAudioMode(teardownDeps);
   } else {
