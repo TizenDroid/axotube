@@ -29,7 +29,7 @@ import { configRead } from "../config.js";
 import { PatchSettings } from "../ui/customYTSettings.js";
 import { filterGuideItems, initCustomGuideAction } from "../ui/customGuideAction.js";
 import { initAvatarQuality } from "./avatarQuality.js";
-import { initDeArrow } from "./deArrow.js";
+import { initDeArrow, applySeparateWatchedShelf, injectContinueWatchingShelf } from "../chunks/browseFeedsLazy.js";
 import { initHqThumbnails } from "./hqThumbnails.js";
 import {
   installResponsePipeline,
@@ -82,8 +82,6 @@ import {
 import { initCommentsPanelFix } from "./commentsPanelFix.js";
 import { applySponsorBlockActions } from "./sponsorBlockActions.js";
 import { injectQueuedVideosShelf } from "./queuedVideosShelf.js";
-import { applySeparateWatchedShelf } from "./hideWatchedVideos.js";
-import { injectContinueWatchingShelf } from "./continueWatchingShelf.js";
 import { installPlaybackStringifyFix } from "./playbackContextStringify.js";
 import { installTelemetryHooks } from "./telemetry/hooks.js";
 
@@ -113,6 +111,10 @@ function readFlags() {
     sortSubscriptions: !!configRead("sortSubscriptionsByAlphabet"),
     preferredCodec: configRead("videoPreferredCodec"),
     codecPriority: configRead("codecPriority"),
+    preferredVideoQuality: configRead("preferredVideoQuality"),
+    cap30fps: configRead("cap30fps") === true,
+    preferDolby51Passthrough: configRead("preferDolby51Passthrough") !== false,
+    blockVoiceBoostAudio: configRead("blockVoiceBoostAudio") === true,
     blockPlayerTracking: configRead("blockPlayerAdTracking") !== false,
     removeLiveVideos: !!configRead("removeLiveVideos"),
     removeTopLiveGames: !!configRead("removeTopLiveGames"),
@@ -379,7 +381,14 @@ function filterYoutubeResponse(r, text) {
   if (!playerTrackingHandledByVisitor && scanAds && flags.blockPlayerTracking) {
     runGuarded("playerTracking", function () { stripPlayerTracking(r); });
   }
-  runGuarded("streamFormats", function () { applyStreamFormatFilter(r, flags.preferredCodec, flags.codecPriority); });
+  runGuarded("streamFormats", function () {
+    applyStreamFormatFilter(r, flags.preferredCodec, flags.codecPriority, {
+      preferredVideoQuality: flags.preferredVideoQuality,
+      cap30fps: flags.cap30fps,
+      preferDolby51Passthrough: flags.preferDolby51Passthrough,
+      blockVoiceBoostAudio: flags.blockVoiceBoostAudio,
+    });
+  });
   runGuarded("playerNotices", function () { applyPlayerNotices(r, flags); });
 
   var browseList =

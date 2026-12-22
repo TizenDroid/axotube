@@ -35,34 +35,57 @@ import AXOTUBE_VERSION from "./version.js";
 import { registerFeature, bootFeatures } from "./core/featureRegistry.js";
 import { installRuntimeBridge } from "./core/runtimeBridge.js";
 import { getServiceUrl, getProxyUrl } from "./core/runtimeState.js";
-import { initPreviewTeardown, destroyPreviewTeardown } from "./features/videoPreviews.js";
+import {
+  initPreviewTeardownLazy as initPreviewTeardown,
+  destroyPreviewTeardownLazy as destroyPreviewTeardown,
+  initWatchedVideosDimmerLazy as initWatchedVideosDimmer,
+  destroyWatchedVideosDimmerLazy as destroyWatchedVideosDimmer,
+  initContinueWatchingShelfLazy as initContinueWatchingShelf,
+  destroyContinueWatchingShelfLazy as destroyContinueWatchingShelf,
+} from "./chunks/browseFeedsLazy.js";
 import { scheduleIdlePrewarm } from "./core/chunkLoader.js";
 
 // Boot-stage modules
 import { initAdblock } from "./features/adblock.js";
-import { initWatchedVideosDimmer, destroyWatchedVideosDimmer } from "./features/hideWatchedVideos.js";
-import { initFeatureTweaks } from "./features/featureTweaks.js";
-import { initHqThumbnailsFocusObserver } from "./features/hqThumbnailsFocusObserver.js";
-import { initContinuationPrefetch } from "./features/continuationPrefetch.js";
-import { initFocusPrefetch, destroyFocusPrefetch } from "./features/focusPrefetch.js";
+import {
+  initCustomUILazy as initCustomUI,
+  initHqThumbnailsFocusObserverLazy as initHqThumbnailsFocusObserver,
+  initDisableWhosWatchingLazy as initDisableWhosWatching,
+  initPanelShrinkLazy as initPanelShrink,
+  initFocusPrefetchLazy as initFocusPrefetch,
+  destroyFocusPrefetchLazy as destroyFocusPrefetch,
+  initContinuationPrefetchLazy as initContinuationPrefetch,
+  initFeatureTweaksLazy as initFeatureTweaks,
+  initEnableFeaturesLazy as initEnableFeatures,
+} from "./chunks/browseUiLazy.js";
 import { initUI, destroyUI } from "./ui/ui.js";
 import { initSpeedUI } from "./ui/speedUI.js";
 import { initTheme } from "./ui/theme.js";
 import "./chunks/settingsLazy.js";
-import { initDisableWhosWatching } from "./ui/disableWhosWatching.js";
-import { initUpdater } from "./features/updater.js";
-import { initEnableFeatures } from "./features/enableFeatures.js";
 import { initCastReceiver } from "./features/castReceiver.js";
-import { initCastDiscovery } from "./features/castDiscovery.js";
-import { initClock, destroyClock } from "./features/clock.js";
-import { initNumberKeyShortcuts, destroyNumberKeyShortcuts } from "./features/numberKeyShortcuts.js";
-import { initPanelShrink } from "./features/panelShrink.js";
-import { initCustomUI } from "./ui/customUI.js";
-import { initQwertyKeyboard, destroyQwertyKeyboard } from "./features/qwertyKeyboard.js";
-import { initContinueWatchingShelf, destroyContinueWatchingShelf } from "./features/continueWatchingShelf.js";
-import { initFidelityMode, destroyFidelityMode } from "./features/fidelityMode.js";
+import {
+  initWebConfigLazy as initWebConfig,
+  initStandaloneDiagnosticsLazy as initStandaloneDiagnostics,
+  destroyStandaloneDiagnosticsLazy as destroyStandaloneDiagnostics,
+  initPauseOnBlurLazy as initPauseOnBlur,
+  destroyPauseOnBlurLazy as destroyPauseOnBlur,
+  initPictureInPictureLazy as initPictureInPicture,
+  initUpdaterLazy as initUpdater,
+  initCastDiscoveryLazy as initCastDiscovery,
+} from "./chunks/idleServicesLazy.js";
+import {
+  initQwertyKeyboardLazy,
+  destroyQwertyKeyboardLazy,
+  initOriginalTitlesLazy,
+  destroyOriginalTitlesLazy,
+  initClockLazy,
+  destroyClockLazy,
+  initNumberKeyShortcutsLazy,
+  destroyNumberKeyShortcutsLazy,
+  initFidelityModeLazy,
+  destroyFidelityModeLazy,
+} from "./chunks/browseExtrasLazy.js";
 import { initSessionStability, destroySessionStability } from "./features/sessionStability.js";
-import { initOriginalTitles, destroyOriginalTitles } from "./features/originalTitles.js";
 
 // Player-stage modules
 import {
@@ -114,25 +137,28 @@ import {
   initGifCommentsLazy,
   destroyGifCommentsLazy,
 } from "./chunks/gifCommentsLazy.js";
-import { initPauseOnBlur, destroyPauseOnBlur } from "./features/pauseOnBlur.js";
-import { initOnePressMode, destroyOnePressMode } from "./features/onePressMode.js";
-import { initAutoSubtitles, destroyAutoSubtitles } from "./features/autoSubtitles.js";
-import { initCaptionStylePersistence, destroyCaptionStylePersistence } from "./features/captionStylePersistence.js";
-import { initPlaybackRecovery } from "./features/playbackRecovery.js";
+import {
+  initOnePressModeLazy,
+  destroyOnePressModeLazy,
+  initPlaybackRecoveryLazy,
+  initAutoSubtitlesLazy,
+  destroyAutoSubtitlesLazy,
+  initCaptionStylePersistenceLazy,
+  destroyCaptionStylePersistenceLazy,
+  initAutoFrameRateLazy,
+  destroyAutoFrameRateLazy,
+  initPlaybackTweaksLazy,
+  destroyPlaybackTweaksLazy,
+} from "./chunks/watchPlaybackLazy.js";
 import { initPreferredVideoQuality, seedYtPlayerQuality } from "./features/preferredVideoQuality.js";
 import { initVideoQueuing } from "./features/videoQueuing.js";
-import { initAutoFrameRate, destroyAutoFrameRate } from "./features/autoFrameRate.js";
 import { initAudioModeLazy, destroyAudioModeLazy, initSleepTimerLazy, destroySleepTimerLazy } from "./chunks/audioModeLazy.js";
-import { initPlaybackTweaks, destroyPlaybackTweaks } from "./features/playbackTweaks.js";
-import { initWebosNoReloadSpeed, destroyWebosNoReloadSpeed } from "./features/webosNoReloadSpeed.js";
+import { initWebosNoReloadSpeedLazy, destroyWebosNoReloadSpeedLazy } from "./chunks/platformWebosLazy.js";
 
 // Idle-stage modules
-import { initWebConfig } from "./features/webConfig.js";
-import { initStandaloneDiagnostics, destroyStandaloneDiagnostics } from "./features/standaloneDiagnostics.js";
-import { initPictureInPicture } from "./features/pictureInPicture.js";
 import { initMoreSubtitlesLazy, destroyMoreSubtitlesLazy } from "./chunks/subtitlesLazy.js";
 import { destroyShareQrModal } from "./chunks/modalsLazy.js";
-import { initAndroidTvUpgrades, destroyAndroidTvUpgrades } from "./features/androidTvUpgrades.js";
+import { initAndroidTvUpgradesLazy, destroyAndroidTvUpgradesLazy } from "./chunks/platformAndroidLazy.js";
 
 // 0. Initialize config, runtime bridge, and boot loader before feature registration
 initConfig();
@@ -235,8 +261,8 @@ registerFeature({
   enabledWhen: function (ctx) {
     return ctx.configRead("clockMode") !== "off";
   },
-  init: initClock,
-  destroy: destroyClock,
+  init: initClockLazy,
+  destroy: destroyClockLazy,
 });
 registerFeature({ id: "panelShrink", stage: "boot", init: initPanelShrink });
 registerFeature({ id: "customUI", stage: "boot", init: initCustomUI });
@@ -247,8 +273,8 @@ registerFeature({
     var m = ctx.configRead("numberKeyMode");
     return m === "navigation" || m === "seekPercent";
   },
-  init: initNumberKeyShortcuts,
-  destroy: destroyNumberKeyShortcuts,
+  init: initNumberKeyShortcutsLazy,
+  destroy: destroyNumberKeyShortcutsLazy,
 });
 registerFeature({
   id: "sessionStability",
@@ -263,8 +289,8 @@ registerFeature({
   enabledWhen: function (ctx) {
     return !!(ctx.configRead("enableQwertyKeyboard") || ctx.configRead("enableSystemKeyboard"));
   },
-  init: initQwertyKeyboard,
-  destroy: destroyQwertyKeyboard,
+  init: initQwertyKeyboardLazy,
+  destroy: destroyQwertyKeyboardLazy,
 });
 registerFeature({
   id: "continueWatchingShelf",
@@ -277,15 +303,15 @@ registerFeature({
   id: "fidelityMode",
   stage: "boot",
   enabledWhen: "enableFidelityMode",
-  init: initFidelityMode,
-  destroy: destroyFidelityMode,
+  init: initFidelityModeLazy,
+  destroy: destroyFidelityModeLazy,
 });
 registerFeature({
   id: "originalTitles",
   stage: "boot",
   enabledWhen: "enableKeylessOriginalTitles",
-  init: initOriginalTitles,
-  destroy: destroyOriginalTitles,
+  init: initOriginalTitlesLazy,
+  destroy: destroyOriginalTitlesLazy,
 });
 registerFeature({
   id: "previewTeardown",
@@ -353,8 +379,8 @@ registerFeature({
   id: "onePressMode",
   stage: "player",
   enabledWhen: "enableOnePressMode",
-  init: initOnePressMode,
-  destroy: destroyOnePressMode,
+  init: initOnePressModeLazy,
+  destroy: destroyOnePressModeLazy,
 });
 registerFeature({
   id: "autoSubtitles",
@@ -362,17 +388,17 @@ registerFeature({
   enabledWhen: function (ctx) {
     return !!(ctx.configRead("enableAutoSubtitles") || ctx.configRead("autoSubtitleForceEnglishAuto"));
   },
-  init: initAutoSubtitles,
-  destroy: destroyAutoSubtitles,
+  init: initAutoSubtitlesLazy,
+  destroy: destroyAutoSubtitlesLazy,
 });
 registerFeature({
   id: "captionStylePersistence",
   stage: "player",
   enabledWhen: "enableCaptionStylePersistence",
-  init: initCaptionStylePersistence,
-  destroy: destroyCaptionStylePersistence,
+  init: initCaptionStylePersistenceLazy,
+  destroy: destroyCaptionStylePersistenceLazy,
 });
-registerFeature({ id: "playbackRecovery", stage: "player", init: initPlaybackRecovery });
+registerFeature({ id: "playbackRecovery", stage: "player", init: initPlaybackRecoveryLazy });
 registerFeature({
   id: "preferredVideoQuality",
   stage: "player",
@@ -395,8 +421,8 @@ registerFeature({
     }
     return false;
   },
-  init: initAutoFrameRate,
-  destroy: destroyAutoFrameRate,
+  init: initAutoFrameRateLazy,
+  destroy: destroyAutoFrameRateLazy,
 });
 registerFeature({
   id: "audioMode",
@@ -451,8 +477,8 @@ registerFeature({
   enabledWhen: function (ctx) {
     return !!(ctx.configRead("enableStartFromZero") || ctx.configRead("enableGoHomeOnVideoEnd"));
   },
-  init: initPlaybackTweaks,
-  destroy: destroyPlaybackTweaks,
+  init: initPlaybackTweaksLazy,
+  destroy: destroyPlaybackTweaksLazy,
 });
 registerFeature({
   id: "noTranslation",
@@ -509,8 +535,8 @@ registerFeature({
   id: "webosNoReloadSpeed",
   stage: "player",
   enabledWhen: "enableWebosNoReloadSpeed",
-  init: initWebosNoReloadSpeed,
-  destroy: destroyWebosNoReloadSpeed,
+  init: initWebosNoReloadSpeedLazy,
+  destroy: destroyWebosNoReloadSpeedLazy,
 });
 registerFeature({
   id: "creatorHearts",
@@ -554,8 +580,8 @@ registerFeature({
       ctx.configRead("enableAndroidVoiceSearch")
     );
   },
-  init: initAndroidTvUpgrades,
-  destroy: destroyAndroidTvUpgrades,
+  init: initAndroidTvUpgradesLazy,
+  destroy: destroyAndroidTvUpgradesLazy,
 });
 
 function resolveModsPingUrl(win) {
@@ -632,7 +658,7 @@ markModsLoadedAndPing(typeof window !== "undefined" ? window : null);
 
 scheduleBootHealthy();
 if (!safeModeActive && shouldAllowIdlePrewarm()) {
-  scheduleIdlePrewarm(["watch", "settings"], 6000);
+  scheduleIdlePrewarm(["browse-feeds", "browse-ui", "watch", "watch-playback"], 6000);
 }
 
 if (safeModeActive) {

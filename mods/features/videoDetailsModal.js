@@ -16,7 +16,7 @@ import { isTextInputActive } from "../shared/ytSelectors.js";
 import { registerKeyHandler, KEY_PRIORITIES } from "../shared/keyDispatcher.js";
 import { tryDispatchNativeCommand } from "../shared/nativeCommand.js";
 import { scheduleTimeout } from "../shared/scheduler.js";
-import { deArrowTitleFor, getDeArrowData, getOriginalTile } from "./deArrow.js";
+import { deArrowTitleFor, getDeArrowData, getOriginalTile } from "../chunks/browseFeedsLazy.js";
 import {
   formatDislikeCount,
   getCachedVoteData,

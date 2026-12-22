@@ -2,10 +2,9 @@ import { setPipPlaying, getQueuedVideos } from "./core/runtimeState.js";
 import { nativeHost } from "./shared/nativeHost.js";
 import { t } from "./translations/t.js";
 import { configWrite, configRead } from "./config.js";
-import { enablePip, cleanupPipStyles } from "./features/pictureInPicture.js";
-import { handleOverlayCommand } from "./features/pauseOnBlur.js";
-import { applyDeArrowPeek } from "./features/deArrowPeek.js";
-import { removeContinueWatchingEntry, clearContinueWatching } from "./features/continueWatchingShelf.js";
+import { enablePip, cleanupPipStyles, handleOverlayCommand, restartCastReceiver, checkForUpdates, applyUpdate } from "./chunks/idleServicesLazy.js";
+import { isPlayerBarPatched } from "./chunks/browseUiLazy.js";
+import { applyDeArrowPeek, removeContinueWatchingEntry, clearContinueWatching } from "./chunks/browseFeedsLazy.js";
 import { showVideoDetailsModal, dismissVideoDetailsModal, VIDEO_DETAILS_MODAL_ID, openShareQrModal, dismissShareQrModal } from "./chunks/modalsLazy.js";
 import { toggleAudioMode, cycleSleepTimer, getSleepTimerLabel } from "./chunks/audioModeLazy.js";
 import {
@@ -25,13 +24,10 @@ import {
 } from "./chunks/watchLazy.js";
 import { refreshFeedAction } from "./platforms/shared/remoteShortcuts.js";
 import { clearSafeMode } from "./ui/bootLoader.js";
-import { restartCastReceiver } from "./features/castDiscovery.js";
 import modernUI, { handleSettingsAction } from "./chunks/settingsLazy.js";
 import { writeClientSetting } from "./shared/clientSettings.js";
 import { speedSettings, applySpeedToPlayer, isSpeedControlAllowed } from "./ui/speedUI.js";
-import { isPlayerBarPatched } from "./ui/customUI.js";
 import { showToast, buttonItem } from "./ui/ytUI.js";
-import checkForUpdates, { applyUpdate } from "./features/updater.js";
 import { dispatchNativeCommand, registerNativeResolverPatcher } from "./shared/nativeCommand.js";
 import { reportNonFatal } from "./shared/diagTelemetry.js";
 import { registerKeyHandler, KEY_PRIORITIES } from "./shared/keyDispatcher.js";

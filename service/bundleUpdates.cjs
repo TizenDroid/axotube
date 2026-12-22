@@ -31,9 +31,18 @@ var CHUNK_NAMES = [
     "modals.js",
     "audio-mode.js",
     "watch.js",
+    "watch-playback.js",
+    "watch-extras.js",
     "no-translation.js",
     "live-chat.js",
-    "gif-comments.js"
+    "gif-comments.js",
+    "tv-enhancements.js",
+    "browse-extras.js",
+    "platform-webos.js",
+    "platform-android.js",
+    "idle-services.js",
+    "browse-ui.js",
+    "browse-feeds.js"
 ];
 var RELEASE_DIR_RE = /^bundle-[0-9]+\.[0-9]+\.[0-9]+-[a-zA-Z0-9-]+$/;
 var MAX_BUNDLE_BYTES = 5 * 1024 * 1024;

@@ -12,9 +12,18 @@ var CHUNK_NAMES = [
   "modals.js",
   "audio-mode.js",
   "watch.js",
+  "watch-playback.js",
+  "watch-extras.js",
   "no-translation.js",
   "live-chat.js",
-  "gif-comments.js"
+  "gif-comments.js",
+  "tv-enhancements.js",
+  "browse-extras.js",
+  "platform-webos.js",
+  "platform-android.js",
+    "idle-services.js",
+    "browse-ui.js",
+    "browse-feeds.js"
 ];
 var MAX_GZIP_CACHE_ENTRIES = 32;
 var EXISTS_CACHE_TTL_MS = 5000;

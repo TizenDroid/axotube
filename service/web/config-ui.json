@@ -785,6 +785,46 @@
         "drift"
       ]
     },
+    "cap30fps": {
+      "label": "Cap frame rate to 30fps",
+      "description": "Cap adaptive video streams to 30fps or below on older TVs.",
+      "section": "playback",
+      "group": "Quality & Format",
+      "order": 4,
+      "control": "switch",
+      "searchAliases": [
+        "30fps",
+        "fps",
+        "frame rate"
+      ]
+    },
+    "preferDolby51Passthrough": {
+      "label": "Dolby 5.1 passthrough",
+      "description": "Prefer Dolby AC-3/E-AC-3 5.1 over non-Dolby 5.1 audio.",
+      "section": "playback",
+      "group": "Quality & Format",
+      "order": 17,
+      "control": "switch",
+      "searchAliases": [
+        "dolby",
+        "5.1",
+        "ac-3",
+        "ec-3"
+      ]
+    },
+    "blockVoiceBoostAudio": {
+      "label": "Block Voice Boost audio",
+      "description": "Block Voice Boost (vb=1) audio when standard tracks exist.",
+      "section": "playback",
+      "group": "Quality & Format",
+      "order": 18,
+      "control": "switch",
+      "searchAliases": [
+        "voice boost",
+        "vb",
+        "audio"
+      ]
+    },
     "enableAdBlock": {
       "label": "Block ads",
       "description": "Remove video and banner ads across YouTube.",

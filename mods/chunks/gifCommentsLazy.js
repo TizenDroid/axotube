@@ -1,12 +1,19 @@
 // Thin lazy facade for GIF Comments hydration (chunks/gif-comments.js).
-// Loads on watch enter (or when toggled on) when enableGifComments is enabled.
+// Loads on watch ONLY when the comments panel actually renders in the DOM
+// and enableGifComments is enabled. Strictly ES5 / Chromium 47+ safe.
 import { configRead, configChangeEmitter } from "../config.js";
 import { loadChunk, getLoadedChunk, handleChunkError } from "../core/chunkLoader.js";
-import { onWatchEnter } from "../shared/playerLifecycle.js";
+import { onWatchEnter, onWatchLeave } from "../shared/playerLifecycle.js";
+import { subscribeDom } from "../shared/domBus.js";
+
+var COMMENTS_DOM_SELECTOR =
+  "ytlr-comment-thread-renderer, ytlr-comment-renderer, ytlr-comments-header-renderer";
 
 var enabled = false;
 var chunkInitialized = false;
 var unsubWatchEnter = null;
+var unsubWatchLeave = null;
+var unsubDom = null;
 var configListener = null;
 
 function ensureInit(mod) {
@@ -16,10 +23,29 @@ function ensureInit(mod) {
   }
 }
 
+function stopCommentWatcher() {
+  if (typeof unsubDom === "function") {
+    try {
+      unsubDom();
+    } catch (e) {}
+    unsubDom = null;
+  }
+}
+
+function hasCommentsPanelInDom() {
+  try {
+    if (typeof document !== "undefined" && document && typeof document.querySelector === "function") {
+      return !!document.querySelector(COMMENTS_DOM_SELECTOR);
+    }
+  } catch (e) {}
+  return false;
+}
+
 export function loadGifCommentsIfEnabled() {
   if (!enabled || !configRead("enableGifComments")) {
     return Promise.resolve(null);
   }
+  stopCommentWatcher();
   var loaded = getLoadedChunk("gif-comments");
   if (loaded) {
     ensureInit(loaded);
@@ -37,6 +63,25 @@ export function loadGifCommentsIfEnabled() {
   );
 }
 
+function watchForCommentsPanel() {
+  if (!enabled || !configRead("enableGifComments")) return;
+  if (getLoadedChunk("gif-comments")) {
+    loadGifCommentsIfEnabled();
+    return;
+  }
+  if (hasCommentsPanelInDom()) {
+    loadGifCommentsIfEnabled();
+    return;
+  }
+  if (!unsubDom && typeof subscribeDom === "function") {
+    unsubDom = subscribeDom("gifCommentsLazy:commentsDetect", function () {
+      if (hasCommentsPanelInDom()) {
+        loadGifCommentsIfEnabled();
+      }
+    }, { throttleMs: 400 });
+  }
+}
+
 export function initGifCommentsLazy() {
   enabled = true;
   var loaded = getLoadedChunk("gif-comments");
@@ -46,10 +91,15 @@ export function initGifCommentsLazy() {
   if (!unsubWatchEnter && typeof onWatchEnter === "function") {
     unsubWatchEnter = onWatchEnter(
       function () {
-        loadGifCommentsIfEnabled();
+        watchForCommentsPanel();
       },
       { immediate: true }
     );
+  }
+  if (!unsubWatchLeave && typeof onWatchLeave === "function") {
+    unsubWatchLeave = onWatchLeave(function () {
+      stopCommentWatcher();
+    });
   }
   if (
     !configListener &&
@@ -60,7 +110,7 @@ export function initGifCommentsLazy() {
     configListener = function (event) {
       var key = event && event.detail && event.detail.key;
       if (key === "enableGifComments" && configRead("enableGifComments")) {
-        loadGifCommentsIfEnabled();
+        watchForCommentsPanel();
       }
     };
     configChangeEmitter.addEventListener("configChange", configListener);
@@ -71,11 +121,14 @@ export function initGifCommentsLazy() {
 export function destroyGifCommentsLazy() {
   enabled = false;
   chunkInitialized = false;
+  stopCommentWatcher();
   if (typeof unsubWatchEnter === "function") {
-    try {
-      unsubWatchEnter();
-    } catch (e) {}
+    try { unsubWatchEnter(); } catch (e) {}
     unsubWatchEnter = null;
+  }
+  if (typeof unsubWatchLeave === "function") {
+    try { unsubWatchLeave(); } catch (e) {}
+    unsubWatchLeave = null;
   }
   if (
     configListener &&

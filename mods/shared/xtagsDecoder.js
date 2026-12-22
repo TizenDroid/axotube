@@ -135,3 +135,17 @@ export function isDrcXtags(xtags) {
   var tags = decodeXtags(xtags);
   return tags.drc === "1";
 }
+
+export function isVoiceBoostXtags(xtags) {
+  if (!xtags || typeof xtags !== "string") return false;
+  var tags = decodeXtags(xtags);
+  return tags.vb === "1";
+}
+
+export function isVoiceBoostFormat(format) {
+  if (!format || typeof format !== "object") return false;
+  if (format.isVb === true) return true;
+  if (format.audioTrack && format.audioTrack.isVb === true) return true;
+  if (typeof format.xtags === "string" && isVoiceBoostXtags(format.xtags)) return true;
+  return false;
+}

@@ -111,7 +111,6 @@ export function isDwellPrefetchAllowed(readCfg, perfDeps) {
 }
 
 export function isThumbnailOverSpinnerAllowed(readCfg) {
-  if (!isFidelityModeActive(readCfg)) return false;
   return readBoolConfig("enableThumbnailOverSpinner", true, readCfg) === true;
 }
 
@@ -348,6 +347,10 @@ var FIDELITY_COVER_CSS = [
   "  pointer-events: none;",
   "  background-color: #000000;",
   "  opacity: 1;",
+  "  -webkit-transform: translate3d(0, 0, 0);",
+  "  transform: translate3d(0, 0, 0);",
+  "  -webkit-backface-visibility: hidden;",
+  "  backface-visibility: hidden;",
   "  transition: opacity 220ms ease-out;",
   "}",
   "#axo-fidelity-thumb-cover img {",
@@ -510,10 +513,6 @@ export function createThumbnailCoverController(deps) {
 }
 
 function handleRouteSync() {
-  if (!isFidelityModeActive()) {
-    if (activeCoverController) activeCoverController.dismiss(true);
-    return;
-  }
   var videoId = extractWatchVideoId();
   if (videoId && isThumbnailOverSpinnerAllowed()) {
     if (!activeCoverController) activeCoverController = createThumbnailCoverController();
@@ -553,11 +552,10 @@ export function initFidelityMode() {
       ) {
         if (isFidelityModeActive()) {
           if (activeDwellController) activeDwellController.start();
-          handleRouteSync();
         } else {
           if (activeDwellController) activeDwellController.destroy();
-          if (activeCoverController) activeCoverController.dismiss(true);
         }
+        handleRouteSync();
       }
     };
     configChangeEmitter.addEventListener("configChange", configListener);

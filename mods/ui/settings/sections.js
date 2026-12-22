@@ -251,7 +251,7 @@ export function buildSettingsTree() {
   var presetColors = manifestThemeColors();
 
   // 1. Playback
-  var qualityFormatSub = sec("settings.submenus.qualityFormat", "VIDEO_QUALITY_4K", picks(["preferredVideoQuality", "videoPreferredCodec", "codecPriority", "blockAiSuperResolution", "cinemaZoomMode"]));
+  var qualityFormatSub = sec("settings.submenus.qualityFormat", "VIDEO_QUALITY_4K", picks(["preferredVideoQuality", "videoPreferredCodec", "codecPriority", "cap30fps", "blockAiSuperResolution", "preferDolby51Passthrough", "blockVoiceBoostAudio", "cinemaZoomMode"]));
   if (typeof getResolutionClampInfo === "function") {
     var qfClamp = getResolutionClampInfo();
     if (qfClamp && qfClamp.clamped && qfClamp.hint) {

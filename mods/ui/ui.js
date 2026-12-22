@@ -5,7 +5,7 @@ import updateStyle from "./theme.js";
 import { showToast } from "./ytUI.js";
 import modernUI from "../chunks/settingsLazy.js";
 import resolveCommand, { patchResolveCommand } from "../resolveCommand.js";
-import { pipToFullscreen } from "../features/pictureInPicture.js";
+import { pipToFullscreen } from "../chunks/idleServicesLazy.js";
 import getCommandExecutor from "./customCommandExecution.js";
 import { t } from "../translations/t.js";
 import AXOTUBE_VERSION from "../version.js";

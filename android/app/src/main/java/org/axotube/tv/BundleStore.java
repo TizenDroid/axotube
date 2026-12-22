@@ -34,9 +34,18 @@ final class BundleStore {
             "modals.js",
             "audio-mode.js",
             "watch.js",
+            "watch-playback.js",
+            "watch-extras.js",
             "no-translation.js",
             "live-chat.js",
-            "gif-comments.js"
+            "gif-comments.js",
+            "tv-enhancements.js",
+            "browse-extras.js",
+            "platform-webos.js",
+            "platform-android.js",
+    "idle-services.js",
+    "browse-ui.js",
+    "browse-feeds.js"
     };
     static final Pattern CHUNK_NAME_PATTERN = Pattern.compile("^[a-z0-9-]+\\.js$");
     private static final int MIN_SIZE = 1000;

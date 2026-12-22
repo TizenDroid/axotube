@@ -8,7 +8,7 @@ import {
   isTextInputActive,
   isInlinePreviewVideo,
 } from "../shared/ytSelectors.js";
-import { markOverlayTransition } from "../features/pauseOnBlur.js";
+import { markOverlayTransition } from "../chunks/idleServicesLazy.js";
 import { registerKeyHandler, KEY_PRIORITIES } from "../shared/keyDispatcher.js";
 import { isWebOS } from "../shared/webos.js";
 

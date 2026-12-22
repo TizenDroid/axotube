@@ -960,6 +960,52 @@
         "drift"
       ]
     },
+    "cap30fps": {
+      "type": "boolean",
+      "default": false,
+      "section": "playback",
+      "group": "Quality & Format",
+      "order": 4,
+      "label": "Cap frame rate to 30fps",
+      "description": "Cap adaptive video streams to 30fps or below on older TVs.",
+      "control": "switch",
+      "searchAliases": [
+        "30fps",
+        "fps",
+        "frame rate"
+      ]
+    },
+    "preferDolby51Passthrough": {
+      "type": "boolean",
+      "default": true,
+      "section": "playback",
+      "group": "Quality & Format",
+      "order": 17,
+      "label": "Dolby 5.1 passthrough",
+      "description": "Prefer Dolby AC-3/E-AC-3 5.1 over non-Dolby 5.1 audio.",
+      "control": "switch",
+      "searchAliases": [
+        "dolby",
+        "5.1",
+        "ac-3",
+        "ec-3"
+      ]
+    },
+    "blockVoiceBoostAudio": {
+      "type": "boolean",
+      "default": false,
+      "section": "playback",
+      "group": "Quality & Format",
+      "order": 18,
+      "label": "Block Voice Boost audio",
+      "description": "Block Voice Boost (vb=1) audio when standard tracks exist.",
+      "control": "switch",
+      "searchAliases": [
+        "voice boost",
+        "vb",
+        "audio"
+      ]
+    },
     "enableAdBlock": {
       "type": "boolean",
       "default": true,

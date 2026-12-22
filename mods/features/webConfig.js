@@ -356,6 +356,11 @@ function buildCommand(command) {
   if (command.action === "play" && command.videoId) {
     const watch = { videoId: command.videoId };
     if (command.playlistId) watch.playlistId = command.playlistId;
+    const rawStart = command.startTimeSeconds !== undefined ? command.startTimeSeconds : (command.time !== undefined ? command.time : command.t);
+    if (rawStart !== undefined && rawStart !== null && rawStart !== "") {
+      const startSec = Math.floor(Number(rawStart));
+      if (isFinite(startSec) && startSec > 0) watch.startTimeSeconds = startSec;
+    }
     return { watchEndpoint: watch };
   }
   if (command.action === "search" && command.query)

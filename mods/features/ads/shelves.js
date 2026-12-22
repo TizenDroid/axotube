@@ -1,7 +1,5 @@
 import { hqify } from "../hqThumbnails.js";
-import { addLongPress } from "../longPressMenu.js";
-import { addPreviews } from "../videoPreviews.js";
-import { hideVideo } from "../hideWatchedVideos.js";
+import { addLongPress, addPreviews, hideVideo } from "../../chunks/browseFeedsLazy.js";
 import {
   SHORTS_SHELF_TYPE,
   SHORTS_GRID_SHELF_TYPE,

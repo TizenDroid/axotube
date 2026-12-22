@@ -6,7 +6,7 @@
       "id": "settings",
       "entry": "chunks/settings.entry.js",
       "budgetKiB": 150,
-      "prewarm": true,
+      "prewarm": false,
       "description": "TV Settings UI and manifest-driven configuration screens"
     },
     {
@@ -15,6 +15,13 @@
       "budgetKiB": 160,
       "prewarm": true,
       "description": "Core watch-page enhancements (SponsorBlock + submitter, Return YouTube Dislike, Cinema Zoom, Video Loop, Exact Upload Date, Remaining Time, Live Tweaks, Chapter Strip, Clean Watch Overlay, Detached Media Guard)"
+    },
+    {
+      "id": "watch-playback",
+      "entry": "chunks/watchPlayback.entry.js",
+      "budgetKiB": 160,
+      "prewarm": true,
+      "description": "Watch-page playback controls and recovery (One-Press Mode, Playback Recovery & Auto-Unstall, Auto Subtitles, Caption Style Persistence, Auto Frame Rate, Playback Tweaks)"
     },
     {
       "id": "watch-extras",
@@ -71,6 +78,51 @@
       "budgetKiB": 64,
       "prewarm": false,
       "description": "Optional TV runtime utilities (Scroll Boost, Exit Lifecycle, Voice Capability, CDN Resilience)"
+    },
+    {
+      "id": "browse-extras",
+      "entry": "chunks/browseExtras.entry.js",
+      "budgetKiB": 64,
+      "prewarm": false,
+      "description": "Optional browse, search, and UX enhancements (QWERTY/System Keyboard, Keyless Original Titles, On-Screen Clock, Number Key Shortcuts, Fidelity Mode)"
+    },
+    {
+      "id": "platform-webos",
+      "entry": "chunks/platformWebos.entry.js",
+      "budgetKiB": 64,
+      "prewarm": false,
+      "description": "LG webOS-only playback speed enhancements (No-Reload Speed)"
+    },
+    {
+      "id": "platform-android",
+      "entry": "chunks/platformAndroid.entry.js",
+      "budgetKiB": 64,
+      "prewarm": false,
+      "description": "Android TV-only platform upgrades (VP9 Red Tint Fix, Watch Next, Voice Search, Ambilight)"
+    },
+    {
+      "id": "idle-services",
+      "entry": "chunks/idleServices.entry.js",
+      "output": "chunks/idle-services.js",
+      "budgetKiB": 128,
+      "prewarm": false,
+      "description": "Idle & background services (webConfig, localMediaOverlay, standaloneDiagnostics, pauseOnBlur, pictureInPicture, updater, castDiscovery)"
+    },
+    {
+      "id": "browse-ui",
+      "entry": "chunks/browseUi.entry.js",
+      "output": "chunks/browse-ui.js",
+      "budgetKiB": 128,
+      "prewarm": true,
+      "description": "Browse UI enhancements (customUI, deArrowPeek, hqThumbnailsFocusObserver, disableWhosWatching, panelShrink, focusPrefetch, continuationPrefetch, featureTweaks, enableFeatures)"
+    },
+    {
+      "id": "browse-feeds",
+      "entry": "chunks/browseFeeds.entry.js",
+      "output": "chunks/browse-feeds.js",
+      "budgetKiB": 160,
+      "prewarm": true,
+      "description": "Browse feed & tile enhancers (deArrow, longPressMenu, continueWatchingShelf, hideWatchedVideos, videoPreviews)"
     }
   ]
 }

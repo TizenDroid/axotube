@@ -4,18 +4,11 @@
 // core modules (config, translations, ytUI, keyDispatcher, platforms, etc.).
 // Strictly ES5-safe.
 
-import { configRead, configWrite, configChangeEmitter } from "../config.js";
+import { configRead, configWrite, configChangeEmitter, configSnapshot, cloneJSON, nativeJSONParse, nativeJSONStringify } from "../config.js";
+import * as runtimeStateMod from "./runtimeState.js";
 import { runtimeStateApi, exposeDebugHandle } from "./runtimeState.js";
 import { t } from "../translations/t.js";
-import {
-  showToast,
-  showModal,
-  buttonItem,
-  overlayPanelItemListRenderer,
-  overlayMessageRenderer,
-  OverlayPanelHeaderRenderer,
-  QrCodeRenderer,
-} from "../ui/ytUI.js";
+import * as ytUI from "../ui/ytUI.js";
 import {
   registerKeyHandler,
   KEY_PRIORITIES,
@@ -24,7 +17,7 @@ import {
 } from "../shared/keyDispatcher.js";
 import * as ytSelectors from "../shared/ytSelectors.js";
 import { getPlatformCapabilities, getActivePlatformId } from "../platforms/index.js";
-import { isWebOS } from "../shared/webos.js";
+import { isWebOS, extractLaunchParams, hasLaunchTarget } from "../shared/webos.js";
 import {
   PlayerController,
   getCurrentPlayer,
@@ -52,27 +45,48 @@ import { createBoundedCache } from "../shared/boundedCache.js";
 import { createBoundedLru } from "../shared/boundedLru.js";
 import { WEB_CLIENT_NAME, WEB_CLIENT_VERSION, resolveInnertubeUrl, buildWebContext, postWebInnertube } from "../shared/innertubeClient.js";
 import { createDepResolver } from "../shared/featureDeps.js";
-import { dispatchNativeCommand, tryDispatchNativeCommand } from "../shared/nativeCommand.js";
-import { nativeHost } from "../shared/nativeHost.js";
+import { dispatchNativeCommand, tryDispatchNativeCommand, dispatchNativeCommandWhenReady, hasNativeResolver } from "../shared/nativeCommand.js";
+import { nativeHost, getHostBridge } from "../shared/nativeHost.js";
 import { writeClientSetting } from "../shared/clientSettings.js";
-import { getPairingInfo, setPairingInfo } from "../shared/pairingInfo.js";
+import { getPairingInfo, setPairingInfo, pairingInfoAge } from "../shared/pairingInfo.js";
 import { formatClock } from "../shared/clockFormat.js";
-import { reportNonFatal } from "../shared/diagTelemetry.js";
+import { reportNonFatal, getDiagErrors as getDiagTelemetryErrors } from "../shared/diagTelemetry.js";
+import { debugLog, debugLogsOn } from "../shared/debugLog.js";
 import { subscribeDom, subscribeBodyClass, subscribeElement, observeDirectChildren, resetDomBus } from "../shared/domBus.js";
 import { setStyle, removeStyle, hasStyle, clearAllStyles } from "../shared/styleManager.js";
 import { scheduleInterval, scheduleTimeout, clearAllTimers, resetScheduler, getActiveTimeoutCount } from "../shared/scheduler.js";
-import { subscribeRoute, subscribeVisibility, subscribeKey, resetEventBus, getEventBusStats } from "../shared/eventBus.js";
+import {
+  subscribeRoute,
+  subscribeVisibility,
+  subscribeKey,
+  resetEventBus,
+  getEventBusStats,
+  KEY_PRIORITIES as _eventBusKeyPriorities,
+} from "../shared/eventBus.js";
 import { isSafeModeActive } from "../ui/bootLoader.js";
+import { isSpeedControlAllowed } from "../ui/speedUI.js";
+import * as performanceMode from "../shared/performanceMode.js";
+import * as hqThumbnails from "../shared/hqThumbnails.js";
 import AXOTUBE_VERSION from "../version.js";
-import { deArrowTitleFor, getDeArrowData, getOriginalTile } from "../features/deArrow.js";
+import { deArrowTitleFor, getDeArrowData, getOriginalTile } from "../chunks/browseFeedsLazy.js";
 import { getResolutionClampInfo } from "../features/preferredVideoQuality.js";
+import { registerManagedCache } from "../features/sessionStability.js";
+import { detectSsaiAdState } from "../features/ads/player.js";
+import { attemptSsaiAdRecovery, resetSsaiRecoveryStateForTests } from "../features/ads/fallback.js";
 import {
   formatDislikeCount,
   getCachedVoteData,
   fetchVoteData,
   getCachedSponsorBlockSegments,
   fetchSponsorBlockSegments,
+  isSponsorBlockUndoActive,
+  getLoopMode,
+  getLoopButtonLabel,
+  hasChaptersForVideo,
+  prefetchReturnDislike,
+  prefetchSponsorBlock,
 } from "../chunks/watchLazy.js";
+import { isAudioModeActive, toggleAudioMode, cycleSleepTimer, getSleepTimerLabel } from "../chunks/audioModeLazy.js";
 
 export function installRuntimeBridge(winOverride) {
   var win =
@@ -89,16 +103,31 @@ export function installRuntimeBridge(winOverride) {
     configRead: configRead,
     configWrite: configWrite,
     configChangeEmitter: configChangeEmitter,
+    configSnapshot: configSnapshot,
+    cloneJSON: cloneJSON,
+    nativeJSONParse: nativeJSONParse,
+    nativeJSONStringify: nativeJSONStringify,
+    runtimeStateMod: runtimeStateMod,
+    ytUI: ytUI,
     t: t,
-    showToast: showToast,
-    showModal: showModal,
-    buttonItem: buttonItem,
-    overlayPanelItemListRenderer: overlayPanelItemListRenderer,
-    overlayMessageRenderer: overlayMessageRenderer,
-    OverlayPanelHeaderRenderer: OverlayPanelHeaderRenderer,
-    QrCodeRenderer: QrCodeRenderer,
+    showToast: ytUI.showToast,
+    showModal: ytUI.showModal,
+    buttonItem: ytUI.buttonItem,
+    overlayPanelItemListRenderer: ytUI.overlayPanelItemListRenderer,
+    overlayMessageRenderer: ytUI.overlayMessageRenderer,
+    OverlayPanelHeaderRenderer: ytUI.OverlayPanelHeaderRenderer,
+    QrCodeRenderer: ytUI.QrCodeRenderer,
+    ButtonRenderer: ytUI.ButtonRenderer,
+    ShelfRenderer: ytUI.ShelfRenderer,
+    audioModeMenuItem: ytUI.audioModeMenuItem,
+    longPressData: ytUI.longPressData,
+    queueMenuItem: ytUI.queueMenuItem,
+    sbDownvoteMenuItem: ytUI.sbDownvoteMenuItem,
+    sbJumpHighlightMenuItem: ytUI.sbJumpHighlightMenuItem,
+    sbUpvoteMenuItem: ytUI.sbUpvoteMenuItem,
+    videoDetailsMenuItem: ytUI.videoDetailsMenuItem,
     registerKeyHandler: registerKeyHandler,
-    KEY_PRIORITIES: KEY_PRIORITIES,
+    KEY_PRIORITIES: KEY_PRIORITIES || _eventBusKeyPriorities,
     consumeKeyUp: consumeKeyUp,
     swallowNextKeyUp: swallowNextKeyUp,
     ytSelectors: ytSelectors,
@@ -119,6 +148,8 @@ export function installRuntimeBridge(winOverride) {
     getPlatformCapabilities: getPlatformCapabilities,
     getActivePlatformId: getActivePlatformId,
     isWebOS: isWebOS,
+    extractLaunchParams: extractLaunchParams,
+    hasLaunchTarget: hasLaunchTarget,
     PlayerController: PlayerController,
     playerController: playerController,
     getCurrentPlayer: getCurrentPlayer,
@@ -154,12 +185,19 @@ export function installRuntimeBridge(winOverride) {
     createDepResolver: createDepResolver,
     dispatchNativeCommand: dispatchNativeCommand,
     tryDispatchNativeCommand: tryDispatchNativeCommand,
+    dispatchNativeCommandWhenReady: dispatchNativeCommandWhenReady,
+    hasNativeResolver: hasNativeResolver,
     nativeHost: nativeHost,
+    getHostBridge: getHostBridge,
     writeClientSetting: writeClientSetting,
     getPairingInfo: getPairingInfo,
     setPairingInfo: setPairingInfo,
+    pairingInfoAge: pairingInfoAge,
     formatClock: formatClock,
     reportNonFatal: reportNonFatal,
+    getDiagErrors: getDiagTelemetryErrors,
+    debugLog: debugLog,
+    debugLogsOn: debugLogsOn,
     subscribeDom: subscribeDom,
     subscribeBodyClass: subscribeBodyClass,
     subscribeElement: subscribeElement,
@@ -180,15 +218,35 @@ export function installRuntimeBridge(winOverride) {
     resetEventBus: resetEventBus,
     getEventBusStats: getEventBusStats,
     isSafeModeActive: isSafeModeActive,
+    isSpeedControlAllowed: isSpeedControlAllowed,
+    performanceMode: performanceMode,
+    hqThumbnails: hqThumbnails,
+    extractVideoIdFromThumbnailUrl: hqThumbnails.extractVideoIdFromThumbnailUrl,
+    resolveThumbnailFile: hqThumbnails.resolveThumbnailFile,
+    resolveThumbnailQuality: hqThumbnails.resolveThumbnailQuality,
     deArrowTitleFor: deArrowTitleFor,
     getDeArrowData: getDeArrowData,
     getOriginalTile: getOriginalTile,
     getResolutionClampInfo: getResolutionClampInfo,
+    registerManagedCache: registerManagedCache,
+    detectSsaiAdState: detectSsaiAdState,
+    attemptSsaiAdRecovery: attemptSsaiAdRecovery,
+    resetSsaiRecoveryStateForTests: resetSsaiRecoveryStateForTests,
     formatDislikeCount: formatDislikeCount,
     getCachedVoteData: getCachedVoteData,
     fetchVoteData: fetchVoteData,
     getCachedSponsorBlockSegments: getCachedSponsorBlockSegments,
     fetchSponsorBlockSegments: fetchSponsorBlockSegments,
+    isSponsorBlockUndoActive: isSponsorBlockUndoActive,
+    getLoopMode: getLoopMode,
+    getLoopButtonLabel: getLoopButtonLabel,
+    hasChaptersForVideo: hasChaptersForVideo,
+    prefetchReturnDislike: prefetchReturnDislike,
+    prefetchSponsorBlock: prefetchSponsorBlock,
+    isAudioModeActive: isAudioModeActive,
+    toggleAudioMode: toggleAudioMode,
+    cycleSleepTimer: cycleSleepTimer,
+    getSleepTimerLabel: getSleepTimerLabel,
   };
 
   win.__AXOTUBE_RUNTIME__ = runtime;

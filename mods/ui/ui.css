@@ -750,6 +750,10 @@ ytlr-multiview-container .ytp-caption-segment,
   background-color: transparent!important
 }
 
+/* GPU D-pad focus transitions (overridden by perf-balanced/ultra below) */
+ytlr-tile-renderer,yt-lockup-view-model{backface-visibility:hidden;transition:transform 120ms cubic-bezier(0.2,0,0,1)}
+ytlr-tile-renderer.zylon-focus,yt-lockup-view-model.zylon-focus{transform:translate3d(0,0,0);box-shadow:none!important;backdrop-filter:none!important}
+
 /* Performance Mode: Medium (Keep Visuals) */
 body.axotube-perf-medium ytlr-tile-renderer,
 body.axotube-perf-medium yt-lockup-view-model,
@@ -927,4 +931,3 @@ html.axotube-perf-ultra.axo-dim-thumbnails yt-lockup-view-model.zylon-focus img 
   filter: none!important;
   opacity: 0.92!important
 }
-

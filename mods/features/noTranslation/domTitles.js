@@ -1,7 +1,7 @@
 // Scoped DOM title & tile restoration for Disable Forced Translations.
 // Strictly ES5 / Chromium 38-47 safe.
 import { configRead } from "../../config.js";
-import { deArrowTitleFor, getDeArrowData } from "../deArrow.js";
+import { deArrowTitleFor, getDeArrowData } from "../../chunks/browseFeedsLazy.js";
 import { queryOne, findTileTitleElement } from "../../shared/ytSelectors.js";
 
 export var TILE_ORIG_TITLE_ATTR = "data-axo-orig-title";

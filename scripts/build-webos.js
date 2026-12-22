@@ -162,16 +162,8 @@ fs.writeFileSync(path.join(WEBOS_DIST, "appinfo.json"), JSON.stringify(appinfo, 
 // Inline all 6 chunks into webOSUserScripts/userScript*.js so LG webOS never fails
 // to open Settings or watch features due to YouTube's strict HTTPS CSP or mixed-content
 // blocking <script src="http://127.0.0.1:8090/chunks/..."> on https://www.youtube.com/tv.
-const WEBOS_INLINE_CHUNKS = [
-  "settings",
-  "subtitles",
-  "modals",
-  "audio-mode",
-  "watch",
-  "no-translation",
-  "live-chat",
-  "gif-comments",
-];
+const { getChunkIds } = require("./lib/chunks.cjs");
+const WEBOS_INLINE_CHUNKS = getChunkIds().filter((id) => id !== "platform-android");
 function inlineWebosChunks(mainBundlePath) {
   const chunksDir = path.join(modsOutDir, "chunks");
   const parts = [

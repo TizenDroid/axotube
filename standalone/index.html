@@ -1,30 +1,68 @@
 <!DOCTYPE html>
 <head>
     <style>
-        @keyframes indeterminate-bar {
-            0% { left: 0%; width: 0; }
-            50% { left: 0%; width: 100%; }
-            100% { left: 100%; width: 0; }
+        @keyframes axo-logo-pulse {
+            0%, 100% { opacity: 0.92; }
+            50% { opacity: 0.62; }
         }
-        .progress-container {
-            position: relative;
-            width: 300px;
-            height: 4px;
-            margin-top: 40px;
-            background-color: rgba(13, 193, 233, 0.3);
-            border-radius: 2px;
+        body {
+            background-color: #0f0f0f;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            margin: 0;
             overflow: hidden;
         }
-        .progress-bar {
-            position: absolute;
-            top: 0;
-            left: 0;
-            height: 100%;
-            background-color: #0DC1E9;
-            animation: indeterminate-bar 1.5s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+        .splash-brand {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            animation: axo-logo-pulse 2.2s ease-in-out infinite;
+            transform: translate3d(0, 0, 0);
         }
-        #status { color:#aaa; margin-top:22px; font-size:22px; font-family:Roboto,Arial,sans-serif; max-width:960px; text-align:center; padding:0 32px; line-height:1.4; }
-        #status.error-state { color:#ff8a80; }
+        .splash-brand.stopped {
+            animation: none;
+            opacity: 1;
+        }
+        .splash-mark {
+            width: 78px;
+            height: 54px;
+            margin-right: 22px;
+            flex-shrink: 0;
+        }
+        .splash-title {
+            color: #ffffff;
+            font-size: 72px;
+            font-weight: 700;
+            letter-spacing: -1.5px;
+            font-family: Roboto, "Noto Sans CJK ZH-HK", "Noto Sans Thai", Arial, Helvetica, sans-serif;
+            margin: 0;
+        }
+        #status {
+            color: #9a9a9a;
+            margin-top: 28px;
+            font-size: 20px;
+            font-family: Roboto, Arial, sans-serif;
+            max-width: 960px;
+            text-align: center;
+            padding: 0 32px;
+            line-height: 1.4;
+            min-height: 28px;
+            opacity: 0;
+            visibility: hidden;
+            transition: opacity 0.25s ease;
+        }
+        #status.visible {
+            opacity: 1;
+            visibility: visible;
+        }
+        #status.error-state {
+            color: #ff8a80;
+            opacity: 1;
+            visibility: visible;
+        }
     </style>
     <script>
         "use strict";
@@ -275,7 +313,27 @@
         var healthAttempts = 0;
         var launchPolls = 0;
         var retryReady = false;
+        var DIAGNOSTIC_REVEAL_MS = 4000;
+        var diagnosticVisible = false;
+        var diagnosticRevealTimer = null;
         var pendingDeepLinkHash = getSmartHubDeepLinkHash();
+
+        function revealDiagnosticStatus() {
+            diagnosticVisible = true;
+            var el = document.getElementById("status");
+            if (!el) return;
+            if (el.className.indexOf("error-state") === -1) {
+                el.className = "visible";
+            }
+        }
+
+        function scheduleDiagnosticReveal() {
+            if (diagnosticVisible || diagnosticRevealTimer) return;
+            diagnosticRevealTimer = setTimeout(function () {
+                diagnosticRevealTimer = null;
+                revealDiagnosticStatus();
+            }, DIAGNOSTIC_REVEAL_MS);
+        }
 
         window.addEventListener("appcontrol", function () {
             var nextHash = getSmartHubDeepLinkHash();
@@ -292,13 +350,20 @@
             if (!el) return;
             el.textContent = text;
             if (isError) {
+                diagnosticVisible = true;
                 el.className = "error-state";
+            } else if (diagnosticVisible) {
+                el.className = "visible";
             } else {
                 el.className = "";
             }
         }
 
         function hideProgress() {
+            var brand = document.getElementById("splash-brand");
+            if (brand) {
+                brand.className = "splash-brand stopped";
+            }
             var bars = document.getElementsByClassName("progress-container");
             if (bars && bars[0]) {
                 bars[0].style.display = "none";
@@ -388,7 +453,9 @@
         // red key opens the diagnostics page.
         function showRetry(message, isError) {
             retryReady = true;
-            setStatus(message + " Press Enter to retry. Red for diagnostics.", !!isError);
+            diagnosticVisible = true;
+            setStatus(message + " Press Enter to retry. Red for diagnostics.", true);
+            hideProgress();
         }
 
         function retry() {
@@ -680,6 +747,7 @@
             // launches and runs normally. Record the capability as a hint, attempt launch
             // anyway, and only surface the firmware message if launch or health actually fails.
             webServiceReportedUnsupported = !checkWebServiceSupport();
+            scheduleDiagnosticReveal();
             setStatus("Launching axotube service...", false);
             try {
                 var pkgId = tizen.application.getCurrentApplication().appInfo.packageId;
@@ -733,9 +801,14 @@
         else launchService();
     </script>
 </head>
-<body style="background-color: #0f0f0f; display: flex; flex-direction: column; justify-content: center; align-items: center; height: 100vh; margin: 0;">
-    <h1 style="color: #FFFFFF; font-size: 80px; font-family: Roboto,Noto Sans CJK ZH-HK,Noto Sans Thai,Arial,Helvetica,sans-serif; margin: 0;">axotube</h1>
-    <div class="progress-container"><div class="progress-bar"></div></div>
-    <div id="status">Starting...</div>
+<body>
+    <div id="splash-brand" class="splash-brand">
+        <svg class="splash-mark" viewBox="0 0 78 54" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+            <rect width="78" height="54" rx="14" fill="#ff0033" />
+            <polygon points="31,16 31,38 52,27" fill="#ffffff" />
+        </svg>
+        <h1 class="splash-title">axotube</h1>
+    </div>
+    <div id="status"></div>
 </body>
 </html>

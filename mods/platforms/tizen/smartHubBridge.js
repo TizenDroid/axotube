@@ -4,7 +4,7 @@ import { configRead, configChangeEmitter } from "../../config.js";
 import { registerNodeVisitor } from "../../shared/responsePipeline.js";
 import { PlayerController, getCurrentPlayer } from "../../shared/playerLifecycle.js";
 import { getHostBridge } from "../../shared/nativeHost.js";
-import { dispatchNativeCommand } from "../../shared/nativeCommand.js";
+import { dispatchNativeCommand, tryDispatchNativeCommand } from "../../shared/nativeCommand.js";
 import { createDepResolver } from "../../shared/featureDeps.js";
 import {
   VIDEO_ID_RE,
@@ -129,6 +129,7 @@ export function publishSmartHubPreviewWithState(options, depsOverride, stateList
 export function navigateToVideo(target, deps) {
   var id = "";
   var pid = "";
+  var startSec = 0;
   if (typeof target === "string") {
     id = String(target || "").trim();
   } else if (target && typeof target === "object") {
@@ -137,6 +138,11 @@ export function navigateToVideo(target, deps) {
     if (typeof target.playlistId === "string") pid = target.playlistId.trim();
     else if (typeof target.p === "string") pid = target.p.trim();
     else if (typeof target.list === "string") pid = target.list.trim();
+    var rawStart = target.startTimeSeconds !== undefined ? target.startTimeSeconds : (target.t !== undefined ? target.t : target.time);
+    if (rawStart !== undefined && rawStart !== null && rawStart !== "") {
+      var parsedStart = Math.floor(Number(rawStart));
+      if (isFinite(parsedStart) && parsedStart > 0) startSec = parsedStart;
+    }
   }
 
   var validVid = VIDEO_ID_RE.test(id) ? id : "";
@@ -145,28 +151,44 @@ export function navigateToVideo(target, deps) {
 
   var d = deps || resolveDeps();
   var dispatched = false;
+  var command = null;
+  if (validVid) {
+    var watchEp = { videoId: validVid };
+    if (validPid) watchEp.playlistId = validPid;
+    if (startSec > 0) watchEp.startTimeSeconds = startSec;
+    command = { watchEndpoint: watchEp };
+  } else {
+    command = { watchPlaylistEndpoint: { playlistId: validPid } };
+  }
+
   if (typeof d.dispatchCommand === "function") {
     try {
-      if (validVid) {
-        var watchEp = { videoId: validVid };
-        if (validPid) watchEp.playlistId = validPid;
-        dispatched = !!d.dispatchCommand({ watchEndpoint: watchEp });
+      if (d.dispatchCommand === dispatchNativeCommand && typeof tryDispatchNativeCommand === "function") {
+        var res = tryDispatchNativeCommand(command);
+        dispatched = !!(res && res.dispatched);
       } else {
-        dispatched = !!d.dispatchCommand({ watchPlaylistEndpoint: { playlistId: validPid } });
+        dispatched = !!d.dispatchCommand(command);
       }
     } catch (e) {}
   }
 
+  // Only fall back to hash navigation if the live SPA resolver did not dispatch.
+  // Avoids redundant hash-change/reload flicker on warm appcontrol resume.
   var win = d.window;
-  if (win && win.location) {
+  if (!dispatched && win && win.location) {
     try {
+      var hashStr = "";
       if (validVid && validPid) {
-        win.location.hash = "#/watch?v=" + encodeURIComponent(validVid) + "&list=" + encodeURIComponent(validPid);
+        hashStr = "#/watch?v=" + encodeURIComponent(validVid) + "&list=" + encodeURIComponent(validPid);
       } else if (validVid) {
-        win.location.hash = "#/watch?v=" + encodeURIComponent(validVid);
+        hashStr = "#/watch?v=" + encodeURIComponent(validVid);
       } else {
-        win.location.hash = "#/watch?list=" + encodeURIComponent(validPid);
+        hashStr = "#/watch?list=" + encodeURIComponent(validPid);
       }
+      if (validVid && startSec > 0) {
+        hashStr += "&t=" + startSec;
+      }
+      win.location.hash = hashStr;
     } catch (e) {}
   }
 
