@@ -130,7 +130,7 @@ function record(wanted, status) {
       setUserAgentState({ wanted: wanted, actual: navigator.userAgent, status: status });
     }
   } catch (e) {}
-  if (debugLogsOn()) console.log("[AxoTube:userAgentSpoofing] " + status + ": " + navigator.userAgent);
+  if (debugLogsOn("other")) console.log("[AxoTube:userAgentSpoofing] " + status + ": " + navigator.userAgent);
 }
 
 function triedBefore(ua) {

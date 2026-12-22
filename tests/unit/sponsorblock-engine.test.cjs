@@ -165,6 +165,7 @@ function makeWorld(opts = {}) {
     location: win.location,
     configChangeEmitter: configEmitter,
     configRead: (key) => config[key],
+    debugLog: () => {},
     showToast: (title, message) => toasts.push(message),
     t: (key, values) => (values ? `${key}:${values.segment || ""}` : key),
     getCurrentVideo: () => video,

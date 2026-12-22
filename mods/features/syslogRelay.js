@@ -23,6 +23,7 @@ var droppedLines = 0;
 var stopFlush = null;
 var flushing = false;
 var inRelay = false;
+var wrappers = {};
 
 function serviceBaseUrl() {
   var url = getServiceUrl();
@@ -69,7 +70,36 @@ function queue(level, args) {
   inRelay = false;
 }
 
+// Wraps the console methods that are not ours (any more). Returns how many.
+function hookConsole() {
+  var hooked = 0;
+  METHODS.forEach(function (method) {
+    var original = console[method];
+    if (typeof original !== "function" || original === wrappers[method]) return;
+    var wrapper = function () {
+      queue(method, arguments);
+      // What replaced our wrapper may still call it: do not send the line twice.
+      var nested = inRelay;
+      inRelay = true;
+      try {
+        return original.apply(console, arguments);
+      } finally {
+        inRelay = nested;
+      }
+    };
+    originals[method] = original;
+    wrappers[method] = wrapper;
+    console[method] = wrapper;
+    hooked += 1;
+  });
+  return hooked;
+}
+
 function flush() {
+  // The page can replace the console after we hooked it; its lines would be lost.
+  if (originals && hookConsole()) {
+    queue("warn", ["[AxoTube:syslog] the page replaced the console, hooked again"]);
+  }
   if (flushing || !buffer.length) return;
   var batch = buffer.splice(0, MAX_BATCH);
   if (droppedLines) {
@@ -92,15 +122,7 @@ function flush() {
 export function initSyslogRelay() {
   if (originals || typeof console === "undefined") return true;
   originals = {};
-  METHODS.forEach(function (method) {
-    var original = console[method];
-    if (typeof original !== "function") return;
-    originals[method] = original;
-    console[method] = function () {
-      queue(method, arguments);
-      return original.apply(console, arguments);
-    };
-  });
+  hookConsole();
   // Also while the app is hidden: those lines are often the interesting ones.
   stopFlush = scheduleInterval(FLUSH_MS, flush, { runWhenHidden: true });
   queue("info", ["[AxoTube:syslog] page logs are sent to syslog"]);
@@ -114,9 +136,10 @@ export function destroySyslogRelay() {
   }
   if (originals) {
     Object.keys(originals).forEach(function (method) {
-      console[method] = originals[method];
+      if (console[method] === wrappers[method]) console[method] = originals[method];
     });
     originals = null;
+    wrappers = {};
   }
   buffer = [];
   droppedLines = 0;

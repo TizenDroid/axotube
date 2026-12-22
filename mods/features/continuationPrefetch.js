@@ -9,7 +9,8 @@
 // Only XMLHttpRequest is handled. The TV app sends its browse requests that way.
 import { configRead } from "../config.js";
 import { canPreloadExtraRows } from "../core/deviceBudget.js";
-import { bump, debugLog } from "./ads/stats.js";
+import { bump } from "./ads/stats.js";
+import { debugLog } from "../shared/debugLog.js";
 import { registerResponseVisitor, walkJsonTree } from "../shared/responsePipeline.js";
 import { scheduleTimeout } from "../shared/scheduler.js";
 
@@ -216,7 +217,7 @@ function deliver(xhr, text) {
       xhr.dispatchEvent(new Event("load"));
       xhr.dispatchEvent(new Event("loadend"));
     } catch (err) {
-      debugLog("continuation prefetch: delivery failed", err);
+      debugLog("shelves", "continuation prefetch: delivery failed", err);
     }
   };
   if (typeof scheduleTimeout === "function") {

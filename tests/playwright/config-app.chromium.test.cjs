@@ -315,3 +315,29 @@ test("the syslog server is checked while typing and the port is typed, not slid"
     await server.close();
   }
 });
+
+test("log categories are buttons with labels, and nothing else can be typed", { skip: SKIP, timeout: 60000 }, async () => {
+  const tv = makeTv({ revision: 1, config: Object.assign({}, DEFAULT_CONFIG, { enableDebugLogs: true }) });
+  const server = await startServer(tv);
+  try {
+    await withBrowser(async (browser) => {
+      const { page, errors, context } = await openPaired(browser, server);
+      await waitForSettings(page);
+      await page.click('[data-section="system"]');
+      const row = page.locator('[data-key="logCategories"]');
+      await row.waitFor();
+      assert.equal(await row.locator('button[aria-pressed="true"]').count(), 3);
+      assert.equal(await row.locator("input").count(), 0);
+      await row.getByRole("button", { name: "Shorts & filters" }).click();
+      assert.ok((await row.locator(".setting-info").boundingBox()).width > 300, "the text keeps its room next to the buttons");
+      if (process.env.SHOT) await row.screenshot({ path: process.env.SHOT });
+      await page.click("#saveBtn");
+      await page.waitForFunction(() => document.getElementById("conn").textContent.indexOf("revision 2") !== -1);
+      assert.deepEqual(tv.config.logCategories, ["navigation", "playback", "service", "filters"]);
+      assert.deepEqual(errors, []);
+      await context.close();
+    });
+  } finally {
+    await server.close();
+  }
+});

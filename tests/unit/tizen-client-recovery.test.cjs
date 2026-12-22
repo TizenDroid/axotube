@@ -452,6 +452,7 @@ test("3. playbackRecovery 3-step unstuck ladder escalates (Step 1 nudge -> Step 
   ].join("\n");
 
   const loadVideoCalls = [];
+  const logs = [];
   let reloadCalls = 0;
   const store = {};
   const perfEntries = [
@@ -508,6 +509,7 @@ test("3. playbackRecovery 3-step unstuck ladder escalates (Step 1 nudge -> Step 
     document: { body: {}, querySelector: () => null, addEventListener() {}, removeEventListener() {} },
     configRead: (k) => (k === "enableAutoUnstall" ? true : k === "sabrFallbackMode" ? "off" : false),
     t: () => "AxoTube",
+    debugLog: (...line) => logs.push(line.join(" ")),
     showToast: () => {},
     PlayerController: null,
     getCurrentPlayer: () => player,
@@ -530,11 +532,15 @@ test("3. playbackRecovery 3-step unstuck ladder escalates (Step 1 nudge -> Step 
     ctrlSrc +
       "\n" +
       prSrc +
-      "\nmodule.exports = { checkAutoUnstallTick, getUnstuckLadderState, resetAutoUnstallStateForTests, SABR_SILENT_NUDGE_MS, SABR_SILENT_RELOAD_MS, SABR_SILENT_FALLBACK_MS };",
+      "\nmodule.exports = { checkAutoUnstallTick, logOutcome, getUnstuckLadderState, resetAutoUnstallStateForTests, SABR_SILENT_NUDGE_MS, SABR_SILENT_RELOAD_MS, SABR_SILENT_FALLBACK_MS };",
     sandbox
   );
   const pr = sandbox.module.exports;
   pr.resetAutoUnstallStateForTests();
+
+  // The log names what happened once per change and leaves the normal states out.
+  ["playing", "ad", "ad", "playing", "nudged", "ssai-seeked"].forEach(pr.logOutcome);
+  assert.deepEqual(logs, ["ads an ad is playing", "playback recovery: nudged", "ads ad inside the stream: seeked"]);
 
   // Baseline at t=1000
   assert.equal(pr.checkAutoUnstallTick(1000), "stalling");

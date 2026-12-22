@@ -777,7 +777,8 @@ var cachedProxyConfig = {
   enableDohFallback: true,
   dohTimeoutMs: 3000,
   enableLegacyTlsProxy: false,
-  enableDebugLogs: false
+  enableDebugLogs: false,
+  logCategories: null
 };
 function readProxyConfigSnapshot() {
   var now = Date.now();
@@ -801,15 +802,19 @@ function readProxyConfigSnapshot() {
       cachedProxyConfig.dohTimeoutMs = isFinite(rawDohMs) && rawDohMs >= 500 && rawDohMs <= 10000 ? rawDohMs : 3000;
       cachedProxyConfig.enableLegacyTlsProxy = cfg.enableLegacyTlsProxy === true;
       cachedProxyConfig.enableDebugLogs = cfg.enableDebugLogs === true;
+      cachedProxyConfig.logCategories = Array.isArray(cfg.logCategories) ? cfg.logCategories : null;
       return cachedProxyConfig;
     } catch (e) {}
   }
   return cachedProxyConfig;
 }
 
-function isProxyDebugEnabled() {
+// The categories are those of "What to log" (logCategories in settings/system.json).
+// All count as on until the page has stored its settings.
+function isProxyDebugEnabled(category) {
   if (global.axotubeDebugLogs === true || process.env.AXOTUBE_DEBUG === "1") return true;
-  return readProxyConfigSnapshot().enableDebugLogs === true;
+  var cfg = readProxyConfigSnapshot();
+  return cfg.enableDebugLogs === true && (!cfg.logCategories || cfg.logCategories.indexOf(category) !== -1);
 }
 
 function isAdBlockEnabled() {
@@ -1566,7 +1571,7 @@ app.all("*", function (req, res) {
         if (attLabel) {
           var attMsg = attLabel + " status=" + response.status;
           diagnostics.record(response.status >= 400 ? "warn" : "info", attMsg);
-          if (isProxyDebugEnabled()) console.log("[AxoTube:proxy] " + attMsg);
+          if (isProxyDebugEnabled("service")) console.log("[AxoTube:proxy] " + attMsg);
         }
         if (response.body) {
           activeUpstreamBody = response.body;
@@ -1723,7 +1728,7 @@ app.all("*", function (req, res) {
             var stripResult = adStrip.stripInnertubeAds(text, req.url);
             if (stripResult && !stripResult.skipped && stripResult.strippedCount > 0) {
               text = stripResult.text;
-              if (isProxyDebugEnabled()) {
+              if (isProxyDebugEnabled("ads")) {
                 console.log("[AxoTube:proxy] adStrip stripped=" + stripResult.strippedCount + " path=" + stripQueryString(req.url));
               }
             }
@@ -1741,11 +1746,11 @@ app.all("*", function (req, res) {
           var genDiag = text.length < GENERATE_IT_DIAG_MAX_BYTES ? formatGenerateItDiagnostic(response.status, text) : null;
           var genMsg = genDiag || ("GenerateIT status=" + response.status + " bytes=" + text.length);
           diagnostics.record(response.status >= 400 ? "warn" : "info", genMsg);
-          if (isProxyDebugEnabled()) console.log("[AxoTube:proxy] " + genMsg);
+          if (isProxyDebugEnabled("service")) console.log("[AxoTube:proxy] " + genMsg);
         } else if (attLabel) {
           var attJsonMsg = attLabel + " status=" + response.status + " bytes=" + text.length;
           diagnostics.record(response.status >= 400 ? "warn" : "info", attJsonMsg);
-          if (isProxyDebugEnabled()) console.log("[AxoTube:proxy] " + attJsonMsg);
+          if (isProxyDebugEnabled("service")) console.log("[AxoTube:proxy] " + attJsonMsg);
         }
         text = rewrite.rewriteTrustedText(text, { port: PORT, origin: reqOrigin, contentType: contentType });
         var rawBuf = toBuffer(text);

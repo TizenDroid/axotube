@@ -5,6 +5,7 @@ import { configRead } from "../../config.js";
 import { getJSON } from "../../shared/getJSON.js";
 import { requestJsonWithRetry } from "../../shared/apiClient.js";
 import { createBoundedCache } from "../../shared/boundedCache.js";
+import { debugLog } from "../../shared/debugLog.js";
 
 export var FETCH_TIMEOUT_MS = 4000;
 export var SB_USER_ID_STORAGE_KEY = "axotube:sb:uid";
@@ -488,9 +489,13 @@ export function fetchSponsorBlockSegments(videoID) {
   var req = requestSegments(videoID);
   return req.promise.then(
     function (entries) {
-      if (!entries) return null;
+      if (!entries) {
+        debugLog("sponsorblock", "no answer for", videoID);
+        return null;
+      }
       var segments = normalize(entries);
       segmentCache.set(videoID, segments);
+      debugLog("sponsorblock", entries.length, "segments for", videoID);
       return segments;
     },
     function () {

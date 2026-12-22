@@ -23,6 +23,7 @@ import { registerKeyHandler, KEY_PRIORITIES } from "../shared/keyDispatcher.js";
 import { subscribeDom } from "../shared/domBus.js";
 import { scheduleInterval, scheduleTimeout } from "../shared/scheduler.js";
 import { subscribeRoute } from "../shared/eventBus.js";
+import { debugLog } from "../shared/debugLog.js";
 import { detectSsaiAdState } from "./ads/player.js";
 import { attemptSsaiAdRecovery, resetSsaiRecoveryStateForTests } from "./ads/fallback.js";
 
@@ -753,9 +754,22 @@ function startUnstallPoll() {
   if (unstallTimer === null && typeof scheduleInterval === "function") {
     resetStallState();
     unstallTimer = scheduleInterval(AUTO_UNSTALL_POLL_MS, function () {
-      checkAutoUnstallTick();
+      logOutcome(checkAutoUnstallTick());
     });
   }
+}
+
+// What the watchdog did or saw, once per change. The normal states are left out.
+var QUIET_OUTCOMES = ["playing", "not-playing", "inactive", "overlay", "seeking", "stalling", "cooldown"];
+var lastOutcome = "";
+
+function logOutcome(outcome) {
+  if (outcome === lastOutcome) return;
+  lastOutcome = outcome;
+  if (!outcome || QUIET_OUTCOMES.indexOf(outcome) !== -1) return;
+  if (outcome === "ad") debugLog("ads", "an ad is playing");
+  else if (outcome.indexOf("ssai-") === 0) debugLog("ads", "ad inside the stream:", outcome.slice(5));
+  else debugLog("playback", "recovery:", outcome);
 }
 
 export function resetAutoUnstallStateForTests() {

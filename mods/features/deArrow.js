@@ -9,6 +9,7 @@
 import { configRead, configChangeEmitter } from "../config.js";
 import { getDeviceBudget } from "../core/deviceBudget.js";
 import { fetchWithTimeout } from "../shared/fetch.js";
+import { debugLog } from "../shared/debugLog.js";
 import { requestJsonWithRetry } from "../shared/apiClient.js";
 import { createBoundedCache } from "../shared/boundedCache.js";
 import { registerNodeVisitor } from "../shared/responsePipeline.js";
@@ -778,6 +779,7 @@ function processDeArrowItem(item, titlesEnabled, thumbnailsEnabled) {
         return;
       }
       entry.data = data;
+      debugLog("thumbnails", "DeArrow", videoId, "titles=" + (data.titles || []).length, "thumbnails=" + (data.thumbnails || []).length);
       var waiters = entry.waiters.slice();
       entry.waiters.length = 0;
       var liveTitlesOn = !!configRead("enableDeArrowTitles");
@@ -802,7 +804,8 @@ function processDeArrowItem(item, titlesEnabled, thumbnailsEnabled) {
         scheduleLiveDomPatch(videoId, data, anyTitles, anyThumbs);
       }
     },
-    function () {
+    function (err) {
+      debugLog("thumbnails", "DeArrow failed for", videoId, err);
       if (deArrowCache.get(videoId) === entry) deArrowCache.delete(videoId);
     }
   );

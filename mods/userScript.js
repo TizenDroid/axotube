@@ -150,6 +150,8 @@ import {
   initPlaybackTweaksLazy,
   destroyPlaybackTweaksLazy,
 } from "./chunks/watchPlaybackLazy.js";
+import { initNavigationLog, destroyNavigationLog, initPlaybackLog, destroyPlaybackLog } from "./features/youtubeLog.js";
+import { debugLogsOn } from "./shared/debugLog.js";
 import { initPreferredVideoQuality, seedYtPlayerQuality } from "./features/preferredVideoQuality.js";
 import { initVideoQueuing } from "./features/videoQueuing.js";
 import { initAudioModeLazy, destroyAudioModeLazy, initSleepTimerLazy, destroySleepTimerLazy } from "./chunks/audioModeLazy.js";
@@ -408,6 +410,24 @@ registerFeature({
   destroy: destroyCaptionStylePersistenceLazy,
 });
 registerFeature({ id: "playbackRecovery", stage: "player", init: initPlaybackRecoveryLazy });
+registerFeature({
+  id: "navigationLog",
+  stage: "player",
+  enabledWhen: function () {
+    return debugLogsOn("navigation");
+  },
+  init: initNavigationLog,
+  destroy: destroyNavigationLog,
+});
+registerFeature({
+  id: "playbackLog",
+  stage: "player",
+  enabledWhen: function () {
+    return debugLogsOn("playback");
+  },
+  init: initPlaybackLog,
+  destroy: destroyPlaybackLog,
+});
 registerFeature({
   id: "preferredVideoQuality",
   stage: "player",

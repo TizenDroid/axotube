@@ -13,6 +13,7 @@ import {
 } from "../shared/player/controller.js";
 import { subscribeRoute } from "../shared/eventBus.js";
 import { scheduleInterval, scheduleTimeout } from "../shared/scheduler.js";
+import { debugLog } from "../shared/debugLog.js";
 
 var EVENTS = { YT_STATE_CHANGE: "onStateChange", YT_QUALITY_CHANGE: "onPlaybackQualityChange", CONFIG_CHANGE: "configChange" };
 var CONFIG_KEYS = { QUALITY: "preferredVideoQuality", PREVIEW_CAP: "previewMaxQuality" };
@@ -320,6 +321,7 @@ class PreferredQualityHandler {
   }
   if (ok) {
     this._appliedRange = key;
+    debugLog("playback", "quality set to", minQ === maxQ ? maxQ : minQ + " to " + maxQ);
     if (overrideKey) {
       setBoundedEntry(this._lastAppliedByKey, overrideKey, String(maxQ));
     }

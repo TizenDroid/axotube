@@ -2964,7 +2964,7 @@
     },
     "enableDebugLogs": {
       "label": "Detailed logs",
-      "description": "Save extra details to the diagnostic log for troubleshooting.",
+      "description": "Log what AxoTube does in detail, for troubleshooting. Pick the parts below.",
       "section": "system",
       "group": "Experimental",
       "order": 42,
@@ -2973,6 +2973,35 @@
         "logs",
         "debug",
         "console"
+      ]
+    },
+    "logCategories": {
+      "label": "What to log",
+      "description": "Parts of AxoTube that write detailed logs. To read them, turn on Send logs to syslog. Warnings and errors are always logged. More parts mean more work for the TV.",
+      "section": "system",
+      "group": "Experimental",
+      "order": 42.5,
+      "control": "tags",
+      "options": {
+        "navigation": "Navigation",
+        "playback": "Playback",
+        "ads": "Ads",
+        "sponsorblock": "SponsorBlock",
+        "filters": "Shorts & filters",
+        "watched": "Watched videos",
+        "shelves": "Home & shelves",
+        "thumbnails": "Thumbnails & titles",
+        "service": "Service & network",
+        "other": "Other"
+      },
+      "dependencies": [
+        "enableDebugLogs"
+      ],
+      "searchAliases": [
+        "logs",
+        "debug",
+        "log categories",
+        "syslog"
       ]
     },
     "syslogEnabled": {

@@ -10,6 +10,7 @@ Code in `mods/` runs inside YouTube TV's browser WebView on Samsung Tizen (Chrom
   - Use `mods/shared/domBus.js`, `mods/shared/eventBus.js`, `mods/shared/scheduler.js`, `mods/shared/styleManager.js`, and `mods/shared/responsePipeline.js` instead of raw `MutationObserver`, `setInterval`, `document.createElement("style")`, or standalone `JSON.parse` hooks.
   - Use `mods/shared/innertubeClient.js` (`buildWebContext`, `resolveInnertubeUrl`, `postWebInnertube`, `WEB_CLIENT_VERSION`) for WEB `/youtubei/v1/*` requests instead of duplicating client context blobs across features.
   - Use `mods/shared/ytSelectors.js` (`extractVideoId`, `getCurrentVideoId`) and `mods/shared/boundedLru.js` (`createBoundedLru`) instead of local regex copies or ad-hoc caches.
+- **Detailed logs**: a feature logs its own work with `debugLog("<category>", ...)` from `mods/shared/debugLog.js`. The categories are the `options` of `logCategories` in `settings/system.json`; the lint rejects unknown ones. Warnings and errors go to `console.warn` / `console.error` and are always logged.
 - **Modular feature directories**: Keep large features split cleanly into `<feature>.js` (controller & public facade exports) plus focused submodules under `mods/features/<feature>/` (for example `liveChat/`, `gifComments/`, `mostReplayedHeatmap/`, `sessionStability/`, `playbackRecovery/`).
 
 ## Chunks & Code Splitting

@@ -96,6 +96,7 @@ function runtime() {
     location: window.location,
     configChangeEmitter,
     configRead: (key) => config[key],
+    debugLog() {},
     setTimeout: (fn, ms) => register(fn, ms, 0),
     clearTimeout: (id) => timers.delete(id),
     setInterval: (fn, ms) => register(fn, ms, Number(ms)),

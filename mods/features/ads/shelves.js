@@ -11,6 +11,7 @@ import {
   optionalShelfKind,
 } from "./rules.js";
 import { bump } from "./stats.js";
+import { debugLog } from "../../shared/debugLog.js";
 
 // Per-item enhancements, in their existing order. Ad and Shorts removal happens
 // before this runs, so no thumbnail or preview work is spent on dropped items.
@@ -73,6 +74,7 @@ export function processShelves(shelves, opts) {
   if (!Array.isArray(shelves)) return;
   var o = opts || {};
   var optional = o.optional || {};
+  var received = shelves.length;
   for (var i = shelves.length - 1; i >= 0; i--) {
     var shelve = shelves[i];
     if (!shelve || typeof shelve !== "object") continue;
@@ -132,6 +134,7 @@ export function processShelves(shelves, opts) {
         sr.shelfType === (typeof SHORTS_GRID_SHELF_TYPE !== "undefined" ? SHORTS_GRID_SHELF_TYPE : "TVHTML5_SHELF_RENDERER_TYPE_SHORTS_GRID"))
     ) {
       bump("itemRemoved");
+      debugLog("filters", "removed a Shorts shelf");
       shelves.splice(i, 1);
       continue;
     }
@@ -147,6 +150,7 @@ export function processShelves(shelves, opts) {
       if (dropped) {
         container[itemsProp] = items;
         bump("itemRemoved", dropped);
+        debugLog("filters", "removed", dropped, "of", before, "items (ads or Shorts) from a shelf");
       }
     }
 
@@ -159,4 +163,5 @@ export function processShelves(shelves, opts) {
     applyShelfFocusEffects(sr, o);
     container[itemsProp] = decorateItems(items, o.addPreviews !== false);
   }
+  debugLog("shelves", "kept", shelves.length, "of", received, "shelves");
 }

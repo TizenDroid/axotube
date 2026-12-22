@@ -1,5 +1,5 @@
 import { hasOwn } from "./rules.js";
-import { debugLog } from "./stats.js";
+import { debugLog } from "../../shared/debugLog.js";
 
 // Bounded fallback search. It runs only after the known paths, and only for
 // large responses, so it cannot make normal responses slower. Limits:
@@ -133,7 +133,7 @@ export function boundedAdSearch(root, opts) {
     }
   }
 
-  if (truncated) debugLog("fallback search hit node cap", FALLBACK_MAX_NODES);
+  if (truncated) debugLog("ads", "fallback search hit node cap", FALLBACK_MAX_NODES);
   return { removed: removed, nodes: nodes, truncated: truncated };
 }
 
@@ -347,7 +347,7 @@ export function attemptSsaiAdRecovery(ctx) {
   if (player && typeof player.skipAd === "function" && ssaiState.retries === 1) {
     try {
       player.skipAd();
-      debugLog("SSAI recovery invoked player.skipAd()");
+      debugLog("ads", "SSAI recovery invoked player.skipAd()");
       return "skipAd";
     } catch (eSkip) {}
   }
@@ -363,7 +363,7 @@ export function attemptSsaiAdRecovery(ctx) {
   if (!ssaiState.seekBlocked && targetEnd !== null) {
     ssaiState.lastSeekTarget = targetEnd;
     if (safeSeek(player, video, targetEnd)) {
-      debugLog("SSAI recovery seeked past cuepoint to", targetEnd);
+      debugLog("ads", "SSAI recovery seeked past cuepoint to", targetEnd);
       return "seeked";
     }
     ssaiState.seekBlocked = true;
@@ -387,7 +387,7 @@ export function attemptSsaiAdRecovery(ctx) {
         video.playbackRate = 8;
       } catch (eRate2) {}
     }
-    debugLog("SSAI recovery engaged mute+fastForward fallback");
+    debugLog("ads", "SSAI recovery engaged mute+fastForward fallback");
     return "fastForward";
   }
 

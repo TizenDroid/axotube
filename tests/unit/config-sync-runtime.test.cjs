@@ -150,6 +150,7 @@ async function waitUntil(check, message) {
 
 function openTvClient(origin, initialConfig) {
   const state = clone(initialConfig);
+  const logs = [];
   const listeners = new Map();
   const emitter = {
     addEventListener(name, listener) {
@@ -208,6 +209,7 @@ function openTvClient(origin, initialConfig) {
     },
     fetchWithTimeout: (url, opts) => fetch(url, opts),
     showToast() {},
+    debugLog: (...line) => logs.push(line.join(" ")),
     window: { h5vcc: { tizentube: {} }, _yttv: {} },
     document: {
       querySelector() {
@@ -236,6 +238,7 @@ function openTvClient(origin, initialConfig) {
   assert.equal(typeof boot, "function");
   return {
     state,
+    logs,
     write: configWrite,
     start() {
       boot();
@@ -414,6 +417,7 @@ test("clean TV adopts newer phone settings without a redundant revision bump", a
   tv.poll();
   await waitUntil(() => tv.appliedRevision() === 12, "TV missed phone revision");
   assert.equal(tv.state.videoSpeed, 1.25);
+  assert.deepEqual(tv.logs, ["service settings changed from the phone page: videoSpeed"]);
   assert.deepEqual(tv.dirty(), []);
   await new Promise((resolve) => setTimeout(resolve, 30));
   assert.equal((await host.request("GET", "/api/config")).body.revision, 12);

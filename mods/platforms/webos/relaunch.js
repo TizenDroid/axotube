@@ -29,11 +29,11 @@ export function initWebOSRelaunch(deps) {
   relaunchListener = function onWebOSRelaunch(evt) {
     var detail = evt && evt.detail;
     if (hasTarget(detail)) {
-      if (debugLogsOn()) {
+      if (debugLogsOn("navigation")) {
         console.log("[AxoTube:webosRelaunch] navigating to launch target", detail);
       }
       handleLaunch(detail, win);
-    } else if (debugLogsOn()) {
+    } else if (debugLogsOn("navigation")) {
       console.log("[AxoTube:webosRelaunch] plain relaunch; staying on current page");
     }
   };

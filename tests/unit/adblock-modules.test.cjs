@@ -305,3 +305,17 @@ test("playback stringify fix skips attestationRequest, captionsRequested, and se
   assert.equal(window.JSON.stringify(cap).indexOf("isInlinePlaybackNoAd"), -1);
   assert.equal(window.JSON.stringify(set).indexOf("isInlinePlaybackNoAd"), -1);
 });
+
+test("ads log: one line with everything removed, and none while the category is off", async () => {
+  const video = () => ({ videoDetails: { videoId: "a" }, adPlacements: [{}, {}], playerAds: [{}], adSlots: [] });
+  const logged = async (categories) => {
+    const lines = [];
+    const { filters, ctx } = loadBundle(Object.assign({}, BASE, { enableDebugLogs: true, logCategories: categories }));
+    ctx.console = { log: (...a) => lines.push(a.join(" ")), warn() {}, error() {} };
+    filters[0](video(), JSON.stringify(video()));
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    return lines;
+  };
+  assert.deepEqual(await logged(["ads"]), ["[AxoTube:ads] videoAdsRemoved=3"]);
+  assert.deepEqual(await logged(["playback"]), []);
+});

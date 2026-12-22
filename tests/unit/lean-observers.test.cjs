@@ -258,7 +258,7 @@ test("verbose logs are silent by default and cost nothing: no string is built", 
     {},
     { log: (...a) => out.push(a) },
   );
-  mod.debugLog("blocked", costly());
+  mod.debugLog("ads", "blocked", costly());
   assert.equal(out.length, 0, "nothing printed");
   assert.equal(builds, 1, "the argument is evaluated by the caller, which is the only cost");
 });
@@ -271,12 +271,13 @@ test("verbose logs print with the setting on, and also for a console session fla
       "window",
       "console",
       blankSyntax(read("mods/core/runtimeState.js")) + "\n" + blankSyntax(read("mods/shared/debugLog.js")) + "\nreturn { debugLog };",
-    )((k) => (k === "enableDebugLogs" ? config : undefined), win, { log: (...a) => out.push(a) });
-  make(true, {}).debugLog("on");
+    )((k) => ({ enableDebugLogs: config, logCategories: ["playback"] })[k], win, { log: (...a) => out.push(a) });
+  make(true, {}).debugLog("playback", "on");
+  assert.deepEqual(out, [["[AxoTube:playback]", "on"]]);
+  make(true, {}).debugLog("ads", "category not picked");
   assert.equal(out.length, 1);
-  make(false, { __axotubeAdblockDebug: true }).debugLog("flag");
+  make(false, { __axotubeAdblockDebug: true }).debugLog("ads", "flag");
   assert.equal(out.length, 2);
-  assert.equal(out[0][0], "[AxoTube]");
 });
 
 // ---- now playing --------------------------------------------------------------------------

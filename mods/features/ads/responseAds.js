@@ -1,10 +1,16 @@
 import { isAdItem, isBannerShelf } from "./rules.js";
+import { bump } from "./stats.js";
 import { walkJsonTree, REMOVE_NODE } from "../../shared/responsePipeline.js";
 
 // Top-level ad fields on a response: ad placements, player ads, ad slots,
 // SSDAI/player ad params, and reel entries flagged as ads.
 function clearAdFieldsOn(obj) {
   if (!obj || typeof obj !== "object") return;
+  const videoAds = [obj.adPlacements, obj.playerAds, obj.adSlots].reduce(
+    (sum, list) => sum + (Array.isArray(list) ? list.length : 0),
+    0,
+  );
+  if (videoAds) bump("videoAdsRemoved", videoAds);
   if (obj.adPlacements) obj.adPlacements = [];
   if (obj.playerAds) obj.playerAds = [];
   if (obj.adSlots) obj.adSlots = [];
