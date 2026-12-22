@@ -8,6 +8,9 @@ var dialServerLib = null;
 var dialServerInstance = null;
 var fcastReceiverLib = null;
 var fcastReceiverInstance = null;
+// Opt-in syslog (service/syslog.js): only required once "syslogEnabled" is on.
+var syslogLib = null;
+var syslogInstance = null;
 var fcastReceiverConfig = null;
 var httpRouter = require("./httpRouter.js");
 var fs = require("fs");
@@ -132,14 +135,61 @@ var configStore = configRoutes.createConfigStore({
 if (configStore && typeof configStore.commitConfig === "function") {
   var baseCommitConfig = configStore.commitConfig;
   configStore.commitConfig = function (nextConfig) {
+    fillSyslogName(nextConfig);
     var result = baseCommitConfig(nextConfig);
     if (result && result.ok && result.changed && !serviceStopped) {
+      syncSyslog();
       syncFcastReceiver();
     }
     return result;
   };
 }
 var previewStore = previewRoutes.createPreviewStore(STORE_DIR);
+
+// Two TVs are easier to tell apart by Tizen version than by address.
+function defaultSyslogName() {
+  var match = /\d+(\.\d+)?/.exec(String(tizenGetCapability("http://tizen.org/feature/platform.version") || ""));
+  return match ? "AxoTube-Tizen-" + match[0] : "AxoTube";
+}
+
+// Stored rather than only used, so the settings show the name and it can be edited.
+function fillSyslogName(cfg) {
+  if (cfg && cfg.syslogEnabled === true && !String(cfg.syslogName || "").trim()) cfg.syslogName = defaultSyslogName();
+}
+
+function syncSyslog() {
+  var cfg = configStore && typeof configStore.getConfig === "function" ? configStore.getConfig() : {};
+  if (!cfg || cfg.syslogEnabled !== true) {
+    if (syslogInstance) {
+      syslogInstance.stop();
+      syslogInstance = null;
+    }
+    return false;
+  }
+  try {
+    if (!syslogLib) syslogLib = require("./syslog.js");
+    if (!syslogInstance) {
+      syslogInstance = syslogLib.createSyslog({
+        getHostname: function () {
+          return configStore.getConfig().syslogName || defaultSyslogName();
+        }
+      });
+    }
+    return syslogInstance.configure(cfg);
+  } catch (err) {
+    console.warn("[AxoTube:service] syslog start failed:", err && err.message ? err.message : err);
+    return false;
+  }
+}
+// Started at once, not with the deferred boot, so the boot lines reach syslog too.
+syncSyslog();
+// Syslog was on before the name setting existed: store the default name now. The
+// unwrapped commit, because the wrapped one would also start the FCast receiver.
+if (syslogInstance && !configStore.getConfig().syslogName) {
+  var namedConfig = Object.assign({}, configStore.getConfig());
+  fillSyslogName(namedConfig);
+  baseCommitConfig(namedConfig);
+}
 
 var app = httpRouter();
 app.use(httpRouter.cors({
@@ -564,6 +614,30 @@ function restartCastDiscovery(reason) {
   return { restarted: true, reason: "restarting" };
 }
 
+// Page log lines for syslog (mods/features/syslogRelay.js). Loopback only: the
+// page runs on the TV. Without syslog on, the lines are dropped.
+var MAX_PAGE_LOG_LINES = 50;
+var PAGE_LOG_LEVELS = ["log", "info", "warn", "error", "debug"];
+app.post("/api/log", function (req, res) {
+  if (!authRoutes.isLoopback(req)) {
+    res.status(403).json({ ok: false, error: "Loopback only" });
+    return;
+  }
+  var lines = req.body && Array.isArray(req.body.lines) ? req.body.lines : [];
+  if (!syslogInstance) {
+    res.json({ ok: true, enabled: false, accepted: 0 });
+    return;
+  }
+  var accepted = 0;
+  for (var i = 0; i < lines.length && i < MAX_PAGE_LOG_LINES; i++) {
+    var line = lines[i];
+    if (!line || typeof line.message !== "string") continue;
+    var level = PAGE_LOG_LEVELS.indexOf(line.level) !== -1 ? line.level : "info";
+    if (syslogInstance.send({ level: level, source: "page", message: line.message })) accepted += 1;
+  }
+  res.json({ ok: true, enabled: true, accepted: accepted });
+});
+
 var CAST_RESTART_REASONS = ["wake", "focus", "manual"];
 app.post("/api/cast/restart", function (req, res) {
   if (!authRoutes.isLoopback(req)) {
@@ -873,6 +947,12 @@ function stop(callback) {
     fcastReceiverInstance = null;
   }
   fcastReceiverConfig = null;
+  if (syslogInstance) {
+    try {
+      syslogInstance.stop();
+    } catch (e) {}
+    syslogInstance = null;
+  }
   if (dialListener && typeof dialListener.close === "function") {
     try {
       dialListener.close(function () {
@@ -916,6 +996,10 @@ module.exports = {
   parseLaunchData: parseLaunchData,
   restartCastDiscovery: restartCastDiscovery,
   syncFcastReceiver: syncFcastReceiver,
+  syncSyslog: syncSyslog,
+  getSyslogStatus: function () {
+    return syslogInstance ? syslogInstance.status() : { enabled: false };
+  },
   extractYouTubeTarget: extractYouTubeTarget,
   normalizeFcastCommand: normalizeFcastCommand,
   DEFERRED_BOOT_DELAY_MS: DEFERRED_BOOT_DELAY_MS,

@@ -882,7 +882,8 @@ check(() => {
 
   const jsCtrlRoutes = quoted(nodeService, /app\.(?:get|post)\(["'](\/api\/[a-z/-]+)["']/g);
   const javaCtrlRoutes = quoted(androidControl, /"(\/api\/[a-z/-]+)"/g);
-  for (const r of ["/api/launch", "/api/diagnostics", "/api/diagnostics/export", "/api/diagnostics/qr", "/api/diagnostics/clean-boot"]) {
+  // Node-only routes: /api/log carries page lines to the opt-in syslog sender (service/syslog.js).
+  for (const r of ["/api/launch", "/api/diagnostics", "/api/diagnostics/export", "/api/diagnostics/qr", "/api/diagnostics/clean-boot", "/api/log"]) {
     jsCtrlRoutes.delete(r);
   }
   if (JSON.stringify([...jsCtrlRoutes].sort()) !== JSON.stringify([...javaCtrlRoutes].sort())) {

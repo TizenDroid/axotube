@@ -156,6 +156,7 @@ import { initAudioModeLazy, destroyAudioModeLazy, initSleepTimerLazy, destroySle
 import { initWebosNoReloadSpeedLazy, destroyWebosNoReloadSpeedLazy } from "./chunks/platformWebosLazy.js";
 
 // Idle-stage modules
+import { initSyslogRelay, destroySyslogRelay } from "./features/syslogRelay.js";
 import { initMoreSubtitlesLazy, destroyMoreSubtitlesLazy } from "./chunks/subtitlesLazy.js";
 import { destroyShareQrModal } from "./chunks/modalsLazy.js";
 import { initAndroidTvUpgradesLazy, destroyAndroidTvUpgradesLazy } from "./chunks/platformAndroidLazy.js";
@@ -212,6 +213,14 @@ registerFeature({
 });
 
 // 2. Boot stage
+registerFeature({
+  id: "syslogRelay",
+  stage: "boot",
+  enabledWhen: "syslogEnabled",
+  requiresCapability: "hasControlServer",
+  init: initSyslogRelay,
+  destroy: destroySyslogRelay,
+});
 registerFeature({
   id: "performanceMode",
   stage: "boot",

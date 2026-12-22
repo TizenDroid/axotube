@@ -182,6 +182,10 @@
         "failed": "Could not save the launch mode. Is AxoTube running?"
       }
     },
+    "syslog": {
+      "target": "Logs go to {{host}}:{{port}} as {{name}}. Change the server and name on the web config page.",
+      "noServer": "No syslog server set. Enter it on the web config page."
+    },
     "moreOnWeb": {
       "text": "More settings, like a background image, are on the web config page."
     },

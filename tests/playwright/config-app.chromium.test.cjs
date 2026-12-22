@@ -288,3 +288,30 @@ test("forgetting this browser clears its pairing and returns to the code screen"
     await server.close();
   }
 });
+
+test("the syslog server is checked while typing and the port is typed, not slid", { skip: SKIP, timeout: 60000 }, async () => {
+  const tv = makeTv({ revision: 1, config: Object.assign({}, DEFAULT_CONFIG, { syslogEnabled: true, syslogName: "AxoTube-Tizen-6.5" }) });
+  const server = await startServer(tv);
+  try {
+    await withBrowser(async (browser) => {
+      const { page, errors, context } = await openPaired(browser, server);
+      await waitForSettings(page);
+      await page.click('[data-section="system"]');
+      const host = page.locator('[data-key="syslogHost"]');
+      await host.waitFor();
+      assert.equal(await host.locator("input").getAttribute("placeholder"), "192.168.1.10");
+      await host.locator("input").fill("192.168.1");
+      assert.match(await host.textContent(), /Enter only an IP address or host name/);
+      await host.locator("input").fill("192.168.1.20");
+      assert.doesNotMatch(await host.textContent(), /Enter only an IP address or host name/);
+      assert.equal(await page.locator('[data-key="syslogPort"] input[type="range"]').count(), 0);
+      assert.equal(await page.locator('[data-key="syslogPort"] input[type="number"]').inputValue(), "514");
+      assert.equal(await page.locator('[data-key="syslogName"] input').inputValue(), "AxoTube-Tizen-6.5");
+      if (process.env.SHOT) await host.screenshot({ path: process.env.SHOT });
+      assert.deepEqual(errors, []);
+      await context.close();
+    });
+  } finally {
+    await server.close();
+  }
+});

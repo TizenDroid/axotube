@@ -2975,6 +2975,72 @@
         "console"
       ]
     },
+    "syslogEnabled": {
+      "label": "Send logs to syslog",
+      "description": "Send AxoTube's app and service logs to a syslog server on your network (UDP). Turn on Detailed logs as well for the full log.",
+      "section": "system",
+      "group": "Experimental",
+      "order": 43,
+      "control": "switch",
+      "searchAliases": [
+        "syslog",
+        "logs",
+        "remote log",
+        "debug"
+      ]
+    },
+    "syslogHost": {
+      "label": "Syslog server",
+      "description": "IP address or host name of the syslog server.",
+      "section": "system",
+      "group": "Experimental",
+      "order": 44,
+      "control": "text",
+      "placeholder": "192.168.1.10",
+      "format": "host",
+      "dependencies": [
+        "syslogEnabled"
+      ],
+      "searchAliases": [
+        "syslog",
+        "server",
+        "host"
+      ]
+    },
+    "syslogPort": {
+      "label": "Syslog port",
+      "description": "UDP port of the syslog server (default 514).",
+      "section": "system",
+      "group": "Experimental",
+      "order": 45,
+      "control": "range",
+      "step": 1,
+      "dependencies": [
+        "syslogEnabled"
+      ],
+      "searchAliases": [
+        "syslog",
+        "port",
+        "udp"
+      ]
+    },
+    "syslogName": {
+      "label": "Name in syslog",
+      "description": "Name this TV uses in the log. Leave empty for AxoTube with the Tizen version.",
+      "section": "system",
+      "group": "Experimental",
+      "order": 46,
+      "control": "text",
+      "placeholder": "AxoTube-Tizen-6.5",
+      "dependencies": [
+        "syslogEnabled"
+      ],
+      "searchAliases": [
+        "syslog",
+        "name",
+        "hostname"
+      ]
+    },
     "stripTrackingParams": {
       "label": "Clean tracking links",
       "description": "Remove extra tracking info from YouTube page data for faster loading.",

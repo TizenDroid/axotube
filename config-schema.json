@@ -173,6 +173,10 @@
     "userAgentProfile": "auto",
     "enableFixedUI": false,
     "enableDebugLogs": false,
+    "syslogEnabled": false,
+    "syslogHost": "",
+    "syslogPort": 514,
+    "syslogName": "",
     "stripTrackingParams": true,
     "prefetchContinuations": false,
     "blockEventLogging": false,
@@ -248,6 +252,10 @@
     ],
     "fcastPort": [
       1024,
+      65535
+    ],
+    "syslogPort": [
+      1,
       65535
     ],
     "dontCheckUpdateUntil": [

@@ -76,6 +76,7 @@ function getSettingsTables() {
       };
     }),
     dimTimeouts: [10, 20, 30, 60, 120, 180, 240, 300],
+    syslogPorts: [514, 1514, 5140, 5514],
     watchedPages: pages.map(function (x) {
       return {
         name: x[0],
@@ -413,6 +414,7 @@ var SETTING_ICON = {
   enableExperimentalResolution: "VIDEO_QUALITY_4K",
   experimentalMaxResolution: "VIDEO_QUALITY",
   enableDebugLogs: "BUG_REPORT",
+  syslogEnabled: "BUG_REPORT",
   showWelcomeToast: "NOTIFICATIONS",
   // Batch 3A, 3B, 4A, 4B
   enableMostReplayedHeatmap: "EQUALIZER",
@@ -458,7 +460,8 @@ var CUSTOM_CONTROLS = {
 };
 var SPECIAL_RENDER = {
   previewLengthSeconds: [null, "TIMER", null, null, 5],
-  dimmingTimeout: [null, "TIMER", null, dimLabel, "dimTimeouts"]
+  dimmingTimeout: [null, "TIMER", null, dimLabel, "dimTimeouts"],
+  syslogPort: [null, "SETTINGS", null, null, "syslogPorts"]
 };
 var SIMPLE_MODE_ITEMS = [["enableAdBlock", "Block Ads"], ["enableSponsorBlock", "SponsorBlock"], ["enableDeArrowTitles", "DeArrow Titles"], ["enableShorts", "Show Shorts"], ["preferredVideoQuality", "Video Quality"], ["watchedVideosMode", "Watched Videos"], ["cinemaZoomMode", "Cinema Zoom"], ["enableAudioOnlyMode", "Audio-only screen off"], ["enableAutoSubtitles", "Auto Subtitles"], ["enableNoTranslationAudio", "Original Audio"], ["enableReducedThumbnailBrightness", "Dark-Room Mode"], ["themePreset", "Theme"]];
 export { manifestList, getSettingsTables, toggle, radio, submenu, heading, livePanel, withHint, launchChoice, frameRateSupported, rangeValuesFor, formatRangeVal, SECTION_ICON, SETTING_ICON, CUSTOM_CONTROLS, SPECIAL_RENDER, SIMPLE_MODE_ITEMS };
