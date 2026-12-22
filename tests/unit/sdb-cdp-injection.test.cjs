@@ -618,3 +618,46 @@ test("Launcher selects userScript.modern.js for Chromium 108, userScript.legacy.
   assert.equal(launcher.classifyFailure(null, { ok: false, developerMode: "0", developerIP: "127.0.0.1" }), "DEV_MODE_OFF");
   assert.equal(launcher.classifyFailure(null, { ok: false, developerMode: "1", developerIP: "10.0.0.9", ip: "10.0.0.2" }), "DEV_IP_MISMATCH");
 });
+
+test("CDP keep-alive holds the connection on a DevTools server that closes on ping frames", async () => {
+  // Chromium 47 to 85: net/server/web_socket_encoder.cc treats a ping as FRAME_ERROR and closes.
+  let evaluated = 0;
+  const server = trackServer(http.createServer((req, res) => {
+    res.setHeader("Content-Type", "application/json");
+    if (req.url === "/json/version") return res.end(JSON.stringify({ Browser: "Chrome/63.0.3239.84" }));
+    res.end(JSON.stringify([
+      { type: "page", url: "https://www.youtube.com/tv", webSocketDebuggerUrl: "ws://127.0.0.1:" + server.address().port + "/devtools/page/yt1" },
+    ]));
+  }));
+  server.on("upgrade", (req, socket) => {
+    socket.write(
+      "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n" +
+      "Sec-WebSocket-Accept: " + ws.acceptKey(req.headers["sec-websocket-key"]) + "\r\n\r\n"
+    );
+    let buf = Buffer.alloc(0);
+    socket.on("error", () => {});
+    socket.on("data", (chunk) => {
+      const parsed = ws.readFrames(Buffer.concat([buf, chunk]));
+      buf = parsed.rest;
+      for (const f of parsed.frames) {
+        if (f.opcode !== 1) return socket.destroy();
+        const msg = JSON.parse(f.payload.toString("utf8"));
+        if (msg.method === "Runtime.evaluate") evaluated += 1;
+        socket.write(serverWsFrame(1, JSON.stringify({ id: msg.id, result: {} }), true));
+      }
+    });
+  });
+
+  const port = await listen(server);
+  const session = await new Promise((resolve, reject) => {
+    cdp.attach({ host: "127.0.0.1", port: port, keepAliveMs: 20 }, (err, s) => (err ? reject(err) : resolve(s)));
+  });
+  try {
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    assert.equal(session.closed, false);
+    assert.ok(evaluated > 0, "the keep-alive call reaches the page");
+  } finally {
+    session.close();
+    await server.killAll();
+  }
+});

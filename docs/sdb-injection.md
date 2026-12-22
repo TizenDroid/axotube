@@ -55,7 +55,7 @@ All four modules remain strictly **Node 4 ES5** (verified by `acorn` `ecmaVersio
   2. Registers `Page.addScriptToEvaluateOnNewDocument` (`{ source }`), falling back to `Page.addScriptToEvaluateOnLoad` (`{ scriptSource }`) on `-32601` / method-not-found.
   3. Probes `document.readyState` and `window.__AXOTUBE_INJECTED__` via `Runtime.evaluate`; if already loaded and not yet injected, immediately evaluates the bundle and verifies `window.__AXOTUBE_INJECTED__` and `window.__AXOTUBE_BOOT_METRICS__`.
   4. Listens for `Page.frameNavigated` (main frame), `Runtime.executionContextCreated` (default world), and `Target.attachedToTarget` to re-inject automatically on reloads while honoring the idempotency guard.
-- **Leak-free keep-alive**: Unref'd periodic `ping()` timer cleared on close/error.
+- **Leak-free keep-alive**: Unref'd periodic `Runtime.evaluate` call, cleared on close/error. Never a WebSocket ping: old Chromium DevTools servers close the connection on one, and a page reload then loads YouTube without AxoTube.
 
 ### `service/cdp/launcher.js`
 - **UA-appropriate bundle selection**: `readUserScriptBundle` selects `userScript.modern.js` for Chromium `>= 88`, `userScript.legacy.js` for Chromium `< 88`, and falls back to `userScript.js`.
