@@ -45,3 +45,5 @@ android/.kotlin/
 dist/platforms/
 webos/dist-service/
 android/app/src/main/assets/chunks/
+
+dist/

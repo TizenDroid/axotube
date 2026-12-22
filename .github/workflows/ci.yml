@@ -111,22 +111,6 @@ jobs:
           retention-days: 1
           compression-level: 1
 
-      - name: Commit fresh dist/ to main
-        # CI owns dist/ on main so contributors never have to commit built files in PRs.
-        # GITHUB_TOKEN pushes do not start new workflow runs, and [skip ci] makes that explicit.
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'TizenDroid/axotube'
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -- dist
-          if git diff --cached --quiet; then
-            echo "dist/ already matches the source."
-          else
-            version="$(node -p "require('./package.json').version")"
-            git commit -m "build: refresh dist for ${version} [skip ci]"
-            git push origin HEAD:main
-          fi
-
   installers:
     needs: build-and-test
     runs-on: ubuntu-latest
