@@ -1,4 +1,4 @@
-import { getServiceUrl } from "./runtimeState.js";
+import { getServiceUrl, getProxyUrl } from "./runtimeState.js";
 // On-demand CSP-safe chunk loader for AxoTube (ES5-safe).
 
 import { isWebOS } from "../shared/webos.js";
@@ -286,7 +286,15 @@ export function resolveChunkBaseUrls(opts) {
     return [svcBase + "/chunks", cdnChunksBase(version)];
   }
 
-  // 5. Generic fallback -> jsDelivr CDN (emit one-time diagnostic warning)
+  // 5. Under the debugger the page is on www.youtube.com, but the launcher tells it where the
+  // TV's own proxy is. Its chunks belong to the injected bundle; the CDN has the published build.
+  var proxyBase =
+    typeof getProxyUrl === "function" ? trimTrailingSlashes(String(getProxyUrl(win) || "").trim()) : "";
+  if (proxyBase) {
+    return [proxyBase + "/axotube/chunks", cdnChunksBase(version)];
+  }
+
+  // 6. Generic fallback -> jsDelivr CDN (emit one-time diagnostic warning)
   var cdnUrl = cdnChunksBase(version);
   notifyCdnFallbackOnce(cdnUrl, o);
   return [cdnUrl];
@@ -465,6 +473,7 @@ export function loadChunk(name, opts) {
     return loadScriptFromUrl(url, name, win, doc, timeoutMs).catch(function (err) {
       errors.push(err && err.message ? err.message : String(err));
       if (index + 1 < baseUrls.length) {
+        notifyCdnFallbackOnce(baseUrls[index + 1], o);
         return attempt(index + 1);
       }
       if (errors.length > 1) {
