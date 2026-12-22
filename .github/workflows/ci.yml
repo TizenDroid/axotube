@@ -237,18 +237,7 @@ jobs:
           # Optional: LG webOS IPK
           if [[ -s release/axotube.ipk && -s release/org.axotube.tv.manifest.json ]]; then
             mv release/axotube.ipk "release/AxoTube-webOS-${version}.ipk"
-            VERSION="$version" python3 - << 'PY'
-            import hashlib, json, os
-            from pathlib import Path
-            version = os.environ["VERSION"]
-            ipk_name = f"AxoTube-webOS-{version}.ipk"
-            ipk_path = Path("release") / ipk_name
-            manifest_path = Path("release/org.axotube.tv.manifest.json")
-            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-            manifest["ipkUrl"] = ipk_name
-            manifest["ipkHash"] = {"sha256": hashlib.sha256(ipk_path.read_bytes()).hexdigest()}
-            manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
-            PY
+            VERSION="$version" python3 -c 'import hashlib, json, os; from pathlib import Path; v = os.environ["VERSION"]; ipk = f"AxoTube-webOS-{v}.ipk"; p = Path("release/org.axotube.tv.manifest.json"); m = json.loads(p.read_text(encoding="utf-8")); m["ipkUrl"] = ipk; m["ipkHash"] = {"sha256": hashlib.sha256((Path("release") / ipk).read_bytes()).hexdigest()}; p.write_text(json.dumps(m, indent=2) + "\n", encoding="utf-8")'
             echo "webos_built=true" >> "$GITHUB_OUTPUT"
           else
             echo "::warning::webOS IPK was not built in this run; continuing with Tizen WGT."
