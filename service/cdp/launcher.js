@@ -42,6 +42,10 @@ var POST_CLOSE_DELAY_MS = 1000;
 var ATTACH_DEADLINE_MS = 15000;
 var ATTACH_RETRY_MS = 250;
 var ATTACH_RETRY_MAX_MS = 1000;
+// How long a debugger launch cut off by the TV can still be picked up, and how long the
+// new service tries to reach it.
+var RESUME_MAX_AGE_MS = 60000;
+var RESUME_DEADLINE_MS = 5000;
 
 var ACTIONS = {
   checking: "wait",
@@ -242,6 +246,8 @@ function cloneTelemetry(t) {
 //   attach({ host, port }, cb)   cb(err, session)
 //   launchNormal(appId)          starts the WGT without the debugger
 //   readBundle(name)             returns the bundle text
+//   saveLaunch(record)           optional: keeps the running launch on disk; null removes it
+//   loadLaunch()                 optional: returns the kept launch, or null
 //   schedule(fn, ms), now()
 //   postCloseDelayMs             optional delay after app exit before SDB debug launch (default 1000ms)
 //   healthPing                   optional boolean/object to configure post-navigation mods health ping
@@ -268,6 +274,42 @@ function createLauncher(deps) {
   // The WGT start right after a failed launch (the normal relaunch) gets the proxy, so
   // the app opens at once instead of exiting again. The start after that tries again.
   var serveProxyOnce = false;
+  // The kept launch belongs to an earlier service process, so it is looked at once.
+  var resumeChecked = false;
+
+  function saveLaunch(port) {
+    if (deps.saveLaunch) deps.saveLaunch({ at: deps.now(), port: port, args: args, ip: deviceIp });
+  }
+
+  function clearLaunch() {
+    if (deps.saveLaunch) deps.saveLaunch(null);
+  }
+
+  // Tizen 6.5 can stop this service while the WGT restarts under the debugger. The WGT
+  // then starts the service again. Closing the WGT once more would end the same way, so
+  // the new service connects to the debugger that is already running. Returns true when
+  // there was such a launch.
+  function resumeLaunch() {
+    if (resumeChecked) return false;
+    resumeChecked = true;
+    var saved = deps.loadLaunch ? deps.loadLaunch() : null;
+    if (!saved) return false;
+    clearLaunch();
+    var age = deps.now() - saved.at;
+    if (!(age >= 0 && age <= RESUME_MAX_AGE_MS)) return false;
+    if (!saved.port) {
+      fail("the TV stopped the service before the debugger was ready");
+      return true;
+    }
+    log("the TV stopped the service during the debugger launch; connecting to debug port " + saved.port + " again");
+    if (!args) args = sanitizeArgs(saved.args);
+    deviceIp = saved.ip || null;
+    telemetry.debugPort = saved.port;
+    state = "attaching";
+    publish();
+    attachUntil(saved.port, deps.now() + RESUME_DEADLINE_MS, 0);
+    return true;
+  }
 
   function publish() {
     diagnostics.setLaunchStatus({ state: state, reason: reason, telemetry: cloneTelemetry(telemetry) });
@@ -314,6 +356,7 @@ function createLauncher(deps) {
     }
     serveProxyOnce = true;
     reason = message;
+    clearLaunch();
     publish();
     if (pendingSession) {
       var stale = pendingSession;
@@ -344,6 +387,8 @@ function createLauncher(deps) {
   function launchDebug() {
     state = "launching";
     publish();
+    log("the app is closed; asking the TV for a debug launch");
+    saveLaunch(0);
     var appId = deps.appId();
     var sdbStarted = deps.now();
     deps.debugLaunch(appId, function (err, port, meta) {
@@ -356,6 +401,8 @@ function createLauncher(deps) {
         return fail("debug launch: " + err.message, err);
       }
       telemetry.debugPort = port;
+      saveLaunch(port);
+      log("debug port " + port + " after " + telemetry.sdbLatencyMs + " ms; connecting");
       state = "attaching";
       publish();
       attachUntil(port, deps.now() + ATTACH_DEADLINE_MS, 0);
@@ -571,6 +618,7 @@ function createLauncher(deps) {
             telemetry.failureClass = null;
             telemetry.failureReason = "";
             state = "attached";
+            clearLaunch();
             publish();
             installReinjectionWatchers(session);
             session.setOnClose(function () {
@@ -656,6 +704,9 @@ function createLauncher(deps) {
       state = "idle";
       publish();
     }
+    if (state === "idle" && resumeLaunch()) {
+      return respond({ action: ACTIONS[state] || "proxy", mode: "debugger", state: state, reason: reason });
+    }
     if (state === "idle") {
       state = "checking";
       telemetry = emptyTelemetry();
@@ -665,6 +716,8 @@ function createLauncher(deps) {
           fail(developerModeMessage(err, info), err, info);
           return respond({ action: "proxy", mode: "debugger", state: state, reason: reason });
         }
+        // One line per step: when a launch gets stuck, the last line tells where.
+        log("developer mode is on; closing the app to start it under the debugger");
         deviceIp = info.ip || null;
         developerIp = info.developerIP || null;
         state = "exiting";
@@ -752,6 +805,8 @@ function defaultDeps(readBundle) {
     },
     readBundle: readBundle,
     readSettings: function () { return launchSettings.read(); },
+    saveLaunch: launchSettings.saveLaunch,
+    loadLaunch: launchSettings.loadLaunch,
     schedule: function (fn, ms) {
       var t = setTimeout(fn, ms);
       if (t && typeof t.unref === "function") t.unref();

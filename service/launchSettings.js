@@ -65,7 +65,39 @@ function setDebugger(enabled) {
   }
 }
 
+// The debugger launch in progress, in its own file next to the launch mode. The TV can
+// stop the service in the middle of it; the next service process reads it from here.
+function launchFile() {
+  return filePath() + ".running";
+}
+
+function saveLaunch(record) {
+  try {
+    if (record) fs.writeFileSync(launchFile(), JSON.stringify(record), "utf8");
+    else fs.unlinkSync(launchFile());
+  } catch (e) {
+    if (e.code !== "ENOENT") console.warn("[AxoTube:launch] could not save the running launch: " + e.message);
+  }
+}
+
+function loadLaunch() {
+  try {
+    var parsed = JSON.parse(fs.readFileSync(launchFile(), "utf8"));
+    if (!parsed || typeof parsed.at !== "number") return null;
+    return {
+      at: parsed.at,
+      port: typeof parsed.port === "number" ? parsed.port : 0,
+      args: typeof parsed.args === "string" ? parsed.args : "",
+      ip: typeof parsed.ip === "string" ? parsed.ip : null,
+    };
+  } catch (e) {
+    return null;
+  }
+}
+
 module.exports = {
+  saveLaunch: saveLaunch,
+  loadLaunch: loadLaunch,
   read: read,
   setDebugger: setDebugger,
   filePath: filePath,
