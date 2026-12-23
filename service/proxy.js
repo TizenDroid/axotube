@@ -47,7 +47,46 @@ function getAttestationEndpointLabel(parsedTarget) {
   return null;
 }
 
-function formatGenerateItDiagnostic(status, bodyText) {
+function summarizeGenerateItElement(val) {
+  if (val === null) return "null";
+  if (val === undefined) return "undef";
+  if (Array.isArray(val)) return "arr(" + val.length + ")";
+  var t = typeof val;
+  if (t === "string") return "str(" + val.length + ")";
+  if (t === "number") return "num(" + val + ")";
+  if (t === "boolean") return "bool(" + (val ? "1" : "0") + ")";
+  return t;
+}
+
+function summarizeGenerateItRequest(reqBody) {
+  if (!reqBody) return "req=0";
+  var bufLen = Buffer.isBuffer(reqBody) ? reqBody.length : String(reqBody).length;
+  var out = "req=" + bufLen;
+  if (bufLen === 0 || bufLen >= 65536) return out;
+  var rawStr = Buffer.isBuffer(reqBody) ? reqBody.toString("utf8") : String(reqBody);
+  var reqParsed;
+  try {
+    reqParsed = JSON.parse(rawStr);
+  } catch (e) {
+    return out;
+  }
+  if (!Array.isArray(reqParsed)) return out;
+  var bgCandidate = typeof reqParsed[1] === "string" ? reqParsed[1] : null;
+  if (bgCandidate === null) {
+    for (var i = 0; i < reqParsed.length; i++) {
+      if (typeof reqParsed[i] === "string" && (bgCandidate === null || reqParsed[i].length > bgCandidate.length)) {
+        bgCandidate = reqParsed[i];
+      }
+    }
+  }
+  if (bgCandidate !== null) {
+    out += " bg=" + bgCandidate.length;
+    if (bgCandidate.charAt(0) === "!") out += " bgErr=1";
+  }
+  return out;
+}
+
+function formatGenerateItDiagnostic(status, bodyText, extraOpts) {
   var len = typeof bodyText === "string" ? bodyText.length : 0;
   if (len === 0 || len >= GENERATE_IT_DIAG_MAX_BYTES) return null;
   var parsed;
@@ -62,12 +101,27 @@ function formatGenerateItDiagnostic(status, bodyText) {
   var hint = "unknown";
   if (tokenLen >= 84 && tokenLen <= 88) hint = "healthy";
   else if (tokenLen >= 92) hint = "degraded";
-  return (
+  var line =
     "GenerateIT status=" + status +
     " elements=" + elemCount +
     " tokenLen=" + tokenLen +
-    " health=" + hint
-  );
+    " health=" + hint;
+  if (extraOpts && typeof extraOpts === "object") {
+    var host = extraOpts.parsedTarget && extraOpts.parsedTarget.hostname
+      ? String(extraOpts.parsedTarget.hostname)
+      : "";
+    if (host) line += " host=" + host;
+    if (extraOpts.reqBody !== undefined) {
+      line += " " + summarizeGenerateItRequest(extraOpts.reqBody);
+    }
+    var shapes = [];
+    var limit = elemCount < 6 ? elemCount : 6;
+    for (var i = 0; i < limit; i++) {
+      shapes.push(summarizeGenerateItElement(parsed[i]));
+    }
+    if (shapes.length > 0) line += " shape=[" + shapes.join(",") + "]";
+  }
+  return line;
 }
 
 var fetch = require("./httpClient.js");
@@ -306,10 +360,12 @@ function ensurePrettyPrintFalse(parsedTarget, method) {
 function isAdTrackingEndpoint(parsedTarget) {
   if (!parsedTarget) return false;
   var p = stripQueryString(parsedTarget.pathname || "").toLowerCase();
-  // Never block watch-history / playback progress endpoints.
+  // Never block watch-history, playback progress, or attestation reporting (/api/stats/atr).
   if (
     p.indexOf("/api/stats/playback") === 0 ||
     p.indexOf("/api/stats/watchtime") === 0 ||
+    p === "/api/stats/atr" ||
+    p.indexOf("/api/stats/atr/") === 0 ||
     p === "/ptracking" ||
     p.indexOf("/ptracking/") === 0
   ) {
@@ -319,8 +375,6 @@ function isAdTrackingEndpoint(parsedTarget) {
     p.indexOf("/pagead/") === 0 ||
     p === "/pcs/activeview" ||
     p.indexOf("/pcs/activeview/") === 0 ||
-    p === "/api/stats/atr" ||
-    p.indexOf("/api/stats/atr/") === 0 ||
     p === "/api/stats/qoe" ||
     p.indexOf("/api/stats/qoe/") === 0
   );
@@ -1738,7 +1792,9 @@ app.all("*", function (req, res) {
           });
         }
         if (attLabel === "GenerateIT") {
-          var genDiag = text.length < GENERATE_IT_DIAG_MAX_BYTES ? formatGenerateItDiagnostic(response.status, text) : null;
+          var genDiag = text.length < GENERATE_IT_DIAG_MAX_BYTES
+            ? formatGenerateItDiagnostic(response.status, text, { parsedTarget: parsedTarget, reqBody: req.rawBody })
+            : null;
           var genMsg = genDiag || ("GenerateIT status=" + response.status + " bytes=" + text.length);
           diagnostics.record(response.status >= 400 ? "warn" : "info", genMsg);
           if (isProxyDebugEnabled()) console.log("[AxoTube:proxy] " + genMsg);

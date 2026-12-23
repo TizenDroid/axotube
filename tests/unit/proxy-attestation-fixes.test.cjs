@@ -676,3 +676,41 @@ test("getAttestationEndpointLabel classifies GenerateIT, Waa/Create, att/get, at
     proxyMod.stop();
   }
 });
+
+test("proxy isAdTrackingEndpoint never blocks /api/stats/atr attestation reports", () => {
+  const proxyMod = require("../../service/proxy.js");
+  try {
+    assert.equal(proxyMod.isAdTrackingEndpoint({ pathname: "/api/stats/atr" }), false);
+    assert.equal(proxyMod.isAdTrackingEndpoint({ pathname: "/api/stats/atr/v2" }), false);
+    assert.equal(proxyMod.isAdTrackingEndpoint({ pathname: "/api/stats/playback" }), false);
+    assert.equal(proxyMod.isAdTrackingEndpoint({ pathname: "/api/stats/watchtime" }), false);
+    assert.equal(proxyMod.isAdTrackingEndpoint({ pathname: "/pagead/adview" }), true);
+    assert.equal(proxyMod.isAdTrackingEndpoint({ pathname: "/api/stats/qoe" }), true);
+  } finally {
+    proxyMod.stop();
+  }
+});
+
+test("formatGenerateItDiagnostic extraOpts logs host, request bg shape, and response element shape without leaking secrets", () => {
+  const proxyMod = require("../../service/proxy.js");
+  try {
+    const secretBg = "!ERR_VM_SECRET_PAYLOAD";
+    const fallbackSecret = "FALLBACK_SECRET_TOKEN_XYZ";
+    const reqBuf = Buffer.from(JSON.stringify(["REQ_KEY_SECRET", secretBg]), "utf8");
+    const respBody = JSON.stringify([null, 600, 300, fallbackSecret]);
+    const diag = proxyMod.formatGenerateItDiagnostic(200, respBody, {
+      parsedTarget: { hostname: "jnn-pa.googleapis.com" },
+      reqBody: reqBuf
+    });
+    assert.equal(
+      diag,
+      "GenerateIT status=200 elements=4 tokenLen=-1 health=unknown host=jnn-pa.googleapis.com req=" +
+        reqBuf.length + " bg=" + secretBg.length + " bgErr=1 shape=[null,num(600),num(300),str(" + fallbackSecret.length + ")]"
+    );
+    assert.equal(diag.includes(secretBg), false);
+    assert.equal(diag.includes(fallbackSecret), false);
+    assert.equal(diag.includes("REQ_KEY_SECRET"), false);
+  } finally {
+    proxyMod.stop();
+  }
+});
