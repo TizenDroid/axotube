@@ -56,6 +56,18 @@ export function renderManifestSetting(entry, caps, labelOverride) {
   }
   return null;
 }
+// The server and the name are text, which only the phone page can edit. Show them here.
+function syslogTargetRow(caps) {
+  if (!caps.hasControlServer || !configRead("syslogEnabled")) return null;
+  var host = configRead("syslogHost");
+  return {
+    text: host ? t("settings.syslog.target", {
+      host: host,
+      port: configRead("syslogPort"),
+      name: configRead("syslogName") || "AxoTube"
+    }) : t("settings.syslog.noServer")
+  };
+}
 function phoneSyncLines() {
   var info = getPairingInfo();
   if (!info) return [t("settings.phoneSync.waiting")];
@@ -329,7 +341,7 @@ export function buildSettingsTree() {
   var launchSub = caps.supportsUserAgentOverride === false || isWebosRuntime ? null : !caps.hasControlServer ? null : submenu(t("settings.advanced.launch.title"), "CAST_MOBILE", [launchChoice(t("settings.advanced.launch.proxy"), "TV", false), launchChoice(t("settings.advanced.launch.debugger"), "SETTINGS_REMOTE", true)], heading(t("settings.advanced.launch.title"), t("settings.advanced.launch.subtitle")), refreshStatus);
   var tvExtrasItems = [pick("enableTizenSmartHubPreview"), pick("enableTizenScreenWake"), userAgentSub, launchSub, pick("enableWebosNativeToasts"), pick("enableWebosExperimentalSpeed"), pick("enableWebosHardwareScreenOff"), pick("enableWebosNoReloadSpeed"), pick("enableAndroidHomeChannel"), pick("enableAndroidSystemPip"), pick("enableAndroidBackgroundAudio"), pick("enableAndroidVp9RedTintFix"), pick("enableAndroidWatchNext"), pick("enableAndroidVoiceSearch"), pick("enableAndroidAmbilight"), pick("autoFrameRate"), pick("autoFrameRatePauseVideoFor")];
   var tvExtrasSub = tvExtrasItems.some(Boolean) ? sec("settings.submenus.tvExtras", "YOUTUBE_TV", tvExtrasItems) : null;
-  var experimentalSub = sec("settings.submenus.experimental", "IMPROVE_YOUTUBE", picks(["enableExperimentalResolution", "experimentalMaxResolution", "enableDebugLogs"]));
+  var experimentalSub = sec("settings.submenus.experimental", "IMPROVE_YOUTUBE", picks(["enableExperimentalResolution", "experimentalMaxResolution", "enableDebugLogs", "syslogEnabled", "syslogPort"]).concat(syslogTargetRow(caps)));
   var resetAllTitle = t("settings.reset.allTitle");
   var resetAllSub = submenu(resetAllTitle, "TRASH", [{
     name: t("settings.reset.confirmAll"),

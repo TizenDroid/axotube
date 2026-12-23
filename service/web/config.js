@@ -942,7 +942,8 @@
       commitNumber(reg, Number(range.value), false);
     });
     num.addEventListener("change", function () { commitNumber(reg, Number(num.value), true); });
-    wrap.appendChild(range);
+    // A slider cannot hit one value out of 65535 (ports): type it instead.
+    if (hi - lo <= 10000) wrap.appendChild(range);
     wrap.appendChild(num);
     wrap.appendChild(el("span", "unit", s.unit || ""));
     ctrl.appendChild(wrap);
@@ -1170,6 +1171,15 @@
     ctrl.appendChild(wrap);
   }
 
+  // Digits and dots only must be a full IPv4 address; anything else a plain host name.
+  function isHost(value) {
+    if (/^[0-9.]+$/.test(value)) {
+      var parts = value.split(".");
+      return parts.length === 4 && parts.every(function (p) { return /^\d{1,3}$/.test(p) && Number(p) <= 255; });
+    }
+    return /^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$/.test(value);
+  }
+
   function buildText(reg, ctrl) {
     var key = reg.key;
     var s = reg.s;
@@ -1180,8 +1190,19 @@
     input.setAttribute("aria-label", s.label);
     input.maxLength = 256;
     input.value = draft[key] || "";
+    if (s.format === "host") {
+      input.setAttribute("autocapitalize", "none");
+      input.setAttribute("autocorrect", "off");
+      input.spellcheck = false;
+    }
     input.addEventListener("input", function () {
-      setValue(key, input.value.trim());
+      var value = input.value.trim();
+      if (s.format === "host" && value && !isHost(value)) {
+        setError(key, "Enter only an IP address or host name, for example " + s.placeholder);
+        return;
+      }
+      clearError(key);
+      setValue(key, value);
     });
     reg.sync = function () {
       if (document.activeElement !== input) input.value = draft[key] || "";

@@ -114,6 +114,8 @@ function generateConfigUi(manifest) {
     if (s.tier !== undefined) entry.tier = s.tier;
     if (s.options !== undefined) entry.options = s.options;
     if (s.suggestions !== undefined) entry.suggestions = s.suggestions;
+    if (s.placeholder !== undefined) entry.placeholder = s.placeholder;
+    if (s.format !== undefined) entry.format = s.format;
     if (s.hiddenReason !== undefined) entry.hiddenReason = s.hiddenReason;
     if (s.dependencies !== undefined) entry.dependencies = s.dependencies;
     else if (s.dependsOn !== undefined) entry.dependencies = s.dependsOn;
