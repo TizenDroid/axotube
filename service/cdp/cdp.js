@@ -7,7 +7,7 @@
 // addScriptToEvaluateOnLoad fallback + immediate Runtime.evaluate with
 // idempotency guard + frameNavigated/executionContextCreated re-injection),
 // post-navigation mods health ping (!!window.__AXOTUBE_MODS_LOADED__),
-// strict 3-5s timeouts, and keep-alive WebSocket pings without timer leaks.
+// strict 3-5s timeouts, and a keep-alive call without timer leaks.
 //
 // Strictly Node 4 ES5.
 
@@ -258,10 +258,12 @@ function attach(options, callback) {
         handshakeTimeoutMs: handshakeTimeoutMs,
       }, {
         onOpen: function () {
-          if (keepAliveMs > 0 && typeof socket.ping === "function") {
+          // Not a WebSocket ping: Chromium's DevTools server (seen in the 47 to 85 sources)
+          // answers any ping frame by closing the connection, and the injection ends with it.
+          if (keepAliveMs > 0) {
             keepAliveTimer = setInterval(function () {
               if (session.closed) return clearKeepAlive();
-              socket.ping("axotube");
+              session.send("Runtime.evaluate", { expression: "0", returnByValue: true }, function () {});
             }, keepAliveMs);
             if (keepAliveTimer && typeof keepAliveTimer.unref === "function") {
               keepAliveTimer.unref();

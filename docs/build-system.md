@@ -9,7 +9,7 @@ AxoTube uses a hybrid **Rollup 4 + SWC + esbuild** build pipeline orchestrated b
 | `userScript.legacy.js` (+ `userScript.js`) | Rollup 4 + SWC | Rollup 4 + SWC (only if explicitly selected) | Strict ES5 | Chromium 38-87 (Tizen 4, older webOS) |
 | `userScript.modern.js` | Rollup 4 + esbuild | Rollup 4 + esbuild | ES2020 | Chromium 88+ (newer TVs, Chrome DevTools) |
 | `early.js` | Rollup 4 + SWC | Rollup 4 + SWC | Strict ES5 | Injected before YouTube scripts |
-| `chunks/*.js` (17 lazy chunks) | Rollup 4 + SWC | Rollup 4 + SWC | Strict ES5 | Loaded on demand via `chunkLoader.js` |
+| `chunks/*.js` (17 lazy chunks) | Rollup 4 + SWC | Rollup 4 + SWC | Strict ES5 | Loaded on demand via `chunkLoader.js`: from the TV's own service (proxy and debugger launch), jsDelivr only if that fails |
 | `dist/service.js`, `standalone/service/dist/core.js`, `webos/dist-service/index.js` | Rollup 4 + SWC | Rollup 4 + SWC | Strict ES5 (CJS) | Node 4.4.3+ (Tizen TV, webOS) |
 
 ## Quick Start
