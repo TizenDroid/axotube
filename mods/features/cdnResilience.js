@@ -42,6 +42,8 @@ var lastPopCode = "";
 var stallVideoRef = null;
 var stallLastTime = null;
 var stallStartedAt = null;
+var stallEpisodeId = 0;
+var lastObservedVideoHost = "";
 
 function nowMs(override) {
   if (typeof override === "number" && isFinite(override)) return override;
@@ -403,6 +405,7 @@ export function playbackGuard(nowOverride) {
     stallVideoRef = video;
     stallLastTime = ct;
     stallStartedAt = rs < 3 ? ts : null;
+    if (rs < 3) stallEpisodeId += 1;
     return rs < 3 ? "buffering" : "playing";
   }
 
@@ -415,16 +418,20 @@ export function playbackGuard(nowOverride) {
   if (stallStartedAt === null) {
     stallStartedAt = ts;
     stallLastTime = ct;
+    stallEpisodeId += 1;
     return "stalling";
   }
 
   if (ts - stallStartedAt >= STALL_THRESHOLD_MS) {
     var src = video.currentSrc || video.src || "";
     var host = normalizeHost(src);
+    if (!isGgcHost(host) && lastObservedVideoHost) {
+      host = lastObservedVideoHost;
+    }
     if (isGgcHost(host)) {
       recordCdnFailure(host, {
         now: ts,
-        requestId: "stall:" + Math.floor(ct) + ":" + Math.floor(ts / STALL_THRESHOLD_MS),
+        requestId: "stall:" + stallEpisodeId + ":" + Math.floor(ct),
         reason: "stall-7s",
       });
     }
@@ -455,8 +462,16 @@ function hookFetchFor503() {
     ) {
       return promise;
     }
+    var reqHost = normalizeHost(url);
+    if (isGgcHost(reqHost)) {
+      lastObservedVideoHost = reqHost;
+    }
     return promise.then(function (res) {
       if (isEnabled() && res) {
+        var resHost = normalizeHost(res.url || url);
+        if (isGgcHost(resHost)) {
+          lastObservedVideoHost = resHost;
+        }
         var ts = nowMs();
         if (res.status === 401 || res.status === 403 || res.status === 503) {
           recordRefusal(res.url || url, res.status, ts);
@@ -529,4 +544,6 @@ export function destroyCdnResilience() {
   stallVideoRef = null;
   stallLastTime = null;
   stallStartedAt = null;
+  stallEpisodeId = 0;
+  lastObservedVideoHost = "";
 }

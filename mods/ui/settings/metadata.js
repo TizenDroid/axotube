@@ -2,6 +2,7 @@
 // Strictly ES5 / Chromium 38-47 safe.
 import { nativeHost } from "../../shared/nativeHost.js";
 import { getPlatformCapabilities } from "../../platforms/index.js";
+import { isWebOS } from "../../shared/webos.js";
 import { t } from "../../translations/t.js";
 import { MANIFEST_SECTIONS, MANIFEST_SETTINGS, MANIFEST_THEME_COLORS } from "./manifestSettings.generated.js";
 import { configRead } from "../../config.js";

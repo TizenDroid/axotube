@@ -17,7 +17,7 @@ export function showVideoDetailsModal(details, deps) {
       }
     },
     function (err) {
-      handleChunkError("chunks:modals:videoDetails", err);
+      handleChunkError("chunks:modals:videoDetails", err, { notifyUser: true });
     },
   );
 }
@@ -41,7 +41,7 @@ export function openShareQrModal(videoIdOrOpts, opts) {
       }
     },
     function (err) {
-      handleChunkError("chunks:modals:shareQr", err);
+      handleChunkError("chunks:modals:shareQr", err, { notifyUser: true });
     },
   );
 }

@@ -301,6 +301,10 @@ function createCorsMiddleware() {
       allowHeaders += ", " + requested;
     }
     res.setHeader("Access-Control-Allow-Headers", allowHeaders);
+    var pna = req && typeof req.get === "function" ? req.get("Access-Control-Request-Private-Network") : "";
+    if (pna && String(pna).toLowerCase() === "true") {
+      res.setHeader("Access-Control-Allow-Private-Network", "true");
+    }
     if (req.method === "OPTIONS") return res.status(200).end();
     next();
   };

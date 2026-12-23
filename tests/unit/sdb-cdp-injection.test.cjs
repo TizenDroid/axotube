@@ -612,7 +612,7 @@ test("Launcher selects userScript.modern.js for Chromium 108, userScript.legacy.
   assert.equal(st.telemetry.chromiumMajor, 108);
   assert.equal(st.telemetry.bundle, "userScript.modern.js");
   assert.equal(st.telemetry.method, "Page.addScriptToEvaluateOnNewDocument");
-  assert.ok(sent[2][1].source.indexOf('"MODERN_BUNDLE"') !== -1);
+  assert.ok(sent[2][1].source.indexOf("MODERN_BUNDLE") !== -1);
 
   assert.equal(launcher.classifyFailure({ code: "SDB_AUTH_REQUIRED", message: "RSA auth" }), "SDB_AUTH_REQUIRED");
   assert.equal(launcher.classifyFailure(null, { ok: false, developerMode: "0", developerIP: "127.0.0.1" }), "DEV_MODE_OFF");

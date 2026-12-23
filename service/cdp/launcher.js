@@ -140,26 +140,34 @@ function literal(text) {
 // Protected by dual idempotency flags (__AXOTUBE_INJECTED__ and __axotubeCdp) so
 // late-attach Runtime.evaluate or frameNavigated watchers can never double-inject.
 // Sets window.__AXOTUBE_MODS_LOADED__ = true once the main bundle finishes executing.
+function escapeLineSeparators(src) {
+  return String(src || "").replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029");
+}
+
 function buildInjectedSource(early, main) {
-  return "(function () {\n" +
-    "  if (window.top !== window || window.__axotubeCdp || window.__AXOTUBE_INJECTED__) return;\n" +
+  var earlyCode = escapeLineSeparators(early);
+  var mainCode = escapeLineSeparators(main);
+  return "if (window.top === window && !window.__axotubeCdp && !window.__AXOTUBE_INJECTED__) {\n" +
     "  window.__axotubeCdp = true;\n" +
     "  window.__AXOTUBE_INJECTED__ = true;\n" +
     "  window.__axotubeServiceUrl = " + literal(SERVICE_URL) + ";\n" +
     "  window.__axotubeProxyUrl = " + literal(PROXY_URL) + ";\n" +
-    "  var early = " + literal(early) + ";\n" +
-    "  var main = " + literal(main) + ";\n" +
-    "  function report(where, e) {\n" +
+    "  var __axotubeReport = function (where, e) {\n" +
     "    (window.__axotubeErrors = window.__axotubeErrors || []).push(where + ': ' + e);\n" +
     "    console.error('[AxoTube] ' + where + ' failed: ' + e);\n" +
-    "  }\n" +
-    "  try { (0, eval)(early); } catch (e) { report('early', e); }\n" +
-    "  function runMain() {\n" +
-    "    try { (0, eval)(main); if (!window.__AXOTUBE_MODS_LOADED__) window.__AXOTUBE_MODS_LOADED__ = true; } catch (e) { report('userscript', e); }\n" +
-    "  }\n" +
-    "  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', runMain);\n" +
-    "  else runMain();\n" +
-    "})();\n";
+    "  };\n" +
+    "  try {\n" +
+    earlyCode + "\n" +
+    "  } catch (e) { __axotubeReport('early', e); }\n" +
+    "  var __axotubeRunMain = function () {\n" +
+    "    try {\n" +
+    mainCode + "\n" +
+    "      if (!window.__AXOTUBE_MODS_LOADED__) window.__AXOTUBE_MODS_LOADED__ = true;\n" +
+    "    } catch (e) { __axotubeReport('userscript', e); }\n" +
+    "  };\n" +
+    "  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', __axotubeRunMain);\n" +
+    "  else __axotubeRunMain();\n" +
+    "}\n";
 }
 
 // Selects userScript.modern.js (Chromium >= 88) or userScript.legacy.js (Chromium < 88)

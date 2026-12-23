@@ -12,7 +12,7 @@ export default function modernUI() {
       return mod.modernUI();
     }
   }, function (err) {
-    handleChunkError("settings", err);
+    handleChunkError("settings", err, { notifyUser: true });
   });
 }
 
@@ -26,6 +26,6 @@ export function handleSettingsAction(action, parameters) {
       return mod.handleSettingsAction(action, parameters);
     }
   }, function (err) {
-    handleChunkError("settings", err);
+    handleChunkError("settings", err, { notifyUser: true });
   });
 }

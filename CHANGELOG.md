@@ -4,6 +4,19 @@ All notable changes to AxoTube are documented in this file.
 
 Each release tag (`vX.Y.Z`) automatically pulls its matching `## vX.Y.Z` section from this file into the GitHub Release body (below `TBI_METADATA` and above GitHub's auto-generated changelog).
 
+## v1.92.1
+
+### Updater, CDP & Service Fixes
+- **Visible Feedback on Manual Update Checks & Chunk Load Errors (`updater.js`, `chunkLoader.js`, `*Lazy.js`):** Manual **Check for updates** now shows an immediate `"Checking for updates…"` toast, and user-triggered lazy chunk failures (Settings, Updates, Cast restart, QR, Video Details, Audio-Only, Chapters, Continue Watching) surface a toast instead of failing silently.
+- **Private Network Access Preflight (`service/proxy/authHeaders.js`):** Echoes `Access-Control-Allow-Private-Network: true` on `OPTIONS` preflights requesting it so Chromium 94+ (Tizen 7–9+) allows debugger-mode requests to `127.0.0.1:8081`.
+- **CSP-Safe CDP Script Injection (`service/cdp/launcher.js`):** Embeds `early` and `main` directly inside the persistent CDP script instead of calling `(0, eval)(...)`, preventing `'unsafe-eval'` CSP blocks on Chromium 56/63 when `Page.setBypassCSP` is unavailable.
+- **Serialized OTA Bundle Updates (`service/bundleUpdates.cjs`):** Serializes `apply()` after any in-flight `check()` and uses unique temp filenames in `writeAtomic()` to prevent `meta.json.tmp` rename/prune races.
+
+### Playback, Settings & Lazy-Loading Fixes
+- **Working `progressive360p` SABR Fallback (`playbackRecovery.js`, `streamFormats.js`, `settings/playback.json`):** Persists the one-shot `itag=18` fallback across reload via `sessionStorage` and consumes it in `streamFormats.js`; removed the unused `guestHandoff` option.
+- **CDN Stall Guard (`cdnResilience.js`):** Keys stall strikes per episode so a single 14s stall cannot trigger two strikes and blacklist a healthy CDN, and tracks the active `/videoplayback` host for MSE/SABR (`blob:`) streams.
+- **Settings, webOS & Lazy-Chunk Fixes (`settings/`, `watchLazy.js`, `browseFeedsLazy.js`, `resolveCommand.js`):** Imported `isWebOS` in `settings/metadata.js` and `sections.js`; stopped `closeChapterStrip` and `applyDeArrowPeek` from eagerly fetching chunks; awaited async Continue Watching removal before toasting/reloading; and preserved pressed `−`/`+` focus index on `SETTINGS_STEP`.
+
 ## v1.91.1
 
 ### Playback Fixes

@@ -27,7 +27,7 @@ function syncLoaded(mod) {
   }
 }
 
-function loadIdleServices() {
+function loadIdleServices(notifyUser) {
   var loaded = getLoadedChunk(CHUNK_ID);
   if (loaded) {
     syncLoaded(loaded);
@@ -39,7 +39,7 @@ function loadIdleServices() {
       return mod;
     },
     function (err) {
-      handleChunkError("chunks:idle-services:load", err);
+      handleChunkError("chunks:idle-services:load", err, notifyUser ? { notifyUser: true } : null);
       return null;
     }
   );
@@ -113,7 +113,7 @@ export function enablePip() {
   if (loaded && typeof loaded.enablePip === "function") {
     return loaded.enablePip.apply(null, args);
   }
-  return loadIdleServices().then(function (mod) {
+  return loadIdleServices(true).then(function (mod) {
     if (mod && typeof mod.enablePip === "function") {
       return mod.enablePip.apply(null, args);
     }
@@ -141,7 +141,7 @@ export function checkForUpdates() {
   if (loaded && typeof loaded.checkForUpdates === "function") {
     return loaded.checkForUpdates.apply(null, args);
   }
-  return loadIdleServices().then(function (mod) {
+  return loadIdleServices(!!args[0]).then(function (mod) {
     if (mod && typeof mod.checkForUpdates === "function") {
       return mod.checkForUpdates.apply(null, args);
     }
@@ -154,7 +154,7 @@ export function applyUpdate() {
   if (loaded && typeof loaded.applyUpdate === "function") {
     return loaded.applyUpdate.apply(null, args);
   }
-  return loadIdleServices().then(function (mod) {
+  return loadIdleServices(true).then(function (mod) {
     if (mod && typeof mod.applyUpdate === "function") {
       return mod.applyUpdate.apply(null, args);
     }
@@ -167,7 +167,7 @@ export function restartCastReceiver() {
   if (loaded && typeof loaded.restartCastReceiver === "function") {
     return loaded.restartCastReceiver.apply(null, args);
   }
-  return loadIdleServices().then(function (mod) {
+  return loadIdleServices(true).then(function (mod) {
     if (mod && typeof mod.restartCastReceiver === "function") {
       return mod.restartCastReceiver.apply(null, args);
     }

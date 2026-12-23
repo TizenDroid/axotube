@@ -24,7 +24,7 @@ function syncLoaded(mod) {
   }
 }
 
-export function loadBrowseFeeds() {
+export function loadBrowseFeeds(notifyUser) {
   var loaded = getLoadedChunk(CHUNK_ID);
   if (loaded) {
     syncLoaded(loaded);
@@ -38,7 +38,7 @@ export function loadBrowseFeeds() {
     },
     function (err) {
       loadRequested = false;
-      handleChunkError("chunks:browse-feeds:load", err);
+      handleChunkError("chunks:browse-feeds:load", err, notifyUser ? { notifyUser: true } : null);
       return null;
     }
   );
@@ -150,24 +150,20 @@ export function removeContinueWatchingEntry() {
   if (loaded && typeof loaded.removeContinueWatchingEntry === "function") {
     return loaded.removeContinueWatchingEntry.apply(null, args);
   }
-  return loadBrowseFeeds().then(function (mod) {
+  return loadBrowseFeeds(true).then(function (mod) {
     if (mod && typeof mod.removeContinueWatchingEntry === "function") {
       return mod.removeContinueWatchingEntry.apply(null, args);
     }
+    return false;
   });
 }
 
 export function applyDeArrowPeek() {
-  var args = arguments;
   var loaded = getLoadedChunk(CHUNK_ID);
   if (loaded && typeof loaded.applyDeArrowPeek === "function") {
-    return loaded.applyDeArrowPeek.apply(null, args);
+    return loaded.applyDeArrowPeek.apply(null, arguments);
   }
-  return loadBrowseFeeds().then(function (mod) {
-    if (mod && typeof mod.applyDeArrowPeek === "function") {
-      return mod.applyDeArrowPeek.apply(null, args);
-    }
-  });
+  return false;
 }
 
 export function clearContinueWatching() {
@@ -176,9 +172,10 @@ export function clearContinueWatching() {
   if (loaded && typeof loaded.clearContinueWatching === "function") {
     return loaded.clearContinueWatching.apply(null, args);
   }
-  return loadBrowseFeeds().then(function (mod) {
+  return loadBrowseFeeds(true).then(function (mod) {
     if (mod && typeof mod.clearContinueWatching === "function") {
       return mod.clearContinueWatching.apply(null, args);
     }
+    return false;
   });
 }

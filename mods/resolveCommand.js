@@ -666,18 +666,35 @@ function customAction(action, parameters) {
       break;
     case "REMOVE_CONTINUE_WATCHING":
       if (typeof parameters === "string" && parameters) {
-        removeContinueWatchingEntry(parameters);
-        showToast(t("app.name"), "Removed from Continue Watching");
-        dispatchNativeCommand({ signalAction: { signal: "POPUP_BACK" } });
-        dispatchNativeCommand({ browseEndpoint: { browseId: "FEwhat_to_watch" } });
+        const finishRemove = (ok) => {
+          if (ok === false) return;
+          showToast(t("app.name"), t("toasts.continueWatchingRemoved"));
+          dispatchNativeCommand({ signalAction: { signal: "POPUP_BACK" } });
+          dispatchNativeCommand({ browseEndpoint: { browseId: "FEwhat_to_watch" } });
+        };
+        const res = removeContinueWatchingEntry(parameters);
+        if (res && typeof res.then === "function") {
+          res.then(finishRemove);
+        } else {
+          finishRemove(res);
+        }
       }
       break;
-    case "CLEAR_CONTINUE_WATCHING":
-      clearContinueWatching();
-      showToast(t("app.name"), "Cleared Continue Watching");
-      dispatchNativeCommand({ signalAction: { signal: "POPUP_BACK" } });
-      dispatchNativeCommand({ browseEndpoint: { browseId: "FEwhat_to_watch" } });
+    case "CLEAR_CONTINUE_WATCHING": {
+      const finishClear = (ok) => {
+        if (ok === false) return;
+        showToast(t("app.name"), t("toasts.continueWatchingCleared"));
+        dispatchNativeCommand({ signalAction: { signal: "POPUP_BACK" } });
+        dispatchNativeCommand({ browseEndpoint: { browseId: "FEwhat_to_watch" } });
+      };
+      const res = clearContinueWatching();
+      if (res && typeof res.then === "function") {
+        res.then(finishClear);
+      } else {
+        finishClear(res);
+      }
       break;
+    }
     case "CHECK_FOR_UPDATES":
       checkForUpdates(true);
       break;

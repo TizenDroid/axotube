@@ -235,8 +235,42 @@ function isSabrStreamingData(streamingData) {
   );
 }
 
+function consumeForcedProgressiveFallback() {
+  var win = typeof window !== "undefined" ? window : null;
+  if (!win) return false;
+  var forced = false;
+  if (win.__AXOTUBE_SABR_FORCE_ITAG__ === 18) {
+    win.__AXOTUBE_SABR_FORCE_ITAG__ = null;
+    forced = true;
+  }
+  try {
+    if (win.sessionStorage && typeof win.sessionStorage.getItem === "function") {
+      var raw = win.sessionStorage.getItem("axotube_sabr_force_itag18");
+      if (raw) {
+        win.sessionStorage.removeItem("axotube_sabr_force_itag18");
+        var parsed = JSON.parse(raw);
+        if (parsed && typeof parsed.ts === "number" && Date.now() - parsed.ts <= 60000) {
+          forced = true;
+        }
+      }
+    }
+  } catch (e) {}
+  return forced;
+}
+
 function filterStreamingData(streamingData, preferredCodec, codecPriority, f) {
   if (!streamingData || !Array.isArray(streamingData.adaptiveFormats)) return;
+  if (consumeForcedProgressiveFallback() && Array.isArray(streamingData.formats)) {
+    var itag18 = streamingData.formats.filter(function (fmt) {
+      return fmt && Number(fmt.itag) === 18;
+    });
+    if (itag18.length > 0) {
+      streamingData.formats = itag18;
+      streamingData.adaptiveFormats = [];
+      delete streamingData.serverAbrStreamingUrl;
+      return;
+    }
+  }
   var isSabr = isSabrStreamingData(streamingData);
   if (f.blockAi) stripAiSuperResolution(streamingData);
   if (f.cap30) applyOptIn30fpsCap(streamingData);

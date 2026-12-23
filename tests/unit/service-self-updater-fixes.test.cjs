@@ -507,29 +507,32 @@ test("mods/features/updater.js handles status.service in checkForUpdates and app
   await flush();
   assert.equal(toasts.length, 1);
 
-  // Manual check -> always shows serviceUpdateReady
+  // Manual check -> shows immediate checking toast then serviceUpdateReady
   checkForUpdates(true);
   await flush();
-  assert.equal(toasts.length, 2);
-  assert.match(toasts[1].msg, /toasts\.serviceUpdateReady/);
+  assert.equal(toasts.length, 3);
+  assert.equal(toasts[1].msg, "toasts.checkingForUpdates");
+  assert.match(toasts[2].msg, /toasts\.serviceUpdateReady/);
 
   // 2) Service error on manual check -> shows serviceUpdateFailed; automatic stays quiet
   nextResponse = { current: "1.52.0", latest: "1.52.0", available: false, service: { state: "error", error: "timeout" } };
   checkForUpdates(false);
   await flush();
-  assert.equal(toasts.length, 2);
+  assert.equal(toasts.length, 3);
 
   checkForUpdates(true);
   await flush();
-  assert.equal(toasts.length, 3);
-  assert.equal(toasts[2].msg, "toasts.serviceUpdateFailed");
+  assert.equal(toasts.length, 5);
+  assert.equal(toasts[3].msg, "toasts.checkingForUpdates");
+  assert.equal(toasts[4].msg, "toasts.serviceUpdateFailed");
 
   // 3) Up to date (service current) on manual check -> shows upToDate
   nextResponse = { current: "1.52.0", latest: "1.52.0", available: false, service: { state: "current", latest: "1.52.0" } };
   checkForUpdates(true);
   await flush();
-  assert.equal(toasts.length, 4);
-  assert.match(toasts[3].msg, /toasts\.upToDate/);
+  assert.equal(toasts.length, 7);
+  assert.equal(toasts[5].msg, "toasts.checkingForUpdates");
+  assert.match(toasts[6].msg, /toasts\.upToDate/);
 
   // 4) Bundle available -> shows modal
   nextResponse = { current: "1.52.0", latest: "1.53.0", available: true, service: { state: "ready", latest: "1.53.0" } };
@@ -636,11 +639,12 @@ test("mods/features/updater.js surfaces ready service update on auto-check even 
   assert.match(toasts[0].msg, /toasts\.serviceUpdateReady/);
   assert.match(toasts[0].msg, /1\.54\.0/);
 
-  // Manual check with bundle error + service ready -> shows updateCheckFailed
+  // Manual check with bundle error + service ready -> shows checking toast then updateCheckFailed
   checkForUpdates(true);
   await flush();
-  assert.equal(toasts.length, 2);
-  assert.equal(toasts[1].msg, "toasts.updateCheckFailed");
+  assert.equal(toasts.length, 3);
+  assert.equal(toasts[1].msg, "toasts.checkingForUpdates");
+  assert.equal(toasts[2].msg, "toasts.updateCheckFailed");
 
   // applyUpdate with bundle ok + service error -> still reloads cleanly
   nextResponse = { current: "1.53.0", latest: "1.53.0", available: false, error: null, service: { state: "error", error: "timeout" } };

@@ -222,7 +222,7 @@ test("launch runs exit, debug start, attach, script registration and navigation 
     "Page.navigate",
   ]);
   const source = f.sent[2][1].source;
-  assert.ok(source.indexOf('"EARLY_BUNDLE"') !== -1 && source.indexOf('"MAIN_BUNDLE"') !== -1);
+  assert.ok(source.indexOf("EARLY_BUNDLE") !== -1 && source.indexOf("MAIN_BUNDLE") !== -1);
   assert.equal(f.sent[3][1].url, "https://www.youtube.com/tv?additionalDataUrl=http%3A%2F%2Flocalhost%3A8090%2Fdial%2Fapps%2FYouTube&lang=en");
 });
 
@@ -329,7 +329,7 @@ test("refreshScripts replaces the registered script, and the page gets the new b
   assert.deepEqual(remove[1], { identifier: "script-3" }, "the identifier returned for the first add is removed");
   assert.equal(firstAdd[1].source.indexOf("early.js@v1") !== -1, true, "first registration had v1");
   const added = f.sent[before + 1][1].source;
-  assert.ok(added.indexOf('"early.js@v2"') !== -1, "the new bundle is registered");
+  assert.ok(added.indexOf("early.js@v2") !== -1, "the new bundle is registered");
   assert.ok(added.indexOf("@v1") === -1, "no v1 text in the new registration");
 });
 

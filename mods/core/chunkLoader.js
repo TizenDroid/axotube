@@ -4,6 +4,8 @@ import { getServiceUrl, getProxyUrl } from "./runtimeState.js";
 import { isWebOS } from "../shared/webos.js";
 import AXOTUBE_VERSION from "../version.js";
 import { reportNonFatal } from "../shared/diagTelemetry.js";
+import { showToast } from "../ui/ytUI.js";
+import { t } from "../translations/t.js";
 
 import { scheduleTimeout } from "../shared/scheduler.js";
 var CHUNK_NAME_RE = /^[a-z0-9-]+$/;
@@ -594,7 +596,7 @@ export function scheduleIdlePrewarm(chunkNames, delayMs, opts) {
   return cancelIdlePrewarm;
 }
 
-export function handleChunkError(chunkName, err) {
+export function handleChunkError(chunkName, err, options) {
   var name = chunkName ? String(chunkName) : "unknown";
   var tag = name.indexOf("chunks:") === 0 ? name : "chunks:" + name;
   if (typeof reportNonFatal === "function") {
@@ -603,6 +605,12 @@ export function handleChunkError(chunkName, err) {
   try {
     console.warn("[AxoTube:" + name + "] Failed to load chunk:", err);
   } catch (e) {}
+  if (options && options.notifyUser && typeof showToast === "function") {
+    try {
+      var msg = typeof t === "function" ? t("toasts.featureLoadFailed") : "Could not load this feature. Try reloading AxoTube.";
+      showToast(typeof t === "function" ? t("app.name") : "AxoTube", msg, null);
+    } catch (e2) {}
+  }
 }
 
 export function _resetChunkLoaderForTests() {

@@ -142,6 +142,7 @@ function createBundleUpdater(options) {
     var latest = null; // { version, available } from the last successful check
     var lastError = null;
     var inFlight = null;
+    var inFlightApply = null;
 
     function bundledVersion() {
         var meta = readJson(path.join(bundledDir, "version.json"));
@@ -196,7 +197,8 @@ function createBundleUpdater(options) {
 
 
     function writeAtomic(file, text) {
-        var tmp = file + ".tmp";
+        var suffix = String(process.pid) + "-" + Date.now() + "-" + Math.random().toString(36).slice(2, 8);
+        var tmp = file + "." + suffix + ".tmp";
         fs.writeFileSync(tmp, text, "utf8");
         fs.renameSync(tmp, file);
     }
@@ -377,26 +379,44 @@ function createBundleUpdater(options) {
             });
     }
 
-    // Single-flight: concurrent callers share one check.
+    // Single-flight: concurrent callers share one check (or wait on an active apply).
     function check() {
+        if (inFlightApply) return inFlightApply;
         if (!inFlight) {
-            inFlight = runCheck(false).then(
+            var p = runCheck(false).then(
                 function (result) {
-                    inFlight = null;
+                    if (inFlight === p) inFlight = null;
                     return result;
                 },
                 function () {
-                    inFlight = null;
+                    if (inFlight === p) inFlight = null;
                     return latest;
                 }
             );
+            inFlight = p;
         }
         return inFlight;
     }
 
-    // Installs the newest bundle now. Used when the user chooses Update.
+    // Installs the newest bundle now, serialized after any in-flight check.
     function apply() {
-        return runCheck(true);
+        if (inFlightApply) return inFlightApply;
+        var runApply = function () {
+            return runCheck(true);
+        };
+        var base = inFlight ? inFlight.then(runApply, runApply) : runApply();
+        var p = base.then(
+            function (result) {
+                if (inFlightApply === p) inFlightApply = null;
+                return result;
+            },
+            function () {
+                if (inFlightApply === p) inFlightApply = null;
+                return latest;
+            }
+        );
+        inFlightApply = p;
+        return p;
     }
 
     // The status the page uses to decide whether to show the update popup. A newer

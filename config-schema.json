@@ -306,8 +306,7 @@
     "sabrFallbackMode": [
       "auto",
       "off",
-      "progressive360p",
-      "guestHandoff"
+      "progressive360p"
     ],
     "hqThumbnailQuality": [
       "max",

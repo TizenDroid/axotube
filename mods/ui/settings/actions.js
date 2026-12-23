@@ -143,7 +143,8 @@ export function createSettingsActionHandler(getNodes, showPanel, rebuildTree) {
         const current = Number(configRead(p.key)) || 0;
         let next = current + p.step;
         if (range) next = Math.min(range[1], Math.max(range[0], next));
-        applyAndRefresh(() => writeClientSetting(p.key, "intValue", next), p.panel, 1, false);
+        const focusIndex = typeof p.index === "number" ? p.index : 1;
+        applyAndRefresh(() => writeClientSetting(p.key, "intValue", next), p.panel, focusIndex, false);
         return;
       }
       default:

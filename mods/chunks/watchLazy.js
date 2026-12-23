@@ -70,7 +70,7 @@ function syncLoadedWatchChunk(mod) {
   stopEarlyResponseBuffer();
 }
 
-export function ensureWatchChunkLoaded() {
+export function ensureWatchChunkLoaded(notifyUser) {
   var loaded = getWatchChunk();
   if (loaded) {
     syncLoadedWatchChunk(loaded);
@@ -82,7 +82,7 @@ export function ensureWatchChunkLoaded() {
       return mod;
     },
     function (err) {
-      handleChunkError("chunks:watch:load", err);
+      handleChunkError("chunks:watch:load", err, notifyUser ? { notifyUser: true } : null);
       return null;
     }
   );
@@ -135,7 +135,7 @@ function callIfLoaded(fnName, fallback) {
   };
 }
 
-function callAfterLoad(fnName, fallback) {
+function callAfterLoad(fnName, fallback, notifyUser) {
   return function () {
     var args = arguments;
     var mod = getWatchChunk();
@@ -143,7 +143,7 @@ function callAfterLoad(fnName, fallback) {
       syncLoadedWatchChunk(mod);
       return mod[fnName].apply(null, args);
     }
-    return ensureWatchChunkLoaded().then(function (loaded) {
+    return ensureWatchChunkLoaded(notifyUser).then(function (loaded) {
       return loaded && typeof loaded[fnName] === "function"
         ? loaded[fnName].apply(null, args)
         : fallback;
@@ -244,11 +244,11 @@ export var getCinemaZoomLabel = callIfLoaded(
   "getCinemaZoomLabel",
   fallbackLabel("settings.playback.cinemaZoom.default", "Default")
 );
-export var cycleCinemaZoom = callAfterLoad("cycleCinemaZoom", "default");
-export var cycleLoopMode = callAfterLoad("cycleLoopMode", "off");
+export var cycleCinemaZoom = callAfterLoad("cycleCinemaZoom", "default", true);
+export var cycleLoopMode = callAfterLoad("cycleLoopMode", "off", true);
 export var cycleLoop = cycleLoopMode;
-export var jumpToLiveEdge = callAfterLoad("jumpToLiveEdge", false);
-export var jumpToHighlight = callAfterLoad("jumpToHighlight", false);
+export var jumpToLiveEdge = callAfterLoad("jumpToLiveEdge", false, true);
+export var jumpToHighlight = callAfterLoad("jumpToHighlight", false, true);
 export var undoLastSkip = callIfLoaded("undoLastSkip", false);
 export var voteLastSkippedSegment = callIfLoaded("voteLastSkippedSegment", function () {
   return Promise.resolve(false);
@@ -265,10 +265,10 @@ export var fetchVoteData = callAfterLoad("fetchVoteData", null);
 export var getCachedSponsorBlockSegments = callIfLoaded("getCachedSponsorBlockSegments", null);
 export var fetchSponsorBlockSegments = callAfterLoad("fetchSponsorBlockSegments", []);
 export var hasChaptersForVideo = callIfLoaded("hasChaptersForVideo", false);
-export var openChapterStrip = callAfterLoad("openChapterStrip", false);
-export var closeChapterStrip = callAfterLoad("closeChapterStrip", undefined);
-export var jumpNextChapter = callAfterLoad("jumpNextChapter", false);
-export var jumpPrevChapter = callAfterLoad("jumpPrevChapter", false);
-export var markSegmentStart = callAfterLoad("markSegmentStart", { ok: false });
-export var markSegmentEnd = callAfterLoad("markSegmentEnd", { ok: false });
-export var submitSponsorSegment = callAfterLoad("submitSponsorSegment", { ok: false });
+export var openChapterStrip = callAfterLoad("openChapterStrip", false, true);
+export var closeChapterStrip = callIfLoaded("closeChapterStrip", undefined);
+export var jumpNextChapter = callAfterLoad("jumpNextChapter", false, true);
+export var jumpPrevChapter = callAfterLoad("jumpPrevChapter", false, true);
+export var markSegmentStart = callAfterLoad("markSegmentStart", { ok: false }, true);
+export var markSegmentEnd = callAfterLoad("markSegmentEnd", { ok: false }, true);
+export var submitSponsorSegment = callAfterLoad("submitSponsorSegment", { ok: false }, true);

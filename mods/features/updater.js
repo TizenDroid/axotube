@@ -67,6 +67,9 @@ function showUpdatePopup(status) {
 // Asks the proxy whether a newer bundle exists. Manual checks always report a
 // result; the automatic check on load stays quiet unless an update is available.
 function checkForUpdates(showNoUpdateToast) {
+  if (showNoUpdateToast) {
+    showToast(t("app.name"), t("toasts.checkingForUpdates"), null);
+  }
   // POST runs a fresh CDN check. The old GET only returned the last cached result.
   fetch(proxyUrl("/axotube/update/check"), { method: "POST", cache: "no-store" })
     .then((response) => {

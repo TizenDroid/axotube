@@ -191,9 +191,9 @@ export function panelFor(id, tree, nodesMap) {
     return {
       header: { title: node.name },
       rows: [
-        buttonItem({ title: `−${secondsLabel(step)}` }, null, settingCommand("SETTINGS_STEP", { key: node.value, step: -step, panel: id })),
+        buttonItem({ title: `−${secondsLabel(step)}` }, null, settingCommand("SETTINGS_STEP", { key: node.value, step: -step, panel: id, index: 0 })),
         overlayMessageRenderer(secondsLabel(value)),
-        buttonItem({ title: `+${secondsLabel(step)}` }, null, settingCommand("SETTINGS_STEP", { key: node.value, step, panel: id })),
+        buttonItem({ title: `+${secondsLabel(step)}` }, null, settingCommand("SETTINGS_STEP", { key: node.value, step, panel: id, index: 2 })),
       ],
     };
   }

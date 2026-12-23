@@ -585,7 +585,7 @@
     },
     "sabrFallbackMode": {
       "label": "SABR stall fallback",
-      "description": "Fallback mode after repeated silent SABR freezes or attestation errors (auto, progressive 360p, or guest handoff).",
+      "description": "Fallback mode after repeated silent SABR freezes or attestation errors (auto or progressive 360p).",
       "section": "playback",
       "group": "Video Behavior",
       "order": 13,
@@ -593,8 +593,7 @@
       "options": {
         "auto": "Auto",
         "off": "Off",
-        "progressive360p": "Progressive 360p",
-        "guestHandoff": "Guest handoff"
+        "progressive360p": "Progressive 360p"
       },
       "searchAliases": [
         "sabr",

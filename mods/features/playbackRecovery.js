@@ -177,7 +177,7 @@ function isLongSessionRefreshEnabled() {
 function getSabrFallbackMode() {
   if (typeof configRead === "function") {
     var mode = configRead("sabrFallbackMode");
-    if (mode === "off" || mode === "auto" || mode === "progressive360p" || mode === "guestHandoff") {
+    if (mode === "off" || mode === "auto" || mode === "progressive360p") {
       return mode;
     }
   }
@@ -295,6 +295,14 @@ export function applySabrFallbackMode(mode, ctx) {
   if (mode === "progressive360p") {
     if (win) {
       win.__AXOTUBE_SABR_FORCE_ITAG__ = 18;
+      try {
+        if (win.sessionStorage && typeof win.sessionStorage.setItem === "function") {
+          win.sessionStorage.setItem(
+            "axotube_sabr_force_itag18",
+            JSON.stringify({ videoId: videoId, ts: now })
+          );
+        }
+      } catch (e0) {}
     }
     if (typeof setQualityRange === "function") {
       try {
@@ -303,19 +311,6 @@ export function applySabrFallbackMode(mode, ctx) {
     }
     reloadAtTimestamp(player, videoId, sec, c.hash || "", c.loc || null, { suggestedQuality: "medium" });
     return "progressive360p";
-  }
-
-  if (mode === "guestHandoff") {
-    if (win) {
-      win.__AXOTUBE_GUEST_HANDOFF__ = {
-        videoId: videoId,
-        startSeconds: sec,
-        ts: now,
-        reason: c.reason || "ATTESTATION_REQUIRED",
-      };
-    }
-    reloadAtTimestamp(player, videoId, sec, c.hash || "", c.loc || null, {});
-    return "guestHandoff";
   }
 
   if (mode === "auto") {
@@ -678,7 +673,7 @@ export function checkAutoUnstallTick(nowOverride) {
       if (
         (isSabrSilent || isAttestation || stallCount >= 2) &&
         fallbackMode !== "off" &&
-        (fallbackMode === "progressive360p" || fallbackMode === "guestHandoff" || isAttestation || stallCount >= 2)
+        (fallbackMode === "progressive360p" || isAttestation || stallCount >= 2)
       ) {
         applySabrFallbackMode(fallbackMode, {
           player: player,

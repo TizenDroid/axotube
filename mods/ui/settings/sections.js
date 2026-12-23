@@ -1,6 +1,7 @@
 // Manifest setting renderer, live info panels, and section tree builders.
 // Strictly ES5 / Chromium 38-47 safe.
 import { nativeHost } from "../../shared/nativeHost.js";
+import { isWebOS } from "../../shared/webos.js";
 import AXOTUBE_VERSION from "../../version.js";
 import { isSafeModeActive } from "../bootLoader.js";
 import { t } from "../../translations/t.js";

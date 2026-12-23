@@ -73,7 +73,7 @@ export function toggleAudioMode(deps) {
       return mod.toggleAudioMode(deps);
     },
     function (err) {
-      handleChunkError("chunks:audio-mode:toggle", err);
+      handleChunkError("chunks:audio-mode:toggle", err, { notifyUser: true });
       return false;
     },
   );
@@ -92,7 +92,7 @@ export function cycleSleepTimer(deps) {
       return mod.cycleSleepTimer(deps);
     },
     function (err) {
-      handleChunkError("chunks:audio-mode:sleepTimer", err);
+      handleChunkError("chunks:audio-mode:sleepTimer", err, { notifyUser: true });
       return "off";
     },
   );
