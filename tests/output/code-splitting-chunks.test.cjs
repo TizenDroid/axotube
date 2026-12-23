@@ -30,6 +30,7 @@ function loadChunkLoader(extraCtx) {
       {
         AXOTUBE_VERSION: "1.9.9-test",
         isWebOS: () => false,
+        getProxyUrl: (win) => (win && win.__axotubeProxyUrl) || null,
         setTimeout,
         clearTimeout,
         console,
@@ -146,6 +147,22 @@ test("chunkLoader: resolves base URL in exact priority order", () => {
   });
   assert.deepEqual(Array.from(webosUrls), [
     "http://127.0.0.1:8090/chunks",
+    "https://cdn.jsdelivr.net/npm/axotube@2.3.4/dist/chunks",
+  ]);
+});
+
+test("chunkLoader: under the debugger the TV's own chunks come before the CDN", () => {
+  const api = loadChunkLoader();
+  const urls = api.resolveChunkBaseUrls({
+    window: {
+      __axotubeProxyUrl: "http://127.0.0.1:8081",
+      location: { hostname: "www.youtube.com", origin: "https://www.youtube.com" },
+    },
+    isWebOS: false,
+    version: "2.3.4",
+  });
+  assert.deepEqual(Array.from(urls), [
+    "http://127.0.0.1:8081/axotube/chunks",
     "https://cdn.jsdelivr.net/npm/axotube@2.3.4/dist/chunks",
   ]);
 });
