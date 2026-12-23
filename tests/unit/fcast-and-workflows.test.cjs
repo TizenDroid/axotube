@@ -486,6 +486,7 @@ function loadWebConfigHarness({ overlayActive = false, commands = [], watchHash 
     dispatchNativeCommandWhenReady: () => Promise.resolve(true),
     showToast: () => {},
     setPairingInfo: () => {},
+    handleDevAccessStatus: () => {},
     pairingInfoAge: () => 0,
     getCurrentTime: () => ytVideo.currentTime,
     getDuration: () => ytVideo.duration,

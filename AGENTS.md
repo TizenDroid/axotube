@@ -36,6 +36,9 @@ npm run test:playwright
 
 # Tier 4 — Local physical TV LAN smoke test (not run in CI)
 npm run test:tv -- --tv <TV_IP>
+
+# Run JavaScript in the YouTube page on a TV (needs Developer access, see docs/architecture.md)
+node scripts/tv-eval.cjs --tv <TV_IP> 'document.title'
 ```
 
 Optional Android parity check (not run in default lint):

@@ -383,6 +383,43 @@ test("a failed launch can be reset, but not while YouTube is attached", () => {
   assert.equal(ask(l).action, "exit", "the next answer starts a new attempt");
 });
 
+test("developer access runs code in the attached page and reads values, errors and refusals", () => {
+  const f = fakeDeps();
+  const l = launcher.createLauncher(f.deps);
+  const run = (code) => {
+    let answer = null;
+    l.evaluate(code, 30000, (a) => { answer = a; });
+    return answer;
+  };
+  assert.equal(l.isAttached(), false);
+  assert.equal(run("1").ok, false);
+  ask(l);
+  f.state.running = false;
+  f.flush();
+  assert.equal(l.isAttached(), true);
+
+  let reply = null;
+  let call = null;
+  f.session.send = (method, params, cb, timeoutMs) => {
+    call = { method, params, timeoutMs };
+    if (reply instanceof Error) cb(reply, null);
+    else cb(null, reply);
+  };
+  reply = { result: { type: "object", value: { a: 1 } } };
+  assert.deepEqual(run("x"), { ok: true, type: "object", json: '{"a":1}' });
+  assert.deepEqual(call, { method: "Runtime.evaluate", params: { expression: "x", returnByValue: true, awaitPromise: true }, timeoutMs: 30000 });
+  reply = { result: { type: "undefined" } };
+  assert.deepEqual(run("x"), { ok: true, type: "undefined", json: "null" });
+  reply = { result: { type: "number", unserializableValue: "NaN" } };
+  assert.deepEqual(run("x"), { ok: true, type: "number", json: '"NaN"' });
+  reply = { result: { type: "object" }, exceptionDetails: { text: "Uncaught", exception: { description: "ReferenceError: x" } } };
+  assert.deepEqual(run("x"), { ok: false, error: "ReferenceError: x" });
+  reply = new Error("Object reference chain is too long");
+  assert.deepEqual(run("x"), { ok: false, error: "Object reference chain is too long" });
+  f.session.closed = true;
+  assert.equal(l.isAttached(), false);
+});
+
 test("reset is refused while the debugger session is attached", () => {
   const f = fakeDeps();
   f.state.running = false;

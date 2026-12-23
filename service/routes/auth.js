@@ -28,6 +28,16 @@ function isLoopback(req) {
   return addr === "127.0.0.1" || addr === "::1" || addr === "::ffff:127.0.0.1";
 }
 
+// The YouTube page on this TV. Every website open in the TV's browser also arrives over
+// loopback, but a website cannot fake its Origin.
+function isTvPage(req) {
+  if (!isLoopback(req)) return false;
+  var origin = readHeader(req, "origin");
+  if (origin === "https://www.youtube.com") return true;
+  var match = /^http:\/\/([^/:]+):8081$/.exec(origin);
+  return !!match && (match[1] === "127.0.0.1" || match[1] === "localhost" || getLanAddresses().indexOf(match[1]) !== -1);
+}
+
 function safeTokenEqual(a, b) {
   if (typeof a !== "string" || typeof b !== "string" || a.length !== b.length) return false;
   // Constant-time compare without crypto.timingSafeEqual (Node 6.6+).
@@ -181,6 +191,15 @@ function mountAuthRoutes(app, options) {
       res.status(403).json({
         ok: false,
         error: "Loopback only"
+      });
+      return;
+    }
+    // The code leads to the token, so another website open on the TV must not read it.
+    // Local tools send no Origin.
+    if (readHeader(req, "origin") && !isTvPage(req)) {
+      res.status(403).json({
+        ok: false,
+        error: "TV page only"
       });
       return;
     }
@@ -411,6 +430,7 @@ module.exports = {
   isLoopback: isLoopback,
   safeTokenEqual: safeTokenEqual,
   suppliedToken: suppliedToken,
+  isTvPage: isTvPage,
   getLanAddresses: getLanAddresses,
   getLanWebConfigUrls: getLanWebConfigUrls,
   createPairRateLimiter: createPairRateLimiter,

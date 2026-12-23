@@ -376,6 +376,9 @@ export function buildSettingsTree() {
   }, {
     name: t("settings.system.reload"),
     icon: "YT_OUTLINE_ARROW_REPEAT_1_24", action: "AXO_RELOAD_PAGE"
+  }, !caps.hasControlServer ? null : {
+    name: t("settings.devAccess.title"),
+    icon: "BUG_REPORT", action: "AXO_DEV_ACCESS_SHOW"
   }, pick("showWelcomeToast")].concat(renderSection("system"), [resetSectionRow("system"), resetAllSub]));
   return [settingsModeRow(false), phoneSyncRow(caps), playbackSection, adsSection, browseSection, subtitlesSection, remoteSection, appearanceSection, accountSection, systemSection, livePanel(t("settings.about.title"), "INFO", t("settings.about.title"), t("settings.about.subtitle"), aboutLines, refreshStatus, [socialsPanel()]), !caps.hasControlServer ? null : {
     text: t("settings.moreOnWeb.text")

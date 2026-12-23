@@ -285,7 +285,7 @@ function attach(options, callback) {
         },
       });
 
-      session.send = function (method, params, cb) {
+      session.send = function (method, params, cb, timeoutMs) {
         if (session.closed) return cb(new Error("CDP session is closed"), null);
         var id = nextId;
         nextId += 1;
@@ -295,7 +295,7 @@ function attach(options, callback) {
           var timeoutErr = new Error(method + " timed out");
           timeoutErr.code = "CDP_COMMAND_TIMEOUT";
           cb(timeoutErr, null);
-        }, typeof opts.callTimeoutMs === "number" ? opts.callTimeoutMs : CALL_TIMEOUT_MS);
+        }, timeoutMs || (typeof opts.callTimeoutMs === "number" ? opts.callTimeoutMs : CALL_TIMEOUT_MS));
         pending[id] = function (callErr, result) {
           clearTimeout(timer);
           cb(callErr, result);

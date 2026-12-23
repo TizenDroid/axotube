@@ -32,6 +32,7 @@ var configRoutes = require("./routes/config.js");
 var diagnosticsRoutes = require("./routes/diagnostics.js");
 var previewRoutes = require("./routes/preview.js");
 var qrRoutes = require("./routes/qr.js");
+var devAccess = require("./devAccess.js");
 
 var SERVICE_VERSION = (function () {
   if (typeof global.axotubeServiceVersion === "string" && global.axotubeServiceVersion) {
@@ -364,7 +365,11 @@ app.use(function (req, res, next) {
   if (!handled) next();
 });
 
-app.use(httpRouter.json({ limit: "64kb" }));
+var jsonBody = httpRouter.json({ limit: "64kb" });
+var devAccessResultBody = httpRouter.json({ limit: "1mb" });
+app.use(function (req, res, next) {
+  (devAccess.isResultRequest(req) ? devAccessResultBody : jsonBody)(req, res, next);
+});
 
 // Browsers request this automatically; answer it so the console stays clean.
 app.get("/favicon.ico", function (req, res) {
@@ -402,6 +407,7 @@ diagnosticsRoutes.mountControlDiagnosticsRoutes(app, { diagnostics: diagnostics,
 configRoutes.mountConfigRoutes(app, configStore);
 previewRoutes.mountPreviewRoutes(app, previewStore, auth.requireApiAuth);
 qrRoutes.mountQrRoutes(app);
+devAccess.shared.mount(app, configStore.getAuthToken, auth.pairingCode);
 
 var MAX_COMMAND_QUEUE = 50;
 var commandQueue = [];
@@ -478,7 +484,10 @@ app.post("/api/command", function (req, res) {
 
 app.get("/api/command", function (req, res) {
   var queued = commandQueue[0] || null;
-  res.json(queued || { id: null, command: null });
+  var answer = queued ? { id: queued.id, command: queued.command } : { id: null, command: null };
+  var access = devAccess.shared.status();
+  if (access.state !== "off") answer.devAccess = access;
+  res.json(answer);
 });
 
 app.post("/api/command/ack", function (req, res) {
@@ -562,7 +571,11 @@ function startBackgroundWatchers() {
       var now = Date.now();
       var gap = now - lastWakeTick;
       lastWakeTick = now;
-      if (gap > WAKE_GAP_MS) restartCastDiscovery("wake");
+      if (gap > WAKE_GAP_MS) {
+        // Standby stops the two-hour clock of developer access.
+        devAccess.shared.turnOff("the TV was in standby");
+        restartCastDiscovery("wake");
+      }
     }, WAKE_TICK_MS);
     if (wakeTimer && typeof wakeTimer.unref === "function") wakeTimer.unref();
   }
