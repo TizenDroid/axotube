@@ -79,6 +79,8 @@ export function clearSsaiCuepointsForTests() {
   ssaiCuepointOrder = [];
 }
 
+// Not the adTimeOffset of an adPlacementRenderer: that is the slot in which an ad may
+// start. It lasts until the next slot, so skipping it skips minutes of the video.
 function collectCuepointsFromContainer(obj, out) {
   if (!obj || typeof obj !== "object") return;
   var listKeys = ["adPlacements", "adBreaks", "cueRanges", "adCuepoints"];
@@ -89,21 +91,7 @@ function collectCuepointsFromContainer(obj, out) {
       var item = arr[j];
       if (!item || typeof item !== "object") continue;
       var parsed = parseCueRangeEntry(item);
-      if (parsed) {
-        out.push(parsed);
-        continue;
-      }
-      var placement = item.adPlacementRenderer;
-      if (placement && placement.config && placement.config.adPlacementConfig) {
-        var offset = placement.config.adPlacementConfig.adTimeOffset;
-        if (offset && typeof offset === "object") {
-          var p2 = parseCueRangeEntry({
-            startTimeMs: offset.offsetStartMilliseconds,
-            endTimeMs: offset.offsetEndMilliseconds,
-          });
-          if (p2) out.push(p2);
-        }
-      }
+      if (parsed) out.push(parsed);
     }
   }
   if (obj.ssdaiAdsConfig && typeof obj.ssdaiAdsConfig === "object") {
