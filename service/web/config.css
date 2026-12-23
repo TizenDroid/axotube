@@ -90,7 +90,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .empty { padding: 28px; text-align: center; color: var(--muted); border: 1px dashed var(--line); border-radius: var(--radius); }
 
 /* Setting rows */
-.setting { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 20px; align-items: center; padding: 14px 16px; border-top: 1px solid var(--line); position: relative; }
+.setting { display: grid; grid-template-columns: minmax(0, 1fr) fit-content(420px); gap: 8px 20px; align-items: center; padding: 14px 16px; border-top: 1px solid var(--line); position: relative; }
 .setting:first-child { border-top: 0; }
 .setting.is-dirty .setting-label::after { content: "Changed"; display: inline-flex; align-items: center; height: 20px; margin-left: 8px; padding: 0 8px; border-radius: 4px; background: rgba(62, 166, 255, 0.14); color: var(--accent); font-size: 12px; font-weight: 500; vertical-align: 2px; }
 .setting.is-disabled { opacity: 0.55; }

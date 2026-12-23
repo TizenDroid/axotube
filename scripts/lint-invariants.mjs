@@ -238,6 +238,29 @@ for (const relPath of BROWSER_SOURCES) {
 }
 
 // ---------------------------------------------------------------------------
+// 1b. Detailed logs name an existing category, so no line ends up where nobody can switch it on
+{
+  const known = Object.keys(JSON.parse(read("settings-manifest.json")).settings.logCategories.options);
+  const callRe = /\b(?:debugLog|debugLogsOn|isProxyDebugEnabled)\(\s*([^),]*)/g;
+  const used = new Set();
+  for (const file of [...walkFiles("mods", [".js"], new Set(["node_modules"])), ...walkFiles("service", [".js"], new Set(["node_modules", "vendor", "web", "bundle-cache"]))]) {
+    const rel = path.isAbsolute(file) ? path.relative(ROOT, file) : file;
+    if (rel === path.join("mods", "shared", "debugLog.js") || rel.endsWith("webConfigPage.js")) continue;
+    const src = read(rel);
+    for (const m of src.matchAll(callRe)) {
+      if (/function\s+$/.test(src.slice(0, m.index))) continue;
+      const lineStart = src.lastIndexOf("\n", m.index) + 1;
+      if (/^\s*(\/\/|\*)/.test(src.slice(lineStart, m.index))) continue;
+      const name = (/^"([^"]*)"$/.exec(m[1].trim()) || [])[1];
+      if (known.includes(name)) used.add(name);
+      else fail(rel, src.slice(0, m.index).split("\n").length, `detailed log without a known category (${m[1].trim() || "none"}); see logCategories in settings/system.json`);
+    }
+  }
+  for (const name of known) {
+    if (!used.has(name)) fail("settings/system.json", 1, `log category "${name}" has no log line`);
+  }
+}
+
 // 2. Bundle budgets
 // ---------------------------------------------------------------------------
 const BUNDLE_BUDGETS = [

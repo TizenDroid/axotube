@@ -149,3 +149,23 @@ test("page relay: sends AxoTube lines and all warnings/errors, skips YouTube's p
   r.flush();
   assert.equal(r.posts.length, 1, "nothing is sent once it is off");
 });
+
+test("page relay: hooks again when the page replaces the console, without double lines", async () => {
+  const r = loadRelay();
+  r.api.initSyslogRelay();
+  const ours = r.console.log;
+  r.console.log = (...args) => ours(...args); // still calls our wrapper
+  r.console.info = () => {}; // drops everything
+  r.flush();
+  await Promise.resolve();
+  await Promise.resolve();
+  r.console.log("[AxoTube] one");
+  r.console.info("[AxoTube] two");
+  await new Promise((resolve) => setImmediate(resolve));
+  r.flush();
+  await new Promise((resolve) => setImmediate(resolve));
+  const msgs = r.posts.flatMap((p) => p.body.lines.map((l) => l.message));
+  assert.ok(msgs.some((m) => /replaced the console/.test(m)), msgs.join("\n"));
+  assert.equal(msgs.filter((m) => m === "[AxoTube] one").length, 1);
+  assert.equal(msgs.filter((m) => m === "[AxoTube] two").length, 1);
+});

@@ -100,7 +100,7 @@ function checkForUpdates(showNoUpdateToast) {
       }
     })
     .catch((error) => {
-      if (debugLogsOn()) console.info("[AxoTube:updater] update check skipped:", error && error.message);
+      if (debugLogsOn("service")) console.info("[AxoTube:updater] update check skipped:", error && error.message);
       if (showNoUpdateToast) {
         showToast(t("app.name"), t("toasts.updateCheckFailed"), null);
       }

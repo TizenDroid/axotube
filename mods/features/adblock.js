@@ -51,7 +51,8 @@ import {
   PAID_PROMO_KEYS,
 } from "./ads/rules.js";
 import { runGuarded } from "./ads/breaker.js";
-import { bump, debugLog } from "./ads/stats.js";
+import { bump } from "./ads/stats.js";
+import { debugLog } from "../shared/debugLog.js";
 import {
   applyTopLevelAdFields,
   stripPlaybackCapActions,
@@ -566,7 +567,7 @@ function filterYoutubeResponse(r, text) {
       if (result.removed) {
         bump("knownPathMiss", result.removed);
         bump("fallbackRemoved", result.removed);
-        debugLog("fallback removed", result.removed, "entries from", result.nodes, "nodes");
+        debugLog("ads", "fallback removed", result.removed, "entries from", result.nodes, "nodes");
       }
     });
   }

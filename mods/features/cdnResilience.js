@@ -10,6 +10,7 @@
 // - cdnCode(host) POP decoder and getCdnResilienceStats() for Diagnostics/OSD.
 import { configRead } from "../config.js";
 import { scheduleInterval } from "../shared/scheduler.js";
+import { debugLog } from "../shared/debugLog.js";
 
 var STORAGE_KEY = "tt-problem-cdns-v1";
 var HOST_LIMIT = 50;
@@ -327,6 +328,7 @@ export function recordCdnFailure(hostOrUrl, opts) {
     delete blacklisted[evicted];
   }
   saveBlacklist();
+  debugLog("playback", "video server", host, "is avoided:", reason);
   return true;
 }
 
@@ -358,6 +360,7 @@ export function rewriteFallbackUrl(url, opts) {
   fallbackCount += 1;
   lastFallbackHost = altHost;
   lastPopCode = cdnCode(altHost);
+  debugLog("playback", "video server", origHost, "replaced by", altHost);
   return rewritten;
 }
 

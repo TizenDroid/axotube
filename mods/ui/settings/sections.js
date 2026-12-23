@@ -341,7 +341,22 @@ export function buildSettingsTree() {
   var launchSub = caps.supportsUserAgentOverride === false || isWebosRuntime ? null : !caps.hasControlServer ? null : submenu(t("settings.advanced.launch.title"), "CAST_MOBILE", [launchChoice(t("settings.advanced.launch.proxy"), "TV", false), launchChoice(t("settings.advanced.launch.debugger"), "SETTINGS_REMOTE", true)], heading(t("settings.advanced.launch.title"), t("settings.advanced.launch.subtitle")), refreshStatus);
   var tvExtrasItems = [pick("enableTizenSmartHubPreview"), pick("enableTizenScreenWake"), userAgentSub, launchSub, pick("enableWebosNativeToasts"), pick("enableWebosExperimentalSpeed"), pick("enableWebosHardwareScreenOff"), pick("enableWebosNoReloadSpeed"), pick("enableAndroidHomeChannel"), pick("enableAndroidSystemPip"), pick("enableAndroidBackgroundAudio"), pick("enableAndroidVp9RedTintFix"), pick("enableAndroidWatchNext"), pick("enableAndroidVoiceSearch"), pick("enableAndroidAmbilight"), pick("autoFrameRate"), pick("autoFrameRatePauseVideoFor")];
   var tvExtrasSub = tvExtrasItems.some(Boolean) ? sec("settings.submenus.tvExtras", "YOUTUBE_TV", tvExtrasItems) : null;
-  var experimentalSub = sec("settings.submenus.experimental", "IMPROVE_YOUTUBE", picks(["enableExperimentalResolution", "experimentalMaxResolution", "enableDebugLogs", "syslogEnabled", "syslogPort"]).concat(syslogTargetRow(caps)));
+  var logEntry = manifestSetting("logCategories");
+  var logCategoriesNode = !logEntry || !isDependencyMet(logEntry) ? null : {
+    name: resolveManifestText(logEntry.labelKey, logEntry.label),
+    icon: "BUG_REPORT",
+    value: null,
+    arrayToEdit: "logCategories",
+    menuHeader: heading(resolveManifestText(logEntry.labelKey, logEntry.label), resolveManifestText(logEntry.descriptionKey, logEntry.description)),
+    options: Object.keys(logEntry.options).map(function (id) {
+      return {
+        name: logEntry.options[id],
+        icon: "BUG_REPORT",
+        value: id
+      };
+    })
+  };
+  var experimentalSub = sec("settings.submenus.experimental", "IMPROVE_YOUTUBE", picks(["enableExperimentalResolution", "experimentalMaxResolution", "enableDebugLogs", "logCategories"]).concat(logCategoriesNode, picks(["syslogEnabled", "syslogPort"]), syslogTargetRow(caps)));
   var resetAllTitle = t("settings.reset.allTitle");
   var resetAllSub = submenu(resetAllTitle, "TRASH", [{
     name: t("settings.reset.confirmAll"),

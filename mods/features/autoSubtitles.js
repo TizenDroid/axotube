@@ -249,6 +249,7 @@ export function tryEnable(player, videoId, language, allowAuto, refresh, forceEn
   }
   var pick = chooseTrack(tracks, language, allowAuto, !!forceEnglishAuto);
   debugLog(
+    "playback",
     "subtitles",
     refresh ? "refresh" : "set",
     videoId,

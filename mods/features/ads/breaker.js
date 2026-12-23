@@ -1,4 +1,5 @@
-import { bump, debugLog } from "./stats.js";
+import { bump } from "./stats.js";
+import { debugLog } from "../../shared/debugLog.js";
 
 // After this many errors in one filter, that filter is switched off for the
 // rest of the session. One warning is printed when it trips.
@@ -19,7 +20,7 @@ export function runGuarded(name, fn) {
   } catch (err) {
     state.errors++;
     bump("error:" + name);
-    debugLog("filter error", name, err);
+    debugLog("ads", "filter error", name, err);
     if (state.errors >= BREAKER_LIMIT) {
       state.open = true;
       if (typeof console !== "undefined" && console.warn) {

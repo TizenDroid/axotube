@@ -173,6 +173,11 @@
     "userAgentProfile": "auto",
     "enableFixedUI": false,
     "enableDebugLogs": false,
+    "logCategories": [
+      "navigation",
+      "playback",
+      "service"
+    ],
     "syslogEnabled": false,
     "syslogHost": "",
     "syslogPort": 514,

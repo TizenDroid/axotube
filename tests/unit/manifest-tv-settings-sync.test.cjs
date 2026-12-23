@@ -240,3 +240,17 @@ test("syslog sits in the Experimental menu, with its server shown while it is on
   assert.deepEqual(on.texts, ["settings.syslog.target"]);
   assert.deepEqual(experimental({ syslogEnabled: true, syslogHost: "" }).texts, ["settings.syslog.noServer"]);
 });
+
+test("the log categories can be picked on the TV while detailed logs are on", () => {
+  const genSrc = read("mods/ui/settings/manifestSettings.generated.js");
+  const categories = (enableDebugLogs) => {
+    const h = loadTreeBuilderWithGenerated(genSrc, { enableDebugLogs }, { hasControlServer: true });
+    const system = h.api.buildSettingsTree().find((n) => n && n.name === "settings.sections.system.title");
+    const menu = system.options.find((n) => n && n.name === "settings.submenus.experimental.title");
+    return Array.from(menu.options).find((n) => n && n.arrayToEdit === "logCategories");
+  };
+  assert.equal(categories(false), undefined);
+  const node = categories(true);
+  assert.deepEqual(Array.from(node.options, (o) => o.value), Object.keys(MANIFEST.settings.logCategories.options));
+  assert.equal(node.options[0].name, "Navigation");
+});

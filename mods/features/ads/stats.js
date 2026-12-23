@@ -1,28 +1,36 @@
-import { debugLogsOn } from "../../shared/debugLog.js";
 import { getAdblockStats } from "../../core/runtimeState.js";
+import { debugLog, debugLogsOn } from "../../shared/debugLog.js";
+import { scheduleTimeout } from "../../shared/scheduler.js";
+
+const LOG_DELAY_MS = 500;
+let removed = null;
+
+// One log line for everything removed within half a second, not one per item.
+function logRemoved(key, n) {
+  if (!/Removed$/.test(key) || !debugLogsOn("ads")) return;
+  if (!removed) {
+    removed = {};
+    scheduleTimeout(function () {
+      const parts = Object.keys(removed).map((name) => name + "=" + removed[name]);
+      removed = null;
+      debugLog("ads", parts.join(" "));
+    }, LOG_DELAY_MS);
+  }
+  removed[key] = (removed[key] || 0) + n;
+}
 
 /**
- * Counters and debug logging for the ad filters. Counters are always kept
- * (cheap, read from the console as window.__AXOTUBE__.adblockStats). Logging is
- * only emitted when window.__AXOTUBE__.adblockDebug === true.
+ * Counters for the ad filters. They are always kept (cheap, read from the console
+ * as window.__AXOTUBE__.adblockStats).
  */
 export function bump(key, n) {
   try {
     if (typeof window === "undefined") return;
     const stats = typeof getAdblockStats === "function" ? getAdblockStats() : (window.__AXOTUBE__ && window.__AXOTUBE__.adblockStats) || {};
-    stats[key] = (stats[key] || 0) + (n === undefined ? 1 : n);
+    const count = n === undefined ? 1 : n;
+    stats[key] = (stats[key] || 0) + count;
+    logRemoved(key, count);
   } catch (err) {
     // Counters must never break a filter.
-  }
-}
-
-export function debugLog() {
-  try {
-    if (typeof window === "undefined" || !debugLogsOn()) return;
-    if (typeof console === "undefined") return;
-    const args = ["[AxoTube:adblock]"].concat(Array.prototype.slice.call(arguments));
-    console.log.apply(console, args);
-  } catch (err) {
-    // Logging is best-effort.
   }
 }

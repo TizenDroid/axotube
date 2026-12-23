@@ -50,6 +50,7 @@ import {
   syncFullSponsorBadge,
   unmountFullSponsorBadge,
 } from "./hud.js";
+import { debugLog } from "../../shared/debugLog.js";
 
 // While playing, the bar is checked from timeupdate at most this often (no timers).
 var BAR_REFRESH_MS = 1000;
@@ -592,6 +593,7 @@ export class SponsorBlockHandler {
     seek.lastTarget = seek.to;
     seek.issuedAt = Date.now();
     this.pending = seek;
+    debugLog("sponsorblock", seek.kind, "to", seek.to, "in", this.videoID);
     this.seekTo(seek.to);
   }
 

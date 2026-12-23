@@ -1,5 +1,6 @@
 import { configRead } from "../../config.js";
-import { bump, debugLog } from "../ads/stats.js";
+import { bump } from "../ads/stats.js";
+import { debugLog } from "../../shared/debugLog.js";
 import { shouldBlockRequestUrl } from "./endpoints.js";
 
 // A request that is cancelled is replaced by an empty JSON document. This
@@ -46,12 +47,12 @@ export function installTelemetryHooks(win) {
         if (isBlocked(resolvedUrl)) {
           this.__axotubeBlockedTelemetry = true;
           bump("telemetryBlocked");
-          debugLog("blocked XHR", resolvedUrl);
+          debugLog("ads", "blocked XHR", resolvedUrl);
           args[0] = "GET";
           args[1] = BLANK_JSON_URL;
         }
       } catch (err) {
-        debugLog("telemetry XHR hook error", err);
+        debugLog("ads", "telemetry XHR hook error", err);
       }
       return origOpen.apply(this, args);
     };
@@ -74,7 +75,7 @@ export function installTelemetryHooks(win) {
         var url = coerceUrl(input);
         if (isBlocked(url)) {
           bump("telemetryBlocked");
-          debugLog("blocked fetch", url);
+          debugLog("ads", "blocked fetch", url);
           if (typeof win.Response === "function" && typeof Promise === "function") {
             return Promise.resolve(
               new win.Response("{}", { status: 200, headers: { "Content-Type": "application/json" } })
@@ -83,7 +84,7 @@ export function installTelemetryHooks(win) {
           return origFetch.call(this, BLANK_JSON_URL);
         }
       } catch (err) {
-        debugLog("telemetry fetch hook error", err);
+        debugLog("ads", "telemetry fetch hook error", err);
       }
       return origFetch.apply(this, arguments);
     };
@@ -97,11 +98,11 @@ export function installTelemetryHooks(win) {
         var resolvedBeaconUrl = coerceUrl(url);
         if (isBlocked(resolvedBeaconUrl)) {
           bump("telemetryBlocked");
-          debugLog("blocked beacon", resolvedBeaconUrl);
+          debugLog("ads", "blocked beacon", resolvedBeaconUrl);
           return true;
         }
       } catch (err) {
-        debugLog("telemetry beacon hook error", err);
+        debugLog("ads", "telemetry beacon hook error", err);
       }
       return origBeacon.apply(this, arguments);
     };
@@ -123,11 +124,11 @@ export function installTelemetryHooks(win) {
           var resolvedImgUrl = coerceUrl(val);
           if (isBlocked(resolvedImgUrl)) {
             bump("telemetryBlocked");
-            debugLog("blocked image src", resolvedImgUrl);
+            debugLog("ads", "blocked image src", resolvedImgUrl);
             return;
           }
         } catch (err) {
-          debugLog("telemetry image src hook error", err);
+          debugLog("ads", "telemetry image src hook error", err);
         }
         return origSrcSet.call(this, val);
       };

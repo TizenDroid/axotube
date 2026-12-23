@@ -114,7 +114,7 @@ export function initWebOSScreensaverFix() {
   }
   initialized = true;
   cleanupFns = [];
-  if (debugLogsOn()) {
+  if (debugLogsOn("playback")) {
     console.log("[AxoTube:screensaver] enabling LG webOS screensaver fix");
   }
 
@@ -159,7 +159,7 @@ export function initWebOSScreensaverFix() {
         if (style.left !== "0px") style.left = "0px";
         if (style.top !== "0px") style.top = "0px";
       } catch (e) {
-        if (debugLogsOn()) console.warn("[AxoTube:screensaver] style update failed:", e);
+        if (debugLogsOn("playback")) console.warn("[AxoTube:screensaver] style update failed:", e);
         stopVideoStyleWatch();
       }
     });
@@ -334,7 +334,7 @@ export function initWebOSScreensaverFix() {
       pendingCheck = null;
       if (!isNodeConnected(video) || video.paused || video.seeking || video.readyState < 3) return;
       if (getCurrentTime({ video: video }) !== startTime) return;
-      if (debugLogsOn()) {
+      if (debugLogsOn("playback")) {
         console.log("[AxoTube:screensaver] decoder stall after long pause; seeking in place at", startTime);
       }
       seekTo(startTime, { video: video, clampToDuration: false });

@@ -12,6 +12,7 @@ import { unwrapCard, getLockupVideoId, getLockupWatchedPercent } from "../shared
 
 import { subscribeRoute } from "../shared/eventBus.js";
 import { scheduleTimeout } from "../shared/scheduler.js";
+import { debugLog } from "../shared/debugLog.js";
 
 var MAX_REWATCH_ITEMS = 20;
 var REWATCH_SHELF_TITLE = "Watched / Rewatch";
@@ -662,6 +663,7 @@ export function initHideWatchedVideosVisitor() {
       var ctx = getHideContext();
       if (!ctx || ctx.mode !== "hide") return;
       if (shouldHideTileRenderer(tileRenderer, ctx.threshold)) {
+        debugLog("watched", "hid", extractTileVideoId(tileRenderer));
         return REMOVE_NODE;
       }
     },

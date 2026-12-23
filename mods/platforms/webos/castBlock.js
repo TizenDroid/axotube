@@ -54,7 +54,7 @@ export function initBlockWebOSCast(win) {
       url = String(resource);
     }
     if (isCastWakeUp(url)) {
-      if (debugLogsOn()) {
+      if (debugLogsOn("service")) {
         console.log("[AxoTube:webosCastBlock] blocked cast wake-up request");
       }
       return Promise.reject(new TypeError("Failed to fetch"));
@@ -77,7 +77,7 @@ export function initWebOSCastBlock(win) {
     return false;
   }
   if (win === undefined) initialized = true;
-  if (debugLogsOn()) {
+  if (debugLogsOn("service")) {
     console.log("[AxoTube:webosCastBlock] enabling webOS 25+ cast wake-up block");
   }
   return initBlockWebOSCast(win);

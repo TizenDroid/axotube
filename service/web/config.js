@@ -1078,7 +1078,8 @@
     }
     var suggestions = [];
     var suggestRow = el("div", "suggest-row");
-    (s.suggestions || []).forEach(function (value) {
+    // With options the values are a fixed set: only the buttons, with their labels.
+    (s.options ? Object.keys(s.options) : s.suggestions || []).forEach(function (value) {
       var t = button(value, "suggest", function () {
         var current = draft[key] || [];
         draft[key] = current.indexOf(value) === -1
@@ -1096,7 +1097,7 @@
       suggestions.forEach(function (sg) {
         var on = values.indexOf(sg.value) !== -1;
         sg.btn.setAttribute("aria-pressed", String(on));
-        sg.btn.textContent = (on ? "\u2713 " : "") + sg.value;
+        sg.btn.textContent = (on ? "\u2713 " : "") + optionLabel(key, sg.value);
       });
       if (!values.length) list.appendChild(el("span", "muted", "None"));
       values.forEach(function (value) {
@@ -1126,9 +1127,9 @@
       if (e.key === "Enter") { e.preventDefault(); addValue(); }
     });
     render();
-    wrap.appendChild(list);
+    if (!s.options) wrap.appendChild(list);
     if (suggestions.length) wrap.appendChild(suggestRow);
-    wrap.appendChild(entry);
+    if (!s.options) wrap.appendChild(entry);
     ctrl.appendChild(wrap);
   }
 

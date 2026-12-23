@@ -193,6 +193,7 @@ function generateTvSettingsData(manifest) {
       entry.descriptionKey = s.descriptionKey || ("settingsManifest." + key + ".description");
     }
     if (s.icon) entry.icon = s.icon;
+    if (s.type === "array" && s.options) entry.options = s.options;
     if (type === "enum") {
       entry.options = orderedOptions(s);
     }

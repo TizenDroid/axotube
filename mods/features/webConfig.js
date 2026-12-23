@@ -22,6 +22,7 @@ import {
 } from "./localMediaOverlay.js";
 
 import { scheduleTimeout } from "../shared/scheduler.js";
+import { debugLog } from "../shared/debugLog.js";
 const WEB_CONFIG_URL = "http://127.0.0.1:8090";
 const POLL_INTERVAL_MS = 5000;
 const IDLE_STEP_MS = 2500;
@@ -223,6 +224,7 @@ function pullAndApply() {
       circuitOpen = false;
       const revisionChanged = appliedRevision !== -1 && data.revision !== appliedRevision;
       let configChanged = false;
+      const changedKeys = [];
       const remote = data.config;
       // On a stale push, preserve only keys edited locally. Everything else
       // comes from the latest server snapshot before a new full push is sent.
@@ -236,6 +238,8 @@ function pullAndApply() {
               configChanged = true;
               if (!configWrite(key, remote[key])) {
                 appliedSuccessfully = false;
+              } else {
+                changedKeys.push(key);
               }
             }
           } catch (err) {
@@ -245,6 +249,8 @@ function pullAndApply() {
       } finally {
         applyingServerConfig = false;
       }
+      // Names only: a value can be private.
+      if (changedKeys.length) debugLog("service", "settings changed from the phone page:", changedKeys.join(", "));
       const current = configSnapshot();
       Object.keys(current).forEach((key) => {
         if (!Object.prototype.hasOwnProperty.call(remote, key)) dirtyKeys.add(key);

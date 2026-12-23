@@ -10,6 +10,7 @@ const ROOT = path.resolve(__dirname, "..", "..");
 
 const MODULES = [
   "mods/core/runtimeState.js",
+  "mods/shared/debugLog.js",
   "mods/features/ads/stats.js",
   "mods/features/ads/breaker.js",
   "mods/features/ads/rules.js",
@@ -57,6 +58,7 @@ function loadBundle(settings, win) {
     deArrowify() {},
     addLongPress() {},
     addPreviews() {},
+    scheduleTimeout: setTimeout,
     hideVideo: identity,
     applySeparateWatchedShelf() {},
     filterGuideItems: (r) => r,
