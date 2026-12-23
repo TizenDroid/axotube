@@ -305,3 +305,35 @@ test("playback stringify fix skips attestationRequest, captionsRequested, and se
   assert.equal(window.JSON.stringify(cap).indexOf("isInlinePlaybackNoAd"), -1);
   assert.equal(window.JSON.stringify(set).indexOf("isInlinePlaybackNoAd"), -1);
 });
+
+test("ad slots of a normal video are not skipped as ads inside the stream; real ad ranges still are", () => {
+  // Slots as in a two hour video on a TV: each one lasts until the next. YouTube shows
+  // "USDAI" in the player stats of normal videos too.
+  const slot = (start, end) => ({
+    adPlacementRenderer: {
+      config: { adPlacementConfig: { adTimeOffset: { offsetStartMilliseconds: String(start), offsetEndMilliseconds: String(end) } } },
+    },
+  });
+  const { ctx } = loadBundle(Object.assign({}, BASE));
+  const state = (videoId, time) =>
+    ctx.detectSsaiAdState(
+      {
+        getStatsForNerds: () => ({ debug_info: "USDAI, SABR, vd:gp, s:8" }),
+        getVideoData: () => ({ video_id: videoId }),
+        getCurrentTime: () => time,
+        getDuration: () => 7232,
+      },
+      { duration: 7232, currentTime: time },
+      null,
+    );
+  ctx.extractSsaiAdCuepoints({
+    videoDetails: { videoId: "normal" },
+    adPlacements: [slot(832000, 1389500), slot(1389500, 2104550)],
+  });
+  assert.equal(state("normal", 840).isSsaiAd, false);
+  assert.equal(state("normal", 1391).isSsaiAd, false);
+
+  ctx.extractSsaiAdCuepoints({ videoDetails: { videoId: "stitched" }, cueRanges: [{ startTimeMs: 60000, endTimeMs: 75000 }] });
+  assert.equal(state("stitched", 65).cuepointEnd, 75);
+  assert.equal(state("stitched", 80).isSsaiAd, false);
+});
