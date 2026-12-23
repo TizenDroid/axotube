@@ -434,3 +434,61 @@ test("a failed debugger launch is tried again on a later start, three times, the
   // The third failure ends the retries, so the proxy stays for good.
   assert.deepEqual(actions, ["exit", "proxy", "exit", "proxy", "exit", "proxy", "proxy"]);
 });
+
+// Two service processes in a row: the TV stops the first one during the launch.
+function restartedService(saved, overrides) {
+  const store = { saved };
+  const deps = { saveLaunch: (r) => { store.saved = r; }, loadLaunch: () => store.saved };
+  const f = fakeDeps(Object.assign(deps, overrides));
+  return { f, store, l: launcher.createLauncher(f.deps) };
+}
+
+test("a service stopped by the TV during the debugger launch is picked up by the next one, without closing the app again", () => {
+  const first = restartedService(null, { attach: () => {} }); // stopped while it connects
+  ask(first.l, "?lang=en");
+  first.f.state.running = false;
+  first.f.flush();
+  assert.equal(first.store.saved.port, 26101);
+
+  const second = restartedService(first.store.saved);
+  second.f.state.t = first.store.saved.at + 8000;
+  assert.equal(ask(second.l).action, "attached");
+  assert.equal(second.f.state.debugCalls, 0, "no second debug launch");
+  assert.match(second.f.sent[3][1].url, /&lang=en$/);
+  assert.equal(second.store.saved, null);
+});
+
+test("a launch cut off before the debug port, or with a dead port, opens YouTube through the proxy; an old one is ignored", () => {
+  const noPort = restartedService({ at: 0, port: 0, args: "", ip: null });
+  assert.equal(ask(noPort.l).action, "proxy");
+
+  const dead = restartedService({ at: 0, port: 26101, args: "", ip: null });
+  dead.f.state.attachFails = true;
+  assert.equal(ask(dead.l).action, "wait");
+  dead.f.flush();
+  assert.equal(ask(dead.l).action, "proxy");
+  assert.equal(dead.store.saved, null);
+
+  const old = restartedService({ at: 0, port: 26101, args: "", ip: null });
+  old.f.state.t = 61000;
+  assert.equal(ask(old.l).action, "exit");
+});
+
+test("the running launch is kept in a file until it is removed", () => {
+  const file = path.join(fs.mkdtempSync(path.join(require("node:os").tmpdir(), "axo-launch-")), "launch.json");
+  const before = process.env.AXOTUBE_LAUNCH_FILE;
+  process.env.AXOTUBE_LAUNCH_FILE = file;
+  try {
+    const settings = require("../../service/launchSettings.js");
+    assert.equal(settings.loadLaunch(), null);
+    const record = { at: 5, port: 43411, args: "lang=en", ip: "192.168.1.5" };
+    settings.saveLaunch(record);
+    assert.deepEqual(settings.loadLaunch(), record);
+    settings.saveLaunch(null);
+    settings.saveLaunch(null);
+    assert.equal(settings.loadLaunch(), null);
+  } finally {
+    if (before === undefined) delete process.env.AXOTUBE_LAUNCH_FILE;
+    else process.env.AXOTUBE_LAUNCH_FILE = before;
+  }
+});

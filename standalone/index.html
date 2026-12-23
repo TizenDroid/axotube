@@ -305,6 +305,7 @@
         var LAUNCH_MAX_POLLS = 200; // covers the debugger path (SDB + attach); the proxy path answers at once
         var SLOW_START_ATTEMPT = 40;
         var MAX_HEALTH_ATTEMPTS = 600;
+        var SERVICE_RESTART_ATTEMPTS = 15;
         var VERSION_NOTICE_MS = 3000;
         var DEBUGGER_NOTICE_MS = 2500;
         var KEY_ENTER = 13;
@@ -312,6 +313,7 @@
         var launchFailures = 0;
         var healthAttempts = 0;
         var launchPolls = 0;
+        var waitingForDebugger = false;
         var retryReady = false;
         var DIAGNOSTIC_REVEAL_MS = 4000;
         var diagnosticVisible = false;
@@ -541,6 +543,9 @@
                 }
                 return;
             }
+            // The TV may have stopped the service after it was started (Tizen 6.5 does while
+            // the app restarts under the debugger). Starting a running service does nothing.
+            if (healthAttempts % SERVICE_RESTART_ATTEMPTS === 0) startServiceAgain();
             setStatus(
                 healthAttempts < SLOW_START_ATTEMPT
                     ? "Starting axotube service... (" + healthAttempts + ")"
@@ -621,6 +626,7 @@
                             location.href = fallbackUrl;
                         }
                     } else if (state.action === "wait") {
+                        waitingForDebugger = true;
                         setStatus("Connecting to YouTube...", false);
                         setTimeout(function () { handOff(fallbackUrl); }, 250);
                     } else if (state.action === "attached") {
@@ -630,6 +636,14 @@
                     }
                 })
                 .catch(function () {
+                    if (waitingForDebugger) {
+                        // The service was stopped in the middle of the debugger launch.
+                        waitingForDebugger = false;
+                        healthAttempts = 0;
+                        startServiceAgain();
+                        openYouTube();
+                        return;
+                    }
                     location.href = fallbackUrl;
                 });
         }
@@ -740,6 +754,19 @@
                 return;
             }
             onError(new Error("Unknown launch strategy: " + strategy));
+        }
+
+        // For a service that was started and does not answer any more. The health polling
+        // goes on by itself, so the results are not needed here.
+        function startServiceAgain() {
+            try {
+                runLaunchStrategy(
+                    getLaunchStrategyOrder()[0],
+                    tizen.application.getCurrentApplication().appInfo.packageId + ".StandaloneService",
+                    function () {},
+                    function () {}
+                );
+            } catch (e) {}
         }
 
         function launchService() {

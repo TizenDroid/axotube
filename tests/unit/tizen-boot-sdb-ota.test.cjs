@@ -557,6 +557,51 @@ test("standalone/index.html attempts launch even when web.service=false (Tizen 5
   assert.match(resB.statusEl.textContent, /web\.service/i);
 });
 
+test("standalone/index.html starts the service again when the TV stopped it", async () => {
+  const boot = async (serviceAnswers) => {
+    let starts = 0;
+    const tizenMock = {
+      systeminfo: { getCapability: (cap) => (cap.endsWith("platform.version") ? "6.5" : true) },
+      application: {
+        getCurrentApplication: () => ({ appInfo: { packageId: "axotubeapp", version: "1.91.1" } }),
+        launchAppControl: (_ctrl, id, onOk) => {
+          if (id === "axotubeapp.StandaloneService") starts += 1;
+          onOk();
+        },
+      },
+      ApplicationControl: function () {},
+      ApplicationControlData: function () {},
+    };
+    const page = runIndexHtmlInVm(tizenMock, (url) => {
+      const body = serviceAnswers(url, starts);
+      return body ? Promise.resolve({ ok: true, json: () => Promise.resolve(body) }) : Promise.reject(new Error("refused"));
+    });
+    // The request deadlines (2000 ms and more) are left out: every fake request answers.
+    for (let i = 0; i < 80 && !page.sandbox.location.href; i += 1) {
+      await new Promise((resolve) => setImmediate(resolve));
+      page.timers.splice(0).filter((t) => t.ms <= 1000).forEach((t) => t.fn());
+    }
+    return { starts, href: page.sandbox.location.href };
+  };
+  const health = { ok: true, version: "1.91.1" };
+
+  // Stopped before it answered once.
+  const early = await boot((url, starts) => starts >= 2 && (url.includes("/health") ? health : { action: "proxy" }));
+  assert.equal(early.starts, 2);
+  assert.match(early.href, /\/tv\?/);
+
+  // Stopped while the page waits for the debugger.
+  let asked = 0;
+  const late = await boot((url, starts) => {
+    if (url.includes("/health")) return health;
+    asked += 1;
+    if (starts >= 2) return { action: "proxy" };
+    return asked === 1 ? { action: "wait" } : null;
+  });
+  assert.equal(late.starts, 2);
+  assert.match(late.href, /\/tv\?/);
+});
+
 test("standalone/index.html tries launchAppControl BEFORE launch on Tizen 3/4", () => {
   const order = [];
   const tizenMock = {
