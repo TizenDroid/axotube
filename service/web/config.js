@@ -30,6 +30,8 @@
   var query = "";
   var rows = [];          // rendered setting rows, updated in place on each change
   var launch = { saved: null, draft: false, note: "", error: "" };
+  var devAccess = { state: "", remainingMs: 0, note: "", code: "" }; // state stays "" when the TV has no developer access
+  var devAccessTimer = null;
   var diag = { summary: "", log: "" };
   var nowPlayingState = null;
   var sbSubmit = { videoId: "", startTime: "", endTime: "", category: "sponsor", note: "", error: "", busy: false };
@@ -310,6 +312,7 @@
     conflicts = null;
     fieldErrors = {};
     launch = { saved: null, draft: false, note: "", error: "" };
+    showDevAccess({ state: "" });
     main.textContent = "";
     showPairing();
   }
@@ -335,6 +338,7 @@
       setConn("ok", "Connected · revision " + revision);
       refreshAll();
       if (activePlatform !== "webos") loadLaunch();
+      loadDevAccess();
       loadDiagnostics();
       loadNowPlaying();
     }).catch(function (err) { failure(err, "Could not load settings"); });
@@ -458,6 +462,51 @@
     var note = $("launchNote");
     note.textContent = launch.error || launch.note;
     $("launchSave").disabled = launch.saved === null || launch.draft === launch.saved;
+  }
+
+  // ---- developer access ----------------------------------------------------
+
+  // Draws the state and reads it again later: the TV can change it at any time.
+  function showDevAccess(data) {
+    var before = devAccess.state;
+    devAccess.state = data.state || "";
+    devAccess.remainingMs = data.remainingMs || 0;
+    if (data.pairingCode) devAccess.code = data.pairingCode;
+    if (before !== devAccess.state) {
+      devAccess.note = before === "pending" && devAccess.state === "off" ? "Not accepted on the TV." : "";
+    }
+    if (devAccessTimer) clearTimeout(devAccessTimer);
+    devAccessTimer = null;
+    if (devAccess.state) devAccessTimer = setTimeout(loadDevAccess, devAccess.state === "pending" ? 2000 : 30000);
+    renderDevAccessUi();
+  }
+
+  function loadDevAccess() {
+    if (!token) return;
+    request("/api/dev-access").then(showDevAccess).catch(function (err) {
+      if (err && err.status === 401) { failure(err, "Developer access"); return; }
+      showDevAccess({ state: "" });
+    });
+  }
+
+  function toggleDevAccess() {
+    var action = devAccess.state === "off" ? "request" : "off";
+    request("/api/dev-access", "POST", { action: action }).then(function (data) {
+      showDevAccess(data);
+      if (action === "off") { devAccess.note = ""; renderDevAccessUi(); }
+    }).catch(function (err) { failure(err, "Developer access"); });
+  }
+
+  function renderDevAccessUi() {
+    var card = $("devAccessCard");
+    if (!card) return;
+    card.hidden = !devAccess.state;
+    var text = devAccess.note || "Off.";
+    if (devAccess.state === "pending") text = "Waiting for the TV. Accept the question there; it can take up to 15 seconds to appear.";
+    if (devAccess.state === "on") text = "On. " + Math.ceil(devAccess.remainingMs / 60000) + " minutes left.";
+    $("devAccessNote").textContent = text;
+    $("devAccessCode").textContent = devAccess.code || "-";
+    $("devAccessBtn").textContent = devAccess.state === "pending" ? "Cancel" : (devAccess.state === "on" ? "Turn off" : "Turn on");
   }
 
   function loadDiagnostics() {
@@ -1419,7 +1468,25 @@
       wrap.appendChild(body);
       main.appendChild(wrap);
     });
+    if (renderToolHits()) found += 1;
     if (!found) main.appendChild(el("div", "empty", "No settings match \"" + search.value.trim() + "\". Try another word."));
+  }
+
+  // The cards under Tools are not settings, so the search looks at their title and text.
+  function renderToolHits() {
+    var tools = toolsSection();
+    var cards = tools.querySelectorAll(".card");
+    var hits = 0;
+    for (var i = 0; i < cards.length; i++) {
+      var text = "";
+      var parts = cards[i].querySelectorAll("h2, p");
+      for (var j = 0; j < parts.length; j++) text += parts[j].textContent + " ";
+      var available = cards[i].id !== "devAccessCard" || devAccess.state;
+      if (available && text.toLowerCase().indexOf(query) !== -1) hits += 1;
+      else cards[i].parentNode.removeChild(cards[i]);
+    }
+    if (hits) main.appendChild(tools);
+    return hits > 0;
   }
 
   function renderOverview() {
@@ -1517,6 +1584,26 @@
       launchCard.appendChild(la);
       cards.appendChild(launchCard);
     }
+
+    var devCard = el("section", "card");
+    devCard.id = "devAccessCard";
+    devCard.hidden = true;
+    devCard.appendChild(el("h2", null, "Developer access"));
+    devCard.appendChild(el("p", null, "Lets a paired computer run code in YouTube on the TV, with your signed-in account. You have to accept it on the TV; the question can take up to 15 seconds to appear there. Turns off after 2 hours or when AxoTube restarts."));
+    var devCode = el("p", null, "Pairing code for the computer: ");
+    var devCodeValue = el("strong", null, "-");
+    devCodeValue.id = "devAccessCode";
+    devCode.appendChild(devCodeValue);
+    devCard.appendChild(devCode);
+    var devNote = el("p", "muted");
+    devNote.id = "devAccessNote";
+    devCard.appendChild(devNote);
+    var devActions = el("div", "card-actions");
+    var devBtn = button("Turn on", "btn", toggleDevAccess);
+    devBtn.id = "devAccessBtn";
+    devActions.appendChild(devBtn);
+    devCard.appendChild(devActions);
+    cards.appendChild(devCard);
 
     var diagCard = el("section", "card");
     diagCard.appendChild(el("h2", null, "Diagnostics"));
@@ -1666,6 +1753,7 @@
     else renderSection(section);
     // Tools panels are in the DOM now, so fill them from the last known state.
     renderLaunchUi();
+    renderDevAccessUi();
     renderDiagnosticsUi();
     renderSbSubmitUi();
   }

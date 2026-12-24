@@ -174,4 +174,16 @@ export function restartCastReceiver() {
   });
 }
 
+export function showDevAccess() {
+  return loadIdleServices().then(function (mod) {
+    if (mod && typeof mod.showDevAccess === "function") return mod.showDevAccess();
+  });
+}
+
+export function setDevAccess(choice) {
+  return loadIdleServices().then(function (mod) {
+    if (mod && typeof mod.setDevAccess === "function") return mod.setDevAccess(choice);
+  });
+}
+
 export default checkForUpdates;

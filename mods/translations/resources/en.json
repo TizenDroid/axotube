@@ -1,5 +1,8 @@
 {
   "settings": {
+    "devAccess": {
+      "title": "Developer access"
+    },
     "phoneSync": {
       "title": "Phone sync",
       "subtitle": "Pair a phone to change settings from it",
@@ -434,6 +437,21 @@
     "sleepTimer": "Sleep Timer",
     "audioOnlyMode": "Audio-Only Mode",
     "chapters": "Chapters"
+  },
+  "devAccess": {
+    "requestTitle": "Allow developer access?",
+    "requestSubtitle": "A paired phone or computer wants to run code in YouTube on this TV, with your signed-in account. The code can stay active until YouTube is closed. Without an answer it stays off.",
+    "menuSubtitle": "Lets a paired computer run code in YouTube on this TV, with your signed-in account. Turns off after 2 hours or when AxoTube restarts.",
+    "allow": "Allow for 2 hours",
+    "deny": "Do not allow",
+    "turnOff": "Turn off",
+    "keepOff": "Leave it off",
+    "keepOn": "Leave it on",
+    "minutesLeft": "{{minutes}} minutes left",
+    "on": "Developer access is on for 2 hours.",
+    "off": "Developer access is off.",
+    "ended": "The request has ended. Ask again from the phone page.",
+    "unavailable": "Developer access is not available: the AxoTube service did not answer."
   },
   "toasts": {
     "queueAdded": "Video added to queue.",

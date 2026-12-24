@@ -193,6 +193,13 @@ All non-vendor `service/**/*.js` files are strictly **Node 4 ES5** (verified by
   compare-and-swap config API), `diagnostics.js` (TV/phone diagnostics, text
   export, QR GIF, and third-party API latency telemetry), `preview.js` (Samsung
   Smart Hub preview cache), and `updates.js` (bundle & service self-updater status).
+- **`service/devAccess.js`** — Developer access: a paired computer runs JavaScript in
+  the YouTube page and gets the answer back (`scripts/tv-eval.cjs`). Off by default,
+  in memory only, and off again after two hours, after standby and at every start of
+  the standalone app (a TizenBrew module start is not noticed). The phone page
+  can only ask; the TV page turns it on (loopback plus its `Origin`), and a run always
+  needs the pairing token. Runs use the launcher's debugger session, or the page
+  itself (`mods/features/devAccess.js`) when there is none.
 - **`service/proxy/`** — Modular content proxy helpers wired by `service/proxy.js`:
   `authHeaders.js` (auth/origin/CORS header management), `bundleServe.js`
   (UA-aware `userScript.modern.js` vs. `userScript.legacy.js` selection and

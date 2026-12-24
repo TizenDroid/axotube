@@ -490,6 +490,69 @@ step("a phone with a Bearer token is allowed", function () {
   });
 });
 
+// Developer access on the real service: asked from the phone, accepted by the TV page,
+// run through the page, and off again when the app starts.
+var TV_PAGE = { origin: "http://127.0.0.1:8081" };
+
+step("developer access: a phone can ask but not accept", function () {
+  var phone = { "x-axotube-token": state.token };
+  return send(LAN, "POST", "/api/dev-access", phone, { action: "request" }).then(function (res) {
+    expectStatus(res, 200, "dev request");
+    expect(res.json.state === "pending", "dev request: not pending");
+    state.devRequest = res.json.id;
+    return send(LAN, "POST", "/api/dev-access", { "x-axotube-token": state.token, origin: TV_PAGE.origin }, { action: "on" });
+  }).then(function (res) {
+    expectError(res, 403, "Accept it on the TV", "dev accept from a phone");
+    return send(LAN, "POST", "/api/dev-access", {}, { action: "request" });
+  }).then(function (res) {
+    expectStatus(res, 401, "dev request without a token");
+    return loopback("GET", "/api/command");
+  }).then(function (res) {
+    expect(res.json.devAccess && res.json.devAccess.id === state.devRequest, "dev request: the TV page is not told");
+  });
+});
+
+step("developer access: the TV accepts, the page runs the code, a large answer comes back", function () {
+  var big = new Array(200 * 1024).join("x");
+  return loopback("POST", "/api/dev-access", TV_PAGE, { action: "on", id: state.devRequest }).then(function (res) {
+    expectStatus(res, 200, "dev accept");
+    var run = send(LAN, "POST", "/api/dev-access/run", { "x-axotube-token": state.token }, { code: "1 + 1" });
+    function take(tries) {
+      return loopback("GET", "/api/dev-access/job", TV_PAGE).then(function (job) {
+        if (job.json.id) return job.json;
+        expect(tries > 0, "dev job: never handed out");
+        return take(tries - 1);
+      });
+    }
+    return take(200).then(function (job) {
+      expect(job.code === "1 + 1", "dev job: wrong code");
+      return loopback("POST", "/api/dev-access/result", TV_PAGE, { id: job.id, ok: true, type: "string", json: JSON.stringify(big) });
+    }).then(function (res) {
+      expectStatus(res, 200, "dev result");
+      return run;
+    });
+  }).then(function (res) {
+    expectStatus(res, 200, "dev run");
+    expect(res.json.ok === true && res.json.value === big, "dev run: wrong answer");
+    return loopback("POST", "/api/dev-access/run", {}, { code: "1" });
+  }).then(function (res) {
+    expectError(res, 401, "Pairing required", "dev run over loopback without a token");
+  });
+});
+
+step("developer access: an app start turns it off", function () {
+  return new Promise(function (resolve, reject) {
+    require("http").get("http://127.0.0.1:8081/axotube/launch/next?args=", function (res) {
+      res.resume();
+      res.on("end", resolve);
+    }).on("error", reject);
+  }).then(function () {
+    return loopback("GET", "/api/dev-access");
+  }).then(function (res) {
+    expect(res.json.state === "off", "dev access: still " + res.json.state + " after an app start");
+  });
+});
+
 step("repeated wrong codes from one address are rate limited with 429", function () {
   var attempts = 0;
   function attempt() {

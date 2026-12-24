@@ -2,7 +2,7 @@ import { setPipPlaying, getQueuedVideos } from "./core/runtimeState.js";
 import { nativeHost } from "./shared/nativeHost.js";
 import { t } from "./translations/t.js";
 import { configWrite, configRead } from "./config.js";
-import { enablePip, cleanupPipStyles, handleOverlayCommand, restartCastReceiver, checkForUpdates, applyUpdate } from "./chunks/idleServicesLazy.js";
+import { enablePip, cleanupPipStyles, handleOverlayCommand, restartCastReceiver, checkForUpdates, applyUpdate, showDevAccess, setDevAccess } from "./chunks/idleServicesLazy.js";
 import { isPlayerBarPatched } from "./chunks/browseUiLazy.js";
 import { applyDeArrowPeek, removeContinueWatchingEntry, clearContinueWatching } from "./chunks/browseFeedsLazy.js";
 import { showVideoDetailsModal, dismissVideoDetailsModal, VIDEO_DETAILS_MODAL_ID, openShareQrModal, dismissShareQrModal } from "./chunks/modalsLazy.js";
@@ -700,6 +700,12 @@ function customAction(action, parameters) {
       break;
     case "AXO_CAST_RESTART":
       restartCastReceiver();
+      break;
+    case "AXO_DEV_ACCESS_SHOW":
+      showDevAccess();
+      break;
+    case "AXO_DEV_ACCESS_SET":
+      setDevAccess(parameters);
       break;
     case "AXO_RELOAD_PAGE":
       // Reloads the page, so the proxy serves the HTML and both bundles fresh.

@@ -24,6 +24,7 @@ var sdb = require("./sdb.js");
 var cdp = require("./cdp.js");
 var diagnostics = require("../diagnostics.js");
 var launchSettings = require("../launchSettings.js");
+var devAccess = require("../devAccess.js").shared;
 
 // Set to false to keep every launch on the proxy path.
 var CDP_ENABLED = true;
@@ -680,6 +681,32 @@ function createLauncher(deps) {
     return true;
   }
 
+  function isAttached() {
+    return !!attachedSession && !attachedSession.closed;
+  }
+
+  // Developer access: runs code in the attached page.
+  // The code is passed as it is, not through an eval in the page: YouTube's CSP refuses
+  // that on Chromium builds without Page.setBypassCSP.
+  function evaluate(code, timeoutMs, cb) {
+    if (!isAttached()) return cb({ ok: false, error: "the debugger is not connected" });
+    attachedSession.send("Runtime.evaluate", {
+      expression: code,
+      returnByValue: true,
+      awaitPromise: true
+    }, function (err, reply) {
+      if (err) return cb({ ok: false, error: err.message });
+      var result = (reply && reply.result) || {};
+      var thrown = reply && reply.exceptionDetails;
+      if (thrown) {
+        var exception = thrown.exception || {};
+        return cb({ ok: false, error: exception.description || String(exception.value || thrown.text || "error") });
+      }
+      var value = result.unserializableValue !== undefined ? result.unserializableValue : result.value;
+      cb({ ok: true, type: result.type, json: value === undefined ? "null" : JSON.stringify(value) });
+    }, timeoutMs);
+  }
+
   function status() {
     return {
       state: state,
@@ -745,6 +772,8 @@ function createLauncher(deps) {
     stop: stop,
     status: status,
     refreshScripts: refreshScripts,
+    isAttached: isAttached,
+    evaluate: evaluate,
     getState: function () { return state; },
     getTelemetry: function () { return cloneTelemetry(telemetry); },
   };
@@ -829,7 +858,10 @@ function defaultDeps(readBundle) {
 // catch-all route.
 function mountRoutes(app, readBundle) {
   var launcher = createLauncher(defaultDeps(readBundle));
+  devAccess.setLauncher(launcher);
   app.get("/axotube/launch/next", function (req, res) {
+    // The app asks this at each start, and never while YouTube is open.
+    devAccess.turnOff("the app was started");
     launcher.next(String(req.query.args || ""), function (body) {
       res.json(body);
     });

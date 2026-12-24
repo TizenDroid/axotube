@@ -21,6 +21,7 @@ import {
   isLocalMediaOverlayActive,
 } from "./localMediaOverlay.js";
 
+import { handleDevAccessStatus } from "./devAccess.js";
 import { scheduleTimeout } from "../shared/scheduler.js";
 import { debugLog } from "../shared/debugLog.js";
 const WEB_CONFIG_URL = "http://127.0.0.1:8090";
@@ -55,6 +56,7 @@ let idlePolls = 0;
 let circuitOpen = false;
 let onlineListener = null;
 let userActivityListener = null;
+let pollNowListener = null;
 
 function serviceBaseUrl() {
   const url = getServiceUrl();
@@ -414,6 +416,7 @@ function consumeCommand() {
       return res.json();
     })
     .then((data) => {
+      handleDevAccessStatus(serviceBaseUrl(), data && data.devAccess);
       if (!data || !data.command || !data.id) return;
       noteCompanionActivity();
       const id = data.id;
@@ -620,6 +623,12 @@ export function initWebConfig() {
     userActivityListener = () => {
       if (idlePolls > 0) noteCompanionActivity();
     };
+    // Sent by the service through the debugger (service/devAccess.js).
+    pollNowListener = () => {
+      if (typeof webConfigPollTimer === "function") webConfigPollTimer();
+      pollOnce();
+    };
+    window.addEventListener("axotube-poll-now", pollNowListener);
     window.addEventListener("online", onlineListener);
     window.addEventListener("keydown", userActivityListener, true);
   }
@@ -639,6 +648,7 @@ export function destroyWebConfig() {
     if (typeof webConfigPollTimer === "function") webConfigPollTimer();
     webConfigPollTimer = null;
   }
+  handleDevAccessStatus(null, null);
   if (pushTimer) {
     if (typeof pushTimer === "function") pushTimer();
     pushTimer = null;
@@ -648,6 +658,10 @@ export function destroyWebConfig() {
     webConfigListener = null;
   }
   if (typeof window !== "undefined" && typeof window.removeEventListener === "function") {
+    if (pollNowListener) {
+      window.removeEventListener("axotube-poll-now", pollNowListener);
+      pollNowListener = null;
+    }
     if (onlineListener) {
       window.removeEventListener("online", onlineListener);
       onlineListener = null;

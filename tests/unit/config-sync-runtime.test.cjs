@@ -198,6 +198,7 @@ function openTvClient(origin, initialConfig) {
     nativeJSONStringify: JSON.stringify.bind(JSON),
     configChangeEmitter: emitter,
     setPairingInfo() {},
+    handleDevAccessStatus() {},
     pairingInfoAge() {
       return Infinity;
     },

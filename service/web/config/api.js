@@ -106,6 +106,7 @@ function forgetToken() {
   conflicts = null;
   fieldErrors = {};
   launch = { saved: null, draft: false, note: "", error: "" };
+  showDevAccess({ state: "" });
   main.textContent = "";
   showPairing();
 }
@@ -131,6 +132,7 @@ function load() {
     setConn("ok", "Connected · revision " + revision);
     refreshAll();
     if (activePlatform !== "webos") loadLaunch();
+    loadDevAccess();
     loadDiagnostics();
     loadNowPlaying();
   }).catch(function (err) { failure(err, "Could not load settings"); });
@@ -254,6 +256,51 @@ function renderLaunchUi() {
   var note = $("launchNote");
   note.textContent = launch.error || launch.note;
   $("launchSave").disabled = launch.saved === null || launch.draft === launch.saved;
+}
+
+// ---- developer access ----------------------------------------------------
+
+// Draws the state and reads it again later: the TV can change it at any time.
+function showDevAccess(data) {
+  var before = devAccess.state;
+  devAccess.state = data.state || "";
+  devAccess.remainingMs = data.remainingMs || 0;
+  if (data.pairingCode) devAccess.code = data.pairingCode;
+  if (before !== devAccess.state) {
+    devAccess.note = before === "pending" && devAccess.state === "off" ? "Not accepted on the TV." : "";
+  }
+  if (devAccessTimer) clearTimeout(devAccessTimer);
+  devAccessTimer = null;
+  if (devAccess.state) devAccessTimer = setTimeout(loadDevAccess, devAccess.state === "pending" ? 2000 : 30000);
+  renderDevAccessUi();
+}
+
+function loadDevAccess() {
+  if (!token) return;
+  request("/api/dev-access").then(showDevAccess).catch(function (err) {
+    if (err && err.status === 401) { failure(err, "Developer access"); return; }
+    showDevAccess({ state: "" });
+  });
+}
+
+function toggleDevAccess() {
+  var action = devAccess.state === "off" ? "request" : "off";
+  request("/api/dev-access", "POST", { action: action }).then(function (data) {
+    showDevAccess(data);
+    if (action === "off") { devAccess.note = ""; renderDevAccessUi(); }
+  }).catch(function (err) { failure(err, "Developer access"); });
+}
+
+function renderDevAccessUi() {
+  var card = $("devAccessCard");
+  if (!card) return;
+  card.hidden = !devAccess.state;
+  var text = devAccess.note || "Off.";
+  if (devAccess.state === "pending") text = "Waiting for the TV. Accept the question there; it can take up to 15 seconds to appear.";
+  if (devAccess.state === "on") text = "On. " + Math.ceil(devAccess.remainingMs / 60000) + " minutes left.";
+  $("devAccessNote").textContent = text;
+  $("devAccessCode").textContent = devAccess.code || "-";
+  $("devAccessBtn").textContent = devAccess.state === "pending" ? "Cancel" : (devAccess.state === "on" ? "Turn off" : "Turn on");
 }
 
 function loadDiagnostics() {
