@@ -782,7 +782,7 @@ function createDialServer(options) {
       return true;
     }
 
-    if (method === "POST" && (pathname === "/apps/YouTube" || pathname === "/dial/apps/YouTube")) {
+    function readSanitizedDialBody(onReady) {
       helpers.readRawBody(req, function (err, rawBody) {
         if (err) {
           helpers.sendJson(req, res, err.status || 400, { ok: false, error: err.message });
@@ -793,16 +793,26 @@ function createDialServer(options) {
           helpers.sendJson(req, res, 413, { ok: false, error: "Payload too large" });
           return;
         }
-        var parsedData = parseFormBody(rawStr);
-        var sanitized = sanitizeDialLaunchParams(parsedData);
+        onReady(rawStr, sanitizeDialLaunchParams(parseFormBody(rawStr)));
+      });
+    }
+
+    function mergeAdditionalData(sanitized, clearLaunchScoped) {
+      if (clearLaunchScoped) {
         var launchScopedKeys = ["v", "t", "start_time", "list", "index", "pairingCode", "theme", "dial", "launch", "client"];
         for (var k = 0; k < launchScopedKeys.length; k++) {
           delete youtubeApp.additionalData[launchScopedKeys[k]];
         }
-        var keys = Object.keys(sanitized);
-        for (var i = 0; i < keys.length; i++) {
-          youtubeApp.additionalData[keys[i]] = sanitized[keys[i]];
-        }
+      }
+      var keys = Object.keys(sanitized);
+      for (var i = 0; i < keys.length; i++) {
+        youtubeApp.additionalData[keys[i]] = sanitized[keys[i]];
+      }
+    }
+
+    if (method === "POST" && (pathname === "/apps/YouTube" || pathname === "/dial/apps/YouTube")) {
+      readSanitizedDialBody(function (rawStr, sanitized) {
+        mergeAdditionalData(sanitized, true);
         youtubeApp.state = "running";
         youtubeApp.pid = "run";
         youtubeApp.lastStateChangeAt = Date.now();
@@ -826,21 +836,8 @@ function createDialServer(options) {
     }
 
     if (method === "POST" && (pathname === "/apps/YouTube/dial_data" || pathname === "/dial/apps/YouTube/dial_data")) {
-      helpers.readRawBody(req, function (err, rawBody) {
-        if (err) {
-          helpers.sendJson(req, res, err.status || 400, { ok: false, error: err.message });
-          return;
-        }
-        var rawStr = String(rawBody || "");
-        if (Buffer.byteLength(rawStr, "utf8") > maxBodyBytes) {
-          helpers.sendJson(req, res, 413, { ok: false, error: "Payload too large" });
-          return;
-        }
-        var sanitized = sanitizeDialLaunchParams(parseFormBody(rawStr));
-        var keys = Object.keys(sanitized);
-        for (var i = 0; i < keys.length; i++) {
-          youtubeApp.additionalData[keys[i]] = sanitized[keys[i]];
-        }
+      readSanitizedDialBody(function (rawStr, sanitized) {
+        mergeAdditionalData(sanitized, false);
         if (youtubeApp.state === "running") {
           youtubeApp.pid = youtubeApp.pid || "run";
         }

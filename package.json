@@ -39,6 +39,7 @@
     "package:ipk": "python3 scripts/package-ipk.py --output release/axotube.ipk --manifest release/org.axotube.tv.manifest.json",
     "lint": "node scripts/lint-invariants.mjs",
     "lint:android": "node scripts/lint-invariants.mjs --android-parity",
+    "check:es5": "node scripts/check-es5.cjs",
     "check:i18n": "node scripts/check-i18n.cjs",
     "check:version": "node scripts/sync-version.cjs --check",
     "sync:version": "node scripts/sync-version.cjs",

@@ -139,6 +139,7 @@ const NODE4_ES5_SOURCES = [
   "service/routes/diagnostics.js",
   "service/routes/preview.js",
   "service/routes/qr.js",
+  "service/routes/commands.js",
   "service/diagnostics.js",
   "service/launchSettings.js",
   "service/webConfigPage.js",
@@ -148,11 +149,15 @@ const NODE4_ES5_SOURCES = [
   "mods/shared/legacyPolyfills.js",
 ];
 
+const BUILT_ES5_SET = new Set(BUILT_ES5_TARGETS);
 for (const relPath of [...BUILT_ES5_TARGETS, ...NODE4_ES5_SOURCES]) {
   check(() => {
     const abs = path.join(ROOT, relPath);
     if (!fs.existsSync(abs)) {
-      fail(relPath, 1, "expected ES5 file is missing");
+      const hint = BUILT_ES5_SET.has(relPath)
+        ? " (run `npm run build && npm run build:standalone && npm run build:webos` first)"
+        : "";
+      fail(relPath, 1, `expected ES5 file is missing${hint}`);
       return;
     }
     parseEs5(fs.readFileSync(abs, "utf8"), relPath);

@@ -54,7 +54,8 @@ function createCommandStore(options) {
   }
 
   function ack(rawId) {
-    var id = Number(rawId);
+    var hasId = rawId !== null && rawId !== undefined && rawId !== "" && typeof rawId !== "boolean";
+    var id = hasId ? Number(rawId) : NaN;
     if (typeof id !== "number" || !isFinite(id)) {
       return { ok: false, status: 400, error: "Invalid command id" };
     }

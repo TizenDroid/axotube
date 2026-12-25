@@ -859,6 +859,7 @@ test("Scenario 8: Full Teardown & Zero-Leak Re-Init clears all listeners and int
       }
       if (id === "./routes/diagnostics.js") return { mountControlDiagnosticsRoutes() {} };
       if (id === "./routes/qr.js") return { mountQrRoutes() {} };
+      if (id === "./routes/commands.js") return require(path.join(ROOT, "service", "routes", "commands.js"));
       if (id === "./devAccess.js") return { shared: { mount() {}, status: () => ({ state: "off" }) }, isResultRequest: () => false };
       if (id === "../package.json") return require(path.join(ROOT, "package.json"));
       if (id === "./shared/httpUtils.cjs") return require(path.join(ROOT, "service", "shared", "httpUtils.cjs"));

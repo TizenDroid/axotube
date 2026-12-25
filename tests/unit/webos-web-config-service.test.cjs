@@ -478,7 +478,9 @@ test("webOS client wakeup fires luna://org.axotube.tv.service/start in webos/ind
 test("build-webos.js + package-ipk.py bundles org.axotube.tv.service into .ipk and packageinfo.json", () => {
   const hasStagedWebos =
     fs.existsSync(path.join(ROOT, "webos", "dist", "appinfo.json")) &&
-    fs.existsSync(path.join(ROOT, "webos", "dist-service", "index.js"));
+    ["package.json", "services.json", "index.js", "webConfigPage.js"].every((rel) =>
+      fs.existsSync(path.join(ROOT, "webos", "dist-service", rel)),
+    );
   if (!hasStagedWebos) {
     execFileSync(process.execPath, [path.join(ROOT, "scripts", "build-webos.js")], {
       cwd: ROOT,

@@ -49,19 +49,27 @@ npm run lint:android
 
 ## Architecture & Single Sources of Truth
 
-- **`package.json`**: Root version (`1.91.0`) and npm workspaces (`["mods", "service"]`). Run `npm run sync:version` after bumping the version.
+- **`package.json`**: Root version (`1.92.1`) and npm workspaces (`["mods", "service"]`). Run `npm run sync:version` after bumping the version.
 - **`shared/chunks.json`**: Single source of truth for the 17 on-demand browser chunks (`settings`, `watch`, `watch-playback`, `watch-extras`, `modals`, `audio-mode`, `live-chat`, `subtitles`, `gif-comments`, `no-translation`, `tv-enhancements`, `browse-extras`, `platform-webos`, `platform-android`, `idle-services`, `browse-ui`, `browse-feeds`). Build, packaging, lint, and jsDelivr purge scripts all read this file.
 - **`scripts/lib/runtime-bridge-plugin.mjs`**: Automatically generates chunk bridge proxies from `mods/core/runtimeBridge.js` and `mods/core/runtimeState.js` via Acorn AST, and blocks cross-chunk stateful feature imports at build time. To expose a new shared helper to lazy chunks, add it to `mods/core/runtimeBridge.js`.
-- **`settings/*.json` -> `settings-manifest.json`**: Modular per-section source files (`settings/meta.json` + 8 section files covering all 213 settings, `schemaVersion: 3`). Edit `settings/<section>.json` and run `npm run build` (which runs `scripts/assemble-settings.cjs` + `scripts/build-web-pages.cjs`) to regenerate `settings-manifest.json`, `config-schema.json`, `service/web/config-ui.json`, `service/web/config.js`, and `mods/ui/settings/manifestSettings.generated.js`.
-- **`mods/translations/`**: Multi-locale i18n registry (`t.js`) currently shipping `resources/en.json` (344 keys). `npm run check:i18n` validates `en.json` and automatically enforces key and `{{placeholder}}` parity for any future locale file (e.g. `de.json`).
+- **`settings/*.json` -> `settings-manifest.json`**: Modular per-section source files (`settings/meta.json` + 8 section files covering all 207 settings, `schemaVersion: 3`). Edit `settings/<section>.json` and run `npm run build` (which runs `scripts/assemble-settings.cjs` + `scripts/build-web-pages.cjs`) to regenerate `settings-manifest.json`, `config-schema.json`, `service/web/config-ui.json`, `service/web/config.js`, and `mods/ui/settings/manifestSettings.generated.js`.
+- **`mods/translations/`**: Multi-locale i18n registry (`t.js`) currently shipping `resources/en.json` (364 keys). `npm run check:i18n` validates `en.json` and automatically enforces key and `{{placeholder}}` parity for any future locale file (e.g. `de.json`).
 
 ## Hard Runtime Constraints
 
 1. **Legacy TV browser compatibility (Tizen 2.4–4.0 / Chromium 38–47)**: All legacy bundles (`dist/userScript.legacy.js`, `dist/early.js`, `dist/chunks/*.js`) must parse as strict ES5 (`acorn` `ecmaVersion: 5`) and run without `Proxy`, `Reflect`, or modern Web APIs not polyfilled by `mods/early.js`.
-2. **TV background service runtime (Node 4.4.4)**: Everything under `service/` and `standalone/service/` runs on Tizen's embedded Node 4.4.4. Keep service code strict ES5 and keep `express` (<5), `ws` (<4), and `node-fetch` (<3) pinned.
+2. **TV background service runtime (Node 4.4.4)**: Everything under `service/` and `standalone/service/` runs on Tizen's embedded Node 4.4.4 using zero-dependency Node `http`/`https` modules (`service/httpRouter.js`, `service/httpClient.js`, `service/cdp/websocket.js`). Keep service code strict ES5 (verify single files quickly with `npm run check:es5 -- service/file.js`).
 3. **Tizen-first workflow**: Tizen is the primary, gating platform in CI and releases. Android and webOS build steps are non-blocking; in `release.yml`, if Android or webOS fails, the previous release's `.apk` or `.ipk` is carried forward automatically.
 4. **`dist/` is gitignored**: Do not commit built `dist/` files. CI builds fresh `dist/` on every run for tests, Release installers (`.wgt`/`.ipk`/`.apk`), and npm publishing.
 5. **Always keep docs up to date**: Whenever you add, rename, or change features, chunks, settings, build/test commands, or platform behavior, update the relevant documentation (`README.md`, `CHANGELOG.md`, `AGENTS.md`, `docs/*.md`) in the same change so docs never go stale.
+
+## Known Gotchas & Local Dev Tips
+
+- **Build before lint on a fresh checkout**: `npm run test:lint` validates built bundles (`dist/`, `standalone/`, `webos/dist-service/`). Run `npm run build && npm run build:standalone && npm run build:webos` first if those directories are missing.
+- **Fast single-file ES5 check**: Run `npm run check:es5 -- <path>` to validate strict ES5 syntax on a service or legacy file without running the full build + lint suite.
+- **`qrcode-npm` requires explicit `typeNumber` (1–10)**: Unlike newer QR libraries, `qrcode-npm` rejects `typeNumber = 0` (auto-fit). Pick a version/error-correction pair that fits the payload or step up through candidates in a `try/catch` (see `service/diagnostics.js`).
+- **Do not `.unref()` per-request deadline timers**: Calling `.unref()` on per-request timeout/deadline timers in `service/proxy.js` or `service/httpClient.js` can allow short-lived CLI/test scripts to exit before an in-flight request completes; keep `.unref()` strictly on background periodic/watchdog intervals.
+- **Android Java tests without Gradle**: `tests/unit/android-control.test.cjs` requires a host JDK (`javac`/`java`) and skips when absent. To compile/run `ControlServerTest.java` standalone with a JDK installed, run `node --test tests/unit/android-control.test.cjs`. Note that `ControlServer.java`'s `dialRunning` flag tracks `POST /apps/YouTube` launch state (distinct from `service/dialServer.js` SSDP server lifecycle).
 
 ## Scoped Guides
 

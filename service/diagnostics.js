@@ -309,9 +309,19 @@ function exportUrl() {
 function qrGif() {
   var link = exportUrl();
   if (!link) return null;
-  var qr = require("qrcode-npm").qrcode(6, "H");
-  qr.addData(link);
-  qr.make();
+  var qrcodeFn = require("qrcode-npm").qrcode;
+  var candidates = [[6, "H"], [8, "M"], [10, "M"], [10, "L"]];
+  var qr = null;
+  for (var i = 0; i < candidates.length; i++) {
+    try {
+      var attempt = qrcodeFn(candidates[i][0], candidates[i][1]);
+      attempt.addData(link);
+      attempt.make();
+      qr = attempt;
+      break;
+    } catch (e) {}
+  }
+  if (!qr) return null;
   var match = qr.createImgTag(8, 8).match(/src="data:image\/gif;base64,([^"]+)"/);
   return match ? Buffer.from(match[1], "base64") : null;
 }

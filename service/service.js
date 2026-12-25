@@ -32,7 +32,10 @@ var configRoutes = require("./routes/config.js");
 var diagnosticsRoutes = require("./routes/diagnostics.js");
 var previewRoutes = require("./routes/preview.js");
 var qrRoutes = require("./routes/qr.js");
+var commandRoutes = require("./routes/commands.js");
 var devAccess = require("./devAccess.js");
+var commandStore = commandRoutes.createCommandStore({ maxQueue: 50 });
+var normalizeCommand = commandRoutes.normalizeCommand;
 
 var SERVICE_VERSION = (function () {
   if (typeof global.axotubeServiceVersion === "string" && global.axotubeServiceVersion) {
@@ -220,7 +223,7 @@ function launchYouTubeApp(launchData) {
     var startRaw = parsed && (parsed.start_time !== undefined ? parsed.start_time : parsed.t);
     var indexRaw = parsed && parsed.index;
 
-    if ((videoId || playlistId || pairingCode) && commandQueue.length < MAX_COMMAND_QUEUE) {
+    if (videoId || playlistId || pairingCode) {
       var playCmd = { action: "play" };
       if (videoId) playCmd.videoId = videoId;
       if (playlistId) playCmd.playlistId = playlistId;
@@ -232,10 +235,7 @@ function launchYouTubeApp(launchData) {
       if (indexRaw !== undefined && indexRaw !== null && String(indexRaw).trim()) {
         playCmd.index = String(indexRaw).trim();
       }
-      commandQueue.push({
-        id: nextCommandId++,
-        command: playCmd
-      });
+      commandStore.enqueue(playCmd);
     }
     // Also wake/foreground the standalone WGT via Tizen AppControl when available.
     if (targetAppId) {
@@ -464,55 +464,10 @@ previewRoutes.mountPreviewRoutes(app, previewStore, auth.requireApiAuth);
 qrRoutes.mountQrRoutes(app);
 devAccess.shared.mount(app, configStore.getAuthToken, auth.pairingCode);
 
-var MAX_COMMAND_QUEUE = 50;
-var commandQueue = [];
-var nextCommandId = 1;
-var nowPlaying = null;
-
 // Service-side messages for the page's toast. They share the phone command queue,
 // but only this code can add them: normalizeCommand() never accepts "toast".
 function queueToast(text) {
-  if (commandQueue.length >= MAX_COMMAND_QUEUE) return;
-  var shown = String(text).slice(0, 200);
-  commandQueue.push({
-    id: nextCommandId++,
-    command: {
-      action: "toast",
-      text: shown
-    }
-  });
-}
-
-function normalizeCommand(body) {
-  if (!body || typeof body !== "object" || Array.isArray(body)) return null;
-  var action = body.action;
-  var videoId = body.videoId;
-  var playlistId = body.playlistId;
-  var query = body.query;
-  var browseId = body.browseId;
-  if (action === "play" && typeof videoId === "string" && videoId.trim()) {
-    return {
-      action: "play",
-      videoId: videoId.trim(),
-      playlistId: typeof playlistId === "string" && playlistId ? playlistId : undefined
-    };
-  }
-  if (action === "search" && typeof query === "string" && query.trim()) {
-    return {
-      action: "search",
-      query: query.trim()
-    };
-  }
-  if (action === "browse" && typeof browseId === "string" && browseId.trim()) {
-    return {
-      action: "browse",
-      browseId: browseId.trim()
-    };
-  }
-  if (action === "reload") {
-    return { action: "reload" };
-  }
-  return null;
+  commandStore.enqueueToast(text);
 }
 
 app.post("/api/command", function (req, res) {
@@ -521,15 +476,11 @@ app.post("/api/command", function (req, res) {
     res.status(400).json({ ok: false, error: "Unsupported command" });
     return;
   }
-  if (commandQueue.length >= MAX_COMMAND_QUEUE) {
+  var queued = commandStore.enqueue(command);
+  if (!queued) {
     res.status(429).json({ ok: false, error: "Command queue full" });
     return;
   }
-  var queued = {
-    id: nextCommandId++,
-    command: command
-  };
-  commandQueue.push(queued);
   res.json({
     ok: true,
     id: queued.id,
@@ -538,7 +489,7 @@ app.post("/api/command", function (req, res) {
 });
 
 app.get("/api/command", function (req, res) {
-  var queued = commandQueue[0] || null;
+  var queued = commandStore.peek();
   var answer = queued ? { id: queued.id, command: queued.command } : { id: null, command: null };
   var access = devAccess.shared.status();
   if (access.state !== "off") answer.devAccess = access;
@@ -546,35 +497,26 @@ app.get("/api/command", function (req, res) {
 });
 
 app.post("/api/command/ack", function (req, res) {
-  var rawId = req.body && req.body.id;
-  var hasId = rawId !== null && rawId !== undefined && rawId !== "" && typeof rawId !== "boolean";
-  var id = hasId ? Number(rawId) : NaN;
-  if (typeof id !== "number" || !isFinite(id)) {
-    res.status(400).json({ ok: false, error: "Invalid command id" });
+  var result = commandStore.ack(req.body && req.body.id);
+  if (!result.ok) {
+    res.status(result.status).json({ ok: false, error: result.error });
     return;
   }
-  if (commandQueue.length && commandQueue[0].id === id) {
-    commandQueue.shift();
-    res.json({ ok: true });
-    return;
-  }
-  res.status(409).json({ ok: false, error: "Command is no longer pending" });
+  res.json({ ok: true });
 });
 
 app.post("/api/nowplaying", function (req, res) {
-  var body = req.body;
   // {} means nothing is playing.
-  var hasFields = body && typeof body === "object" && !Array.isArray(body) && Object.keys(body).length > 0;
-  nowPlaying = hasFields ? body : null;
+  commandStore.setNowPlaying(req.body);
   res.json({ ok: true });
 });
 
 app.get("/api/nowplaying", function (req, res) {
-  res.json({ nowPlaying: nowPlaying });
+  res.json({ nowPlaying: commandStore.getNowPlaying() });
 });
 
 app.get("/api/now-playing", function (req, res) {
-  res.json({ nowPlaying: nowPlaying });
+  res.json({ nowPlaying: commandStore.getNowPlaying() });
 });
 
 var serviceStopped = false;
@@ -914,11 +856,7 @@ function normalizeFcastCommand(evt) {
 function handleFcastCommand(evt) {
   var cmd = normalizeFcastCommand(evt);
   if (!cmd) return;
-  if (commandQueue.length >= MAX_COMMAND_QUEUE) return;
-  commandQueue.push({
-    id: nextCommandId++,
-    command: cmd
-  });
+  commandStore.enqueue(cmd);
 }
 
 function syncFcastReceiver() {
