@@ -7,6 +7,7 @@
   "exactCorsHosts": [
     "www.gstatic.com",
     "fonts.gstatic.com",
+    "i.ytimg.com",
     "yt3.ggpht.com",
     "clients1.google.com",
     "s.youtube.com",
@@ -17,6 +18,7 @@
     "youtubei-att.googleapis.com",
     "youtubei.googleapis.com",
     "yt3.googleusercontent.com",
+    "lh3.googleusercontent.com",
     "redirector.googlevideo.com",
     "www.youtube.com",
     "youtube.com"
@@ -135,9 +137,6 @@
     },
     "/axotube/bundle/status": {
       "server": "proxy",
-      "aliases": [
-        "/axotube/update"
-      ],
       "methods": [
         "GET"
       ],
@@ -226,6 +225,155 @@
       "optional": true,
       "platform": "tizen",
       "description": "Read or update cached Samsung Smart Hub preview tile suggestions."
+    },
+    "/axotube/health": {
+      "server": "proxy",
+      "aliases": [
+        "/health",
+        "/api/health"
+      ],
+      "methods": [
+        "GET"
+      ],
+      "statusCodes": [
+        200
+      ],
+      "jsonKeys": [
+        "status",
+        "version",
+        "uptime"
+      ],
+      "description": "Lightweight proxy liveness and version probe."
+    },
+    "/axotube/heatmap": {
+      "server": "proxy",
+      "methods": [
+        "GET"
+      ],
+      "statusCodes": [
+        200,
+        400
+      ],
+      "jsonKeys": [
+        "markers"
+      ],
+      "description": "Fetch and parse Most Replayed heatmap intensity markers for a video ID."
+    },
+    "/axotube/launch/next": {
+      "server": "proxy",
+      "methods": [
+        "GET"
+      ],
+      "statusCodes": [
+        200
+      ],
+      "jsonKeys": [
+        "mode",
+        "url"
+      ],
+      "description": "Return the next launch target URL and mode for the standalone shell."
+    },
+    "/axotube/launch/reset": {
+      "server": "proxy",
+      "methods": [
+        "POST"
+      ],
+      "statusCodes": [
+        200
+      ],
+      "jsonKeys": [
+        "ok"
+      ],
+      "description": "Reset persisted launch fallback state."
+    },
+    "/axotube/service/restart": {
+      "server": "proxy",
+      "methods": [
+        "POST"
+      ],
+      "statusCodes": [
+        200,
+        503
+      ],
+      "jsonKeys": [
+        "ok"
+      ],
+      "description": "Trigger a loader-managed restart of the background service."
+    },
+    "/api/session-info": {
+      "server": "proxy",
+      "methods": [
+        "GET"
+      ],
+      "statusCodes": [
+        200,
+        403
+      ],
+      "jsonKeys": [
+        "token",
+        "origin",
+        "lanIp"
+      ],
+      "description": "Loopback-only bootstrap endpoint exposing proxy session metadata."
+    },
+    "/api/launch": {
+      "server": "control",
+      "methods": [
+        "GET",
+        "POST"
+      ],
+      "statusCodes": [
+        200,
+        400,
+        401
+      ],
+      "jsonKeys": [
+        "mode"
+      ],
+      "description": "Read or update persisted TV launch mode settings."
+    },
+    "/api/log": {
+      "server": "control",
+      "methods": [
+        "POST"
+      ],
+      "statusCodes": [
+        200,
+        400,
+        401
+      ],
+      "jsonKeys": [
+        "ok"
+      ],
+      "description": "Receive opt-in client syslog relay entries."
+    },
+    "/api/diagnostics/clean-boot": {
+      "server": "control",
+      "methods": [
+        "POST"
+      ],
+      "statusCodes": [
+        200,
+        401
+      ],
+      "jsonKeys": [
+        "ok"
+      ],
+      "description": "Clear cached bundles/runtime state and prepare a clean boot."
+    },
+    "/api/mods-ping": {
+      "server": "control",
+      "methods": [
+        "GET",
+        "POST"
+      ],
+      "statusCodes": [
+        200
+      ],
+      "jsonKeys": [
+        "ok"
+      ],
+      "description": "Client-to-service mods heartbeat and active version ping."
     }
   }
 }

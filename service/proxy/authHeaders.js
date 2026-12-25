@@ -8,25 +8,25 @@ var httpUtils = require("../shared/httpUtils.cjs");
 var applyCorsHeaders = httpUtils.applyCorsHeaders;
 var CORS_HEADERS = httpUtils.CORS_HEADERS;
 
-var EXACT_CORS_HOSTS = {
-  "www.gstatic.com": true,
-  "fonts.gstatic.com": true,
-  "i.ytimg.com": true,
-  "yt3.ggpht.com": true,
-  "clients1.google.com": true,
-  "s.youtube.com": true,
-  "suggestqueries-clients6.youtube.com": true,
-  "jnn-pa.googleapis.com": true,
-  "youtubetoken-pa.googleapis.com": true,
-  "oauthdelegation-pa.googleapis.com": true,
-  "youtubei-att.googleapis.com": true,
-  "youtubei.googleapis.com": true,
-  "yt3.googleusercontent.com": true,
-  "lh3.googleusercontent.com": true,
-  "redirector.googlevideo.com": true,
-  "www.youtube.com": true,
-  "youtube.com": true
-};
+var DEFAULT_EXACT_CORS_HOSTS = [
+  "www.gstatic.com",
+  "fonts.gstatic.com",
+  "i.ytimg.com",
+  "yt3.ggpht.com",
+  "clients1.google.com",
+  "s.youtube.com",
+  "suggestqueries-clients6.youtube.com",
+  "jnn-pa.googleapis.com",
+  "youtubetoken-pa.googleapis.com",
+  "oauthdelegation-pa.googleapis.com",
+  "youtubei-att.googleapis.com",
+  "youtubei.googleapis.com",
+  "yt3.googleusercontent.com",
+  "lh3.googleusercontent.com",
+  "redirector.googlevideo.com",
+  "www.youtube.com",
+  "youtube.com"
+];
 
 var BASE_BLOCKED_HEADERS = {
   host: true,
@@ -91,8 +91,9 @@ var DEFAULT_BEARER_AUTH_HOSTS = [
   "youtubei.googleapis.com",
   "youtubei-att.googleapis.com"
 ];
-// Hosts that get the page's login cookies and account Authorization/x-goog-authuser
-// headers on cors-bypass and watch-history requests (sourced from shared/host-protocol.json).
+// Hosts allowed through /cors-bypass/ and hosts that receive login cookies / account
+// Authorization/x-goog-authuser headers (sourced from shared/host-protocol.json).
+var EXACT_CORS_HOSTS = buildHostMap(hostProtocol && hostProtocol.exactCorsHosts, DEFAULT_EXACT_CORS_HOSTS);
 var COOKIE_CORS_HOSTS = buildHostMap(hostProtocol && hostProtocol.cookieCorsHosts, DEFAULT_COOKIE_HOSTS);
 var ACCOUNT_CORS_HOSTS = buildHostMap(hostProtocol && hostProtocol.cookieCorsHosts, DEFAULT_COOKIE_HOSTS);
 var BEARER_AUTH_CORS_HOSTS = buildHostMap(hostProtocol && hostProtocol.bearerAuthCorsHosts, DEFAULT_BEARER_AUTH_HOSTS);

@@ -5,7 +5,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
 const chrome47 = require("../support/chrome47.cjs");
-const { blankSyntax, blank, BLANK_EXPORT, BLANK_EXPORT_LIST } = require("../support/module-source.cjs");
+const { blankSyntax, blank, BLANK_EXPORT, BLANK_EXPORT_LIST, BLANK_IMPORT } = require("../support/module-source.cjs");
 
 const ROOT = path.resolve(__dirname, "..", "..");
 
@@ -279,8 +279,12 @@ test("Fix 3: rewrites all 5 jnn-pa.googleapis.com URL variants", () => {
 // ============================================================================
 // Fix 4: document.cookie __LocalSecure- / __LocalHost- translation shim
 // ============================================================================
+const HOST_PROTOCOL = JSON.parse(
+  fs.readFileSync(path.join(ROOT, "shared/host-protocol.json"), "utf8")
+);
 const CORS_SHIM_SRC = fs
   .readFileSync(path.join(ROOT, "mods/features/corsShim.js"), "utf8")
+  .replace(BLANK_IMPORT, blank)
   .replace(BLANK_EXPORT_LIST, blank)
   .replace(BLANK_EXPORT, blank);
 
@@ -315,7 +319,7 @@ function makeCookieWindow(origin) {
 
 test("Fix 4: document.cookie translates __LocalSecure-/__LocalHost- on HTTP proxy origins and strips ; Secure", () => {
   const win = makeCookieWindow("http://127.0.0.1:8081");
-  const sandbox = { window: win, win, URL, Array, String, RegExp, Object, Error };
+  const sandbox = { window: win, win, URL, Array, String, RegExp, Object, Error, exactCorsHosts: HOST_PROTOCOL.exactCorsHosts, cookieCorsHosts: HOST_PROTOCOL.cookieCorsHosts };
   chrome47.createContext(sandbox);
   vm.runInContext(CORS_SHIM_SRC + "\n;installCookiePrefixShim(win);", sandbox);
 
@@ -337,7 +341,7 @@ test("Fix 4: document.cookie translates __LocalSecure-/__LocalHost- on HTTP prox
 test("Fix 4: document.cookie shim is a complete no-op on HTTPS https://www.youtube.com", () => {
   const win = makeCookieWindow("https://www.youtube.com");
   const origDesc = Object.getOwnPropertyDescriptor(win.Document.prototype, "cookie");
-  const sandbox = { window: win, win, URL, Array, String, RegExp, Object, Error };
+  const sandbox = { window: win, win, URL, Array, String, RegExp, Object, Error, exactCorsHosts: HOST_PROTOCOL.exactCorsHosts, cookieCorsHosts: HOST_PROTOCOL.cookieCorsHosts };
   chrome47.createContext(sandbox);
   vm.runInContext(CORS_SHIM_SRC + "\n;installCookiePrefixShim(win);", sandbox);
 
@@ -525,7 +529,7 @@ test("Pass 2: cookie shim supports HTMLDocument.prototype (Chromium 47-69) and s
     document: doc,
     getRawCookie: () => rawCookie,
   };
-  const sandbox = { window: win, win, URL, Array, String, RegExp, Object, Error };
+  const sandbox = { window: win, win, URL, Array, String, RegExp, Object, Error, exactCorsHosts: HOST_PROTOCOL.exactCorsHosts, cookieCorsHosts: HOST_PROTOCOL.cookieCorsHosts };
   chrome47.createContext(sandbox);
   vm.runInContext(CORS_SHIM_SRC + "\n;installCookiePrefixShim(win);", sandbox);
 

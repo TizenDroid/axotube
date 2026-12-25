@@ -8,41 +8,29 @@
 // network directly and fail with a CORS error. This shim sends allowlisted requests
 // through /cors-bypass/ on the same proxy, where the proxy adds the CORS headers.
 //
-// The host list must match EXACT_CORS_HOSTS in service/proxy.js. The tests check
-// that. http and https targets are rewritten (http is sent as https), and only when
-// the page is served from localhost, 127.0.0.1, or a marked non-YouTube proxy origin.
-// Anything else is left alone.
+// Host allowlists are sourced from shared/host-protocol.json so the client shim and
+// service/proxy/authHeaders.js stay in lockstep. http and https targets are rewritten
+// (http is sent as https), and only when the page is served from localhost, 127.0.0.1,
+// or a marked non-YouTube proxy origin. Anything else is left alone.
 
-var SHIM_HOSTS = {
-  "www.gstatic.com": true,
-  "fonts.gstatic.com": true,
-  "yt3.ggpht.com": true,
-  "clients1.google.com": true,
-  "s.youtube.com": true,
-  "suggestqueries-clients6.youtube.com": true,
-  "jnn-pa.googleapis.com": true,
-  "youtubetoken-pa.googleapis.com": true,
-  "oauthdelegation-pa.googleapis.com": true,
-  "youtubei-att.googleapis.com": true,
-  "youtubei.googleapis.com": true,
-  "yt3.googleusercontent.com": true,
-  "redirector.googlevideo.com": true,
-  "i.ytimg.com": true,
-  "lh3.googleusercontent.com": true,
-  "www.youtube.com": true,
-  "youtube.com": true,
-};
+import { exactCorsHosts, cookieCorsHosts } from "../../shared/host-protocol.json";
+
+function buildHostMap(list) {
+  var map = {};
+  if (list && typeof list.length === "number") {
+    for (var i = 0; i < list.length; i++) {
+      map[String(list[i]).toLowerCase()] = true;
+    }
+  }
+  return map;
+}
+
+var SHIM_HOSTS = buildHostMap(exactCorsHosts);
 
 // Hosts whose requests carry the page's login cookies. The proxy gives them to these
-// hosts only (see COOKIE_CORS_HOSTS in service/proxy.js). The cookies are the proxy's own
-// origin cookies, so the rebuilt request has to be same-origin to send them.
-var COOKIE_SHIM_HOSTS = {
-  "www.youtube.com": true,
-  "youtube.com": true,
-  "s.youtube.com": true,
-  "suggestqueries-clients6.youtube.com": true,
-  "youtubei-att.googleapis.com": true,
-};
+// hosts only (see COOKIE_CORS_HOSTS in service/proxy/authHeaders.js). The cookies are
+// the proxy's own origin cookies, so the rebuilt request has to be same-origin to send them.
+var COOKIE_SHIM_HOSTS = buildHostMap(cookieCorsHosts);
 
 var cachedAnchorDoc = null;
 var cachedAnchorEl = null;

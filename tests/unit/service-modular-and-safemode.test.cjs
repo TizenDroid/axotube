@@ -23,8 +23,11 @@ const NEW_SERVICE_MODULES = [
   "service/routes/diagnostics.js",
   "service/routes/preview.js",
   "service/proxy/authHeaders.js",
+  "service/proxy/attestation.js",
   "service/proxy/rewrite.js",
+  "service/proxy/rewriteCache.js",
   "service/proxy/bundleServe.js",
+  "service/proxy/timedtextGuard.js",
 ];
 
 test("all modular service/routes/* and service/proxy/* files parse strictly as Node 4 ES5", () => {

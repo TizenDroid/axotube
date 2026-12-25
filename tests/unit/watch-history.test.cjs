@@ -6,7 +6,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
-const { blank, blankSyntax, BLANK_EXPORT, BLANK_EXPORT_LIST } = require("../support/module-source.cjs");
+const { blank, blankSyntax, BLANK_EXPORT, BLANK_EXPORT_LIST, BLANK_IMPORT } = require("../support/module-source.cjs");
 const chrome47 = require("../support/chrome47.cjs");
 
 const ROOT = path.join(__dirname, "..", "..");
@@ -63,7 +63,9 @@ test("non-history telemetry endpoints remain blocked according to their flags", 
 
 // ---- 2. corsShim transport (sendBeacon, fetch credentials, Image.src) ----------------------
 
+const hostProtocol = JSON.parse(read("shared/host-protocol.json"));
 const corsShimSrc = read("mods/features/corsShim.js")
+  .replace(BLANK_IMPORT, blank)
   .replace(BLANK_EXPORT_LIST, blank)
   .replace(BLANK_EXPORT, blank);
 
@@ -123,7 +125,11 @@ function loadCorsShim(origin) {
   };
   win.XMLHttpRequest.prototype.open = function () {};
 
-  const sandbox = { window: win, URL, Array, String, RegExp, Object, Error, win };
+  const sandbox = {
+    window: win, URL, Array, String, RegExp, Object, Error, win,
+    exactCorsHosts: hostProtocol.exactCorsHosts,
+    cookieCorsHosts: hostProtocol.cookieCorsHosts,
+  };
   chrome47.createContext(sandbox);
   vm.runInContext(corsShimSrc + "\n;installCorsShim(win);", sandbox);
   return { win, beaconCalls, fetchCalls, imgSrcWrites };

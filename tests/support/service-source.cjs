@@ -12,8 +12,11 @@ function readProxyAll() {
   return [
     "service/proxy.js",
     "service/proxy/authHeaders.js",
+    "service/proxy/attestation.js",
     "service/proxy/rewrite.js",
+    "service/proxy/rewriteCache.js",
     "service/proxy/bundleServe.js",
+    "service/proxy/timedtextGuard.js",
     "service/routes/updates.js",
     "service/routes/diagnostics.js",
   ]

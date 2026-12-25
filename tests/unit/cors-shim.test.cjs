@@ -10,7 +10,11 @@ const vm = require("vm");
 const chrome47 = require("../support/chrome47.cjs");
 
 const ROOT = path.join(__dirname, "..", "..");
-const src = fs.readFileSync(path.join(ROOT, "mods/features/corsShim.js"), "utf8").replace(BLANK_EXPORT_LIST, blank).replace(BLANK_EXPORT, blank);
+const hostProtocol = JSON.parse(fs.readFileSync(path.join(ROOT, "shared/host-protocol.json"), "utf8"));
+const src = fs.readFileSync(path.join(ROOT, "mods/features/corsShim.js"), "utf8")
+  .replace(BLANK_IMPORT, blank)
+  .replace(BLANK_EXPORT_LIST, blank)
+  .replace(BLANK_EXPORT, blank);
 
 function makeWindow(origin) {
   const base = origin + "/watch";
@@ -38,7 +42,11 @@ function makeWindow(origin) {
 
 function load(origin) {
   const win = makeWindow(origin);
-  const sandbox = { window: win, URL, Array, String, RegExp, Object, Error, win };
+  const sandbox = {
+    window: win, URL, Array, String, RegExp, Object, Error, win,
+    exactCorsHosts: hostProtocol.exactCorsHosts,
+    cookieCorsHosts: hostProtocol.cookieCorsHosts,
+  };
   chrome47.createContext(sandbox);
   vm.runInContext(src + "\n;installCorsShim(win);", sandbox);
   return { win, sandbox };
@@ -129,9 +137,10 @@ test("a GET Request for a YouTube cookie host keeps the session cookies (same-or
 test("the browser cookie hosts match the proxy's cookie hosts", () => {
   const authHeaders = require(path.join(ROOT, "service/proxy/authHeaders.js"));
   const proxyHosts = Object.keys(authHeaders.COOKIE_CORS_HOSTS).filter((k) => authHeaders.COOKIE_CORS_HOSTS[k]).sort();
-  const shimBlock = /COOKIE_SHIM_HOSTS = \{([\s\S]*?)\};/.exec(src)[1];
-  const shimHosts = Array.from(shimBlock.matchAll(/"([^"]+)"\s*:\s*true/g), (m) => m[1]).sort();
+  const { sandbox } = load("http://localhost:8081");
+  const shimHosts = Object.keys(sandbox.COOKIE_SHIM_HOSTS).filter((k) => sandbox.COOKIE_SHIM_HOSTS[k]).sort();
   assert.deepStrictEqual(shimHosts, proxyHosts);
+  assert.deepStrictEqual(shimHosts, [...hostProtocol.cookieCorsHosts].sort());
 });
 
 test("rewrites a POST Request built with the page's Request constructor, body included", () => {
@@ -180,7 +189,8 @@ test("installs once per window", () => {
 test("host list matches the proxy allowlist", () => {
   const authHeaders = require(path.join(ROOT, "service/proxy/authHeaders.js"));
   const proxyHosts = Object.keys(authHeaders.EXACT_CORS_HOSTS).filter((k) => authHeaders.EXACT_CORS_HOSTS[k]).sort();
-  const shimBlock = /SHIM_HOSTS = \{([\s\S]*?)\};/.exec(src)[1];
-  const shimHosts = Array.from(shimBlock.matchAll(/"([^"]+)"\s*:\s*true/g), (m) => m[1]).sort();
+  const { sandbox } = load("http://localhost:8081");
+  const shimHosts = Object.keys(sandbox.SHIM_HOSTS).filter((k) => sandbox.SHIM_HOSTS[k]).sort();
   assert.deepStrictEqual(shimHosts, proxyHosts);
+  assert.deepStrictEqual(shimHosts, [...hostProtocol.exactCorsHosts].sort());
 });

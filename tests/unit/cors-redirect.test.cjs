@@ -12,19 +12,8 @@ const code = fs.readFileSync(path.join(ROOT, "service/proxy/authHeaders.js"), "u
 
 // Load the real helper and the allowlist it depends on from the shipped source.
 function load() {
-  const grab = (start, endMarker) => {
-    const from = code.indexOf(start);
-    assert.ok(from >= 0, start + " exists");
-    return code.slice(from, code.indexOf(endMarker, from) + endMarker.length);
-  };
-  const body = [
-    grab("var EXACT_CORS_HOSTS", "};\n"),
-    grab("function isPrivateHostname", "\n}\n"),
-    grab("function isAllowedCorsTarget", "\n}\n"),
-    grab("function parseCorsTarget", "\n}\n"),
-    grab("function rewriteCorsRedirect", "\n}\n"),
-  ].join("\n");
-  const auth = require(path.join(ROOT, "service/proxy/authHeaders.js")); return (loc, from) => auth.rewriteCorsRedirect(loc, from, 8081);
+  const auth = require(path.join(ROOT, "service/proxy/authHeaders.js"));
+  return (loc, from) => auth.rewriteCorsRedirect(loc, from, 8081);
 }
 
 test("a googlevideo redirect from cors-bypass stays on the proxy", () => {

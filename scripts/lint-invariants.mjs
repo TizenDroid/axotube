@@ -120,8 +120,11 @@ const NODE4_ES5_SOURCES = [
   "service/bundleUpdates.cjs",
   "service/proxy.js",
   "service/proxy/authHeaders.js",
+  "service/proxy/attestation.js",
   "service/proxy/rewrite.js",
+  "service/proxy/rewriteCache.js",
   "service/proxy/bundleServe.js",
+  "service/proxy/timedtextGuard.js",
   "service/proxy/timedtextFallback.js",
   "service/shared/certGuard.cjs",
   "service/standalone.js",
@@ -860,6 +863,18 @@ check(() => {
     }
   }
 
+  const corsShimText = read("mods/features/corsShim.js");
+  if (!corsShimText.includes("shared/host-protocol.json")) {
+    fail("mods/features/corsShim.js", 1, "must import exactCorsHosts/cookieCorsHosts from shared/host-protocol.json");
+  }
+  const authHeadersText = read("service/proxy/authHeaders.js");
+  if (!authHeadersText.includes("hostProtocol.exactCorsHosts")) {
+    fail("service/proxy/authHeaders.js", 1, "must derive EXACT_CORS_HOSTS from shared/host-protocol.json");
+  }
+  if (!Array.isArray(protocol.exactCorsHosts) || protocol.exactCorsHosts.length < 17) {
+    fail("shared/host-protocol.json", 1, "exactCorsHosts must list all canonical CORS hosts");
+  }
+
   if (CHECK_ANDROID_PARITY) {
   // Node <-> Android parity (CORS hosts, proxy routes, control routes, ports, bundlePackage)
   const extractBlock = (text, name, label) => {
@@ -873,10 +888,10 @@ check(() => {
   };
   const quoted = (text, re) => new Set([...text.matchAll(re)].map((m) => m[1]));
 
-  const jsCors = quoted(extractBlock(read("service/proxy/authHeaders.js"), "EXACT_CORS_HOSTS", "service/proxy/authHeaders.js"), /["']([a-z0-9.-]+)["']\s*:/g);
+  const jsCors = new Set((protocol.exactCorsHosts || []).map((h) => String(h).toLowerCase()));
   const javaCors = quoted(extractBlock(androidProxy, "CORS_HOSTS", `${JAVA}/LocalProxy.java`), /"([a-z0-9.-]+)"/g);
   if (JSON.stringify([...jsCors].sort()) !== JSON.stringify([...javaCors].sort())) {
-    fail(`${JAVA}/LocalProxy.java`, 1, "CORS_HOSTS out of sync with service/proxy/authHeaders.js");
+    fail(`${JAVA}/LocalProxy.java`, 1, "CORS_HOSTS out of sync with shared/host-protocol.json");
   }
 
   const normalize = (r) => r.replace(/\/+$/, "");
