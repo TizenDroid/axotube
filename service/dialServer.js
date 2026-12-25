@@ -35,6 +35,8 @@ var ALLOWED_LAUNCH_PARAM_PATTERNS = {
   client: /^[A-Za-z0-9_.:-]{1,32}$/,
   index: /^[0-9]{1,6}$/,
   start_time: /^[0-9.]{1,16}$/,
+  screenId: /^[A-Za-z0-9_-]{1,128}$/,
+  loungeIdToken: /^[A-Za-z0-9_.:=-]{1,512}$/,
 };
 
 function randomUuidV4() {
@@ -516,9 +518,9 @@ function createDialServer(options) {
     ].join("\r\n");
   }
 
-  function buildSsdpNotify(nts) {
+  function buildSsdpNotify(nts, ipOverride) {
     var lan = authRoutes.getLanAddresses();
-    var ip = lan.length ? lan[0] : "127.0.0.1";
+    var ip = ipOverride || (lan.length ? lan[0] : "127.0.0.1");
     var locationUrl = "http://" + ip + ":" + getHttpPort() + "/ssdp/device-desc.xml";
     return [
       "NOTIFY * HTTP/1.1",
@@ -534,12 +536,29 @@ function createDialServer(options) {
     ].join("\r\n");
   }
 
-  function sendSsdpNotify(nts) {
-    if (!ssdpSocket || !ssdpBound) return;
-    try {
-      var msg = toBuffer(buildSsdpNotify(nts));
-      ssdpSocket.send(msg, 0, msg.length, ssdpActivePort || SSDP_DEFAULT_PORT, ssdpMulticastAddr, function () {});
-    } catch (e) {}
+  function sendSsdpNotify(nts, onAllSent) {
+    if (!ssdpSocket || !ssdpBound) {
+      if (typeof onAllSent === "function") onAllSent();
+      return;
+    }
+    var lan = authRoutes.getLanAddresses();
+    var ips = lan.length ? lan : ["127.0.0.1"];
+    var remaining = ips.length;
+    var port = ssdpActivePort || SSDP_DEFAULT_PORT;
+    function oneDone() {
+      remaining -= 1;
+      if (remaining <= 0 && typeof onAllSent === "function") {
+        onAllSent();
+      }
+    }
+    for (var i = 0; i < ips.length; i++) {
+      try {
+        var msg = toBuffer(buildSsdpNotify(nts, ips[i]));
+        ssdpSocket.send(msg, 0, msg.length, port, ssdpMulticastAddr, oneDone);
+      } catch (e) {
+        oneDone();
+      }
+    }
   }
 
   function stopSsdp() {
@@ -553,13 +572,27 @@ function createDialServer(options) {
       ssdpRejoinTimer = null;
     }
     if (ssdpSocket) {
-      if (ssdpBound) sendSsdpNotify("ssdp:byebye");
       var sock = ssdpSocket;
-      ssdpSocket = null;
-      ssdpBound = false;
-      try {
-        sock.close();
-      } catch (e) {}
+      var wasBound = ssdpBound;
+      var closed = false;
+      function closeSock() {
+        if (closed) return;
+        closed = true;
+        try {
+          sock.close();
+        } catch (e) {}
+      }
+      if (wasBound) {
+        sendSsdpNotify("ssdp:byebye", closeSock);
+        ssdpSocket = null;
+        ssdpBound = false;
+        var flushTimer = setTimeout(closeSock, 50);
+        if (flushTimer && typeof flushTimer.unref === "function") flushTimer.unref();
+      } else {
+        ssdpSocket = null;
+        ssdpBound = false;
+        closeSock();
+      }
     }
   }
 
@@ -762,6 +795,10 @@ function createDialServer(options) {
         }
         var parsedData = parseFormBody(rawStr);
         var sanitized = sanitizeDialLaunchParams(parsedData);
+        var launchScopedKeys = ["v", "t", "start_time", "list", "index", "pairingCode", "theme", "dial", "launch", "client"];
+        for (var k = 0; k < launchScopedKeys.length; k++) {
+          delete youtubeApp.additionalData[launchScopedKeys[k]];
+        }
         var keys = Object.keys(sanitized);
         for (var i = 0; i < keys.length; i++) {
           youtubeApp.additionalData[keys[i]] = sanitized[keys[i]];
@@ -804,8 +841,9 @@ function createDialServer(options) {
         for (var i = 0; i < keys.length; i++) {
           youtubeApp.additionalData[keys[i]] = sanitized[keys[i]];
         }
-        youtubeApp.state = "running";
-        youtubeApp.pid = "run";
+        if (youtubeApp.state === "running") {
+          youtubeApp.pid = youtubeApp.pid || "run";
+        }
         youtubeApp.lastStateChangeAt = Date.now();
         helpers.setCorsHeaders(req, res);
         res.writeHead(200, { "Content-Type": "text/plain; charset=utf-8" });

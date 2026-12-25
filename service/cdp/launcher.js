@@ -127,6 +127,16 @@ function sanitizeArgs(raw) {
   return out.join("&");
 }
 
+function sanitizeHash(raw) {
+  var input = String(raw || "").trim();
+  if (!input) return "";
+  if (input.charAt(0) === "/") input = "#" + input;
+  if (input.charAt(0) !== "#") return "";
+  if (input.length > 512) return "";
+  if (!/^#\/[A-Za-z0-9_\/?=&.%+-]{0,510}$/.test(input)) return "";
+  return input;
+}
+
 // A JS string literal that is safe in old engines: U+2028 and U+2029 are escaped,
 // since they were line terminators before ES2019.
 function literal(text) {
@@ -197,13 +207,30 @@ function setTestOverrides(next) {
 }
 
 // The proxy page that index.html falls back to. Same query as the WGT uses.
-function fallbackUrl(args) {
-  return "http://localhost:8081/tv?additionalDataUrl=" + DIAL_URL + (args ? "&" + args : "");
+function resolveDialParam(opts) {
+  if (opts && typeof opts.controlHost === "string" && opts.controlHost) {
+    return encodeURIComponent("http://" + opts.controlHost + ":8090/dial/apps/YouTube");
+  }
+  return DIAL_URL;
 }
 
-function youtubeUrl(args) {
+function fallbackUrl(args, opts) {
+  var baseOrigin = (opts && typeof opts.origin === "string" && opts.origin) ? opts.origin : "http://localhost:8081";
+  var dialParam = resolveDialParam(opts);
+  var url = baseOrigin + "/tv?additionalDataUrl=" + dialParam + (args ? "&" + args : "");
+  if (opts && typeof opts.token === "string" && opts.token) {
+    url += "&_axotube_token=" + encodeURIComponent(opts.token);
+  }
+  var hash = sanitizeHash(opts && opts.hash);
+  return hash ? url + hash : url;
+}
+
+function youtubeUrl(args, opts) {
   var base = overrides.youtubeUrl || YOUTUBE_URL;
-  return base + "?additionalDataUrl=" + DIAL_URL + (args ? "&" + args : "");
+  var dialParam = resolveDialParam(opts);
+  var url = base + "?additionalDataUrl=" + dialParam + (args ? "&" + args : "");
+  var hash = sanitizeHash(opts && opts.hash);
+  return hash ? url + hash : url;
 }
 
 function emptyTelemetry() {
@@ -263,6 +290,8 @@ function cloneTelemetry(t) {
 function createLauncher(deps) {
   var state = "idle";
   var args = "";
+  var launchHash = "";
+  var launchCtx = null;
   var reason = "";
   var deviceIp = null;
   var developerIp = null;
@@ -287,7 +316,17 @@ function createLauncher(deps) {
   var resumeChecked = false;
 
   function saveLaunch(port) {
-    if (deps.saveLaunch) deps.saveLaunch({ at: deps.now(), port: port, args: args, ip: deviceIp });
+    if (deps.saveLaunch) deps.saveLaunch({ at: deps.now(), port: port, args: args, hash: launchHash, ip: deviceIp });
+  }
+
+  function currentUrlOpts() {
+    if (!launchHash && !launchCtx) return null;
+    return {
+      origin: launchCtx && launchCtx.origin ? launchCtx.origin : null,
+      token: launchCtx && launchCtx.token ? launchCtx.token : null,
+      controlHost: launchCtx && launchCtx.controlHost ? launchCtx.controlHost : null,
+      hash: launchHash || "",
+    };
   }
 
   function clearLaunch() {
@@ -312,6 +351,7 @@ function createLauncher(deps) {
     }
     log("the TV stopped the service during the debugger launch; connecting to debug port " + saved.port + " again");
     if (!args) args = sanitizeArgs(saved.args);
+    if (!launchHash && saved.hash) launchHash = sanitizeHash(saved.hash);
     deviceIp = saved.ip || null;
     telemetry.debugPort = saved.port;
     state = "attaching";
@@ -326,7 +366,12 @@ function createLauncher(deps) {
 
   function scheduleNext(fn, ms) {
     if (stopped) return;
-    var handle = deps.schedule(function () {
+    var handle;
+    handle = deps.schedule(function () {
+      if (handle !== undefined && handle !== null) {
+        var idx = scheduledTimers.indexOf(handle);
+        if (idx !== -1) scheduledTimers.splice(idx, 1);
+      }
       if (stopped) return;
       fn();
     }, ms);
@@ -594,7 +639,7 @@ function createLauncher(deps) {
       log("mods health ping failed; redirecting page to proxy fallback");
       attachedSession = null;
       pendingSession = session;
-      session.send("Page.navigate", { url: fallbackUrl(args) }, function () {
+      session.send("Page.navigate", { url: fallbackUrl(args, currentUrlOpts()) }, function () {
         fail((pingErr && pingErr.message) || "mods health ping failed", pingErr);
       });
     });
@@ -634,14 +679,14 @@ function createLauncher(deps) {
           scriptMethod = reg.method;
           telemetry.method = reg.method;
 
-          session.send("Page.navigate", { url: youtubeUrl(args) }, function (navErr, navResult) {
+          session.send("Page.navigate", { url: youtubeUrl(args, currentUrlOpts()) }, function (navErr, navResult) {
             if (!navErr && navResult && navResult.errorText) {
               navErr = new Error(navResult.errorText);
             }
             if (navErr) {
               // Chromium has shown its error page, and index.html is gone with it. Send the
               // page to the proxy directly, so the WGT is not left on the error page.
-              return session.send("Page.navigate", { url: fallbackUrl(args) }, function () {
+              return session.send("Page.navigate", { url: fallbackUrl(args, currentUrlOpts()) }, function () {
                 fail("Page.navigate: " + navErr.message, navErr);
               });
             }
@@ -744,8 +789,18 @@ function createLauncher(deps) {
 
   // respond(body) is called once per request. Off by default: the proxy path is
   // answered at once, and the WGT never exits.
-  function next(rawArgs, respond) {
+  function next(rawArgs, respond, ctx) {
     if (!args && rawArgs) args = sanitizeArgs(rawArgs);
+    if (ctx && typeof ctx === "object") {
+      if (!launchHash && ctx.hash) launchHash = sanitizeHash(ctx.hash);
+      if (ctx.origin || ctx.token || ctx.controlHost) {
+        launchCtx = {
+          origin: ctx.origin || null,
+          token: ctx.token || null,
+          controlHost: ctx.controlHost || null,
+        };
+      }
+    }
     var settings = applySettings();
     var mode = resolveMode(settings);
     if (state === "attached" && attachedSession && attachedSession.closed) {
@@ -913,9 +968,24 @@ function mountRoutes(app, readBundle) {
   app.get("/axotube/launch/next", function (req, res) {
     // The app asks this at each start, and never while YouTube is open.
     devAccess.turnOff("the app was started");
+    var rawHost = String((req.headers && req.headers.host) || "").trim();
+    var ctx = { hash: String(req.query.hash || "") };
+    if (rawHost && !/[\r\n\s]/.test(rawHost)) {
+      var hostOnly = rawHost.replace(/^\[/, "").replace(/\](?::\d+)?$/, "").replace(/:\d+$/, "").toLowerCase();
+      if (hostOnly && hostOnly !== "localhost" && hostOnly !== "127.0.0.1" && hostOnly !== "::1") {
+        ctx.origin = "http://" + rawHost;
+        ctx.controlHost = hostOnly;
+      }
+    }
+    var reqToken = String(
+      (req.query && req.query._axotube_token) ||
+      (req.headers && req.headers["x-axotube-token"]) ||
+      ""
+    ).trim();
+    if (reqToken) ctx.token = reqToken;
     launcher.next(String(req.query.args || ""), function (body) {
       res.json(body);
-    });
+    }, ctx);
   });
   app.post("/axotube/launch/reset", function (req, res) {
     var ok = launcher.reset();
@@ -931,6 +1001,7 @@ module.exports = {
   readUserScriptBundle: readUserScriptBundle,
   classifyFailure: classifyFailure,
   sanitizeArgs: sanitizeArgs,
+  sanitizeHash: sanitizeHash,
   youtubeUrl: youtubeUrl,
   fallbackUrl: fallbackUrl,
   PROXY_URL: PROXY_URL,

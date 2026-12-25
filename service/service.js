@@ -207,28 +207,49 @@ app.use(httpRouter.cors({
 
 // Cast presence & DIAL/SSDP server (zero-dependency shared engine).
 function launchYouTubeApp(launchData) {
+  var tbPackageId = tizenGetPackageId();
+  var targetAppId = tbPackageId
+    ? (tbPackageId + "." + (global.isAxoTubeStandalone ? "AxoTubeStandalone" : "TizenBrewStandalone"))
+    : null;
+
   if (global.isAxoTubeStandalone) {
     var parsed = parseLaunchData(launchData);
     var videoId = String((parsed && (parsed.v || parsed.videoId)) || "").trim();
     var playlistId = String((parsed && (parsed.list || parsed.playlistId)) || "").trim();
-    if (videoId && commandQueue.length < MAX_COMMAND_QUEUE) {
-      var playCmd = { action: "play", videoId: videoId };
+    var pairingCode = String((parsed && parsed.pairingCode) || "").trim();
+    var startRaw = parsed && (parsed.start_time !== undefined ? parsed.start_time : parsed.t);
+    var indexRaw = parsed && parsed.index;
+
+    if ((videoId || playlistId || pairingCode) && commandQueue.length < MAX_COMMAND_QUEUE) {
+      var playCmd = { action: "play" };
+      if (videoId) playCmd.videoId = videoId;
       if (playlistId) playCmd.playlistId = playlistId;
+      if (pairingCode) playCmd.pairingCode = pairingCode;
+      if (startRaw !== undefined && startRaw !== null && String(startRaw).trim()) {
+        playCmd.startTimeSeconds = String(startRaw).trim();
+        playCmd.start_time = String(startRaw).trim();
+      }
+      if (indexRaw !== undefined && indexRaw !== null && String(indexRaw).trim()) {
+        playCmd.index = String(indexRaw).trim();
+      }
       commandQueue.push({
         id: nextCommandId++,
         command: playCmd
       });
     }
+    // Also wake/foreground the standalone WGT via Tizen AppControl when available.
+    if (targetAppId) {
+      var standaloneControl = buildYouTubeAppControl(launchData);
+      if (standaloneControl) {
+        tizenLaunchAppControl(standaloneControl, targetAppId);
+      }
+    }
     return;
   }
-  var tbPackageId = tizenGetPackageId();
-  if (!tbPackageId) return;
+  if (!targetAppId) return;
   var control = buildYouTubeAppControl(launchData);
   if (!control) return;
-  tizenLaunchAppControl(
-    control,
-    tbPackageId + "." + (global.isAxoTubeStandalone ? "AxoTubeStandalone" : "TizenBrewStandalone")
-  );
+  tizenLaunchAppControl(control, targetAppId);
 }
 
 function randomUuidV4() {
@@ -354,7 +375,12 @@ var dialHelpers = {
 // Mount DIAL HTTP endpoints before JSON body parser so form-encoded DIAL POSTs read raw bodies cleanly.
 function isDialPath(p) {
   var pathStr = String(p || "/");
-  return pathStr === "/ssdp/device-desc.xml" || pathStr.indexOf("/dial/") === 0 || pathStr === "/dial";
+  return (
+    pathStr === "/ssdp/device-desc.xml" ||
+    pathStr.indexOf("/dial/") === 0 ||
+    pathStr === "/dial" ||
+    pathStr.indexOf("/apps/") === 0
+  );
 }
 
 app.use(function (req, res, next) {
@@ -570,6 +596,7 @@ function startBackgroundWatchers() {
       if (typeof tizen === "undefined") return;
       try {
         tizen.application.getAppsContext(function (appsContext) {
+          if (!Array.isArray(appsContext)) return;
           var tbPackageId = tizenGetPackageId();
           if (!tbPackageId) return;
           var targetId = tbPackageId + "." + (global.isAxoTubeStandalone ? "AxoTubeStandalone" : "TizenBrewStandalone");
@@ -580,12 +607,19 @@ function startBackgroundWatchers() {
               break;
             }
           }
-          if (!running && dialServerInstance && typeof dialServerInstance.getYouTubeApp === "function") {
+          if (dialServerInstance && typeof dialServerInstance.getYouTubeApp === "function") {
             var ytApp = dialServerInstance.getYouTubeApp();
             if (ytApp) {
-              ytApp.state = "stopped";
-              ytApp.pid = null;
-              ytApp.additionalData = {};
+              if (running) {
+                if (ytApp.state === "stopped") {
+                  ytApp.state = "running";
+                  ytApp.pid = "run";
+                }
+              } else {
+                ytApp.state = "stopped";
+                ytApp.pid = null;
+                ytApp.additionalData = {};
+              }
             }
           }
         });

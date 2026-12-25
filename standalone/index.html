@@ -611,12 +611,14 @@
         // "attached" (the service is navigating this WGT).
         function handOff(fallbackUrl) {
             var args = sanitizeCastArgs(getCastArgs());
+            var deepLinkHash = getSmartHubDeepLinkHash() || pendingDeepLinkHash || "";
             launchPolls += 1;
             if (launchPolls > LAUNCH_MAX_POLLS) {
                 location.href = fallbackUrl;
                 return;
             }
-            fetchWithDeadline(activeHealthBase + "/axotube/launch/next?args=" + encodeURIComponent(args), { cache: "no-store", headers: buildHealthHeaders(false) }, HEALTH_REQUEST_TIMEOUT_MS)
+            var nextUrl = activeHealthBase + "/axotube/launch/next?args=" + encodeURIComponent(args) + (deepLinkHash ? "&hash=" + encodeURIComponent(deepLinkHash) : "");
+            fetchWithDeadline(nextUrl, { cache: "no-store", headers: buildHealthHeaders(false) }, HEALTH_REQUEST_TIMEOUT_MS)
                 .then(function (r) { return r.json(); })
                 .then(function (state) {
                     if (state.action === "exit") {

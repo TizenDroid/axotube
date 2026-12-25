@@ -489,27 +489,39 @@ function injectIntoSession(session, source, options, callback) {
     bootMetrics: null,
     reinjectionCount: 0,
     injectingNow: false,
+    pendingReinject: false,
   };
 
+  function finishInjectCycle(err, injected, cb) {
+    state.injectingNow = false;
+    var shouldReinject = state.pendingReinject && !session.closed;
+    state.pendingReinject = false;
+    if (cb) cb(err, injected);
+    if (shouldReinject) {
+      ensureInjected(true);
+    }
+  }
+
   function ensureInjected(isReinject, cb) {
-    if (session.closed || state.injectingNow) return cb && cb(null, false);
+    if (session.closed) return cb && cb(null, false);
+    if (state.injectingNow) {
+      if (isReinject) state.pendingReinject = true;
+      return cb && cb(null, false);
+    }
     state.injectingNow = true;
     probeInjectionState(session, function (probeErr, info) {
       if (probeErr) {
-        state.injectingNow = false;
-        return cb && cb(probeErr, false);
+        return finishInjectCycle(probeErr, false, cb);
       }
       state.readyState = info.readyState;
       if (info.injected) {
         state.verified = true;
         state.bootMetrics = info.bootMetrics;
-        state.injectingNow = false;
-        return cb && cb(null, false);
+        return finishInjectCycle(null, false, cb);
       }
       session.send("Runtime.evaluate", { expression: source, returnByValue: false }, function (evalErr) {
         if (evalErr) {
-          state.injectingNow = false;
-          return cb && cb(evalErr, false);
+          return finishInjectCycle(evalErr, false, cb);
         }
         if (isReinject) {
           state.reinjectionCount += 1;
@@ -517,12 +529,11 @@ function injectIntoSession(session, source, options, callback) {
           state.immediateInjected = true;
         }
         probeInjectionState(session, function (verifyErr, verifyInfo) {
-          state.injectingNow = false;
           if (!verifyErr && verifyInfo) {
             state.verified = !!verifyInfo.injected;
             state.bootMetrics = verifyInfo.bootMetrics;
           }
-          if (cb) cb(null, true);
+          finishInjectCycle(null, true, cb);
         });
       });
     });

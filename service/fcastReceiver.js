@@ -454,8 +454,13 @@ function createFcastReceiver(options) {
           emitter.emit("rejected", { reason: "blocked-url", url: targetUrl });
           return;
         }
-      } else if (!hasContent) {
-        sendPlaybackError("Play command requires url or content", socket);
+      } else if (hasContent) {
+        onEvent("warn", "FCast Play rejected unsupported inline content without url");
+        sendPlaybackError("Inline content playback without URL is not supported", socket);
+        emitter.emit("rejected", { reason: "unsupported-inline-content" });
+        return;
+      } else {
+        sendPlaybackError("Play command requires url", socket);
         return;
       }
 
@@ -566,9 +571,10 @@ function createFcastReceiver(options) {
     clients.push(socket);
     var recvBuf = allocBuffer(0);
 
+    var maxAggregateBytes = Math.max(maxFrameBytes * 2 + 64, maxFrameBytes + 64);
     socket.on("data", function (chunk) {
       var bufChunk = Buffer.isBuffer(chunk) ? chunk : utf8Buffer(chunk);
-      if (recvBuf.length + bufChunk.length > maxFrameBytes + 16) {
+      if (recvBuf.length + bufChunk.length > maxAggregateBytes) {
         onEvent("warn", "FCast client exceeded max buffer size; closing connection");
         sendPlaybackError("Frame exceeds maximum allowed size", socket);
         try {

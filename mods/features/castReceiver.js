@@ -50,7 +50,11 @@ export function buildCommand(params) {
     const watch = { videoId: String(videoId).trim() };
     if (playlistId) watch.playlistId = String(playlistId).trim();
     const startSec = parseStartTimeSeconds(
-      params.startTimeSeconds !== undefined ? params.startTimeSeconds : (params.t !== undefined ? params.t : params.time)
+      params.startTimeSeconds !== undefined
+        ? params.startTimeSeconds
+        : (params.start_time !== undefined
+            ? params.start_time
+            : (params.t !== undefined ? params.t : params.time))
     );
     if (startSec > 0) watch.startTimeSeconds = startSec;
     return { watchEndpoint: watch };

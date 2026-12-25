@@ -129,7 +129,7 @@ function decodePackets(buf) {
     var dataLen = buf.readUInt32LE(pos + 12);
     var crc = buf.readUInt32LE(pos + 16);
     var magic = buf.readUInt32LE(pos + 20);
-    if (((cmd ^ 0xffffffff) >>> 0) !== magic || !isKnownBinaryCommand(cmd)) {
+    if (((cmd ^ 0xffffffff) >>> 0) !== magic || !isKnownBinaryCommand(cmd) || dataLen > 1048576) {
       return { packets: packets, rest: buf.slice(pos), invalid: true };
     }
     if (buf.length - pos < HEADER_SIZE + dataLen) break;

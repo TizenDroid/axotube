@@ -8,7 +8,9 @@ import java.net.InetSocketAddress;
 import java.net.MulticastSocket;
 import java.net.NetworkInterface;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.Enumeration;
+import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
 import java.util.concurrent.Executors;
@@ -28,7 +30,7 @@ final class DialServer {
     static final String ST_ALL = "ssdp:all";
     static final String DESC_PATH = "/dial/ssdp/device-desc.xml";
     private static final String SERVER_HEADER = "Linux/Android UPnP/1.1 AxoTube/1.0";
-    private static final long ALIVE_INTERVAL_SECONDS = 900L;
+    private static final long ALIVE_INTERVAL_SECONDS = 60L;
 
     private final int httpPort;
     private final String deviceUuid;
@@ -37,6 +39,7 @@ final class DialServer {
     private volatile boolean running;
     private MulticastSocket socket;
     private InetAddress group;
+    private final List<NetworkInterface> joinedInterfaces = new ArrayList<NetworkInterface>();
     private Thread receiverThread;
     private ScheduledExecutorService announcer;
 
@@ -81,7 +84,19 @@ final class DialServer {
             s.setReuseAddress(true);
             s.bind(new InetSocketAddress(SSDP_PORT));
             s.setTimeToLive(4);
-            s.joinGroup(group);
+            joinedInterfaces.clear();
+            List<NicAddress> nics = findLanInterfaces();
+            InetSocketAddress groupAddr = new InetSocketAddress(group, SSDP_PORT);
+            for (NicAddress nic : nics) {
+                try {
+                    s.joinGroup(groupAddr, nic.iface);
+                    joinedInterfaces.add(nic.iface);
+                } catch (IOException ignored) {
+                }
+            }
+            if (joinedInterfaces.isEmpty()) {
+                s.joinGroup(group);
+            }
         } catch (IOException e) {
             s.close();
             throw e;
@@ -119,7 +134,20 @@ final class DialServer {
         sendNotifyAll("ssdp:byebye");
         if (socket != null) {
             try {
-                if (group != null) socket.leaveGroup(group);
+                if (group != null) {
+                    if (!joinedInterfaces.isEmpty()) {
+                        InetSocketAddress groupAddr = new InetSocketAddress(group, SSDP_PORT);
+                        for (NetworkInterface nic : joinedInterfaces) {
+                            try {
+                                socket.leaveGroup(groupAddr, nic);
+                            } catch (IOException ignored) {
+                            }
+                        }
+                        joinedInterfaces.clear();
+                    } else {
+                        socket.leaveGroup(group);
+                    }
+                }
             } catch (IOException ignored) {
             }
             socket.close();
@@ -168,11 +196,26 @@ final class DialServer {
         MulticastSocket s = socket;
         InetAddress g = group;
         if (s == null || g == null || s.isClosed()) return;
-        String location = locationUrl(null);
         String[] targets = new String[] { ST_ROOT, "uuid:" + deviceUuid, ST_DIAL };
-        for (String nt : targets) {
-            String pkt = buildNotifyPacket(nts, nt, deviceUuid, location);
-            sendBytes(s, pkt.getBytes(StandardCharsets.ISO_8859_1), g, SSDP_PORT);
+        List<NicAddress> nics = findLanInterfaces();
+        if (nics.isEmpty()) {
+            String location = locationUrl(null);
+            for (String nt : targets) {
+                String pkt = buildNotifyPacket(nts, nt, deviceUuid, location);
+                sendBytes(s, pkt.getBytes(StandardCharsets.ISO_8859_1), g, SSDP_PORT);
+            }
+            return;
+        }
+        for (NicAddress nic : nics) {
+            try {
+                s.setNetworkInterface(nic.iface);
+            } catch (Exception ignored) {
+            }
+            String location = locationUrl(nic.ip);
+            for (String nt : targets) {
+                String pkt = buildNotifyPacket(nts, nt, deviceUuid, location);
+                sendBytes(s, pkt.getBytes(StandardCharsets.ISO_8859_1), g, SSDP_PORT);
+            }
         }
     }
 
@@ -235,6 +278,39 @@ final class DialServer {
         }
         sb.append("\r\n");
         return sb.toString();
+    }
+
+    private static final class NicAddress {
+        final NetworkInterface iface;
+        final String ip;
+        NicAddress(NetworkInterface iface, String ip) {
+            this.iface = iface;
+            this.ip = ip;
+        }
+    }
+
+    private static List<NicAddress> findLanInterfaces() {
+        List<NicAddress> primary = new ArrayList<NicAddress>();
+        List<NicAddress> linkLocal = new ArrayList<NicAddress>();
+        try {
+            Enumeration<NetworkInterface> ifaces = NetworkInterface.getNetworkInterfaces();
+            while (ifaces != null && ifaces.hasMoreElements()) {
+                NetworkInterface iface = ifaces.nextElement();
+                if (!iface.isUp() || iface.isLoopback() || iface.isVirtual()) continue;
+                Enumeration<InetAddress> addrs = iface.getInetAddresses();
+                while (addrs.hasMoreElements()) {
+                    InetAddress addr = addrs.nextElement();
+                    if (addr instanceof Inet4Address && !addr.isLoopbackAddress()) {
+                        NicAddress entry = new NicAddress(iface, addr.getHostAddress());
+                        if (!addr.isLinkLocalAddress()) primary.add(entry);
+                        else linkLocal.add(entry);
+                        break;
+                    }
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        return !primary.isEmpty() ? primary : linkLocal;
     }
 
     /** Returns the first non-loopback IPv4 LAN address, or 127.0.0.1 if unavailable. */

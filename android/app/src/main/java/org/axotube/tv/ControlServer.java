@@ -53,6 +53,7 @@ final class ControlServer {
     private volatile DialLaunchListener onDialLaunch;
     private volatile boolean dialRunning = true;
     private volatile String lastDialLaunchData = "";
+    private final Map<String, String> dialAdditionalData = new LinkedHashMap<String, String>();
 
     /** Called on a worker thread after a config save that changed something. */
     void setOnConfigSaved(Runnable callback) {
@@ -89,14 +90,19 @@ final class ControlServer {
         final String body;
         final String contentType;
         final Map<String, String> extraHeaders;
+        final boolean includeCors;
         Reply(int status, String body, boolean html) {
-            this(status, body, html ? "text/html; charset=utf-8" : "application/json; charset=utf-8", null);
+            this(status, body, html ? "text/html; charset=utf-8" : "application/json; charset=utf-8", null, true);
         }
         Reply(int status, String body, String contentType, Map<String, String> extraHeaders) {
+            this(status, body, contentType, extraHeaders, true);
+        }
+        Reply(int status, String body, String contentType, Map<String, String> extraHeaders, boolean includeCors) {
             this.status = status;
             this.body = body;
             this.contentType = contentType;
             this.extraHeaders = extraHeaders;
+            this.includeCors = includeCors;
         }
     }
 
@@ -202,7 +208,7 @@ final class ControlServer {
             return json(200, Json.write(obj("ok", Boolean.TRUE, "token", store.authToken())));
         }
 
-        if (path.startsWith("/dial/")) {
+        if (path.startsWith("/dial/") || path.startsWith("/apps/")) {
             return routeDial(req);
         }
 
@@ -278,17 +284,79 @@ final class ControlServer {
     }
 
 
+    private static String extractHostName(String hostHeader) {
+        if (hostHeader == null) return "";
+        String s = hostHeader.trim();
+        if (s.isEmpty() || s.contains("\r") || s.contains("\n") || s.contains(" ")) return "";
+        if (s.startsWith("[")) {
+            int end = s.indexOf(']');
+            return end > 1 ? s.substring(1, end).toLowerCase(Locale.ROOT) : "";
+        }
+        int colon = s.indexOf(':');
+        return (colon >= 0 ? s.substring(0, colon) : s).toLowerCase(Locale.ROOT);
+    }
+
+    static boolean isPrivateLanOrLoopback(String rawAddr) {
+        if (rawAddr == null) return false;
+        String a = rawAddr.trim().toLowerCase(Locale.ROOT);
+        if (a.startsWith("/")) a = a.substring(1);
+        if (a.startsWith("::ffff:")) a = a.substring(7);
+        int zone = a.indexOf('%');
+        if (zone >= 0) a = a.substring(0, zone);
+        if (isLoopbackAddress(a) || "localhost".equals(a)) return true;
+        if (a.startsWith("fc") || a.startsWith("fd") || a.startsWith("fe80:")) return true;
+        String[] parts = a.split("\\.");
+        if (parts.length != 4) return false;
+        try {
+            int p0 = Integer.parseInt(parts[0]);
+            int p1 = Integer.parseInt(parts[1]);
+            int p2 = Integer.parseInt(parts[2]);
+            int p3 = Integer.parseInt(parts[3]);
+            if (p0 < 0 || p0 > 255 || p1 < 0 || p1 > 255 || p2 < 0 || p2 > 255 || p3 < 0 || p3 > 255) return false;
+            if (p0 == 127 || p0 == 10) return true;
+            if (p0 == 192 && p1 == 168) return true;
+            if (p0 == 172 && p1 >= 16 && p1 <= 31) return true;
+            if (p0 == 169 && p1 == 254) return true;
+        } catch (NumberFormatException ignored) {
+            return false;
+        }
+        return false;
+    }
+
+    private static boolean isValidDialHostHeader(String hostHeader) {
+        if (hostHeader == null || hostHeader.trim().isEmpty()) return true;
+        String host = extractHostName(hostHeader);
+        return !host.isEmpty() && isPrivateLanOrLoopback(host);
+    }
+
+    private static boolean isValidDialOriginHeader(String originHeader) {
+        if (originHeader == null || originHeader.trim().isEmpty()) return true;
+        String o = originHeader.trim().toLowerCase(Locale.ROOT);
+        int scheme = o.indexOf("://");
+        if (scheme < 0) return false;
+        String rest = o.substring(scheme + 3);
+        int slash = rest.indexOf('/');
+        String hostPort = slash >= 0 ? rest.substring(0, slash) : rest;
+        String host = extractHostName(hostPort);
+        return !host.isEmpty() && isPrivateLanOrLoopback(host);
+    }
+
     private String dialHostPort(Request req) {
         String hostHeader = req.headers.get("host");
-        if (hostHeader != null && !hostHeader.trim().isEmpty()
-                && !hostHeader.contains("\r") && !hostHeader.contains("\n")) {
+        if (hostHeader != null && !hostHeader.trim().isEmpty() && isValidDialHostHeader(hostHeader)) {
             return hostHeader.trim();
         }
         return DialServer.findLanIp() + ":" + port();
     }
 
     private Reply routeDial(Request req) {
-        String path = req.path;
+        if (!isPrivateLanOrLoopback(req.remote)
+                || !isValidDialHostHeader(req.headers.get("host"))
+                || !isValidDialOriginHeader(req.headers.get("origin"))) {
+            return new Reply(403, "{\"ok\":false,\"error\":\"DIAL access denied\"}",
+                    "application/json; charset=utf-8", null, false);
+        }
+        String path = req.path.startsWith("/apps/") ? ("/dial" + req.path) : req.path;
         String hostPort = dialHostPort(req);
         if ("/dial/ssdp/device-desc.xml".equals(path) && "GET".equals(req.method)) {
             DialServer dial = this.dialServer;
@@ -307,20 +375,49 @@ final class ControlServer {
                     + "</root>\n";
             Map<String, String> extra = new LinkedHashMap<String, String>();
             extra.put("Application-URL", "http://" + hostPort + "/dial/apps/");
-            return new Reply(200, xml, "application/xml; charset=utf-8", extra);
+            return new Reply(200, xml, "application/xml; charset=utf-8", extra, false);
+        }
+        if (("/dial/apps/YouTube/dial_data".equals(path) || "/dial/apps/YouTube/dial_data/".equals(path))
+                && "POST".equals(req.method)) {
+            Map<String, String> data = parseFormEncoded(req.body == null ? "" : req.body);
+            synchronized (dialAdditionalData) {
+                for (Map.Entry<String, String> entry : data.entrySet()) {
+                    String k = entry.getKey() == null ? "" : entry.getKey().trim();
+                    if (!k.matches("[A-Za-z_][A-Za-z0-9_.-]{0,63}")) continue;
+                    String v = entry.getValue() == null ? "" : entry.getValue();
+                    if (v.length() > 1024) v = v.substring(0, 1024);
+                    if (dialAdditionalData.size() < 32 || dialAdditionalData.containsKey(k)) {
+                        dialAdditionalData.put(k, v);
+                    }
+                }
+            }
+            return new Reply(200, "", "text/plain; charset=utf-8", null, false);
         }
         if (("/dial/apps/YouTube".equals(path) || "/dial/apps/YouTube/".equals(path))
                 && "GET".equals(req.method)) {
             String state = dialRunning ? "running" : "stopped";
             String link = dialRunning ? "  <link rel=\"run\" href=\"run\"/>\n" : "";
+            StringBuilder addXml = new StringBuilder();
+            synchronized (dialAdditionalData) {
+                if (!dialAdditionalData.isEmpty()) {
+                    addXml.append("  <additionalData>\n");
+                    for (Map.Entry<String, String> entry : dialAdditionalData.entrySet()) {
+                        addXml.append("    <").append(entry.getKey()).append(">")
+                                .append(escapeXml(entry.getValue()))
+                                .append("</").append(entry.getKey()).append(">\n");
+                    }
+                    addXml.append("  </additionalData>\n");
+                }
+            }
             String xml = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
-                    + "<service xmlns=\"urn:dial-multiscreen-org:schemas:dial\" dialVer=\"1.7\">\n"
+                    + "<service xmlns=\"urn:dial-multiscreen-org:schemas:dial\" dialVer=\"2.1\">\n"
                     + "  <name>YouTube</name>\n"
                     + "  <options allowStop=\"true\"/>\n"
                     + "  <state>" + state + "</state>\n"
                     + link
+                    + addXml.toString()
                     + "</service>\n";
-            return new Reply(200, xml, "application/xml; charset=utf-8", null);
+            return new Reply(200, xml, "application/xml; charset=utf-8", null, false);
         }
         if (("/dial/apps/YouTube".equals(path) || "/dial/apps/YouTube/".equals(path))
                 && "POST".equals(req.method)) {
@@ -329,11 +426,33 @@ final class ControlServer {
             lastDialLaunchData = launchData;
             Map<String, String> params = parseFormEncoded(launchData);
             String videoId = params.get("v");
-            if (videoId != null && !videoId.trim().isEmpty()) {
-                Map<String, Object> cmd = obj("action", "play", "videoId", videoId.trim());
-                String listId = params.get("list");
-                if (listId != null && !listId.trim().isEmpty()) {
-                    cmd.put("playlistId", listId.trim());
+            String listId = params.get("list");
+            String pairingCode = params.get("pairingCode");
+            boolean hasVideo = videoId != null && !videoId.trim().isEmpty();
+            boolean hasList = listId != null && !listId.trim().isEmpty();
+            boolean hasPairing = pairingCode != null && !pairingCode.trim().isEmpty();
+            if (hasVideo || hasList || hasPairing) {
+                Map<String, Object> cmd = obj("action", "play");
+                if (hasVideo) cmd.put("videoId", videoId.trim());
+                if (hasList) cmd.put("playlistId", listId.trim());
+                if (hasPairing) cmd.put("pairingCode", pairingCode.trim());
+                String rawTime = params.containsKey("t") ? params.get("t") : params.get("start_time");
+                if (rawTime != null && !rawTime.trim().isEmpty()) {
+                    try {
+                        double sec = Double.parseDouble(rawTime.trim());
+                        if (sec >= 0 && !Double.isNaN(sec) && !Double.isInfinite(sec)) {
+                            cmd.put("startTimeSeconds", Double.valueOf(Math.floor(sec)));
+                        }
+                    } catch (NumberFormatException ignored) {
+                    }
+                }
+                String rawIdx = params.get("index");
+                if (rawIdx != null && !rawIdx.trim().isEmpty()) {
+                    try {
+                        int idx = Integer.parseInt(rawIdx.trim());
+                        if (idx >= 0) cmd.put("playlistIndex", Integer.valueOf(idx));
+                    } catch (NumberFormatException ignored) {
+                    }
                 }
                 synchronized (commandQueue) {
                     if (commandQueue.size() < MAX_COMMAND_QUEUE) {
@@ -350,14 +469,15 @@ final class ControlServer {
             }
             Map<String, String> extra = new LinkedHashMap<String, String>();
             extra.put("Location", "http://" + hostPort + "/dial/apps/YouTube/run");
-            return new Reply(201, "", "text/plain; charset=utf-8", extra);
+            return new Reply(201, "", "text/plain; charset=utf-8", extra, false);
         }
         if (("/dial/apps/YouTube".equals(path) || "/dial/apps/YouTube/".equals(path)
                 || "/dial/apps/YouTube/run".equals(path)) && "DELETE".equals(req.method)) {
             dialRunning = false;
-            return new Reply(200, "", "text/plain; charset=utf-8", null);
+            return new Reply(200, "", "text/plain; charset=utf-8", null, false);
         }
-        return json(404, "{\"ok\":false,\"error\":\"Not found\"}");
+        return new Reply(404, "{\"ok\":false,\"error\":\"Not found\"}",
+                "application/json; charset=utf-8", null, false);
     }
 
     static Map<String, String> parseFormEncoded(String raw) {
@@ -619,9 +739,11 @@ final class ControlServer {
             }
         }
         head.append("Cache-Control: no-store\r\n");
-        head.append("Access-Control-Allow-Origin: *\r\n");
-        head.append("Access-Control-Allow-Methods: GET,HEAD,PUT,PATCH,POST,DELETE\r\n");
-        head.append("Access-Control-Allow-Headers: Content-Type, Authorization, X-Axotube-Token\r\n");
+        if (reply.includeCors) {
+            head.append("Access-Control-Allow-Origin: *\r\n");
+            head.append("Access-Control-Allow-Methods: GET,HEAD,PUT,PATCH,POST,DELETE\r\n");
+            head.append("Access-Control-Allow-Headers: Content-Type, Authorization, X-Axotube-Token\r\n");
+        }
         head.append("Connection: close\r\n\r\n");
         out.write(head.toString().getBytes(UTF8));
         out.write(bytes);
