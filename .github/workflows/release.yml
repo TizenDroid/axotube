@@ -221,7 +221,7 @@ jobs:
           echo "android_fallback=${android_fallback}" >> "$GITHUB_OUTPUT"
 
       - name: Upload release artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: axotube-release-${{ steps.package.outputs.version }}-${{ github.run_id }}
           path: |
