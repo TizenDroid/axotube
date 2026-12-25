@@ -90,16 +90,22 @@ export function initYouThereActivityKeepalive(opts) {
 
 export function destroyYouThereActivityKeepalive(opts) {
   if (youThereKeepaliveTimer === null) return;
-  var clearIntervalFn =
-    opts && typeof opts.clearInterval === "function"
-      ? opts.clearInterval
-      : typeof clearInterval === "function"
-        ? clearInterval
-        : null;
-  if (clearIntervalFn) {
+  if (typeof youThereKeepaliveTimer === "function") {
     try {
-      clearIntervalFn(youThereKeepaliveTimer);
+      youThereKeepaliveTimer();
     } catch (e) {}
+  } else {
+    var clearIntervalFn =
+      opts && typeof opts.clearInterval === "function"
+        ? opts.clearInterval
+        : typeof clearInterval === "function"
+          ? clearInterval
+          : null;
+    if (clearIntervalFn) {
+      try {
+        clearIntervalFn(youThereKeepaliveTimer);
+      } catch (e) {}
+    }
   }
   youThereKeepaliveTimer = null;
 }

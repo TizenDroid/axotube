@@ -44,10 +44,29 @@ import {
   MIN_POLL_MS,
   MAX_POLL_MS,
   DEFAULT_POLL_MS,
+  MAX_CONSECUTIVE_ERRORS,
+  CONTROLS_CHECK_INTERVAL_MS,
+  NEAR_BOTTOM_PX,
+  KEY_C,
+  KEY_ESC,
+  KEY_ENTER,
+  KEY_LEFT,
+  KEY_UP,
+  KEY_RIGHT,
+  KEY_DOWN,
+  KEY_PAGE_UP,
+  KEY_PAGE_DOWN,
+  KEY_BLUE,
+  KEY_CH_UP,
+  KEY_CH_DOWN,
+  KEY_WEBOS_BACK,
+  KEY_TIZEN_BACK,
   LIVE_CHAT_CSS,
 } from "./liveChat/styles.js";
 import {
   trimText,
+  clearNode,
+  isArray,
   clampPollMs,
   isTrustedChatMediaHost,
   normalizeSafeImageUrl,
@@ -1639,6 +1658,8 @@ export function destroyDesktopLiveChat() {
   messagesEl = null;
   switchBtnEl = null;
   titleEl = null;
+  closeBtnEl = null;
+  retryBtnEl = null;
 
   panelOpen = false;
   activeVideoId = null;

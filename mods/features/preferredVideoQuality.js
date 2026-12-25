@@ -339,6 +339,7 @@ class PreferredQualityHandler {
   this._applyRetryAttempts = 0;
   this._hasAppliedQuality = false;
   this._appliedRange = null;
+  this._fallbackAttempted = false;
   }
 
   _attachPlayer(playerElement) {

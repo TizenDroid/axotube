@@ -7,7 +7,7 @@ export function trimText(val) {
   return String(val).replace(/^\s+|\s+$/g, "");
 }
 
-function clearNode(el) {
+export function clearNode(el) {
   if (!el) return;
   while (el.firstChild) {
     el.removeChild(el.firstChild);
@@ -83,7 +83,7 @@ export function pickThumbnailUrl(list) {
   return best;
 }
 
-function isArray(v) {
+export function isArray(v) {
   return Object.prototype.toString.call(v) === "[object Array]";
 }
 

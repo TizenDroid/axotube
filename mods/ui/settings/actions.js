@@ -5,6 +5,7 @@ import { configRead } from "../../config.js";
 import { writeClientSetting } from "../../shared/clientSettings.js";
 import { setLaunchMode } from "../../shared/serviceStatus.js";
 import { showToast } from "../ytUI.js";
+import { cycleSleepTimer } from "../../chunks/audioModeLazy.js";
 import {
   DIAGNOSTICS_URL,
   SEGMENT_NEXT_MODE,

@@ -886,3 +886,18 @@ export function resetDeArrowCache(videoID) {
   pendingDomPatches = {};
   detachPendingDomObserver();
 }
+
+export function destroyDeArrow() {
+  if (
+    configListenerBound &&
+    typeof configChangeEmitter !== "undefined" &&
+    configChangeEmitter &&
+    typeof configChangeEmitter.removeEventListener === "function"
+  ) {
+    try {
+      configChangeEmitter.removeEventListener("configChange", onDeArrowConfigChange);
+    } catch (e) {}
+  }
+  configListenerBound = false;
+  resetDeArrowCache();
+}

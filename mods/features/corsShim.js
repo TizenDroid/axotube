@@ -323,6 +323,20 @@ export function installCorsShim(win) {
             if (input.referrer !== undefined) rebuiltInit.referrer = input.referrer;
             if (input.integrity !== undefined) rebuiltInit.integrity = input.integrity;
             input = new win.Request(rewritten, rebuiltInit);
+            if (init && typeof init === "object") {
+              var wantCreds = isCookieShimUrl(innerUrl) ? "same-origin" : "omit";
+              var needsInitCopy =
+                (isCookieShimUrl(innerUrl) && init.credentials === "omit") ||
+                (!isCookieShimUrl(innerUrl) && init.credentials !== undefined && init.credentials !== "omit");
+              if (needsInitCopy) {
+                var cleanInit = {};
+                for (var ik in init) {
+                  if (Object.prototype.hasOwnProperty.call(init, ik)) cleanInit[ik] = init[ik];
+                }
+                cleanInit.credentials = wantCreds;
+                init = cleanInit;
+              }
+            }
           }
         }
       } catch (e) {

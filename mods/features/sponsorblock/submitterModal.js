@@ -249,6 +249,7 @@ export function openCategoryPickerModal(videoId, startTime, endTime, callbacks, 
     var key = event.key;
     if (isBackKey(event)) {
       closeSubmitModal(doc);
+      if (typeof cb.onCancel === "function") cb.onCancel(doc);
       return { handled: true };
     }
     if (code === 38 || key === "ArrowUp" || code === 37 || key === "ArrowLeft") {

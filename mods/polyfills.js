@@ -662,10 +662,7 @@ function defineHidden(target, name, value) {
   defineHidden(Object, 'fromEntries', function fromEntriesPolyfill(iterable) {
     if (iterable === null || iterable === undefined) throw new TypeError('Object.fromEntries requires an iterable');
     var obj = {};
-    var iterator = iterable[Symbol.iterator]();
-    var step = iterator.next();
-    while (!step.done) {
-      var pair = step.value;
+    function assignPair(pair) {
       if (pair === null || (typeof pair !== 'object' && typeof pair !== 'function')) {
         throw new TypeError('Iterator value is not an entry object');
       }
@@ -675,7 +672,25 @@ function defineHidden(target, name, value) {
         writable: true,
         configurable: true
       });
-      step = iterator.next();
+    }
+    var hasSymbolIter = typeof Symbol === 'function' && !!Symbol.iterator;
+    if (hasSymbolIter) {
+      var iterFn = iterable[Symbol.iterator];
+      if (typeof iterFn !== 'function') {
+        throw new TypeError('Object.fromEntries argument is not iterable');
+      }
+      var iterator = iterFn.call(iterable);
+      var step = iterator.next();
+      while (!step.done) {
+        assignPair(step.value);
+        step = iterator.next();
+      }
+    } else if (Array.isArray(iterable)) {
+      for (var i = 0; i < iterable.length; i++) {
+        assignPair(iterable[i]);
+      }
+    } else {
+      throw new TypeError('Object.fromEntries argument is not iterable');
     }
     return obj;
   });
@@ -947,7 +962,7 @@ function defineHidden(target, name, value) {
       throw new TypeError('Array.from: mapFn must be a function');
     }
     var out = [];
-    var iterFn = items[Symbol.iterator];
+    var iterFn = (typeof Symbol === 'function' && Symbol.iterator) ? items[Symbol.iterator] : null;
     if (typeof iterFn === 'function') {
       var it = iterFn.call(items);
       var step = it.next();
