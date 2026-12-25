@@ -4,6 +4,26 @@ All notable changes to AxoTube are documented in this file.
 
 Each release tag (`vX.Y.Z`) automatically pulls its matching `## vX.Y.Z` section from this file into the GitHub Release body (below `TBI_METADATA` and above GitHub's auto-generated changelog).
 
+## v1.93.0
+
+### Proxy, Service & Loader Fixes
+- **GenerateIT Crash, Lounge Streaming & Timedtext Gunzip (`service/proxy.js`, `service/proxy/rewrite.js`, `service/proxy/timedtextFallback.js`):** Fixed missing `GENERATE_IT_DIAG_MAX_BYTES` import in `proxy.js`, rewrote JSON-escaped `/api/lounge` URLs while bypassing `/api/lounge/bc/bind` buffering so YouTube Lounge stays streaming, and handled gzipped `timedtext` fallback responses cleanly.
+- **Diagnostics Auth, QR Overflow & DoH Propagation (`service/routes/auth.js`, `service/diagnostics.js`, `service/httpClient.js`):** Allowed unauthenticated LAN access to `/api/diagnostics/export` and `/api/diagnostics/qr`, added QR version step-up (`[6,"H"]` → `[10,"L"]`) so long LAN hostnames never overflow `qrcode-npm`, and wired `setDohFallbackEnabled()` through to `resilientDnsLookup`.
+- **Shared Command Store & DIAL Deduplication (`service/routes/commands.js`, `service/service.js`, `service/dialServer.js`):** Hardened command `ack(rawId)` against `null`/`""`/boolean coercion, delegated `service.js`'s inline command/now-playing state to `service/routes/commands.js`, and deduplicated DIAL `POST /apps/YouTube` and `dial_data` body handling.
+- **Unified Host-Protocol & Proxy Modules (`shared/host-protocol.json`, `service/proxy/*`):** Unified proxy/CORS host allowlists into `shared/host-protocol.json`, split proxy modules cleanly, and pruned unused `peer-ssdp`.
+
+### Cast, CDP & Android TV Fixes
+- **DIAL, FCast & CDP Launch Hardening (`service/dialServer.js`, `service/cdp/launcher.js`, `service/service.js`):** Exposed `screenId`/`loungeIdToken` in DIAL XML, preserved app state across `dial_data` updates, routed `/apps/*` in `service.js`, and preserved deep-link hashes plus LAN origin/token across `launcher.js` fallback URLs.
+- **Android TV Parity & Protocol Schema (`android/`, `shared/host-protocol.json`):** Synced Android TV proxy/control parity and aligned `shared/host-protocol.json` with live health, launch, and session-info schemas.
+
+### Client Mods, Polyfills & Teardown Fixes
+- **Live Chat, Lazy Sleep Timer & QR Code (`mods/features/liveChat/`, `mods/ui/settings/actions.js`, `mods/shared/qrCode.js`):** Exported `clearNode`/`isArray` and restored all missing imports in `liveChat.js`, imported `cycleSleepTimer` from `audioModeLazy.js`, and fixed QR code overflow on URLs longer than 60 bytes.
+- **Chromium 38–56 Polyfills, CORS Shim & Teardown Leaks (`mods/polyfills.js`, `mods/features/corsShim.js`, `mods/features/playerNotices.js`):** Made `Object.fromEntries`, `Array.from`, and `Promise.allSettled` work without `Symbol`, preserved `same-origin` credentials for cookie hosts in `fetch(Request, { credentials: "omit" })`, and fixed `destroyYouThereActivityKeepalive()` to invoke its unsubscribe closure.
+
+### CI, Testing & Developer Ergonomics
+- **Shared jsDelivr Purge & Leaner CI (`scripts/purge-jsdelivr.cjs`, `.github/workflows/`):** Extracted a single Node jsDelivr purge script shared by `ci.yml` and `purge-jsdelivr.yml`, removed the duplicate Android SDK compile step from `ci.yml` `build-and-test`, and dropped redundant Python/version steps in `release.yml`.
+- **Consolidated Test Suite & ES5 Helper (`tests/`, `scripts/check-es5.cjs`, `AGENTS.md`):** Added regression tests for all audit fixes, trimmed redundant ES5/YAML-grep tests, unified fragmented unit/output test files (`96 → 77` unit files, `7 → 5` output files), added `npm run check:es5`, and updated `AGENTS.md` with current stats and local dev gotchas.
+
 ## v1.92.1
 
 ### Updater, CDP & Service Fixes

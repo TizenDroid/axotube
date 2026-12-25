@@ -49,7 +49,7 @@ npm run lint:android
 
 ## Architecture & Single Sources of Truth
 
-- **`package.json`**: Root version (`1.92.1`) and npm workspaces (`["mods", "service"]`). Run `npm run sync:version` after bumping the version.
+- **`package.json`**: Root version (`1.93.0`) and npm workspaces (`["mods", "service"]`). Run `npm run sync:version` after bumping the version.
 - **`shared/chunks.json`**: Single source of truth for the 17 on-demand browser chunks (`settings`, `watch`, `watch-playback`, `watch-extras`, `modals`, `audio-mode`, `live-chat`, `subtitles`, `gif-comments`, `no-translation`, `tv-enhancements`, `browse-extras`, `platform-webos`, `platform-android`, `idle-services`, `browse-ui`, `browse-feeds`). Build, packaging, lint, and jsDelivr purge scripts all read this file.
 - **`scripts/lib/runtime-bridge-plugin.mjs`**: Automatically generates chunk bridge proxies from `mods/core/runtimeBridge.js` and `mods/core/runtimeState.js` via Acorn AST, and blocks cross-chunk stateful feature imports at build time. To expose a new shared helper to lazy chunks, add it to `mods/core/runtimeBridge.js`.
 - **`settings/*.json` -> `settings-manifest.json`**: Modular per-section source files (`settings/meta.json` + 8 section files covering all 207 settings, `schemaVersion: 3`). Edit `settings/<section>.json` and run `npm run build` (which runs `scripts/assemble-settings.cjs` + `scripts/build-web-pages.cjs`) to regenerate `settings-manifest.json`, `config-schema.json`, `service/web/config-ui.json`, `service/web/config.js`, and `mods/ui/settings/manifestSettings.generated.js`.
