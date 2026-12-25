@@ -1,4 +1,3 @@
-import { setStyle } from "../shared/styleManager.js";
 // 3.6 True No-Reload Speed Control on LG webOS via MSE ISO-BMFF (moof/tfdt/trun)
 // timestamp retiming + pure-JS WSOLA pitch-preserving audio time-stretching +
 // transition countdown HUD.
@@ -7,13 +6,12 @@ import { setStyle } from "../shared/styleManager.js";
 import { configRead, configChangeEmitter } from "../config.js";
 import { isWebOS } from "../shared/webos.js";
 import { getCurrentVideo, onVideoChange } from "../shared/playerLifecycle.js";
-import { scheduleTimeout, scheduleInterval } from "../shared/scheduler.js";
+import { showToast } from "../ui/ytUI.js";
 
 var MIN_RATE = 0.25;
 var MAX_RATE = 4.0;
 var UINT32_MOD = 4294967296;
 var HUD_ELEMENT_ID = "axo-webos-speed-hud";
-var HUD_STYLE_ID = "axo-webos-speed-hud-style";
 
 var initialized = false;
 var hookInstalled = false;
@@ -22,8 +20,6 @@ var origAppendBuffer = null;
 var patchedSourceBufferProto = null;
 var unsubscribers = [];
 var configListener = null;
-var hudHideTimer = null;
-var hudTickStop = null;
 var wsolaPipeline = null;
 
 function clampRate(rate) {
@@ -675,36 +671,7 @@ export function formatSpeedHudText(rate, remainingSec) {
   return label;
 }
 
-function clearHudTimers() {
-  if (typeof hudHideTimer === "function") {
-    try { hudHideTimer(); } catch (e) {}
-    hudHideTimer = null;
-  }
-  if (typeof hudTickStop === "function") {
-    try { hudTickStop(); } catch (e) {}
-    hudTickStop = null;
-  }
-}
-
-function ensureHudStyle(doc) {
-  if (!doc || typeof doc.getElementById !== "function" || typeof doc.createElement !== "function") return;
-  if (doc.getElementById(HUD_STYLE_ID)) return;
-  setStyle(
-    HUD_STYLE_ID,
-    "#" + HUD_ELEMENT_ID + "{" +
-    "position:fixed;top:48px;right:48px;z-index:2147483640;" +
-    "padding:10px 20px;border-radius:999px;" +
-    "background-color:rgba(15,15,15,0.88);color:#ffffff;" +
-    "font-family:Roboto,Arial,sans-serif;font-size:22px;font-weight:600;" +
-    "letter-spacing:0.3px;border:1px solid rgba(255,255,255,0.2);" +
-    "pointer-events:none;opacity:1;transition:opacity 0.2s ease;" +
-    "}",
-    doc
-  );
-}
-
 export function hideSpeedCountdownHud(docOverride) {
-  clearHudTimers();
   var doc = docOverride !== undefined ? docOverride : typeof document !== "undefined" ? document : null;
   if (!doc || typeof doc.getElementById !== "function") return;
   var el = doc.getElementById(HUD_ELEMENT_ID);
@@ -716,53 +683,20 @@ export function hideSpeedCountdownHud(docOverride) {
 export function updateSpeedCountdownHud(rate, bufferedAheadSec, opts) {
   var o = opts || {};
   var doc = o.document !== undefined ? o.document : typeof document !== "undefined" ? document : null;
-  if (!doc || typeof doc.createElement !== "function") return null;
-
-  clearHudTimers();
-  ensureHudStyle(doc);
-
-  var el = typeof doc.getElementById === "function" ? doc.getElementById(HUD_ELEMENT_ID) : null;
-  if (!el) {
-    el = doc.createElement("div");
-    el.id = HUD_ELEMENT_ID;
-    var host = doc.body || doc.documentElement;
-    if (host && typeof host.appendChild === "function") {
-      host.appendChild(el);
-    }
-  }
+  hideSpeedCountdownHud(doc);
 
   var remaining =
     typeof bufferedAheadSec === "number" && isFinite(bufferedAheadSec) && bufferedAheadSec > 0
       ? Math.ceil(bufferedAheadSec)
       : 0;
 
-  el.textContent = formatSpeedHudText(rate, remaining);
-
-  if (remaining >= 1 && o.skipTimers !== true) {
-    hudTickStop = scheduleInterval(1000, function () {
-      remaining--;
-      if (remaining > 0) {
-        el.textContent = formatSpeedHudText(rate, remaining);
-      } else {
-        el.textContent = formatSpeedHudText(rate, 0);
-        if (typeof hudTickStop === "function") {
-          hudTickStop();
-          hudTickStop = null;
-        }
-        hudHideTimer = scheduleTimeout(function () {
-          hudHideTimer = null;
-          hideSpeedCountdownHud(doc);
-        }, 1500);
-      }
-    });
-  } else if (o.skipTimers !== true) {
-    hudHideTimer = scheduleTimeout(function () {
-      hudHideTimer = null;
-      hideSpeedCountdownHud(doc);
-    }, 1500);
+  var toastFn = typeof o.showToast === "function" ? o.showToast : showToast;
+  if (typeof toastFn === "function") {
+    try {
+      toastFn("Playback Speed", formatSpeedHudText(rate, remaining));
+    } catch (e) {}
   }
-
-  return el;
+  return null;
 }
 
 // ---------------------------------------------------------------------------

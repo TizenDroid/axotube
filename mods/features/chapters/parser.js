@@ -127,7 +127,10 @@ export function parseChaptersFromDescription(descriptionText, durationSeconds) {
   }
 
   var deduped = sortAndDedupeChapters(found);
-  return deduped.length >= 2 ? deduped : [];
+  if (deduped.length < 2) return [];
+  if (deduped[0].startTime > 5) return [];
+  if (deduped.length === 2 && deduped[0].startTime !== 0) return [];
+  return deduped;
 }
 
 function extractVideoIdFromResponse(r) {
@@ -186,8 +189,16 @@ function collectChaptersFromObject(root) {
   var stack = [root];
   var steps = 0;
 
-  if (root.videoDetails && typeof root.videoDetails.shortDescription === "string" && root.videoDetails.shortDescription) {
-    descriptionCandidates.push(root.videoDetails.shortDescription);
+  if (root.videoDetails && typeof root.videoDetails === "object") {
+    if (typeof root.videoDetails.shortDescription === "string" && root.videoDetails.shortDescription) {
+      descriptionCandidates.push(root.videoDetails.shortDescription);
+    }
+    if (root.videoDetails.description && typeof root.videoDetails.description === "object") {
+      var rootDescText = extractText(root.videoDetails.description);
+      if (rootDescText && rootDescText.indexOf(":") !== -1) {
+        descriptionCandidates.push(rootDescText);
+      }
+    }
   }
 
   while (stack.length > 0 && steps < 15000) {
@@ -221,26 +232,51 @@ function collectChaptersFromObject(root) {
         if (cur[i] && typeof cur[i] === "object") stack.push(cur[i]);
       }
     } else {
-      if (typeof cur.shortDescription === "string" && cur.shortDescription.indexOf(":") !== -1) {
-        descriptionCandidates.push(cur.shortDescription);
-      }
-      if (cur.attributedDescription && typeof cur.attributedDescription.content === "string") {
-        descriptionCandidates.push(cur.attributedDescription.content);
-      }
-      if (cur.attributedDescriptionBodyText && typeof cur.attributedDescriptionBodyText.content === "string") {
-        descriptionCandidates.push(cur.attributedDescriptionBodyText.content);
-      }
-      if (cur.description && typeof cur.description === "object") {
-        var descText = extractText(cur.description);
-        if (descText && descText.indexOf(":") !== -1) {
-          descriptionCandidates.push(descText);
+      // Only extract description fallback from active video's own description renderers.
+      var descRenderer =
+        cur.videoSecondaryInfoRenderer ||
+        cur.expandableVideoDescriptionBodyRenderer ||
+        null;
+      if (descRenderer && typeof descRenderer === "object") {
+        if (
+          descRenderer.attributedDescription &&
+          typeof descRenderer.attributedDescription.content === "string"
+        ) {
+          descriptionCandidates.push(descRenderer.attributedDescription.content);
+        }
+        if (
+          descRenderer.attributedDescriptionBodyText &&
+          typeof descRenderer.attributedDescriptionBodyText.content === "string"
+        ) {
+          descriptionCandidates.push(descRenderer.attributedDescriptionBodyText.content);
+        }
+        if (descRenderer.description && typeof descRenderer.description === "object") {
+          var drText = extractText(descRenderer.description);
+          if (drText && drText.indexOf(":") !== -1) {
+            descriptionCandidates.push(drText);
+          }
         }
       }
       var keys = Object.keys(cur);
       for (var k = 0; k < keys.length; k++) {
         var key = keys[k];
-        // Skip huge unrelated subtrees for speed.
-        if (key === "streamingData" || key === "responseContext" || key === "trackingParams") continue;
+        // Skip huge unrelated and recommended/related video subtrees.
+        if (
+          key === "streamingData" ||
+          key === "responseContext" ||
+          key === "trackingParams" ||
+          key === "secondaryResults" ||
+          key === "compactVideoRenderer" ||
+          key === "lockupViewModel" ||
+          key === "gridVideoRenderer" ||
+          key === "playlistPanelVideoRenderer" ||
+          key === "reelItemRenderer" ||
+          key === "richItemRenderer" ||
+          key === "shelfRenderer" ||
+          key === "horizontalListRenderer"
+        ) {
+          continue;
+        }
         var child = cur[key];
         if (child && typeof child === "object") stack.push(child);
       }
@@ -303,7 +339,7 @@ function getFallbackPlayerChapters(player, video, doc) {
       }
     } catch (e) {}
   }
-  // DOM fallback from multi-markers progress bar chapters if present.
+  // DOM fallback from multi-markers progress bar chapters only when genuine distinct labels exist.
   var d = doc || (typeof document !== "undefined" ? document : null);
   var duration = video && isFinite(video.duration) && video.duration > 0 ? video.duration : 0;
   if (d && typeof d.querySelectorAll === "function" && duration > 0) {
@@ -312,33 +348,50 @@ function getFallbackPlayerChapters(player, video, doc) {
       if (pieces && pieces.length > 1) {
         var totalW = 0;
         var widths = [];
+        var labels = [];
+        var distinctLabels = {};
+        var distinctCount = 0;
+        var labeledCount = 0;
         for (var p = 0; p < pieces.length; p++) {
           var w = parseFloat(pieces[p].style && pieces[p].style.width);
           if (!(w > 0)) {
             totalW = 0;
             break;
           }
+          var rawLabel =
+            typeof pieces[p].getAttribute === "function"
+              ? (pieces[p].getAttribute("aria-label") || pieces[p].getAttribute("title") || "")
+              : "";
+          var trimmedLabel = String(rawLabel || "").trim();
+          if (trimmedLabel) {
+            labeledCount++;
+            if (!distinctLabels[trimmedLabel]) {
+              distinctLabels[trimmedLabel] = true;
+              distinctCount++;
+            }
+          }
           widths.push(w);
+          labels.push(trimmedLabel);
           totalW += w;
         }
-        if (totalW > 0) {
+        if (totalW > 0 && labeledCount >= 2 && distinctCount >= 2) {
           var domChapters = [];
           var acc = 0;
           for (var q = 0; q < widths.length; q++) {
+            if (!labels[q]) {
+              acc += widths[q];
+              continue;
+            }
             var st = (acc / totalW) * duration;
-            var label =
-              (typeof pieces[q].getAttribute === "function" &&
-                (pieces[q].getAttribute("aria-label") || pieces[q].getAttribute("title"))) ||
-              "Chapter " + (q + 1);
             domChapters.push({
-              title: label,
+              title: labels[q],
               timeRangeStartMillis: Math.round(st * 1000),
               startTime: st,
               thumbnailUrl: "",
             });
             acc += widths[q];
           }
-          return domChapters;
+          if (domChapters.length >= 2) return domChapters;
         }
       }
     } catch (e) {}

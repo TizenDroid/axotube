@@ -7,6 +7,7 @@
 import { configRead, configChangeEmitter } from "../config.js";
 import { subscribeVisibility } from "../shared/eventBus.js";
 import { scheduleInterval } from "../shared/scheduler.js";
+import { showToast } from "../ui/ytUI.js";
 
 export var WATCH_NEXT_THROTTLE_MS = 15000;
 export var WATCH_NEXT_MIN_RATIO = 0.05;
@@ -412,43 +413,15 @@ function clearVoiceToast(deps) {
 }
 
 function showVoiceToast(message, deps) {
-  if (deps && typeof deps.showToast === "function") {
+  clearVoiceToast(deps);
+  var toastFn = deps && typeof deps.showToast === "function" ? deps.showToast : showToast;
+  if (typeof toastFn === "function") {
     try {
-      deps.showToast("AxoTube", message);
+      toastFn("AxoTube", message);
       return true;
     } catch (e) {}
   }
-  var doc = deps && deps.document;
-  if (!doc || typeof doc.createElement !== "function") return false;
-  clearVoiceToast(deps);
-
-  var el = doc.createElement("div");
-  el.id = VOICE_TOAST_ID;
-  el.textContent = message;
-  if (el.style) {
-    el.style.position = "fixed";
-    el.style.left = "50%";
-    el.style.bottom = "48px";
-    el.style.transform = "translateX(-50%)";
-    el.style.padding = "12px 22px";
-    el.style.borderRadius = "12px";
-    el.style.backgroundColor = "rgba(24,24,24,0.94)";
-    el.style.color = "#ffffff";
-    el.style.fontSize = "18px";
-    el.style.zIndex = "2147483647";
-    el.style.pointerEvents = "none";
-  }
-
-  var parent = doc.body || doc.documentElement;
-  if (parent && typeof parent.appendChild === "function") {
-    parent.appendChild(el);
-  }
-  if (deps && typeof deps.setTimeout === "function") {
-    voiceToastTimer = deps.setTimeout(function () {
-      clearVoiceToast(deps);
-    }, VOICE_TOAST_DURATION_MS);
-  }
-  return true;
+  return false;
 }
 
 function trySubmitSearchInput(doc, query) {

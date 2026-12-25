@@ -4,7 +4,7 @@ import { configRead } from "../../config.js";
 import { registerKeyHandler, KEY_PRIORITIES } from "../../shared/keyDispatcher.js";
 import { getCurrentPlayer, getCurrentVideo } from "../../shared/playerLifecycle.js";
 import { getCurrentTime, seekTo, getStoryboardFrameAtTime } from "../../shared/player/controller.js";
-import { isWatchPageActive, hasOpenOverlayInDom, isTextInputActive, isPlayerControlsVisible } from "../../shared/ytSelectors.js";
+import { isWatchPageActive, hasOpenOverlayInDom, isTextInputActive } from "../../shared/ytSelectors.js";
 import { showToast } from "../../ui/ytUI.js";
 import { t } from "../../translations/t.js";
 import {
@@ -14,7 +14,6 @@ import {
   getCurrentChapterIndex,
 } from "./parser.js";
 
-import { scheduleTimeout } from "../../shared/scheduler.js";
 export var CHAPTER_PILL_ID = "axo-chapter-pill";
 export var CHAPTER_STRIP_ID = "axo-chapter-strip";
 export var CHAPTER_CH_HINT_ID = "axo-chapter-ch-hint";
@@ -45,75 +44,29 @@ function isEnabled(opts) {
   return readCfg("enableChapterStrip") !== false;
 }
 
-var CHAPTER_HUD_HIDE_MS = 2200;
-
 export function showChapterHud(text, opts) {
   var o = opts || {};
   var doc = o.document !== undefined ? o.document : typeof document !== "undefined" ? document : null;
-  if (!doc || typeof doc.createElement !== "function") return false;
-  var host = doc.body || doc.documentElement;
-  if (!host || typeof host.appendChild !== "function") return false;
-
-  var pill = typeof doc.getElementById === "function" ? doc.getElementById(CHAPTER_PILL_ID) : null;
-  if (!pill) {
-    pill = doc.createElement("div");
-    pill.id = CHAPTER_PILL_ID;
-    applyStyles(pill, {
-      position: "fixed",
-      left: "50%",
-      bottom: "164px",
-      transform: "translateX(-50%)",
-      zIndex: "999998",
-      pointerEvents: "none",
-      padding: "10px 20px",
-      borderRadius: "9999px",
-      backgroundColor: "rgba(18, 18, 20, 0.90)",
-      border: "1px solid rgba(255, 255, 255, 0.16)",
-      boxShadow: "0 8px 24px rgba(0, 0, 0, 0.55)",
-      color: "#ffffff",
-      fontFamily: '"YouTube Sans", Roboto, Arial, sans-serif',
-      fontSize: "17px",
-      fontWeight: "700",
-      whiteSpace: "nowrap",
-      maxWidth: "80%",
-      overflow: "hidden",
-      textOverflow: "ellipsis",
-    });
-    host.appendChild(pill);
+  hideChapterPill(doc);
+  var toastFn = typeof o.showToast === "function" ? o.showToast : showToast;
+  if (typeof toastFn === "function") {
+    try {
+      toastFn(t("chapters.title", "Chapters"), String(text || ""));
+      return true;
+    } catch (e) {}
   }
-
-  pill.textContent = String(text || "");
-
-  if (pillHideTimer !== null && typeof pillHideTimer === "function") {
-    try { pillHideTimer(); } catch (e) {}
-    pillHideTimer = null;
-  }
-  if (typeof scheduleTimeout === "function") {
-    pillHideTimer = scheduleTimeout(function () {
-      hideChapterPill(doc);
-    }, o.hideMs || CHAPTER_HUD_HIDE_MS);
-  }
-  return true;
+  return false;
 }
 
 function showChapterToast(chapter, opts) {
   if (!chapter) return;
   var o = opts || {};
+  var doc = o.document !== undefined ? o.document : typeof document !== "undefined" ? document : null;
+  hideChapterPill(doc);
   var timeLabel = formatChapterTime(chapter.startTime);
-  var hasIndex = typeof o.index === "number" && typeof o.total === "number" && o.total > 0;
-  var hudText = hasIndex
-    ? "Chapter " + (o.index + 1) + "/" + o.total + " • " + chapter.title + " (" + timeLabel + ")"
-    : "Chapter: " + chapter.title + " (" + timeLabel + ")";
-  if (typeof o.showToast === "function") {
-    o.showToast(
-      t("chapters.title", "Chapters"),
-      "Chapter: " + chapter.title + " (" + timeLabel + ")"
-    );
-    return;
-  }
-  if (showChapterHud(hudText, o)) return;
-  if (typeof showToast === "function") {
-    showToast(
+  var toastFn = typeof o.showToast === "function" ? o.showToast : showToast;
+  if (typeof toastFn === "function") {
+    toastFn(
       t("chapters.title", "Chapters"),
       "Chapter: " + chapter.title + " (" + timeLabel + ")"
     );
@@ -165,70 +118,6 @@ export function hideChapterPill(docOverride) {
   }
 }
 
-function showChapterPill() {
-  return false;
-}
-
-function createKeycapBadge(doc, keyText, descText, addMarginLeft) {
-  var wrap = doc.createElement("span");
-  wrap.className = "axo-chapter-key-hint";
-  applyStyles(wrap, {
-    display: "inline-flex",
-    alignItems: "center",
-    marginLeft: addMarginLeft ? "14px" : "0",
-    fontSize: "13px",
-    fontWeight: "600",
-    color: "rgba(255, 255, 255, 0.78)",
-  });
-  var badge = doc.createElement("span");
-  badge.className = "axo-chapter-keycap";
-  badge.textContent = keyText;
-  applyStyles(badge, {
-    display: "inline-block",
-    padding: "2px 7px",
-    marginRight: "6px",
-    borderRadius: "6px",
-    backgroundColor: "rgba(255, 255, 255, 0.14)",
-    border: "1px solid rgba(255, 255, 255, 0.28)",
-    color: "#ffffff",
-    fontSize: "12px",
-    fontWeight: "700",
-    letterSpacing: "0.02em",
-  });
-  wrap.appendChild(badge);
-  if (descText) {
-    var desc = doc.createElement("span");
-    desc.textContent = descText;
-    wrap.appendChild(desc);
-  }
-  return wrap;
-}
-
-function isProgressBarVisible(doc, win) {
-  if (!doc || typeof doc.querySelector !== "function") return null;
-  if (typeof isPlayerControlsVisible === "function" && !isPlayerControlsVisible(doc, win)) {
-    return null;
-  }
-  var bar = doc.querySelector("ytlr-progress-bar");
-  if (!bar) return null;
-  if (typeof bar.getBoundingClientRect === "function") {
-    try {
-      var rect = bar.getBoundingClientRect();
-      if (!rect || rect.width <= 0 || rect.height <= 0) return null;
-      if (win && typeof win.getComputedStyle === "function") {
-        var cs = win.getComputedStyle(bar);
-        if (cs && (cs.display === "none" || cs.visibility === "hidden" || Number(cs.opacity) === 0)) {
-          return null;
-        }
-      }
-      return { el: bar, rect: rect };
-    } catch (e) {
-      return null;
-    }
-  }
-  return null;
-}
-
 export function hideChapterChannelHint(docOverride) {
   var doc = docOverride !== undefined ? docOverride : typeof document !== "undefined" ? document : null;
   if (doc && typeof doc.getElementById === "function") {
@@ -250,97 +139,14 @@ export function syncChapterChannelHint(opts) {
         : typeof document !== "undefined"
           ? document
           : null;
-  if (!doc || typeof doc.createElement !== "function") return false;
-  if (!isEnabled(o) || stripOpen || !isOnWatch(o)) {
-    hideChapterChannelHint(doc);
-    return false;
-  }
-  if (typeof hasOpenOverlayInDom === "function" && hasOpenOverlayInDom(doc)) {
-    hideChapterChannelHint(doc);
-    return false;
-  }
-  var vid = resolveActiveVideoId(o);
-  var chapters = vid ? getChaptersForVideo(vid, o) : [];
-  if (!chapters || chapters.length === 0) {
-    hideChapterChannelHint(doc);
-    return false;
-  }
-  var barInfo = isProgressBarVisible(doc, win);
-  if (!barInfo) {
-    hideChapterChannelHint(doc);
-    return false;
-  }
-  var vpH = win && typeof win.innerHeight === "number" ? win.innerHeight : 0;
-  var bottomPx = vpH > 0 && barInfo.rect.top > 0 && barInfo.rect.top < vpH
-    ? Math.max(12, Math.round(vpH - barInfo.rect.top) + 10)
-    : 132;
-  var host = doc.body || doc.documentElement;
-  if (!host || typeof host.appendChild !== "function") return false;
-
-  var hint = typeof doc.getElementById === "function" ? doc.getElementById(CHAPTER_CH_HINT_ID) : null;
-  if (!hint) {
-    hint = doc.createElement("div");
-    hint.id = CHAPTER_CH_HINT_ID;
-    hint.className = "axo-chapter-ch-hint";
-    if (typeof hint.setAttribute === "function") {
-      hint.setAttribute("aria-hidden", "true");
-    }
-    applyStyles(hint, {
-      position: "fixed",
-      right: "48px",
-      bottom: bottomPx + "px",
-      zIndex: "999990",
-      pointerEvents: "none",
-      display: "inline-flex",
-      alignItems: "center",
-      padding: "5px 12px",
-      borderRadius: "9999px",
-      backgroundColor: "rgba(20, 20, 22, 0.82)",
-      border: "1px solid rgba(255, 255, 255, 0.16)",
-      color: "#ffffff",
-      fontFamily: '"YouTube Sans", Roboto, Arial, sans-serif',
-    });
-    hint.appendChild(createKeycapBadge(doc, "CH-", "", false));
-    hint.appendChild(createKeycapBadge(doc, "CH+", t("chapters.title", "Chapters"), false));
-    host.appendChild(hint);
-  } else if (hint.style) {
-    hint.style.bottom = bottomPx + "px";
-  }
-  return true;
+  hideChapterChannelHint(doc);
+  return false;
 }
 
 export function evaluateChapterPill(video, opts) {
   var o = opts || {};
   var doc = o.document !== undefined ? o.document : typeof document !== "undefined" ? document : null;
-  if (!isEnabled(o) || stripOpen || !isOnWatch(o)) {
-    hideChapterPill(doc);
-    return false;
-  }
-  if (typeof hasOpenOverlayInDom === "function" && hasOpenOverlayInDom(doc)) {
-    hideChapterPill(doc);
-    return false;
-  }
-  var curTime = video ? getCurrentTime({ video: video }) : NaN;
-  if (!video || !isFinite(curTime)) return false;
-  var vid = resolveActiveVideoId(o);
-  if (!vid) return false;
-  var chapters = getChaptersForVideo(vid, o);
-  if (!chapters || chapters.length === 0) return false;
-
-  if (vid !== lastPillVideoId) {
-    lastPillVideoId = vid;
-    lastPillChapterIdx = -1;
-  }
-
-  var curIdx = getCurrentChapterIndex(chapters, curTime);
-  if (curIdx < 0) return false;
-  var chapter = chapters[curIdx];
-  var delta = Math.abs(curTime - chapter.startTime);
-
-  if (curIdx !== lastPillChapterIdx && delta <= CHAPTER_PILL_WINDOW_S) {
-    lastPillChapterIdx = curIdx;
-    return showChapterPill(chapter, o);
-  }
+  hideChapterPill(doc);
   return false;
 }
 
@@ -555,18 +361,6 @@ export function openChapterStrip(opts) {
     fontWeight: "700",
   });
   header.appendChild(headerTitle);
-
-  var chHints = doc.createElement("div");
-  chHints.className = "axo-chapter-ch-hints";
-  applyStyles(chHints, {
-    display: "flex",
-    flexDirection: "row",
-    alignItems: "center",
-  });
-  chHints.appendChild(createKeycapBadge(doc, "CH-", "Prev", false));
-  chHints.appendChild(createKeycapBadge(doc, "CH+", "Next", true));
-  chHints.appendChild(createKeycapBadge(doc, "OK", "Jump", true));
-  header.appendChild(chHints);
   overlay.appendChild(header);
 
   var track = doc.createElement("div");

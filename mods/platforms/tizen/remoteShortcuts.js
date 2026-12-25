@@ -54,33 +54,62 @@ function registerLegacyMediaKeysOnDevice(dev) {
   return anyRegistered;
 }
 
+function getSupportedRemoteKeys(dev) {
+  if (!dev || typeof dev.getSupportedKeys !== "function") {
+    return TIZEN_REMOTE_KEYS.slice();
+  }
+  try {
+    var list = dev.getSupportedKeys();
+    if (!Array.isArray(list) || list.length === 0) {
+      return TIZEN_REMOTE_KEYS.slice();
+    }
+    var supportedMap = {};
+    for (var i = 0; i < list.length; i++) {
+      var entry = list[i];
+      if (entry && typeof entry.name === "string") {
+        supportedMap[entry.name] = true;
+      } else if (typeof entry === "string") {
+        supportedMap[entry] = true;
+      }
+    }
+    var filtered = [];
+    for (var j = 0; j < TIZEN_REMOTE_KEYS.length; j++) {
+      if (supportedMap[TIZEN_REMOTE_KEYS[j]]) {
+        filtered.push(TIZEN_REMOTE_KEYS[j]);
+      }
+    }
+    return filtered;
+  } catch (e) {
+    return TIZEN_REMOTE_KEYS.slice();
+  }
+}
+
 function registerKeysOnDevice(win) {
   registeredKeys = [];
   if (!win || !win.tizen || !win.tizen.tvinputdevice) return false;
   var dev = win.tizen.tvinputdevice;
+  var keysToRegister = getSupportedRemoteKeys(dev);
   var mainRegistered = false;
-  if (typeof dev.registerKeyBatch === "function") {
-    try {
-      dev.registerKeyBatch(
-        TIZEN_REMOTE_KEYS.slice(),
-        function () {},
-        function () {}
-      );
-      registeredKeys = TIZEN_REMOTE_KEYS.slice();
-      mainRegistered = true;
-    } catch (e) {
-      // Fall back to per-key registration for older Tizen 4 sets.
-    }
-  }
-  if (!mainRegistered && typeof dev.registerKey === "function") {
-    for (var i = 0; i < TIZEN_REMOTE_KEYS.length; i++) {
-      var key = TIZEN_REMOTE_KEYS[i];
+  if (typeof dev.registerKey === "function") {
+    for (var i = 0; i < keysToRegister.length; i++) {
+      var key = keysToRegister[i];
       try {
         dev.registerKey(key);
         registeredKeys.push(key);
         mainRegistered = true;
       } catch (e) {}
     }
+  } else if (keysToRegister.length > 0 && typeof dev.registerKeyBatch === "function") {
+    try {
+      dev.registerKeyBatch(
+        keysToRegister.slice(),
+        function () {
+          registeredKeys = registeredKeys.concat(keysToRegister);
+        },
+        function () {}
+      );
+      mainRegistered = true;
+    } catch (e) {}
   }
   var legacyRegistered = registerLegacyMediaKeysOnDevice(dev);
   return mainRegistered || legacyRegistered;

@@ -258,8 +258,8 @@ export function initChapterStrip() {
         if (!initialized || !event || event.isTrusted === false) return false;
         var code = typeof event.keyCode === "number" ? event.keyCode : 0;
         var key = event.key;
-        var isChUp = code === 427 || key === "ChannelUp";
-        var isChDown = code === 428 || key === "ChannelDown";
+        var isChUp = code === 427 || code === 33 || key === "ChannelUp" || key === "PageUp";
+        var isChDown = code === 428 || code === 34 || key === "ChannelDown" || key === "PageDown";
         if (!isChUp && !isChDown) return false;
         var doc = typeof document !== "undefined" ? document : null;
         if (typeof isTextInputActive === "function" && isTextInputActive(event, doc)) return false;

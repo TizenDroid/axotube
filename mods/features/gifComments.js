@@ -28,7 +28,6 @@ import {
   WRAP_CLASS,
   DETAIL_WRAP_CLASS,
   IMG_CLASS,
-  BADGE_CLASS,
   ORIG_TEXT_ATTR,
   GIF_URL_ATTR,
   GIF_SRC_ATTR,
@@ -935,12 +934,7 @@ function ensureGifDom(doc, slot, entry, isDetailView) {
   writeAttr(img, "draggable", "false");
   writeAttr(img, GIF_SRC_ATTR, entry.url);
 
-  var badge = doc.createElement("span");
-  badge.className = BADGE_CLASS;
-  badge.textContent = "GIF";
-
   wrap.appendChild(img);
-  wrap.appendChild(badge);
   slot.appendChild(wrap);
   return { wrap: wrap, img: img };
 }

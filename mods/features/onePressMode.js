@@ -1,7 +1,7 @@
 import { getSponsorBlock } from "../core/runtimeState.js";
 import { configRead } from "../config.js";
 import { getCurrentPlayer, getCurrentVideo, onWatchLeave, onVideoChange } from "../shared/playerLifecycle.js";
-import { getCurrentTime, getDuration, seekTo as controllerSeekTo, getStoryboardFrameAtTime } from "../shared/player/controller.js";
+import { getCurrentTime, getDuration, seekTo as controllerSeekTo } from "../shared/player/controller.js";
 import { showToast } from "../ui/ytUI.js";
 import {
   getFocusedLeaf,
@@ -127,7 +127,6 @@ function showActionToast(title, subtitle) {
 }
 
 var SEEK_PREVIEW_ID = "axo-seek-preview";
-var SEEK_PREVIEW_HIDE_MS = 1400;
 var seekPreviewTimer = null;
 var holdSpeedPillActive = false;
 
@@ -160,131 +159,21 @@ function hideSeekPreview() {
 }
 
 function showSeekPreview(targetTime, deltaLabel, opts) {
-  if (typeof document === "undefined" || !document || typeof document.createElement !== "function") return false;
-  var host = document.body || document.documentElement;
-  if (!host || typeof host.appendChild !== "function") return false;
+  hideSeekPreview();
   var o = opts || {};
-  var isStatusOnly = typeof o.statusLabel === "string";
-
-  var frame = null;
-  if (!isStatusOnly && typeof getStoryboardFrameAtTime === "function") {
-    try {
-      frame = getStoryboardFrameAtTime(targetTime, { player: getCurrentPlayer() });
-    } catch (e) {
-      frame = null;
-    }
+  if (typeof o.statusLabel === "string") {
+    showActionToast(String(o.statusLabel || ""), "");
+    return true;
   }
-  var hasFrame = !!(frame && frame.url);
-
-  var container = typeof document.getElementById === "function" ? document.getElementById(SEEK_PREVIEW_ID) : null;
-  var thumb = null;
-  var caption = null;
-  if (!container) {
-    container = document.createElement("div");
-    if (!container || typeof container.appendChild !== "function") return false;
-    container.id = SEEK_PREVIEW_ID;
-    if (container.style) {
-      container.style.position = "fixed";
-      container.style.left = "50%";
-      container.style.bottom = "110px";
-      container.style.transform = "translateX(-50%)";
-      container.style.zIndex = "999998";
-      container.style.pointerEvents = "none";
-      container.style.textAlign = "center";
-      container.style.color = "#ffffff";
-      container.style.backgroundColor = "rgba(18, 18, 20, 0.90)";
-      container.style.border = "1px solid rgba(255, 255, 255, 0.16)";
-      container.style.boxShadow = "0 8px 24px rgba(0, 0, 0, 0.55)";
-      container.style.fontFamily = '"YouTube Sans", Roboto, Arial, sans-serif';
-    }
-    thumb = document.createElement("div");
-    thumb.className = "axo-seek-preview-thumb";
-    if (thumb.style) {
-      thumb.style.width = "192px";
-      thumb.style.height = "108px";
-      thumb.style.borderRadius = "6px";
-      thumb.style.backgroundColor = "#111111";
-      thumb.style.backgroundRepeat = "no-repeat";
-    }
-    caption = document.createElement("div");
-    caption.className = "axo-seek-preview-caption";
-    if (caption.style) {
-      caption.style.fontWeight = "700";
-      caption.style.whiteSpace = "nowrap";
-    }
-    container.appendChild(thumb);
-    container.appendChild(caption);
-    host.appendChild(container);
-  } else {
-    thumb = container.firstChild;
-    caption = container.lastChild;
-  }
-
-  if (hasFrame) {
-    var cols = frame.columns > 0 ? frame.columns : 1;
-    var rows = frame.rows > 0 ? frame.rows : 1;
-    var col = Math.max(0, Math.min(cols - 1, Number(frame.column) || 0));
-    var row = Math.max(0, Math.min(rows - 1, Number(frame.row) || 0));
-    var posX = cols > 1 ? (col / (cols - 1)) * 100 : 0;
-    var posY = rows > 1 ? (row / (rows - 1)) * 100 : 0;
-    var safeUrl = String(frame.url).replace(/"/g, '\\"');
-    if (container.style) {
-      container.style.padding = "8px";
-      container.style.borderRadius = "10px";
-    }
-    if (thumb && thumb.style) {
-      thumb.style.display = "block";
-      thumb.style.backgroundImage = 'url("' + safeUrl + '")';
-      thumb.style.backgroundSize = (cols * 100) + "% " + (rows * 100) + "%";
-      thumb.style.backgroundPosition = posX + "% " + posY + "%";
-    }
-    if (caption && caption.style) {
-      caption.style.marginTop = "6px";
-      caption.style.fontSize = "14px";
-    }
-  } else {
-    if (container.style) {
-      container.style.padding = "10px 20px";
-      container.style.borderRadius = "9999px";
-    }
-    if (thumb && thumb.style) {
-      thumb.style.display = "none";
-    }
-    if (caption && caption.style) {
-      caption.style.marginTop = "0";
-      caption.style.fontSize = "18px";
-    }
-  }
-
-  if (caption) {
-    if (isStatusOnly) {
-      caption.textContent = String(o.statusLabel || "");
-    } else {
-      var ts = formatSeekTime(targetTime);
-      caption.textContent = deltaLabel ? deltaLabel + " • " + ts : ts;
-    }
-  }
-
-  if (seekPreviewTimer !== null && typeof seekPreviewTimer === "function") {
-    try { seekPreviewTimer(); } catch (e2) {}
-    seekPreviewTimer = null;
-  }
-  if (!o.persist) {
-    holdSpeedPillActive = false;
-    if (typeof scheduleTimeout === "function") {
-      seekPreviewTimer = scheduleTimeout(hideSeekPreview, o.hideMs || SEEK_PREVIEW_HIDE_MS);
-    }
-  }
+  var ts = formatSeekTime(targetTime);
+  var msg = deltaLabel ? deltaLabel + " \u2022 " + ts : ts;
+  showActionToast(msg, "");
   return true;
 }
 
-function showStatusPill(label, opts) {
-  var o = opts || {};
-  return showSeekPreview(0, "", {
-    statusLabel: String(label || ""),
-    persist: !!o.persist,
-    hideMs: o.hideMs || 1000,
-  });
+function showStatusPill(label) {
+  showActionToast(String(label || ""), "");
+  return typeof showToast === "function";
 }
 
 function showHoldSpeedIndicator(visible) {
@@ -294,11 +183,8 @@ function showHoldSpeedIndicator(visible) {
     }
     return;
   }
-  if (showStatusPill("2x", { persist: true })) {
-    holdSpeedPillActive = true;
-  } else {
-    showActionToast("2x", "");
-  }
+  holdSpeedPillActive = true;
+  showActionToast("2x", "");
 }
 
 function isInsideInlinePreview(el) {
