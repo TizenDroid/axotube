@@ -192,11 +192,13 @@ function withHint(node, hint) {
   node.hint = hint;
   return node;
 }
-function launchChoice(name, icon, debuggerOn) {
+function launchChoice(name, icon, mode) {
+  var resolvedMode = typeof mode === "string" ? mode : (mode ? "debugger" : "proxy");
   return {
     name: name,
     icon: icon,
-    launchDebugger: debuggerOn
+    launchMode: resolvedMode,
+    launchDebugger: resolvedMode === "debugger"
   };
 }
 export function platformCaps() {

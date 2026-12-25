@@ -644,15 +644,22 @@ function toolsSection() {
   if (activePlatform !== "webos") {
     var launchCard = el("section", "card");
     launchCard.appendChild(el("h2", null, "Launch mode"));
-    launchCard.appendChild(el("p", null, "Start YouTube under the debugger. The TV app exits and restarts, which takes a few seconds. Needs developer mode with developer IP 127.0.0.1. Off: YouTube opens at once through the proxy."));
-    var line = el("label", "checkline");
-    var box = el("input");
-    box.type = "checkbox";
-    box.id = "launchDebugger";
-    box.addEventListener("change", function () { launch.draft = box.checked; renderLaunchUi(); });
-    line.appendChild(box);
-    line.appendChild(el("span", null, "Start under the debugger"));
-    launchCard.appendChild(line);
+    launchCard.appendChild(el("p", null, "Choose how YouTube starts. Auto (Recommended) tries SDB/CDP when Developer Mode with IP 127.0.0.1 is available and falls back instantly to Proxy otherwise."));
+    var sel = el("select");
+    sel.id = "launchMode";
+    sel.setAttribute("aria-label", "Launch mode");
+    var opts = [
+      { value: "auto", label: "Auto (Recommended)" },
+      { value: "proxy", label: "Proxy" },
+      { value: "debugger", label: "Debugger (SDB / CDP)" }
+    ];
+    for (var li = 0; li < opts.length; li++) {
+      var opt = el("option", null, opts[li].label);
+      opt.value = opts[li].value;
+      sel.appendChild(opt);
+    }
+    sel.addEventListener("change", function () { launch.draft = sel.value; renderLaunchUi(); });
+    launchCard.appendChild(sel);
     var launchNote = el("p", "muted");
     launchNote.id = "launchNote";
     launchCard.appendChild(launchNote);

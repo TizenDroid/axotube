@@ -177,8 +177,10 @@
       "launch": {
         "title": "Launch mode",
         "subtitle": "Applies next time AxoTube starts.",
-        "proxy": "Proxy (recommended)",
+        "auto": "Auto (recommended)",
+        "proxy": "Proxy",
         "debugger": "SDB debugger launch",
+        "autoShort": "auto",
         "proxyShort": "proxy",
         "debuggerShort": "SDB debugger",
         "saved": "Launch mode saved. It applies the next time AxoTube starts.",

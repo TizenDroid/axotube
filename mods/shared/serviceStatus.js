@@ -24,9 +24,15 @@ function ask(url, options) {
 
 function serviceFrom(diagnostics) {
   if (!diagnostics || !diagnostics.service) return null;
+  var launch = diagnostics.launch || {};
+  var launchMode = typeof launch.mode === "string"
+    ? launch.mode
+    : (launch.debugger ? "debugger" : "proxy");
   return {
     version: diagnostics.service.version,
-    launchDebugger: !!(diagnostics.launch && diagnostics.launch.debugger),
+    launchMode: launchMode,
+    launchDebugger: launchMode === "debugger",
+    launchAutoFallback: launch.autoFallback || null,
     bundle: diagnostics.bundle || null,
   };
 }
@@ -53,11 +59,14 @@ export function getServiceStatus() {
 
 // Stores the launch mode in the service. The service reads it at the next app start,
 // so this does not restart anything. done(ok) runs after the status is refreshed.
-export function setLaunchMode(debuggerOn, done) {
+export function setLaunchMode(modeOrDebugger, done) {
+  const payload = typeof modeOrDebugger === "string"
+    ? { mode: modeOrDebugger }
+    : { mode: modeOrDebugger ? "debugger" : "proxy", debugger: !!modeOrDebugger };
   fetchWithTimeout(`${SERVICE_URL}/api/launch`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ debugger: !!debuggerOn }),
+    body: JSON.stringify(payload),
   })
     .then((res) => !!(res && res.ok))
     .catch(() => false)

@@ -217,7 +217,9 @@ function summary() {
     },
     bundle: bundle,
     launch: {
+      mode: settings.mode,
       debugger: settings.debugger,
+      autoFallback: settings.autoFallback || null,
       state: launchStatus.state,
       reason: launchStatus.reason,
       telemetry: launchStatus.telemetry || null,
@@ -256,7 +258,9 @@ function exportText(lanAddress) {
     (su.error ? ", error " + su.error : ""));
   lines.push("bundle: current " + (data.bundle.current || "?") + ", latest " + (data.bundle.latest || "?") +
     (data.bundle.error ? ", error " + data.bundle.error : ""));
-  lines.push("launch: mode " + (data.launch.debugger ? "debugger" : "proxy") + ", state " + data.launch.state +
+  lines.push("launch: mode " + (data.launch.mode || (data.launch.debugger ? "debugger" : "proxy")) +
+    (data.launch.autoFallback ? " (autoFallback=" + data.launch.autoFallback.reason + ")" : "") +
+    ", state " + data.launch.state +
     (data.launch.reason ? ", reason " + data.launch.reason : ""));
   var clk = data.clock || certGuard.getClockDiagnostics();
   lines.push("clock: " + (clk.valid ? "ok" : "INVALID") + " (" + (clk.iso || "unknown") + ")");

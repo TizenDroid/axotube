@@ -92,7 +92,7 @@ module.exports.webConfigPage = [
   "",
   "<input id=\"importConfigFile\" type=\"file\" accept=\"application/json,.json\" hidden />",
   "<div id=\"toast\" class=\"toast\" role=\"status\" aria-live=\"polite\"></div>",
-  "<script src=\"https://cdn.jsdelivr.net/gh/TizenDroid/axotube@v1.92.1/service/web/config.js\" integrity=\"sha384-mz8+FxzuaVimkDrdjB2acTZtoza0RfJodxCDeq3oeNGYvp7bbTFlJQb5Zn6kFRgo\" crossorigin=\"anonymous\" defer onerror=\"window.axotubeAssetError()\"></script>",
+  "<script src=\"https://cdn.jsdelivr.net/gh/TizenDroid/axotube@v1.92.1/service/web/config.js\" integrity=\"sha384-7U/PmCl70juk3rv6WlrZjsK8/wvnVQIqUUWpbgdh3BsmHNQz7a/v8xCBlPRPKWJM\" crossorigin=\"anonymous\" defer onerror=\"window.axotubeAssetError()\"></script>",
   "</body>",
   "</html>",
   ""

@@ -139,7 +139,9 @@ function aboutLines() {
     version: b.current
   }));
   lines.push(!st.service ? t("settings.about.launchUnknown") : t("settings.about.launchMode", {
-    mode: st.service.launchDebugger ? t("settings.advanced.launch.debuggerShort") : t("settings.advanced.launch.proxyShort")
+    mode: st.service.launchMode === "auto"
+      ? t("settings.advanced.launch.autoShort")
+      : (st.service.launchDebugger ? t("settings.advanced.launch.debuggerShort") : t("settings.advanced.launch.proxyShort"))
   }));
   return lines;
 }
@@ -339,7 +341,7 @@ export function buildSettingsTree() {
   var userAgentEntry = manifestSetting("userAgentProfile");
   var userAgentSub = isSettingAllowed(userAgentEntry, caps) ? sec("settings.advanced.userAgent", "LANGUAGE", [radio(t("settings.advanced.userAgent.samsung"), "userAgentProfile", "samsung", ["auto"]), radio(t("settings.advanced.userAgent.android"), "userAgentProfile", "android"), radio(t("settings.advanced.userAgent.ps4"), "userAgentProfile", "ps4"), radio(t("settings.advanced.userAgent.rotate"), "userAgentProfile", "rotate")]) : null;
   var isWebosRuntime = typeof isWebOS === "function" && isWebOS();
-  var launchSub = caps.supportsUserAgentOverride === false || isWebosRuntime ? null : !caps.hasControlServer ? null : submenu(t("settings.advanced.launch.title"), "CAST_MOBILE", [launchChoice(t("settings.advanced.launch.proxy"), "TV", false), launchChoice(t("settings.advanced.launch.debugger"), "SETTINGS_REMOTE", true)], heading(t("settings.advanced.launch.title"), t("settings.advanced.launch.subtitle")), refreshStatus);
+  var launchSub = caps.supportsUserAgentOverride === false || isWebosRuntime ? null : !caps.hasControlServer ? null : submenu(t("settings.advanced.launch.title"), "CAST_MOBILE", [launchChoice(t("settings.advanced.launch.auto"), "AUTO_AWESOME", "auto"), launchChoice(t("settings.advanced.launch.proxy"), "TV", "proxy"), launchChoice(t("settings.advanced.launch.debugger"), "SETTINGS_REMOTE", "debugger")], heading(t("settings.advanced.launch.title"), t("settings.advanced.launch.subtitle")), refreshStatus);
   var tvExtrasItems = [pick("enableTizenSmartHubPreview"), pick("enableTizenScreenWake"), userAgentSub, launchSub, pick("enableWebosNativeToasts"), pick("enableWebosHardwareScreenOff"), pick("enableWebosNoReloadSpeed"), pick("enableAndroidHomeChannel"), pick("enableAndroidSystemPip"), pick("enableAndroidBackgroundAudio"), pick("enableAndroidVp9RedTintFix"), pick("enableAndroidAmbilight"), pick("autoFrameRate"), pick("autoFrameRatePauseVideoFor")];
   var tvExtrasSub = tvExtrasItems.some(Boolean) ? sec("settings.submenus.tvExtras", "YOUTUBE_TV", tvExtrasItems) : null;
   var logEntry = manifestSetting("logCategories");

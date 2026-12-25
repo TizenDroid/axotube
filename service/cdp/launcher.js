@@ -351,6 +351,19 @@ function createLauncher(deps) {
     }
   }
 
+  var AUTO_FALLBACK_PERSIST_REASONS = {
+    SDB_AUTH_REQUIRED: true,
+    SDB_APP_LOCK: true,
+    MODS_HEALTH_PING_FAILED: true,
+    CDP_ATTACH_TIMEOUT: true,
+    CDP_PROTOCOL_ERROR: true,
+  };
+
+  function resolveMode(settings) {
+    if (settings && typeof settings.mode === "string") return settings.mode;
+    return settings && settings.debugger ? "debugger" : "proxy";
+  }
+
   function fail(message, err, info) {
     var failureClass = classifyFailure(err || new Error(message), info);
     telemetry.failureClass = failureClass;
@@ -362,6 +375,15 @@ function createLauncher(deps) {
       failedAttempts = MAX_FAILED_ATTEMPTS;
     } else {
       failedAttempts += 1;
+    }
+    var currentSettings = deps.readSettings();
+    if (
+      resolveMode(currentSettings) === "auto" &&
+      failureClass &&
+      AUTO_FALLBACK_PERSIST_REASONS[failureClass] &&
+      typeof deps.setAutoFallback === "function"
+    ) {
+      deps.setAutoFallback(failureClass, currentSettings.revision);
     }
     serveProxyOnce = true;
     reason = message;
@@ -721,6 +743,7 @@ function createLauncher(deps) {
   function next(rawArgs, respond) {
     if (!args && rawArgs) args = sanitizeArgs(rawArgs);
     var settings = applySettings();
+    var mode = resolveMode(settings);
     if (state === "attached" && attachedSession && attachedSession.closed) {
       attachedSession = null;
       state = "idle";
@@ -729,8 +752,14 @@ function createLauncher(deps) {
     if (!deps.supported()) {
       return respond({ action: "proxy", mode: "proxy", state: state, reason: "not a Tizen TV" });
     }
-    if (!settings.debugger) {
+    if (mode === "proxy") {
       return respond({ action: "proxy", mode: "proxy", state: state, reason: "" });
+    }
+    if (mode === "auto") {
+      var fb = settings.autoFallback;
+      if (fb && fb.revision === settings.revision && fb.reason) {
+        return respond({ action: "proxy", mode: "auto", state: state, reason: fb.reason, autoFallback: fb });
+      }
     }
     if (state === "failed" && serveProxyOnce) {
       serveProxyOnce = false;
@@ -740,16 +769,32 @@ function createLauncher(deps) {
       publish();
     }
     if (state === "idle" && resumeLaunch()) {
-      return respond({ action: ACTIONS[state] || "proxy", mode: "debugger", state: state, reason: reason });
+      return respond({ action: ACTIONS[state] || "proxy", mode: mode, state: state, reason: reason });
     }
     if (state === "idle") {
       state = "checking";
       telemetry = emptyTelemetry();
       publish();
       deps.checkDeveloperMode(function (err, info) {
-        if (err || !info || !info.ok) {
+        var devModeOn = info && String(info.developerMode) === "1";
+        var devIp = info ? String(info.developerIP || "").trim() : "";
+        var tvIp = info ? String(info.ip || "").trim() : "";
+        var devIpLocal = devIp === "127.0.0.1" || devIp === "1.0.0.127" || (!!tvIp && devIp === tvIp);
+        if (mode === "auto") {
+          if (err || !info || !info.ok || !devModeOn || !devIpLocal) {
+            var autoReason = developerModeMessage(err, info);
+            // Do not persist autoFallback for transient DEV_MODE_OFF / DEV_IP_MISMATCH
+            // so Auto self-heals when the user enables Developer Mode / 127.0.0.1.
+            state = "idle";
+            reason = autoReason;
+            telemetry.failureClass = classifyFailure(err || new Error(autoReason), info);
+            telemetry.failureReason = autoReason;
+            publish();
+            return respond({ action: "proxy", mode: "auto", state: state, reason: autoReason });
+          }
+        } else if (err || !info || !info.ok) {
           fail(developerModeMessage(err, info), err, info);
-          return respond({ action: "proxy", mode: "debugger", state: state, reason: reason });
+          return respond({ action: "proxy", mode: mode, state: state, reason: reason });
         }
         // One line per step: when a launch gets stuck, the last line tells where.
         log("developer mode is on; closing the app to start it under the debugger");
@@ -758,11 +803,11 @@ function createLauncher(deps) {
         state = "exiting";
         publish();
         waitForExit();
-        respond({ action: "exit", mode: "debugger", state: state });
+        respond({ action: "exit", mode: mode, state: state });
       });
       return;
     }
-    respond({ action: ACTIONS[state] || "proxy", mode: "debugger", state: state, reason: reason });
+    respond({ action: ACTIONS[state] || "proxy", mode: mode, state: state, reason: reason });
   }
 
   publish();
@@ -842,6 +887,8 @@ function defaultDeps(readBundle) {
     },
     readBundle: readBundle,
     readSettings: function () { return launchSettings.read(); },
+    setAutoFallback: launchSettings.setAutoFallback,
+    clearAutoFallback: launchSettings.clearAutoFallback,
     saveLaunch: launchSettings.saveLaunch,
     loadLaunch: launchSettings.loadLaunch,
     schedule: function (fn, ms) {

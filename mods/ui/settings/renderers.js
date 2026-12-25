@@ -92,13 +92,20 @@ export function rowFor(node, id, arrayKey, panelId, visibleIndex) {
     );
   }
 
-  if (node.launchDebugger !== undefined) {
+  if (node.launchMode !== undefined || node.launchDebugger !== undefined) {
     const status = getServiceStatus();
-    const chosen = status.service ? status.service.launchDebugger : null;
+    const targetMode = typeof node.launchMode === "string"
+      ? node.launchMode
+      : (node.launchDebugger ? "debugger" : "proxy");
+    const chosen = status.service
+      ? (typeof status.service.launchMode === "string"
+        ? status.service.launchMode
+        : (status.service.launchDebugger ? "debugger" : "proxy"))
+      : null;
     return buttonItem(
       { title: node.name },
-      { icon: node.icon, secondaryIcon: chosen === node.launchDebugger ? "RADIO_BUTTON_CHECKED" : "RADIO_BUTTON_UNCHECKED" },
-      settingCommand("SETTINGS_LAUNCH", { debugger: node.launchDebugger, panel: panelId, index: rowIndex }),
+      { icon: node.icon, secondaryIcon: chosen === targetMode ? "RADIO_BUTTON_CHECKED" : "RADIO_BUTTON_UNCHECKED" },
+      settingCommand("SETTINGS_LAUNCH", { mode: targetMode, debugger: targetMode === "debugger", panel: panelId, index: rowIndex }),
     );
   }
 

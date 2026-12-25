@@ -151,10 +151,10 @@ test("the phone config page shows the launch mode and saves it", { skip: SKIP, t
       const errors = [];
       page.on("pageerror", (e) => errors.push(e.message));
       await page.goto(server.base + "/");
-      await page.waitForFunction(() => document.getElementById("launchDebugger") && document.getElementById("launchDebugger").offsetParent !== null);
-      assert.equal(await page.isChecked("#launchDebugger"), false, "proxy is the default");
+      await page.waitForFunction(() => document.getElementById("launchMode") && document.getElementById("launchMode").offsetParent !== null);
+      assert.equal(await page.inputValue("#launchMode"), "proxy", "legacy debugger=false maps to proxy");
 
-      await page.check("#launchDebugger");
+      await page.selectOption("#launchMode", "debugger");
       await page.click("#launchSave");
       await page.waitForFunction(() => document.getElementById("launchNote").textContent.indexOf("Saved") !== -1);
       assert.equal(settings.debugger, true, "the choice reached the service");

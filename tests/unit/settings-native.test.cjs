@@ -64,9 +64,15 @@ function harness(initial = {}, pairing = null, status = { checked: true, service
     refreshStatus: (done) => {
       if (done) done();
     },
-    setLaunchMode: (debuggerOn, done) => {
-      launchWrites.push(debuggerOn);
-      status.service = Object.assign({}, status.service, { launchDebugger: debuggerOn });
+    setLaunchMode: (modeOrDebugger, done) => {
+      const mode = typeof modeOrDebugger === "string"
+        ? modeOrDebugger
+        : (modeOrDebugger ? "debugger" : "proxy");
+      launchWrites.push(modeOrDebugger);
+      status.service = Object.assign({}, status.service, {
+        launchMode: mode,
+        launchDebugger: mode === "debugger",
+      });
       done(true);
     },
     showToast: (title, text) => toasts.push(text),
@@ -390,20 +396,22 @@ test("opening a panel with a refresh draws it again once the check answers", () 
 });
 
 test("launch mode shows the stored choice and a click writes it through the service", () => {
-  const h = harness({}, null, { checked: true, service: { version: "2", launchDebugger: false, bundle: null }, proxy: null });
+  const h = harness({}, null, { checked: true, service: { version: "2", launchMode: "proxy", launchDebugger: false, bundle: null }, proxy: null });
   h.api.modernUI();
   open(h, "settings.sections.system.title");
   open(h, "settings.submenus.tvExtras.title");
   const rows = open(h, "settings.advanced.launch.title");
+  const autoRow = rows.find((r) => r.title === "settings.advanced.launch.auto");
   const proxy = rows.find((r) => r.title === "settings.advanced.launch.proxy");
   const debuggerRow = rows.find((r) => r.title === "settings.advanced.launch.debugger");
+  assert.equal(autoRow.secondaryIcon, "RADIO_BUTTON_UNCHECKED");
   assert.equal(proxy.secondaryIcon, "RADIO_BUTTON_CHECKED");
   assert.equal(debuggerRow.secondaryIcon, "RADIO_BUTTON_UNCHECKED");
 
   const cmd = debuggerRow.commands[0].customAction;
   assert.equal(cmd.action, "SETTINGS_LAUNCH");
   h.api.handleSettingsAction(cmd.action, cmd.parameters);
-  assert.deepEqual(h.launchWrites, [true]);
+  assert.deepEqual(h.launchWrites, ["debugger"]);
   assert.deepEqual(h.toasts, ["settings.advanced.launch.saved"]);
   const after = last(h).rows.find((r) => r.title === "settings.advanced.launch.debugger");
   assert.equal(after.secondaryIcon, "RADIO_BUTTON_CHECKED", "the panel redraws with the new choice");

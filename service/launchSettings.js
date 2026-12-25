@@ -37,22 +37,29 @@ function filePath() {
   return process.env.AXOTUBE_LAUNCH_FILE || path.join(storeDir(), FILE_NAME);
 }
 
-function read() {
-  try {
-    var parsed = JSON.parse(fs.readFileSync(filePath(), "utf8"));
-    return {
-      debugger: parsed.debugger === true,
-      revision: typeof parsed.revision === "number" ? parsed.revision : 0,
-    };
-  } catch (e) {
-    return { debugger: false, revision: 0 };
+var VALID_MODES = { auto: true, proxy: true, debugger: true };
+
+function normalizeMode(parsed) {
+  if (parsed && typeof parsed.mode === "string" && VALID_MODES[parsed.mode]) {
+    return parsed.mode;
   }
+  if (parsed && typeof parsed.debugger === "boolean") {
+    return parsed.debugger ? "debugger" : "proxy";
+  }
+  return "auto";
 }
 
-// Returns true when the file was written.
-function setDebugger(enabled) {
-  var current = read();
-  var next = { debugger: enabled === true, revision: current.revision + 1 };
+function normalizeAutoFallback(raw) {
+  if (!raw || typeof raw !== "object") return null;
+  if (typeof raw.reason !== "string" || !raw.reason) return null;
+  return {
+    reason: raw.reason,
+    revision: typeof raw.revision === "number" ? raw.revision : 0,
+    at: typeof raw.at === "number" ? raw.at : 0,
+  };
+}
+
+function writeState(next) {
   var target = filePath();
   var tmp = target + ".tmp";
   try {
@@ -63,6 +70,68 @@ function setDebugger(enabled) {
     console.warn("[AxoTube:launch] could not save launch mode: " + e.message);
     return false;
   }
+}
+
+function read() {
+  try {
+    var parsed = JSON.parse(fs.readFileSync(filePath(), "utf8"));
+    var mode = normalizeMode(parsed);
+    return {
+      mode: mode,
+      debugger: mode === "debugger",
+      revision: typeof parsed.revision === "number" ? parsed.revision : 0,
+      autoFallback: normalizeAutoFallback(parsed.autoFallback),
+    };
+  } catch (e) {
+    return { mode: "auto", debugger: false, revision: 0, autoFallback: null };
+  }
+}
+
+// Returns true when the file was written.
+function setMode(mode) {
+  if (typeof mode !== "string" || !VALID_MODES[mode]) return false;
+  var current = read();
+  var next = {
+    mode: mode,
+    debugger: mode === "debugger",
+    revision: current.revision + 1,
+    autoFallback: null,
+  };
+  return writeState(next);
+}
+
+// Legacy boolean helper: true -> "debugger", false -> "proxy".
+function setDebugger(enabled) {
+  return setMode(enabled === true ? "debugger" : "proxy");
+}
+
+function setAutoFallback(reason, revision) {
+  if (typeof reason !== "string" || !reason) return false;
+  var current = read();
+  var rev = typeof revision === "number" ? revision : current.revision;
+  var next = {
+    mode: current.mode,
+    debugger: current.debugger,
+    revision: current.revision,
+    autoFallback: {
+      reason: reason,
+      revision: rev,
+      at: Date.now(),
+    },
+  };
+  return writeState(next);
+}
+
+function clearAutoFallback() {
+  var current = read();
+  if (!current.autoFallback) return true;
+  var next = {
+    mode: current.mode,
+    debugger: current.debugger,
+    revision: current.revision,
+    autoFallback: null,
+  };
+  return writeState(next);
 }
 
 // The debugger launch in progress, in its own file next to the launch mode. The TV can
@@ -99,6 +168,9 @@ module.exports = {
   saveLaunch: saveLaunch,
   loadLaunch: loadLaunch,
   read: read,
+  setMode: setMode,
   setDebugger: setDebugger,
+  setAutoFallback: setAutoFallback,
+  clearAutoFallback: clearAutoFallback,
   filePath: filePath,
 };

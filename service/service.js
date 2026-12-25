@@ -385,22 +385,46 @@ var auth = authRoutes.mountAuthRoutes(app, {
   getAuthToken: configStore.getAuthToken
 });
 
-// Launch mode: "proxy" (default, YouTube opens at once) or the debugger launch.
+// Launch mode: "auto" (default), "proxy", or "debugger".
 app.get("/api/launch", function (req, res) {
-  res.json({ debugger: launchSettings.read().debugger });
+  var s = launchSettings.read();
+  res.json({
+    mode: s.mode,
+    debugger: s.mode === "debugger",
+    autoFallback: s.autoFallback || null,
+  });
 });
 
 app.post("/api/launch", function (req, res) {
-  var value = req.body && req.body.debugger;
-  if (typeof value !== "boolean") {
-    res.status(400).json({ ok: false, error: "debugger must be true or false" });
+  var body = req.body || {};
+  var mode;
+  if (body.mode !== undefined) {
+    if (body.mode !== "auto" && body.mode !== "proxy" && body.mode !== "debugger") {
+      res.status(400).json({ ok: false, error: "mode must be auto, proxy, or debugger" });
+      return;
+    }
+    mode = body.mode;
+  } else if (body.debugger !== undefined) {
+    if (typeof body.debugger !== "boolean") {
+      res.status(400).json({ ok: false, error: "debugger must be true or false" });
+      return;
+    }
+    mode = body.debugger ? "debugger" : "proxy";
+  } else {
+    res.status(400).json({ ok: false, error: "mode or debugger is required" });
     return;
   }
-  if (!launchSettings.setDebugger(value)) {
+  if (!launchSettings.setMode(mode)) {
     res.status(500).json({ ok: false, error: "could not save the launch mode" });
     return;
   }
-  res.json({ ok: true, debugger: value });
+  var updated = launchSettings.read();
+  res.json({
+    ok: true,
+    mode: updated.mode,
+    debugger: updated.mode === "debugger",
+    autoFallback: updated.autoFallback || null,
+  });
 });
 
 diagnosticsRoutes.mountControlDiagnosticsRoutes(app, { diagnostics: diagnostics, storeDir: STORE_DIR });
