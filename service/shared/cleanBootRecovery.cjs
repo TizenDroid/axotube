@@ -49,12 +49,14 @@ function isJsonFileValid(filePath) {
   }
 }
 
-function safeUnlink(filePath, removedFiles, errors) {
+function safeUnlink(filePath, removedFiles, errors, dryRun) {
   try {
     if (!fs.existsSync(filePath)) return false;
     var stat = fs.lstatSync(filePath);
     if (stat.isDirectory()) return false;
-    fs.unlinkSync(filePath);
+    if (!dryRun) {
+      fs.unlinkSync(filePath);
+    }
     removedFiles.push(filePath);
     return true;
   } catch (e) {
@@ -64,7 +66,7 @@ function safeUnlink(filePath, removedFiles, errors) {
 }
 
 // Node 4 safe recursive directory cleaner (removes contents, optionally removes dir itself).
-function clearDirectoryRecursive(dirPath, removeRoot, removedFiles, errors) {
+function clearDirectoryRecursive(dirPath, removeRoot, removedFiles, errors, dryRun) {
   try {
     if (!fs.existsSync(dirPath)) return;
     var stat = fs.lstatSync(dirPath);
@@ -80,12 +82,12 @@ function clearDirectoryRecursive(dirPath, removeRoot, removedFiles, errors) {
         continue;
       }
       if (entryStat.isDirectory()) {
-        clearDirectoryRecursive(full, true, removedFiles, errors);
+        clearDirectoryRecursive(full, true, removedFiles, errors, dryRun);
       } else {
-        safeUnlink(full, removedFiles, errors);
+        safeUnlink(full, removedFiles, errors, dryRun);
       }
     }
-    if (removeRoot) {
+    if (removeRoot && !dryRun) {
       try {
         fs.rmdirSync(dirPath);
       } catch (e) {
@@ -105,6 +107,7 @@ function resolveUnderBase(baseDir, entry) {
 
 function runCleanBootRecovery(options) {
   var opts = options || {};
+  var dryRun = opts.dryRun === true;
   var nowTs = typeof opts.now === "function" ? opts.now() : Date.now();
   var timestamp = new Date(nowTs).toISOString();
   var removedFiles = [];
@@ -129,10 +132,12 @@ function runCleanBootRecovery(options) {
     };
   }
 
-  try {
-    fsUtils.mkdirp(dataDir);
-  } catch (e) {
-    errors.push("mkdirp failed (" + dataDir + "): " + e.message);
+  if (!dryRun) {
+    try {
+      fsUtils.mkdirp(dataDir);
+    } catch (e) {
+      errors.push("mkdirp failed (" + dataDir + "): " + e.message);
+    }
   }
 
   var certFiles = opts.certFiles || DEFAULT_CERT_FILES;
@@ -149,36 +154,38 @@ function runCleanBootRecovery(options) {
   // 1. Remove TLS leaf/CA cert files and cert subdirectories
   for (i = 0; i < certFiles.length; i++) {
     var cf = resolveUnderBase(dataDir, certFiles[i]);
-    if (cf) safeUnlink(cf, removedFiles, errors);
+    if (cf) safeUnlink(cf, removedFiles, errors, dryRun);
   }
   for (i = 0; i < certSubdirs.length; i++) {
     var cdir = resolveUnderBase(dataDir, certSubdirs[i]);
-    if (cdir) clearDirectoryRecursive(cdir, false, removedFiles, errors);
+    if (cdir) clearDirectoryRecursive(cdir, false, removedFiles, errors, dryRun);
   }
 
   // 2. Clear stale proxy/bundle cache directories
   for (i = 0; i < cacheDirs.length; i++) {
     var dir = resolveUnderBase(dataDir, cacheDirs[i]);
-    if (dir) clearDirectoryRecursive(dir, false, removedFiles, errors);
+    if (dir) clearDirectoryRecursive(dir, false, removedFiles, errors, dryRun);
   }
 
   // 3. Validate config.json; back up before resetting corrupted JSON (or when forced)
   if (configFile && fs.existsSync(configFile)) {
     var validConfig = isJsonFileValid(configFile);
     if (!validConfig || forceResetConfig) {
-      var bakName = configFile + ".bak." + String(nowTs);
-      try {
-        var existingRaw = fs.readFileSync(configFile);
-        fs.writeFileSync(bakName, existingRaw);
-        backupPath = bakName;
-      } catch (e) {
-        errors.push("config backup failed (" + configFile + "): " + e.message);
-      }
-      try {
-        fs.writeFileSync(configFile, JSON.stringify(defaultConfig, null, 2) + "\n", "utf8");
-        configReset = true;
-      } catch (e) {
-        errors.push("config reset failed (" + configFile + "): " + e.message);
+      if (!dryRun) {
+        var bakName = configFile + ".bak." + String(nowTs);
+        try {
+          var existingRaw = fs.readFileSync(configFile);
+          fs.writeFileSync(bakName, existingRaw);
+          backupPath = bakName;
+        } catch (e) {
+          errors.push("config backup failed (" + configFile + "): " + e.message);
+        }
+        try {
+          fs.writeFileSync(configFile, JSON.stringify(defaultConfig, null, 2) + "\n", "utf8");
+          configReset = true;
+        } catch (e) {
+          errors.push("config reset failed (" + configFile + "): " + e.message);
+        }
       }
     } else {
       preservedFiles.push(configFile);
@@ -190,7 +197,7 @@ function runCleanBootRecovery(options) {
     var af = resolveUnderBase(dataDir, authFiles[i]);
     if (!af || !fs.existsSync(af)) continue;
     if (includeAuth) {
-      if (safeUnlink(af, removedFiles, errors)) {
+      if (safeUnlink(af, removedFiles, errors, dryRun) && !dryRun) {
         authCleared = true;
       }
     } else {
@@ -200,6 +207,7 @@ function runCleanBootRecovery(options) {
 
   return {
     ok: errors.length === 0,
+    dryRun: dryRun,
     removedFiles: removedFiles,
     preservedFiles: preservedFiles,
     backupPath: backupPath,

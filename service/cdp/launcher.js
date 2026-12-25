@@ -349,6 +349,8 @@ function createLauncher(deps) {
       try { attachedSession.close(); } catch (e) {}
       attachedSession = null;
     }
+    lastSource = null;
+    scriptId = null;
   }
 
   var AUTO_FALLBACK_PERSIST_REASONS = {
@@ -655,6 +657,8 @@ function createLauncher(deps) {
             session.setOnClose(function () {
               if (attachedSession !== session) return;
               attachedSession = null;
+              lastSource = null;
+              scriptId = null;
               if (state === "attached") state = "idle";
               publish();
               log("debugger connection closed; the next launch starts again");

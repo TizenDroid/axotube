@@ -17,6 +17,7 @@ var MAX_BATCH = 50;
 var MAX_LINE_CHARS = 900;
 var METHODS = ["log", "info", "debug", "warn", "error"];
 
+var MAX_REHOOKS = 10;
 var originals = null;
 var buffer = [];
 var droppedLines = 0;
@@ -24,6 +25,8 @@ var stopFlush = null;
 var flushing = false;
 var inRelay = false;
 var wrappers = {};
+var sessionGen = 0;
+var rehookCount = 0;
 
 function serviceBaseUrl() {
   var url = getServiceUrl();
@@ -97,7 +100,8 @@ function hookConsole() {
 
 function flush() {
   // The page can replace the console after we hooked it; its lines would be lost.
-  if (originals && hookConsole()) {
+  if (originals && rehookCount < MAX_REHOOKS && hookConsole()) {
+    rehookCount += 1;
     queue("warn", ["[AxoTube:syslog] the page replaced the console, hooked again"]);
   }
   if (flushing || !buffer.length) return;
@@ -106,6 +110,7 @@ function flush() {
     batch.unshift({ level: "warn", message: "[AxoTube:syslog] " + droppedLines + " page log lines dropped (buffer full)" });
     droppedLines = 0;
   }
+  var gen = sessionGen;
   flushing = true;
   // A failed post drops the batch: logs must never pile up or retry forever.
   fetchWithTimeout(serviceBaseUrl() + "/api/log", {
@@ -115,12 +120,15 @@ function flush() {
   })
     .catch(function () {})
     .then(function () {
-      flushing = false;
+      if (gen === sessionGen) flushing = false;
     });
 }
 
 export function initSyslogRelay() {
   if (originals || typeof console === "undefined") return true;
+  sessionGen += 1;
+  flushing = false;
+  rehookCount = 0;
   originals = {};
   hookConsole();
   // Also while the app is hidden: those lines are often the interesting ones.
@@ -130,6 +138,9 @@ export function initSyslogRelay() {
 }
 
 export function destroySyslogRelay() {
+  sessionGen += 1;
+  flushing = false;
+  rehookCount = 0;
   if (stopFlush) {
     stopFlush();
     stopFlush = null;

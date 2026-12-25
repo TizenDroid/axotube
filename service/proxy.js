@@ -1686,6 +1686,7 @@ app.all("*", function (req, res) {
             }
           }
           response.body.on("error", function () {
+            if (!res.headersSent) res.status(502);
             if (!res.finished) res.end();
           });
           response.body.pipe(res);

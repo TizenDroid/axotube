@@ -378,7 +378,7 @@ function hasLiveBadgeInDom(doc, d) {
         if (!n || typeof n.textContent !== "string") continue;
         var txt = n.textContent.trim();
         if (!txt) continue;
-        if (/^(?:[•·]\s*)?live$/i.test(txt) || /watching/i.test(txt)) {
+        if (/^(?:[•·]\s*)?live$/i.test(txt) || /\bwatching\b/i.test(txt)) {
           return true;
         }
       }

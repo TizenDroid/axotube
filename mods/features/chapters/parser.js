@@ -288,9 +288,13 @@ function collectChaptersFromObject(root) {
   }
 
   // Fallback: parse chapter timestamps from video description text in 2026 Leanback payloads.
+  var durationSeconds =
+    root.videoDetails && root.videoDetails.lengthSeconds
+      ? Number(root.videoDetails.lengthSeconds)
+      : 0;
   var bestDescChapters = [];
   for (var d = 0; d < descriptionCandidates.length; d++) {
-    var parsed = parseChaptersFromDescription(descriptionCandidates[d]);
+    var parsed = parseChaptersFromDescription(descriptionCandidates[d], durationSeconds);
     if (parsed.length > bestDescChapters.length) {
       bestDescChapters = parsed;
     }

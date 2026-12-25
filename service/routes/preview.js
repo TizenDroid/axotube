@@ -19,7 +19,7 @@ function recordPreviewLog(level, msg) {
   if (level === "error" || level === "warn") console.warn("[Preview] " + msg);
   else console.log("[Preview] " + msg);
   if (diagnostics && typeof diagnostics.record === "function") {
-    diagnostics.record(level, "preview", "[Preview] " + msg);
+    diagnostics.record(level, "[Preview] " + msg);
   }
 }
 
@@ -270,7 +270,7 @@ function mountPreviewRoutes(app, previewStore, requireApiAuth) {
       if (level === "ERROR") console.warn(msg);
       else console.log(msg);
       if (diagnostics && typeof diagnostics.record === "function") {
-        diagnostics.record(level === "ERROR" ? "error" : "info", "preview", msg);
+        diagnostics.record(level === "ERROR" ? "error" : "info", "[Preview] " + msg);
       }
     }
     res.json({ ok: true });

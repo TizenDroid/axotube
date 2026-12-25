@@ -198,36 +198,42 @@ async function main() {
     const favicon = await phone("GET", "/favicon.ico");
     if (favicon.status !== 204) fail("favicon returned " + favicon.status);
 
-    // The version the splash compares with the WGT, and the proxy-first default.
+    // The version the splash compares with the WGT, and the auto-first default
+    // (falls back immediately to proxy with no exit when Developer Mode is unavailable).
     const shippedVersion = JSON.parse(fs.readFileSync(path.join(ROOT, "standalone", "service", "dist", "version.json"), "utf8")).version;
     const health = JSON.parse((await request("127.0.0.1", "GET", PROXY_PORT, "/axotube/health")).body);
     if (health.ok !== true || health.version !== shippedVersion) fail("health reports " + JSON.stringify(health));
     const next = JSON.parse((await request("127.0.0.1", "GET", PROXY_PORT, "/axotube/launch/next?args=")).body);
-    if (next.action !== "proxy" || next.mode !== "proxy") fail("the default launch is not the proxy: " + JSON.stringify(next));
-    console.log("node4-smoke: health reports " + shippedVersion + "; the default launch is the proxy, with no exit");
+    if (next.action !== "proxy" || next.mode !== "auto") fail("the default auto launch did not fall back to proxy: " + JSON.stringify(next));
+    console.log("node4-smoke: health reports " + shippedVersion + "; the default auto launch falls back to proxy, with no exit");
 
     // The diagnostics page the red key opens, and the data it reads.
     const diagPage = await request("127.0.0.1", "GET", PROXY_PORT, "/axotube/diagnostics");
     if (diagPage.status !== 200 || diagPage.body.indexOf("axotube diagnostics") === -1) fail("diagnostics page returned " + diagPage.status);
     const diag = JSON.parse((await request("127.0.0.1", "GET", PROXY_PORT, "/axotube/diagnostics.json")).body);
-    if (diag.service.version !== shippedVersion || !Array.isArray(diag.events) || diag.launch.debugger !== false) {
+    if (diag.service.version !== shippedVersion || !Array.isArray(diag.events) || diag.launch.mode !== "auto" || diag.launch.debugger !== false) {
       fail("diagnostics.json has an unexpected shape: " + JSON.stringify(diag).slice(0, 300));
     }
     const reset = await request("127.0.0.1", "POST", PROXY_PORT, "/axotube/launch/reset");
     if (reset.status !== 200) fail("launch reset returned " + reset.status + ": " + reset.body);
 
-    // The phone's launch mode: read, save, reject a bad value, and put it back.
+    // The phone's launch mode: read, save, reject bad values, and put it back.
     const authed = { "x-axotube-token": token, "Content-Type": "application/json" };
     const launchGet = await phone("GET", "/api/launch", { "x-axotube-token": token });
-    if (launchGet.status !== 200 || JSON.parse(launchGet.body).debugger !== false) fail("GET /api/launch: " + launchGet.body);
+    const launchGetBody = JSON.parse(launchGet.body);
+    if (launchGet.status !== 200 || launchGetBody.mode !== "auto" || launchGetBody.debugger !== false) fail("GET /api/launch: " + launchGet.body);
     const launchBad = await phone("POST", "/api/launch", authed, JSON.stringify({ debugger: "yes" }));
     if (launchBad.status !== 400) fail("a non-boolean launch mode was not refused: " + launchBad.status);
+    const launchBadMode = await phone("POST", "/api/launch", authed, JSON.stringify({ mode: "invalid" }));
+    if (launchBadMode.status !== 400) fail("an invalid launch mode was not refused: " + launchBadMode.status);
     const launchOn = await phone("POST", "/api/launch", authed, JSON.stringify({ debugger: true }));
     if (launchOn.status !== 200) fail("saving the debugger launch returned " + launchOn.status);
     const nextOn = JSON.parse((await request("127.0.0.1", "GET", PROXY_PORT, "/axotube/launch/next?args=")).body);
     if (nextOn.mode !== "debugger") fail("the saved choice did not reach the launcher: " + JSON.stringify(nextOn));
     const launchOff = await phone("POST", "/api/launch", authed, JSON.stringify({ debugger: false }));
-    if (launchOff.status !== 200) fail("restoring the proxy launch returned " + launchOff.status);
+    if (launchOff.status !== 200 || JSON.parse(launchOff.body).mode !== "proxy") fail("restoring the proxy launch returned " + launchOff.status + ": " + launchOff.body);
+    const launchAuto = await phone("POST", "/api/launch", authed, JSON.stringify({ mode: "auto" }));
+    if (launchAuto.status !== 200 || JSON.parse(launchAuto.body).mode !== "auto") fail("restoring the auto launch returned " + launchAuto.status + ": " + launchAuto.body);
     const phoneDiag = await phone("GET", "/api/diagnostics", { "x-axotube-token": token });
     if (phoneDiag.status !== 200 || JSON.parse(phoneDiag.body).service.version !== shippedVersion) fail("GET /api/diagnostics: " + phoneDiag.body.slice(0, 200));
     // The shell loads the config app from the release; the launch control is rendered
@@ -237,7 +243,7 @@ async function main() {
     if (
       configPage.status !== 200 ||
       configPage.body.indexOf("/config.js") === -1 ||
-      configApp.indexOf("launchDebugger") === -1
+      configApp.indexOf("launchMode") === -1
     ) {
       fail("the config page does not load the launch-mode app");
     }
