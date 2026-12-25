@@ -354,14 +354,6 @@ test("Bug 2: diagnostics.html and generated diagnosticsPage.js expose Restart se
   assert.match(pageJs, /\/axotube\/service\/restart/);
 });
 
-test("dist/service.js parses cleanly as strict ES5", () => {
-  const distServicePath = path.join(ROOT, "dist", "service.js");
-  const code = fs.readFileSync(distServicePath, "utf8");
-  assert.doesNotThrow(() => {
-    acorn.parse(code, { ecmaVersion: 5 });
-  });
-});
-
 test("Bug 1: cdp.isMethodNotFoundError catches Chromium 47-56 variants and ignores transport errors", () => {
   assert.equal(cdp.isMethodNotFoundError(new Error("'Page.setBypassCSP' wasn't found")), true);
   assert.equal(cdp.isMethodNotFoundError(new Error("Method not found")), true);

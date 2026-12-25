@@ -1,4 +1,70 @@
 "use strict";
+
+// --- Merged from thumbnail-fallback.test.cjs ---
+{
+// Page-level fallback: a tile's image that errors, or is the 120x90 placeholder for a missing
+// size, steps down to the next file. Other images and the smallest file are left alone.
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const { blankSyntax } = require("../support/module-source.cjs");
+
+const ROOT = path.join(__dirname, "..", "..");
+const src = blankSyntax(fs.readFileSync(path.join(ROOT, "mods/features/thumbnailFallback.js"), "utf8"));
+const shared = blankSyntax(fs.readFileSync(path.join(ROOT, "mods/shared/hqThumbnails.js"), "utf8"));
+const cache = new Function(blankSyntax(fs.readFileSync(path.join(ROOT, "mods/shared/boundedCache.js"), "utf8")) + "\nreturn createBoundedCache;")();
+const { onThumbnailImageEvent, installThumbnailFallback } = new Function(
+  "createBoundedCache",
+  shared +
+    "\n" +
+    src +
+    "\nreturn { onThumbnailImageEvent, installThumbnailFallback };",
+)(cache);
+
+const img = (src, extra) => Object.assign({ tagName: "IMG", getAttribute: (n) => (n === "src" ? src : null), setAttribute(n, v) { if (n === "src") this.src = v; } }, extra || {});
+
+test("a maxres that errors steps down to sd, from the same video", () => {
+  const el = img("https://i.ytimg.com/vi/abc/maxresdefault.jpg?sqp=x");
+  assert.equal(onThumbnailImageEvent({ type: "error", target: el }), true);
+  assert.equal(el.src, "https://i.ytimg.com/vi/abc/sddefault.jpg");
+});
+
+test("a 120x90 placeholder for a missing maxres steps down the same way", () => {
+  const el = img("https://i.ytimg.com/vi/abc/maxresdefault.jpg", { naturalWidth: 120, naturalHeight: 90 });
+  assert.equal(onThumbnailImageEvent({ type: "load", target: el }), true);
+  assert.equal(el.src, "https://i.ytimg.com/vi/abc/sddefault.jpg");
+});
+
+test("a normal load is left alone, and so is an image that is not a thumbnail", () => {
+  const ok = img("https://i.ytimg.com/vi/abc/sddefault.jpg", { naturalWidth: 640, naturalHeight: 480 });
+  assert.equal(onThumbnailImageEvent({ type: "load", target: ok }), false);
+  assert.equal(ok.src, undefined);
+  const avatar = img("https://yt3.ggpht.com/abc=s88", {});
+  assert.equal(onThumbnailImageEvent({ type: "error", target: avatar }), false);
+});
+
+test("the smallest file has nowhere to step down to", () => {
+  const el = img("https://i.ytimg.com/vi/abc/default.jpg");
+  assert.equal(onThumbnailImageEvent({ type: "error", target: el }), false);
+});
+
+test("the default.jpg placeholder size is not treated as missing", () => {
+  const el = img("https://i.ytimg.com/vi/abc/default.jpg", { naturalWidth: 120, naturalHeight: 90 });
+  assert.equal(onThumbnailImageEvent({ type: "load", target: el }), false);
+});
+
+test("the fallback listens in the capture phase for errors and loads, which do not bubble", () => {
+  const seen = [];
+  const doc = { addEventListener: (type, fn, capture) => seen.push([type, capture, fn]) };
+  assert.equal(installThumbnailFallback(doc), true);
+  assert.deepEqual(seen.map((s) => [s[0], s[1]]), [["error", true], ["load", true]]);
+  assert.equal(installThumbnailFallback(null), false);
+});
+}
+
+// --- Merged from thumbnail-quality.test.cjs ---
+{
 // The preferred thumbnail size: which files a tile may use, the step-down when a file is
 // missing, the page-level fallback, and the background warm-up. Runs the shipped module source.
 const test = require("node:test");
@@ -193,3 +259,63 @@ test("the focus upgrade resolves through the shared rule and swaps after the loa
   assert.ok(/scheduleUpgrade\(element\);/.test(src), "class changes schedule, not upgrade");
   assert.ok(/focused !== target && !target\.contains\(focused\)/.test(src), "only the still-focused tile upgrades");
 });
+}
+
+// --- Merged from avatar-quality.test.cjs ---
+{
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const { blankSyntax } = require("../support/module-source.cjs");
+
+const ROOT = path.join(__dirname, "..", "..");
+const src = blankSyntax(fs.readFileSync(path.join(ROOT, "mods/features/avatarQuality.js"), "utf8"));
+const { filterAvatarQuality, AVATAR_TARGET_PX } = new Function(src + "\nreturn { filterAvatarQuality, AVATAR_TARGET_PX };")();
+
+const GOOGLE = "https://yt3.ggpht.com/abc123=s88-c-k-c0x00ffffff-no-rj";
+const LH3 = "https://lh3.googleusercontent.com/xyz=s48-c-k-c0x00ffffff-no-rj";
+
+test("the target is 176px", () => {
+  assert.equal(AVATAR_TARGET_PX, 176);
+});
+
+test("a small channel avatar is asked for at 176px, and its declared size follows", () => {
+  const result = { thumbnails: [{ url: GOOGLE, width: 88, height: 88 }] };
+  filterAvatarQuality(result, JSON.stringify(result));
+  assert.equal(result.thumbnails[0].url, "https://yt3.ggpht.com/abc123=s176-c-k-c0x00ffffff-no-rj");
+  assert.equal(result.thumbnails[0].width, 176);
+  assert.equal(result.thumbnails[0].height, 176);
+});
+
+test("profile avatars on the other Google host are upgraded the same way", () => {
+  const result = { account: { avatar: { thumbnails: [{ url: LH3, width: 48, height: 48 }] } } };
+  filterAvatarQuality(result, JSON.stringify(result));
+  assert.equal(result.account.avatar.thumbnails[0].url, "https://lh3.googleusercontent.com/xyz=s176-c-k-c0x00ffffff-no-rj");
+});
+
+test("an avatar already at 176px or larger is never made smaller", () => {
+  const big = "https://yt3.ggpht.com/abc=s300-c-k";
+  const result = { thumbnails: [{ url: big, width: 300, height: 300 }] };
+  filterAvatarQuality(result, JSON.stringify(result));
+  assert.equal(result.thumbnails[0].url, big);
+  assert.equal(result.thumbnails[0].width, 300);
+});
+
+test("video thumbnails and banners are not touched", () => {
+  const video = "https://i.ytimg.com/vi/abc/hqdefault.jpg";
+  const banner = "https://yt3.ggpht.com/banner=w1060-fcrop64=1,00005a57ffffa5a8";
+  const result = { thumbnails: [{ url: video, width: 480 }, { url: banner, width: 1060 }] };
+  filterAvatarQuality(result, JSON.stringify(result));
+  assert.equal(result.thumbnails[0].url, video);
+  assert.equal(result.thumbnails[1].url, banner);
+});
+
+test("a response with no avatar host is not walked at all", () => {
+  let touched = false;
+  const result = {};
+  Object.defineProperty(result, "probe", { enumerable: true, get() { touched = true; return {}; } });
+  filterAvatarQuality(result, '{"plain":"no avatar hosts here"}');
+  assert.equal(touched, false);
+});
+}

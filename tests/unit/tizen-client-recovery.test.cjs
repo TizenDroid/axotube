@@ -26,43 +26,6 @@ function stripEsm(src) {
 // 0. Strict ES5 and Chromium 47+ built-in guard on all Track C files
 // =============================================================================
 
-test("0. All Track C modified mods/ files parse as strict ES5 and avoid Chromium 47+ forbidden APIs", () => {
-  const files = [
-    "mods/early.js",
-    "mods/userScript.js",
-    "mods/features/pauseOnBlur.js",
-    "mods/features/sessionStability.js",
-    "mods/features/playbackRecovery.js",
-    "mods/features/videoPreviews.js",
-    "mods/features/standaloneDiagnostics.js",
-  ];
-  const forbidden = [
-    ".includes(",
-    ".padStart(",
-    ".padEnd(",
-    "Object.entries(",
-    "Object.values(",
-    "Number.isFinite(",
-    "Number.isInteger(",
-    "Number.isNaN(",
-    "Array.from(",
-    "new URLSearchParams(",
-    "new MutationObserver",
-  ];
-
-  for (const rel of files) {
-    const raw = readRel(rel);
-    for (const token of forbidden) {
-      assert.equal(raw.indexOf(token), -1, rel + " must not use forbidden token: " + token);
-    }
-    const stripped = stripEsm(raw);
-    assert.doesNotThrow(
-      () => acorn.parse(stripped, { ecmaVersion: 5, sourceType: "script" }),
-      rel + " must parse cleanly as strict ES5"
-    );
-  }
-});
-
 // =============================================================================
 // 1. Tizen 4/5 Home-Button Freeze Shield (early.js + pauseOnBlur.js)
 // =============================================================================

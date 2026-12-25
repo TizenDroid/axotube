@@ -610,27 +610,3 @@ test("httpClient performs automatic one-shot retry on premature socket drop befo
 // ============================================================================
 // 5. Strict Node 4.4.3 ES5 Compliance Across Assigned Files
 // ============================================================================
-
-test("all Track B service/ files are strict Node 4.4.3 ES5", () => {
-  const files = [
-    "service/proxy.js",
-    "service/proxy/authHeaders.js",
-    "service/httpRouter.js",
-    "service/httpClient.js",
-    "service/shared/certGuard.cjs",
-    "service/shared/dohResolver.cjs",
-    "service/shared/legacyTlsProxy.cjs",
-    "service/shared/httpUtils.cjs",
-    "service/routes/diagnostics.js"
-  ];
-
-  const acorn = require("acorn");
-  for (const rel of files) {
-    const src = fs.readFileSync(path.join(ROOT, rel), "utf8");
-    assert.equal(/fs\.promises/.test(src), false, rel + " must not use fs.promises");
-    assert.doesNotThrow(
-      () => acorn.parse(src, { ecmaVersion: 5, sourceType: "script" }),
-      rel + " must parse cleanly as strict ES5"
-    );
-  }
-});

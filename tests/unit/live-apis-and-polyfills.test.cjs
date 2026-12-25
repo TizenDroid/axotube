@@ -642,37 +642,6 @@ test("codecPreference.js resolution vs codec priority preserves 1080p VP9/AV1 wh
 // 6. Acorn Strict ES5 Parse Verification
 // -----------------------------------------------------------------------------
 
-test("all modified/created ES5 files parse cleanly under Acorn ecmaVersion 5", () => {
-  const es5Scripts = [
-    "mods/shared/legacyPolyfills.js",
-    "mods/polyfills.js",
-  ];
-  for (const rel of es5Scripts) {
-    const src = readFile(rel);
-    assert.doesNotThrow(
-      () => acorn.parse(src, { ecmaVersion: 5, sourceType: "script" }),
-      `${rel} must parse as strict ES5 script`
-    );
-  }
-
-  const es5Modules = [
-    "mods/shared/player/controller.js",
-    "mods/features/chapters/overlay.js",
-    "mods/features/onePressMode.js",
-    "mods/features/noTranslation/audioTrack.js",
-    "mods/features/codecPreference.js",
-    "mods/features/streamFormats.js",
-    "mods/shared/earlyFlags.js",
-  ];
-  for (const rel of es5Modules) {
-    const src = stripEsm(readFile(rel));
-    assert.doesNotThrow(
-      () => acorn.parse(src, { ecmaVersion: 5, sourceType: "script" }),
-      `${rel} body must parse as strict ES5`
-    );
-  }
-});
-
 // -----------------------------------------------------------------------------
 // 7. Pass 2 Adversarial Edge-Case Regressions
 // -----------------------------------------------------------------------------

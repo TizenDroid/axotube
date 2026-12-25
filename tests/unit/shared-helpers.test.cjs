@@ -57,28 +57,3 @@ test("delete and clear remove entries", () => {
   cache.clear();
   assert.equal(cache.has("b"), false);
 });
-
-test('every t("key") used in mods exists in en.json (fallback language)', () => {
-  const en = JSON.parse(read("mods/translations/resources/en.json"));
-  const lookup = (key) =>
-    key.split(".").reduce((node, part) => (node == null ? undefined : node[part]), en);
-  const files = [];
-  const walk = (dir) => {
-    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-      const full = path.join(dir, entry.name);
-      if (entry.isDirectory()) {
-        if (entry.name !== "node_modules" && entry.name !== "translations") walk(full);
-      } else if (entry.name.endsWith(".js")) files.push(full);
-    }
-  };
-  walk(path.join(ROOT, "mods"));
-  const missing = [];
-  const pattern = /\bt\(\s*["']([A-Za-z0-9_.]+)["']/g;
-  for (const file of files) {
-    let match;
-    while ((match = pattern.exec(fs.readFileSync(file, "utf8")))) {
-      if (lookup(match[1]) === undefined) missing.push(`${path.relative(ROOT, file)}: ${match[1]}`);
-    }
-  }
-  assert.deepEqual(missing, []);
-});

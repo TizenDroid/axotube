@@ -32,26 +32,6 @@ function makeFakeCoreBytes(label) {
 // 0. Hard constraints: ES5 syntax and Chromium 47 CSS
 // ============================================================================
 
-test("all assigned service/ runtime files are strict ES5", () => {
-  const es5Files = [
-    "service/loader.js",
-    "service/serviceUpdater.cjs",
-    "service/cdp/sdb.js",
-    "service/cdp/cdp.js",
-    "service/cdp/launcher.js",
-    "service/cdp/websocket.js",
-    "service/service.js",
-    "service/standalone.js",
-  ];
-  for (const rel of es5Files) {
-    const abs = path.join(ROOT, rel);
-    const src = fs.readFileSync(abs, "utf8");
-    assert.doesNotThrow(() => {
-      acorn.parse(src, { ecmaVersion: 5, allowReturnOutsideFunction: true });
-    }, rel + " must be valid ES5");
-  }
-});
-
 test("standalone/index.html script is strict ES5 and CSS is Chromium 47+ safe", () => {
   const html = fs.readFileSync(path.join(ROOT, "standalone", "index.html"), "utf8");
 

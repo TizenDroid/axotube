@@ -1,3 +1,7 @@
+"use strict";
+
+// --- Merged from service-updater.test.cjs ---
+{
 // The service updater downloads a newer core into the service cache. These tests
 // run it against a fake CDN and check what it accepts, what it refuses, and that
 // what it writes is exactly what the loader reads.
@@ -306,3 +310,101 @@ test("what the updater writes is what the loader starts", async () => {
   assert.match(out, /1\.32\.0 \(downloaded\) is answering/);
   fs.rmSync(dir, { recursive: true, force: true });
 });
+}
+
+// --- Merged from updater-origin.test.cjs ---
+{
+// The updater's update calls must reach the proxy wherever the page is served
+// from. On the CDP path the page is youtube.com, so the launcher names the proxy
+// through window.__axotubeProxyUrl. The function is read from the source and run
+// against stub windows, so the real code is what is tested.
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const vm = require("node:vm");
+const chrome47 = require("../support/chrome47.cjs");
+
+const ROOT = path.resolve(__dirname, "..", "..");
+const src = fs.readFileSync(path.join(ROOT, "mods", "features", "updater.js"), "utf8");
+const fnSource = /function proxyUrl\(path\) \{[\s\S]*?\r?\n\}\r?\n/.exec(src);
+
+function proxyUrlFor(win, p) {
+  assert.ok(fnSource, "proxyUrl is defined in updater.js");
+  const sandbox = { window: win };
+  chrome47.createContext(sandbox);
+  const rs = fs.readFileSync(path.join(ROOT, "mods", "core", "runtimeState.js"), "utf8").replace(/^export\s+\{[\s\S]*?\};?\s*$/gm, "").replace(/^export\s+(?=(?:var|function)\b)/gm, "");
+  vm.runInContext(rs + "\n" + fnSource[0] + ";\nresult = proxyUrl(" + JSON.stringify(p) + ");", Object.assign(sandbox, { result: null }));
+  return sandbox.result;
+}
+
+test("on the CDP path (youtube.com) the update calls go to the proxy, not the page origin", () => {
+  const win = { location: { origin: "https://www.youtube.com" }, __axotubeProxyUrl: "http://127.0.0.1:8081" };
+  assert.equal(proxyUrlFor(win, "/axotube/update/check"), "http://127.0.0.1:8081/axotube/update/check");
+});
+
+test("on the proxy path the page origin is used, as before", () => {
+  const win = { location: { origin: "http://localhost:8081" } };
+  assert.equal(proxyUrlFor(win, "/axotube/update/apply"), "http://localhost:8081/axotube/update/apply");
+});
+
+test("a page with no origin falls back to the default proxy address", () => {
+  assert.equal(proxyUrlFor({ location: {} }, "/axotube/update/check"), "http://localhost:8081/axotube/update/check");
+});
+}
+
+// --- bundleUpdater race test (from audit-10-fixes.test.cjs) ---
+{
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+const ROOT = path.resolve(__dirname, "..", "..");
+const bundleUpdates = require(path.join(ROOT, "service", "bundleUpdates.cjs"));
+
+test("bundleUpdater serializes overlapping check() and apply() without ENOENT race", async () => {
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), "axo-bundle-race-"));
+  const bundledDir = path.join(tmpRoot, "bundled");
+  const cacheDir = path.join(tmpRoot, "cache");
+  fs.mkdirSync(bundledDir, { recursive: true });
+  fs.mkdirSync(cacheDir, { recursive: true });
+  fs.writeFileSync(path.join(bundledDir, "version.json"), JSON.stringify({ version: "1.91.0" }));
+  fs.writeFileSync(path.join(bundledDir, "userScript.js"), "/* AxoTube */" + "x".repeat(1200));
+  fs.writeFileSync(path.join(bundledDir, "early.js"), "/* AxoTube */" + "x".repeat(1200));
+
+  let fetchCalls = 0;
+  const updater = bundleUpdates.createBundleUpdater({
+    bundledDir,
+    cacheDir,
+    packageName: "axotube",
+    fetchText(url) {
+      fetchCalls += 1;
+      return new Promise((resolve, reject) => {
+        setTimeout(() => {
+          if (url.endsWith("package.json")) {
+            resolve(JSON.stringify({ version: "1.92.0" }));
+            return;
+          }
+          if (url.indexOf("/chunks/") !== -1) {
+            const err = new Error("HTTP 404");
+            err.status = 404;
+            reject(err);
+            return;
+          }
+          resolve("/* AxoTube 1.92.0 */" + "y".repeat(1200));
+        }, 15);
+      });
+    },
+  });
+
+  const [r1, r2, r3] = await Promise.all([updater.check(), updater.apply(), updater.apply()]);
+  assert.equal(r1.version, "1.92.0");
+  assert.equal(r2.version, "1.92.0");
+  assert.equal(r3.version, "1.92.0");
+  assert.equal(updater.status().current, "1.92.0");
+  assert.equal(updater.status().error, null);
+  assert.ok(fetchCalls >= 1);
+  fs.rmSync(tmpRoot, { recursive: true, force: true });
+});
+}

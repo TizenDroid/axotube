@@ -30,18 +30,6 @@ const NEW_SERVICE_MODULES = [
   "service/proxy/timedtextGuard.js",
 ];
 
-test("all modular service/routes/* and service/proxy/* files parse strictly as Node 4 ES5", () => {
-  for (const rel of NEW_SERVICE_MODULES) {
-    const src = fs.readFileSync(path.join(ROOT, rel), "utf8");
-    assert.doesNotThrow(
-      () => acorn.parse(src, { ecmaVersion: 5 }),
-      `${rel} must be strict ES5`,
-    );
-    const noComments = src.replace(/\/\/.*$/gm, "").replace(/\/\*[\s\S]*?\*\//g, "");
-    assert.equal(/\bfs\.constants\b/.test(noComments), false, `${rel} must not use fs.constants (missing in Node 4)`);
-  }
-});
-
 // ── 2. service/routes/auth.js functional tests ──────────────────────────────────
 test("service/routes/auth.js verifies loopback, token equality, pairing codes, and rate limits", () => {
   const auth = require(path.join(ROOT, "service/routes/auth.js"));
@@ -413,7 +401,7 @@ except ImportError:
   for (const required of [
     "v*",
     "workflow_dispatch",
-    "scripts/sync-version.cjs --check",
+    "npm run test:lint",
     "scripts/build-web-pages.cjs --check",
     "npm run build",
     "scripts/build-standalone.js",

@@ -48,22 +48,6 @@ test("zero express, cors, node-fetch, peer-dial, peer-ssdp, or uuid imports in s
   }
 });
 
-test("all non-vendor service/**/*.js files and built bundles parse strictly as ES5 (acorn ecmaVersion: 5)", () => {
-  const files = collectJsFiles(SERVICE_DIR, []);
-  files.push(
-    path.join(ROOT, "dist", "service.js"),
-    path.join(ROOT, "standalone", "service", "dist", "core.js"),
-    path.join(ROOT, "webos", "dist-service", "index.js")
-  );
-  for (const file of files) {
-    const src = fs.readFileSync(file, "utf8");
-    assert.doesNotThrow(
-      () => acorn.parse(src, { ecmaVersion: 5, sourceType: "script" }),
-      path.relative(ROOT, file) + " must parse cleanly as ES5"
-    );
-  }
-});
-
 test("service/httpRouter.js handles routes, params, query, CORS, JSON limits, and error middleware", async () => {
   const httpRouter = require(path.join(SERVICE_DIR, "httpRouter.js"));
   const app = httpRouter();

@@ -1,4 +1,7 @@
 "use strict";
+
+// --- Merged from cdp-launcher.test.cjs ---
+{
 // The CDP launch path: SDB reply parsing, the injected source (run in a VM), the
 // CDP client against a local fake debugger, and the launcher's state machine.
 const test = require("node:test");
@@ -529,3 +532,21 @@ test("the running launch is kept in a file until it is removed", () => {
     else process.env.AXOTUBE_LAUNCH_FILE = before;
   }
 });
+}
+
+// --- CDP no-eval test (from audit-10-fixes.test.cjs) ---
+{
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const path = require("node:path");
+const ROOT = path.resolve(__dirname, "..", "..");
+const launcher = require(path.join(ROOT, "service", "cdp", "launcher.js"));
+
+test("CDP buildInjectedSource embeds early and main directly without eval()", () => {
+  const src = launcher.buildInjectedSource("var __tEarly = 1;", "var __tMain = 2;");
+  assert.equal(src.indexOf("(0, eval)"), -1, "must not use indirect eval");
+  assert.equal(src.indexOf("eval("), -1, "must not call eval");
+  assert.ok(src.indexOf("var __tEarly = 1;") !== -1);
+  assert.ok(src.indexOf("var __tMain = 2;") !== -1);
+});
+}

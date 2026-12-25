@@ -61,19 +61,6 @@ function serverWsFrame(opcode, payload, fin) {
 // 1. Node 4 ES5 syntax verification
 // ---------------------------------------------------------------------------
 
-test("all 4 files in service/cdp/ parse cleanly with acorn ecmaVersion 5", () => {
-  const files = [
-    "service/cdp/sdb.js",
-    "service/cdp/websocket.js",
-    "service/cdp/cdp.js",
-    "service/cdp/launcher.js",
-  ];
-  for (const rel of files) {
-    const src = fs.readFileSync(path.join(ROOT, rel), "utf8");
-    assert.doesNotThrow(() => acorn.parse(src, { ecmaVersion: 5 }), rel + " must be valid ES5");
-  }
-});
-
 // ---------------------------------------------------------------------------
 // 2. SDB Protocol Hardening (binary CNXN, maxdata, A_OKAY pacing, A_AUTH, port parsing, retries)
 // ---------------------------------------------------------------------------

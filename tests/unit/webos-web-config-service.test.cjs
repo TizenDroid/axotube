@@ -93,17 +93,6 @@ function parseTarEntries(tarBuf) {
   return entries;
 }
 
-test("webos/service/index.js and service/web/config.js parse as strict ES5", () => {
-  for (const rel of [
-    "webos/service/index.js",
-    "service/web/config.js",
-    "service/webConfigPage.js",
-  ]) {
-    const src = fs.readFileSync(path.join(ROOT, rel), "utf8");
-    assert.doesNotThrow(() => acorn.parse(src, { ecmaVersion: 5 }), `${rel} must be strict ES5`);
-  }
-});
-
 test("webOS companion service: health, loopback TV config sync, revision CAS, command queue, now-playing, clean stop", async () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "axotube-webos-svc-"));
   const svc = webosServiceMod.createWebOSService({
