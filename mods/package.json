@@ -23,7 +23,7 @@
     "@swc/core": "^1.16.30",
     "acorn": "^8.19.2",
     "esbuild": "^0.28.2",
-    "rollup": "^4.70.2",
+    "rollup": "^5.2.0",
     "rollup-plugin-string": "^3.0.0"
   }
 }
