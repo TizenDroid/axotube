@@ -114,7 +114,7 @@ export function toggleLastSpeed(targetVideo) {
 
 export function isSpeedControlAllowed() {
   if (typeof isWebOS === "function" && isWebOS()) {
-    return !!configRead("enableWebosExperimentalSpeed");
+    return !!configRead("enableWebosNoReloadSpeed");
   }
   return true;
 }
@@ -327,7 +327,7 @@ export function initSpeedUI() {
   if (configChangeEmitter && typeof configChangeEmitter.addEventListener === "function") {
     speedConfigListener = function (event) {
       var key = event && event.detail && event.detail.key;
-      if (key === "videoSpeed" || key === "enableWebosExperimentalSpeed") {
+      if (key === "videoSpeed" || key === "enableWebosNoReloadSpeed" || key === "enableWebosExperimentalSpeed") {
         attachVideo();
         applyConfiguredSpeed(boundVideo);
       }

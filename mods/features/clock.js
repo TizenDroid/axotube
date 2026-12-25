@@ -147,14 +147,12 @@ export function isOverlayOrControlsVisible() {
 function shouldShow() {
   if (!isClockEnabled()) return false;
   var mode = configRead("clockMode");
-  var onlyWhenPaused = !!configRead("clockOnlyWhenPaused");
-  if (onlyWhenPaused) {
+  if (mode === "always") return true;
+  if (mode === "notPlaying") {
     if (!onWatchRoute()) return true;
     if (isOverlayOrControlsVisible()) return true;
     return !isVideoPlaying();
   }
-  if (mode === "always") return true;
-  if (mode === "notPlaying") return !isVideoPlaying();
   return true;
 }
 
@@ -199,7 +197,7 @@ function disconnectOverlayObserver() {
 }
 
 function syncOverlayObserver() {
-  var needObserver = initialized && isClockEnabled() && !!configRead("clockOnlyWhenPaused");
+  var needObserver = initialized && configRead("clockMode") === "notPlaying";
   if (!needObserver) {
     disconnectOverlayObserver();
     return;

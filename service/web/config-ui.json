@@ -1954,7 +1954,7 @@
     },
     "enableNoTranslationTitles": {
       "label": "Original titles",
-      "description": "Show original untranslated video titles on the watch screen.",
+      "description": "Show original untranslated video titles using keyless oEmbed/InnerTube lookup (or YouTube Data API if a key is set).",
       "section": "subtitles",
       "group": "Original Language",
       "order": 11,
@@ -1963,7 +1963,8 @@
         "title",
         "translation",
         "original",
-        "oembed"
+        "oembed",
+        "keyless"
       ]
     },
     "youtubeDataApiKey": {
@@ -1978,21 +1979,6 @@
         "youtube data",
         "original titles",
         "descriptions"
-      ]
-    },
-    "enableKeylessOriginalTitles": {
-      "label": "Keyless orig. titles",
-      "description": "Restore original untranslated video titles via keyless oEmbed and InnerTube lookup.",
-      "section": "subtitles",
-      "group": "Original Language",
-      "order": 15,
-      "control": "switch",
-      "searchAliases": [
-        "original titles",
-        "untranslated",
-        "oembed",
-        "keyless",
-        "translation"
       ]
     },
     "enableCaptionStylePersistence": {
@@ -2733,26 +2719,6 @@
         "seconds"
       ]
     },
-    "clockOnlyWhenPaused": {
-      "label": "Only when paused",
-      "description": "Hide the clock while a video is playing and show it when paused or browsing.",
-      "section": "appearance",
-      "group": "On-Screen Clock",
-      "order": 21,
-      "control": "switch",
-      "dependencies": [
-        {
-          "key": "clockMode",
-          "notValue": "off"
-        }
-      ],
-      "searchAliases": [
-        "clock",
-        "paused",
-        "time",
-        "hide while playing"
-      ]
-    },
     "enableReducedThumbnailBrightness": {
       "label": "Dark-Room Mode",
       "description": "Gently dim video thumbnails for night viewing while keeping the selected tile bright.",
@@ -2946,19 +2912,6 @@
       ],
       "platforms": [
         "tizen"
-      ]
-    },
-    "enableFixedUI": {
-      "label": "Smooth animations",
-      "description": "Use full menu animations. Automatically turned off in Low-Memory or Reduce motion mode.",
-      "section": "system",
-      "group": "Speed & Memory",
-      "order": 13,
-      "control": "switch",
-      "searchAliases": [
-        "animations",
-        "fixed ui",
-        "transitions"
       ]
     },
     "enableDebugLogs": {
@@ -3345,25 +3298,6 @@
         "webos"
       ]
     },
-    "enableWebosExperimentalSpeed": {
-      "label": "Experimental speed",
-      "description": "Enable playback speed controls on LG webOS (may not work on all firmware).",
-      "section": "system",
-      "group": "TV Extras",
-      "order": 34,
-      "control": "switch",
-      "searchAliases": [
-        "webos",
-        "lg",
-        "speed",
-        "playback rate",
-        "experimental",
-        "2x"
-      ],
-      "platforms": [
-        "webos"
-      ]
-    },
     "enableTizenSmartHubPreview": {
       "label": "Smart Hub Preview",
       "description": "Show recommended videos in the Samsung TV Smart Hub preview bar.",
@@ -3621,41 +3555,6 @@
         "android"
       ]
     },
-    "enableAndroidWatchNext": {
-      "label": "Android Watch Next",
-      "description": "Sync unfinished videos to the Android TV home screen Watch Next row.",
-      "section": "system",
-      "group": "TV Extras",
-      "order": 36,
-      "control": "switch",
-      "searchAliases": [
-        "android",
-        "watch next",
-        "continue watching",
-        "launcher"
-      ],
-      "platforms": [
-        "android"
-      ]
-    },
-    "enableAndroidVoiceSearch": {
-      "label": "Android voice search",
-      "description": "Route Android TV Assistant and microphone remote voice queries directly into AxoTube search.",
-      "section": "system",
-      "group": "TV Extras",
-      "order": 37,
-      "control": "switch",
-      "searchAliases": [
-        "android",
-        "voice",
-        "search",
-        "assistant",
-        "microphone"
-      ],
-      "platforms": [
-        "android"
-      ]
-    },
     "enableExitLifecycleFix": {
       "label": "Safe Back-key exit",
       "description": "Prevent stuck exit popups and background auto-closes on Tizen multitasking.",
@@ -3673,8 +3572,8 @@
       ]
     },
     "enableVoiceCapabilityFix": {
-      "label": "TV voice search fix",
-      "description": "Tell YouTube TV this device supports microphone input so voice search appears.",
+      "label": "Voice search fix",
+      "description": "Enable TV microphone capability on Tizen/webOS and route Android TV Assistant/remote voice queries into AxoTube search.",
       "section": "system",
       "group": "TV Extras",
       "order": 45,
@@ -3684,7 +3583,9 @@
         "voice",
         "mic",
         "microphone",
-        "search"
+        "search",
+        "android",
+        "assistant"
       ]
     },
     "enableDeviceBudget": {

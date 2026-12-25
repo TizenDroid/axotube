@@ -45,8 +45,10 @@ var activeWatchSeq = 0;
 function isFeatureEnabled(readCfg) {
   var reader = typeof readCfg === "function" ? readCfg : configRead;
   try {
-    var val = reader("enableKeylessOriginalTitles");
-    return val === undefined ? false : !!val;
+    var val = reader("enableNoTranslationTitles");
+    if (val === true) return true;
+    var legacy = reader("enableKeylessOriginalTitles");
+    return legacy === true;
   } catch (e) {
     return false;
   }
@@ -467,7 +469,7 @@ export function initOriginalTitles() {
   ) {
     configListener = function (event) {
       var key = event && event.detail && event.detail.key;
-      if (key === "enableKeylessOriginalTitles" || key === "youtubeDataApiKey") {
+      if (key === "enableNoTranslationTitles" || key === "enableKeylessOriginalTitles" || key === "youtubeDataApiKey") {
         handleActiveWatchVideo();
       }
     };

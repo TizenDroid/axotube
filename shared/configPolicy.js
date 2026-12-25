@@ -152,6 +152,50 @@ function migrateConfigData(raw) {
   ) {
     data.performanceMode = "balanced";
   }
+  // Consolidate enableAndroidVoiceSearch -> enableVoiceCapabilityFix
+  if (
+    source.enableAndroidVoiceSearch === false &&
+    !Object.prototype.hasOwnProperty.call(source, "enableVoiceCapabilityFix")
+  ) {
+    data.enableVoiceCapabilityFix = false;
+  }
+  // Consolidate enableAndroidWatchNext -> enableAndroidHomeChannel
+  if (
+    source.enableAndroidWatchNext === false &&
+    !Object.prototype.hasOwnProperty.call(source, "enableAndroidHomeChannel")
+  ) {
+    data.enableAndroidHomeChannel = false;
+  }
+  // Consolidate clockOnlyWhenPaused -> clockMode: "notPlaying"
+  if (
+    source.clockOnlyWhenPaused === true &&
+    (!Object.prototype.hasOwnProperty.call(source, "clockMode") || source.clockMode === "always")
+  ) {
+    data.clockMode = "notPlaying";
+  }
+  // Consolidate enableFixedUI (inverse) -> enableReducedMotion
+  if (
+    Object.prototype.hasOwnProperty.call(source, "enableFixedUI") &&
+    typeof source.enableFixedUI === "boolean" &&
+    !Object.prototype.hasOwnProperty.call(source, "enableReducedMotion")
+  ) {
+    data.enableReducedMotion = !source.enableFixedUI;
+  }
+  // Consolidate enableKeylessOriginalTitles -> enableNoTranslationTitles
+  if (
+    source.enableKeylessOriginalTitles === true &&
+    !Object.prototype.hasOwnProperty.call(source, "enableNoTranslationTitles")
+  ) {
+    data.enableNoTranslationTitles = true;
+  }
+  // Consolidate enableWebosExperimentalSpeed -> enableWebosNoReloadSpeed
+  if (
+    Object.prototype.hasOwnProperty.call(source, "enableWebosExperimentalSpeed") &&
+    typeof source.enableWebosExperimentalSpeed === "boolean" &&
+    !Object.prototype.hasOwnProperty.call(source, "enableWebosNoReloadSpeed")
+  ) {
+    data.enableWebosNoReloadSpeed = source.enableWebosExperimentalSpeed;
+  }
 
   return {
     version: CONFIG_SCHEMA_VERSION,

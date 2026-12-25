@@ -264,7 +264,7 @@ function disconnectFixedUIBodyObserver() {
 }
 
 function syncFixedUI() {
-  var shouldEnable = !!configRead("enableFixedUI") && !isLowMemory() && !isReducedMotion();
+  var shouldEnable = !isLowMemory() && !isReducedMotion();
   if (shouldEnable) {
     try {
       if (typeof window !== "undefined" && window && window.tectonicConfig) {
@@ -303,7 +303,7 @@ function syncFixedUI() {
     }
   } else {
     disconnectFixedUIBodyObserver();
-    if (!isReducedMotion() && !configRead("enableReducedThumbnailBrightness") && !configRead("enableFixedUI")) {
+    if (!isReducedMotion() && !configRead("enableReducedThumbnailBrightness")) {
       disconnectUiClassObserver();
     }
     try {

@@ -228,11 +228,23 @@ export function evaluateWatchNextAction(state) {
   return "update";
 }
 
+function isWatchNextEnabled(readCfg) {
+  if (safeConfigRead(readCfg, "enableAndroidHomeChannel", true) === false) return false;
+  if (safeConfigRead(readCfg, "enableAndroidWatchNext", true) === false) return false;
+  return true;
+}
+
+function isVoiceSearchEnabled(readCfg) {
+  if (safeConfigRead(readCfg, "enableVoiceCapabilityFix", true) === false) return false;
+  if (safeConfigRead(readCfg, "enableAndroidVoiceSearch", true) === false) return false;
+  return true;
+}
+
 export function reportWatchNextProgress(state, depsOverride) {
   var deps = depsOverride || activeDeps;
   if (!deps) return { action: "skip", dispatched: false };
 
-  var enabled = safeConfigRead(deps.configRead, "enableAndroidWatchNext", true) !== false;
+  var enabled = isWatchNextEnabled(deps.configRead);
   if (!enabled) return { action: "skip", dispatched: false };
 
   var bridge = getNativeAndroidBridge(deps.window);
@@ -472,7 +484,7 @@ function trySubmitSearchInput(doc, query) {
 export function handleVoiceSearchQuery(rawQuery, depsOverride) {
   var deps = depsOverride || activeDeps;
   if (!deps) return false;
-  var enabled = safeConfigRead(deps.configRead, "enableAndroidVoiceSearch", true) !== false;
+  var enabled = isVoiceSearchEnabled(deps.configRead);
   if (!enabled) return false;
 
   if (typeof rawQuery !== "string") return false;
@@ -552,7 +564,7 @@ export function initAndroidTvUpgrades(deps) {
   syncAndroidAmbilightState(activeDeps);
 
   // 2. Watch Next periodic + lifecycle reporting
-  var watchNextEnabled = safeConfigRead(activeDeps.configRead, "enableAndroidWatchNext", true) !== false;
+  var watchNextEnabled = isWatchNextEnabled(activeDeps.configRead);
   var bridge = getNativeAndroidBridge(win);
   if (bridge && typeof bridge.setWatchNextEnabled === "function") {
     try {
@@ -596,7 +608,7 @@ export function initAndroidTvUpgrades(deps) {
   }
 
   // 3. Voice Search Bridge
-  var voiceEnabled = safeConfigRead(activeDeps.configRead, "enableAndroidVoiceSearch", true) !== false;
+  var voiceEnabled = isVoiceSearchEnabled(activeDeps.configRead);
   if (bridge && typeof bridge.setVoiceSearchEnabled === "function") {
     try {
       bridge.setVoiceSearchEnabled(voiceEnabled);
@@ -628,14 +640,14 @@ export function initAndroidTvUpgrades(deps) {
         syncVp9FixState(activeDeps);
       } else if (evt.detail.key === "enableAndroidAmbilight") {
         syncAndroidAmbilightState(activeDeps);
-      } else if (evt.detail.key === "enableAndroidWatchNext") {
+      } else if (evt.detail.key === "enableAndroidHomeChannel" || evt.detail.key === "enableAndroidWatchNext") {
         var b = getNativeAndroidBridge(activeDeps.window);
         if (b && typeof b.setWatchNextEnabled === "function") {
           try {
             b.setWatchNextEnabled(evt.detail.value !== false);
           } catch (e) {}
         }
-      } else if (evt.detail.key === "enableAndroidVoiceSearch") {
+      } else if (evt.detail.key === "enableVoiceCapabilityFix" || evt.detail.key === "enableAndroidVoiceSearch") {
         var bv = getNativeAndroidBridge(activeDeps.window);
         if (bv && typeof bv.setVoiceSearchEnabled === "function") {
           try {

@@ -320,7 +320,7 @@ registerFeature({
 registerFeature({
   id: "originalTitles",
   stage: "boot",
-  enabledWhen: "enableKeylessOriginalTitles",
+  enabledWhen: "enableNoTranslationTitles",
   init: initOriginalTitlesLazy,
   destroy: destroyOriginalTitlesLazy,
 });
@@ -605,8 +605,8 @@ registerFeature({
   enabledWhen: function (ctx) {
     return !!(
       ctx.configRead("enableAndroidVp9RedTintFix") ||
-      ctx.configRead("enableAndroidWatchNext") ||
-      ctx.configRead("enableAndroidVoiceSearch")
+      ctx.configRead("enableAndroidHomeChannel") ||
+      ctx.configRead("enableVoiceCapabilityFix")
     );
   },
   init: initAndroidTvUpgradesLazy,

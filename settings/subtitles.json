@@ -149,13 +149,14 @@
     "group": "Original Language",
     "order": 11,
     "label": "Original titles",
-    "description": "Show original untranslated video titles on the watch screen.",
+    "description": "Show original untranslated video titles using keyless oEmbed/InnerTube lookup (or YouTube Data API if a key is set).",
     "control": "switch",
     "searchAliases": [
       "title",
       "translation",
       "original",
-      "oembed"
+      "oembed",
+      "keyless"
     ]
   },
   "youtubeDataApiKey": {
@@ -172,23 +173,6 @@
       "youtube data",
       "original titles",
       "descriptions"
-    ]
-  },
-  "enableKeylessOriginalTitles": {
-    "type": "boolean",
-    "default": false,
-    "section": "subtitles",
-    "group": "Original Language",
-    "order": 15,
-    "label": "Keyless orig. titles",
-    "description": "Restore original untranslated video titles via keyless oEmbed and InnerTube lookup.",
-    "control": "switch",
-    "searchAliases": [
-      "original titles",
-      "untranslated",
-      "oembed",
-      "keyless",
-      "translation"
     ]
   },
   "enableCaptionStylePersistence": {

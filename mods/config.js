@@ -12,9 +12,6 @@ const clone = (value) => nativeJSONParse(nativeJSONStringify(value));
 export const cloneJSON = clone;
 
 const defaultConfig = clone(configPolicy.getManifestDefaults());
-// Outside the real Tizen host keep the existing browser/dev default.
-defaultConfig.enableFixedUI =
-  nativeHost() ? settingsManifest.settings.enableFixedUI.default : true;
 
 export const validateConfigValue = configPolicy.validateConfigValue;
 export const getConfigVersion = configPolicy.getConfigVersion;
@@ -80,9 +77,6 @@ export function initConfig() {
     if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
       const result = migrateConfigData(parsed);
       applyMigratedData(result.data);
-      if (!hasExplicitKey(parsed, "enableFixedUI")) {
-        localConfig.enableFixedUI = defaultConfig.enableFixedUI;
-      }
       if (result.migrated) tryPersistConfig();
     }
   } catch (err) {

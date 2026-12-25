@@ -1,7 +1,7 @@
 // Declarative manifest metadata, capability gating, dependency filtering, and node helpers.
 // Strictly ES5 / Chromium 38-47 safe.
 import { nativeHost } from "../../shared/nativeHost.js";
-import { getPlatformCapabilities } from "../../platforms/index.js";
+import { getPlatformCapabilities, getActivePlatformId } from "../../platforms/index.js";
 import { isWebOS } from "../../shared/webos.js";
 import { t } from "../../translations/t.js";
 import { MANIFEST_SECTIONS, MANIFEST_SETTINGS, MANIFEST_THEME_COLORS } from "./manifestSettings.generated.js";
@@ -222,7 +222,15 @@ export function isSettingAllowed(entry, caps) {
       if (!frameRateSupported()) return false;
     } else if (caps && caps[entry.requiresCapability] === false) return false;
   }
-  if (Array.isArray(entry.platforms) && entry.platforms.length && typeof isWebOS === "function" && isWebOS() && entry.platforms.indexOf("webos") === -1) return false;
+  if (Array.isArray(entry.platforms) && entry.platforms.length) {
+    var activePlatform = "";
+    if (typeof getActivePlatformId === "function") {
+      activePlatform = getActivePlatformId();
+    } else if (typeof isWebOS === "function" && isWebOS()) {
+      activePlatform = "webos";
+    }
+    if (activePlatform && entry.platforms.indexOf(activePlatform) === -1) return false;
+  }
   return true;
 }
 export function isDependencyMet(def) {

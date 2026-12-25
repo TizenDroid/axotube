@@ -371,34 +371,6 @@
       "seconds"
     ]
   },
-  "clockOnlyWhenPaused": {
-    "type": "boolean",
-    "default": false,
-    "section": "appearance",
-    "group": "On-Screen Clock",
-    "order": 21,
-    "label": "Only when paused",
-    "description": "Hide the clock while a video is playing and show it when paused or browsing.",
-    "control": "switch",
-    "dependencies": [
-      {
-        "key": "clockMode",
-        "notValue": "off"
-      }
-    ],
-    "dependsOn": [
-      {
-        "key": "clockMode",
-        "notValue": "off"
-      }
-    ],
-    "searchAliases": [
-      "clock",
-      "paused",
-      "time",
-      "hide while playing"
-    ]
-  },
   "enableReducedThumbnailBrightness": {
     "type": "boolean",
     "default": false,
