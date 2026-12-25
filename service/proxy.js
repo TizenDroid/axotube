@@ -8,8 +8,10 @@ var app = httpRouter();
 var PORT = 8081;
 var CONTROL_PORT = 8090;
 var UPSTREAM_TIMEOUT_MS = 10000;
+var LOUNGE_STREAM_TIMEOUT_MS = 65000;
 var attestation = require("./proxy/attestation.js");
 var BOTGUARD_HARD_TIMEOUT_MS = attestation.BOTGUARD_HARD_TIMEOUT_MS;
+var GENERATE_IT_DIAG_MAX_BYTES = attestation.GENERATE_IT_DIAG_MAX_BYTES;
 var isBotGuardOrAttestationRequest = attestation.isBotGuardOrAttestationRequest;
 var isGenerateItPath = attestation.isGenerateItPath;
 var getAttestationEndpointLabel = attestation.getAttestationEndpointLabel;
@@ -34,17 +36,7 @@ var httpUtils = require("./shared/httpUtils.cjs");
 var toBuffer = httpUtils.toBuffer;
 var legacyTlsProxyLib = require("./shared/legacyTlsProxy.cjs");
 
-var dohResolverInstance = null;
-var dohResolverTimeoutMs = 3000;
-function getDohResolver(timeoutMs) {
-  var targetMs = typeof timeoutMs === "number" && isFinite(timeoutMs) ? timeoutMs : 3000;
-  if (!dohResolverInstance || dohResolverTimeoutMs !== targetMs) {
-    var dohLib = require("./shared/dohResolver.cjs");
-    dohResolverTimeoutMs = targetMs;
-    dohResolverInstance = dohLib.createDohResolver({ timeoutMs: targetMs });
-  }
-  return dohResolverInstance;
-}
+
 
 var legacyTlsProxyHelper = null;
 function getLegacyTlsProxyHelper(forceCreate) {
@@ -76,26 +68,11 @@ function getDnsStatus() {
 function proxyDnsLookup(hostname, options, callback) {
   var opts = typeof options === "function" ? {} : (options || {});
   var cb = typeof options === "function" ? options : callback;
-  fetch.cachedDnsLookup(hostname, opts, function (err, address, family) {
-    if (!err && address) {
-      return cb(null, address, family);
-    }
-    var cfg = readProxyConfigSnapshot();
-    if (cfg && cfg.enableDohFallback === false) {
-      return cb(err);
-    }
-    try {
-      var resolver = getDohResolver(cfg && cfg.dohTimeoutMs);
-      resolver.lookup(hostname, opts, function (dohErr, dohAddr, dohFamily) {
-        if (!dohErr && dohAddr) {
-          return cb(null, dohAddr, dohFamily || 4);
-        }
-        return cb(err || dohErr);
-      });
-    } catch (e) {
-      return cb(err);
-    }
-  });
+  var cfg = readProxyConfigSnapshot();
+  if (fetch && typeof fetch.setDohFallbackEnabled === "function") {
+    fetch.setDohFallbackEnabled(!(cfg && cfg.enableDohFallback === false));
+  }
+  fetch.cachedDnsLookup(hostname, opts, cb);
 }
 
 function getNodeMajorVersion() {
@@ -490,11 +467,43 @@ function tryTimedtextTranslateFallback(req, res, targetUrl, timedtextKey, fetchO
   var baseKey = timedtextGuard.buildCacheKey(baseUrl);
   var cachedBase = baseKey ? timedtextGuard.getCached(baseKey) : null;
 
+  function decodeCachedBody(buf, encoding) {
+    var enc = String(encoding || "").toLowerCase().trim();
+    if (!enc || enc === "identity") {
+      return Promise.resolve(buf.toString("utf8"));
+    }
+    return new Promise(function (resolve, reject) {
+      if (enc === "gzip" || enc === "x-gzip") {
+        zlib.gunzip(buf, function (err, out) {
+          if (err) reject(err);
+          else resolve(out.toString("utf8"));
+        });
+        return;
+      }
+      if (enc === "deflate") {
+        zlib.inflate(buf, function (err, out) {
+          if (!err) {
+            resolve(out.toString("utf8"));
+            return;
+          }
+          zlib.inflateRaw(buf, function (rawErr, rawOut) {
+            if (rawErr) reject(rawErr);
+            else resolve(rawOut.toString("utf8"));
+          });
+        });
+        return;
+      }
+      resolve(buf.toString("utf8"));
+    });
+  }
+
   var basePromise;
   if (cachedBase && cachedBase.body) {
-    basePromise = Promise.resolve({
-      text: cachedBase.body.toString("utf8"),
-      contentType: cachedBase.contentType || "text/xml; charset=utf-8"
+    basePromise = decodeCachedBody(cachedBase.body, cachedBase.contentEncoding).then(function (decodedText) {
+      return {
+        text: decodedText,
+        contentType: cachedBase.contentType || "text/xml; charset=utf-8"
+      };
     });
   } else {
     basePromise = fetchUpstream(baseUrl, fetchOptions, 0).then(function (baseRes) {
@@ -559,11 +568,16 @@ function fetchUpstream(url, options, retriesLeft) {
 // Determines whether an upstream response requires buffering and text rewriting.
 // Images, video/audio chunks, fonts, binary blobs, redirects, and empty responses
 // are streamed directly (proxyRes.pipe(res)) with zero in-memory buffering.
+function isLoungeBindRequest(targetUrl) {
+  return !!(targetUrl && String(targetUrl).indexOf("/api/lounge/bc/bind") !== -1);
+}
+
 function shouldRewriteResponse(contentType, statusCode, method, targetUrl) {
   var m = String(method || "GET").toUpperCase();
   if (m === "HEAD" || statusCode === 204 || statusCode === 304) return false;
   if (typeof statusCode === "number" && statusCode >= 300 && statusCode < 400) return false;
   if (targetUrl && String(targetUrl).indexOf("/api/timedtext") !== -1) return false;
+  if (isLoungeBindRequest(targetUrl)) return false;
   var ct = String(contentType || "").toLowerCase();
   if (!ct) return false;
   return (
@@ -574,12 +588,13 @@ function shouldRewriteResponse(contentType, statusCode, method, targetUrl) {
   );
 }
 
-function readDecompressedText(response) {
+function readDecompressedText(response, onStream) {
   var encoding = response.headers && typeof response.headers.get === "function"
     ? response.headers.get("content-encoding")
     : "";
   if (response.body && response.rawIncoming && typeof fetch.decompressStream === "function") {
     var stream = fetch.decompressStream(response.body, encoding);
+    if (typeof onStream === "function") onStream(stream);
     return new Promise(function (resolve, reject) {
       var chunks = [];
       stream.on("data", function (c) { chunks.push(c); });
@@ -828,9 +843,11 @@ app.use(function (req, res, next) {
   var size = 0;
   var failed = false;
   req.on("data", function (chunk) {
+    if (failed) return;
     size += chunk.length;
     if (size > MAX_REQUEST_BODY_BYTES) {
       failed = true;
+      chunks = [];
       if (!res.headersSent) res.status(413).send("Request body too large");
       req.resume();
       return;
@@ -1022,11 +1039,33 @@ app.all("*", function (req, res) {
   var hasBody = ["POST", "PUT", "PATCH"].indexOf(req.method) !== -1;
   var upstreamAbort = fetch.createAbortController();
   var activeUpstreamBody = null;
+  var activeDecompressStream = null;
   var clientAborted = false;
   var isBotGuardReq = isBotGuardOrAttestationRequest(parsedTarget);
-  var effectiveTimeoutMs = isBotGuardReq ? BOTGUARD_HARD_TIMEOUT_MS : UPSTREAM_TIMEOUT_MS;
+  var isLoungeBindReq = isLoungeBindRequest(targetUrl);
+  var effectiveTimeoutMs = isBotGuardReq
+    ? BOTGUARD_HARD_TIMEOUT_MS
+    : (isLoungeBindReq ? LOUNGE_STREAM_TIMEOUT_MS : UPSTREAM_TIMEOUT_MS);
   var botGuardTimer = null;
   var botGuardTimedOut = false;
+
+  function destroyActiveStreams() {
+    if (activeDecompressStream) {
+      try {
+        if (typeof activeDecompressStream.destroy === "function") activeDecompressStream.destroy();
+      } catch (e) {}
+      activeDecompressStream = null;
+    }
+    if (activeUpstreamBody) {
+      try {
+        if (typeof activeUpstreamBody.unpipe === "function") activeUpstreamBody.unpipe(res);
+      } catch (e) {}
+      try {
+        if (typeof activeUpstreamBody.destroy === "function") activeUpstreamBody.destroy();
+      } catch (e) {}
+      activeUpstreamBody = null;
+    }
+  }
 
   function clearBotGuardTimer() {
     if (botGuardTimer !== null) {
@@ -1040,14 +1079,7 @@ app.all("*", function (req, res) {
     clientAborted = true;
     clearBotGuardTimer();
     upstreamAbort.abort();
-    if (activeUpstreamBody) {
-      try {
-        if (typeof activeUpstreamBody.unpipe === "function") activeUpstreamBody.unpipe(res);
-      } catch (e) {}
-      try {
-        if (typeof activeUpstreamBody.destroy === "function") activeUpstreamBody.destroy();
-      } catch (e) {}
-    }
+    destroyActiveStreams();
   }
 
   req.on("aborted", onClientAbort);
@@ -1061,14 +1093,7 @@ app.all("*", function (req, res) {
       if (clientAborted || res.finished || res.writableEnded) return;
       botGuardTimedOut = true;
       upstreamAbort.abort();
-      if (activeUpstreamBody) {
-        try {
-          if (typeof activeUpstreamBody.unpipe === "function") activeUpstreamBody.unpipe(res);
-        } catch (e) {}
-        try {
-          if (typeof activeUpstreamBody.destroy === "function") activeUpstreamBody.destroy();
-        } catch (e) {}
-      }
+      destroyActiveStreams();
       if (!res.headersSent) {
         res.status(504).send("Upstream Timeout");
       } else if (!res.finished) {
@@ -1082,6 +1107,9 @@ app.all("*", function (req, res) {
 
   var upstreamHeaders = authTracker.buildUpstreamHeaders(req, parsedTarget, isCorsBypass);
   var cfgSnap = readProxyConfigSnapshot();
+  if (fetch && typeof fetch.setDohFallbackEnabled === "function") {
+    fetch.setDohFallbackEnabled(!(cfgSnap && cfgSnap.enableDohFallback === false));
+  }
   if (!isCorsBypass && (cfgSnap.userAgentProfile === "rotate" || cfgSnap.userAgentProfile === "ps4")) {
     upstreamHeaders["user-agent"] = uaRotator.getUserAgent(cfgSnap.userAgentProfile);
     if (typeof authHeaders.stripClientHintHeaders === "function") {
@@ -1338,7 +1366,8 @@ app.all("*", function (req, res) {
         }
       }
 
-      return readDecompressedText(response).then(function (text) {
+      activeUpstreamBody = response.body || null;
+      return readDecompressedText(response, function (s) { activeDecompressStream = s; }).then(function (text) {
         if (clientAborted || res.finished) return;
         var isTvHtml = !isCorsBypass && lowerCt.indexOf("text/html") !== -1 && isHtmlShellPath(req.url);
         if (isTvHtml && authHeaders.isUnsupportedDeviceResponse(response.status, text)) {
@@ -1361,7 +1390,8 @@ app.all("*", function (req, res) {
             signal: upstreamAbort.signal,
             decompress: false
           }, 0).then(function (retryRes) {
-            return readDecompressedText(retryRes).then(function (retryText) {
+            activeUpstreamBody = retryRes && retryRes.body ? retryRes.body : null;
+            return readDecompressedText(retryRes, function (s) { activeDecompressStream = s; }).then(function (retryText) {
               if (clientAborted || res.finished) return;
               if (isAdBlockEnabled()) {
                 if (typeof rewrite.filterPreBootHomeAds === "function") retryText = rewrite.filterPreBootHomeAds(retryText, contentType);
@@ -1460,7 +1490,7 @@ app.all("*", function (req, res) {
       if (failedAttLabel) {
         diagnostics.record("warn", failedAttLabel + " error=" + (error && error.name ? error.name : "network"));
       }
-      if (error && error.name === "AbortError") {
+      if (error && (error.name === "AbortError" || error.code === "ETIMEDOUT" || error.code === "ESOCKETTIMEDOUT")) {
         if (!res.headersSent) res.status(504).send("Upstream Timeout");
         return;
       }

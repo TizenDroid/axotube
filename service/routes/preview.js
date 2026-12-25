@@ -158,6 +158,13 @@ function launchPreviewService() {
   }
 }
 
+function clearPreviewPublishTimer() {
+  if (_previewPublishTimer) {
+    clearTimeout(_previewPublishTimer);
+    _previewPublishTimer = null;
+  }
+}
+
 function schedulePreviewPublish(storeDir) {
   if (_previewPublishTimer) return;
   var waitMs = Math.max(0, lastPreviewPublishAt(storeDir) + PREVIEW_MIN_GAP_MS - Date.now());
@@ -303,5 +310,6 @@ module.exports = {
   loadPreviewStore: loadPreviewStore,
   savePreviewStore: savePreviewStore,
   createPreviewStore: createPreviewStore,
-  mountPreviewRoutes: mountPreviewRoutes
+  mountPreviewRoutes: mountPreviewRoutes,
+  clearPreviewPublishTimer: clearPreviewPublishTimer
 };

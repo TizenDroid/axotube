@@ -638,6 +638,9 @@ function createResilientDnsLookup(options) {
     };
   }
 
+  lookup.setDohFallbackEnabled = function (enabled) {
+    enableDohFallback = enabled !== false;
+  };
   lookup.getDnsStatus = getDnsStatus;
   lookup.resetDnsStatus = resetDnsStatus;
   lookup.getStats = getStats;

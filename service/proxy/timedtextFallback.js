@@ -187,6 +187,12 @@ function createTimedtextTranslator(options) {
 
     return fetchFn(url, fetchOpts).then(function (res) {
       if (!res || !res.ok) {
+        if (res && res.body) {
+          try {
+            if (typeof res.body.resume === "function") res.body.resume();
+            if (typeof res.body.destroy === "function") res.body.destroy();
+          } catch (e) {}
+        }
         throw new Error("Translate HTTP " + (res ? res.status : "error"));
       }
       return res.text().then(function (body) {

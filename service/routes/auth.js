@@ -159,11 +159,26 @@ function isLocalTvHealthPath(req) {
   );
 }
 
+function isPublicDiagnosticsReadPath(req) {
+  var method = String((req && req.method) || "GET").toUpperCase();
+  if (method !== "GET" && method !== "HEAD") return false;
+  var raw = String((req && (req.originalUrl || req.url || req.path)) || "");
+  var q = raw.indexOf("?");
+  var pathname = q !== -1 ? raw.slice(0, q) : raw;
+  return (
+    pathname === "/api/diagnostics/export" ||
+    pathname === "/diagnostics/export" ||
+    pathname === "/api/diagnostics/qr" ||
+    pathname === "/diagnostics/qr"
+  );
+}
+
 function createAuthMiddleware(getAuthToken) {
   return function requireApiAuth(req, res, next) {
     var expected = typeof getAuthToken === "function" ? getAuthToken() : String(getAuthToken || "");
     if (
       isLoopback(req) ||
+      isPublicDiagnosticsReadPath(req) ||
       (isLocalTvHealthPath(req) && isLocalInterfaceAddress(req)) ||
       safeTokenEqual(suppliedToken(req), expected)
     ) {

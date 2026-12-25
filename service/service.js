@@ -176,9 +176,14 @@ function syncSyslog() {
         }
       });
     }
-    return syslogInstance.configure(cfg);
+    var ok = syslogInstance.configure(cfg);
+    if (!ok) {
+      syslogInstance = null;
+    }
+    return ok;
   } catch (err) {
     console.warn("[AxoTube:service] syslog start failed:", err && err.message ? err.message : err);
+    syslogInstance = null;
     return false;
   }
 }
@@ -515,7 +520,9 @@ app.get("/api/command", function (req, res) {
 });
 
 app.post("/api/command/ack", function (req, res) {
-  var id = req.body && Number(req.body.id);
+  var rawId = req.body && req.body.id;
+  var hasId = rawId !== null && rawId !== undefined && rawId !== "" && typeof rawId !== "boolean";
+  var id = hasId ? Number(rawId) : NaN;
   if (typeof id !== "number" || !isFinite(id)) {
     res.status(400).json({ ok: false, error: "Invalid command id" });
     return;
@@ -613,16 +620,17 @@ var dialStarted = false;
 var castRestartTimer = null;
 var bootInitTimer = null;
 var lastCastRestartAt = 0;
+var lastCastAnnounceAt = 0;
 
 function restartCastDiscovery(reason) {
   if (!dialStarted) return { restarted: false, reason: "discovery-not-running" };
   if (castRestartTimer) return { restarted: false, reason: "in-progress" };
   var dialServer = getDialServer();
   if (reason === "focus" && typeof dialServer.isSsdpBound === "function" && dialServer.isSsdpBound()) {
-    if (Date.now() - lastCastRestartAt < CAST_RESTART_MIN_INTERVAL_MS) {
+    if (Date.now() - lastCastAnnounceAt < CAST_RESTART_MIN_INTERVAL_MS) {
       return { restarted: false, reason: "already-healthy" };
     }
-    lastCastRestartAt = Date.now();
+    lastCastAnnounceAt = Date.now();
     if (typeof dialServer.announceAlive === "function") {
       try {
         dialServer.announceAlive();
@@ -730,6 +738,11 @@ dialListener.on("error", function (err) {
     "error",
     "control port " + PORT + " is not available (" + err.code + "); phone pairing and DIAL casting are off"
   );
+  if (typeof global.axotubeOnListenError === "function") {
+    try {
+      global.axotubeOnListenError(err);
+    } catch (e) {}
+  }
 });
 
 if (global.isAxoTubeStandalone) {
@@ -924,10 +937,21 @@ function syncFcastReceiver() {
     if (fcastReceiverInstance && typeof fcastReceiverInstance.on === "function") {
       fcastReceiverInstance.on("command", handleFcastCommand);
     }
-    if (fcastReceiverInstance && typeof fcastReceiverInstance.start === "function") {
-      fcastReceiverInstance.start();
+    var startedInstance = fcastReceiverInstance;
+    var nextConfig = { port: fcastPort, lanOnlyMedia: lanOnlyMedia };
+    if (startedInstance && typeof startedInstance.start === "function") {
+      startedInstance.start(function (startErr, ok) {
+        if (fcastReceiverInstance !== startedInstance) return;
+        if (startErr || !ok) {
+          fcastReceiverInstance = null;
+          fcastReceiverConfig = null;
+        } else {
+          fcastReceiverConfig = nextConfig;
+        }
+      });
+    } else {
+      fcastReceiverConfig = nextConfig;
     }
-    fcastReceiverConfig = { port: fcastPort, lanOnlyMedia: lanOnlyMedia };
     return true;
   } catch (err) {
     console.warn("[AxoTube:service] FCast receiver start failed:", err && err.message ? err.message : err);
@@ -953,6 +977,9 @@ function clearServiceTimers() {
   if (castRestartTimer !== null) {
     clearTimeout(castRestartTimer);
     castRestartTimer = null;
+  }
+  if (previewRoutes && typeof previewRoutes.clearPreviewPublishTimer === "function") {
+    previewRoutes.clearPreviewPublishTimer();
   }
 }
 

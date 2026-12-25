@@ -190,6 +190,7 @@ function writeJson(file, value) {
     fs.renameSync(tmp, file);
     return true;
   } catch (err) {
+    try { fs.unlinkSync(tmp); } catch (e) {}
     warn("could not write " + path.basename(file) + ": " + err.message);
     return false;
   }
@@ -608,12 +609,27 @@ function start() {
     global.axotubeServiceVersion = choice.version;
     global.axotubeServiceActiveFile = path.basename(choice.file);
     state.activeFile = path.basename(choice.file);
+    if (choice.cached) {
+      state.pending = choice.version;
+      state.attempts = 1;
+      healthTimer = setTimeout(function () {
+        if (healthy) return;
+        warn("service " + choice.version + " did not answer within " + HEALTH_TIMEOUT_MS / 1000 + "s; restarting");
+        process.exit(1);
+      }, HEALTH_TIMEOUT_MS);
+    } else {
+      healthTimer = null;
+    }
     if (cacheDir) saveState(cacheDir, state);
     log("starting " + (choice.cached ? ("previous core " + choice.version) : "the shipped core") + " in its place");
     try {
       purgeCoreRequireCache(choice.file);
       require(choice.file);
     } catch (fallbackErr) {
+      if (healthTimer) {
+        clearTimeout(healthTimer);
+        healthTimer = null;
+      }
       if (!choice.cached) throw fallbackErr;
       warn("rollback core " + choice.version + " also failed to load: " + (fallbackErr && fallbackErr.message));
       rejectVersion(cacheDir, state, choice.version);

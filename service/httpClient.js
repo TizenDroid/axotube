@@ -668,6 +668,11 @@ httpFetch.boundedDnsLookup = boundedDnsLookup;
 httpFetch.resilientDnsLookup = resilientDnsLookup;
 httpFetch.tlsGuard = tlsGuard;
 httpFetch.dnsCache = dnsCache;
+httpFetch.setDohFallbackEnabled = function (enabled) {
+  if (typeof resilientDnsLookup.setDohFallbackEnabled === "function") {
+    resilientDnsLookup.setDohFallbackEnabled(enabled);
+  }
+};
 httpFetch.getDnsStatus = function () { return resilientDnsLookup.getDnsStatus(); };
 httpFetch.resetDnsStatus = function () { return resilientDnsLookup.resetDnsStatus(); };
 httpFetch.httpAgent = defaultHttpAgent;

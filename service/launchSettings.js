@@ -67,6 +67,7 @@ function writeState(next) {
     fs.renameSync(tmp, target);
     return true;
   } catch (e) {
+    try { fs.unlinkSync(tmp); } catch (ue) {}
     console.warn("[AxoTube:launch] could not save launch mode: " + e.message);
     return false;
   }

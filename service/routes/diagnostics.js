@@ -125,10 +125,18 @@ function readJsonRequestBody(req, limitBytes, callback) {
   var chunks = [];
   var total = 0;
   var overflow = false;
+  var done = false;
+  function finish(err, value) {
+    if (done) return;
+    done = true;
+    callback(err, value);
+  }
   req.on("data", function (chunk) {
+    if (done || overflow) return;
     total += chunk.length;
     if (total > limitBytes) {
       overflow = true;
+      chunks = [];
       return;
     }
     chunks.push(chunk);
@@ -137,26 +145,26 @@ function readJsonRequestBody(req, limitBytes, callback) {
     if (overflow) {
       var err = new Error("Payload too large");
       err.status = 413;
-      callback(err);
+      finish(err);
       return;
     }
     var raw = Buffer.concat(chunks).toString("utf8").trim();
     if (!raw) {
-      callback(null, {});
+      finish(null, {});
       return;
     }
     try {
-      callback(null, JSON.parse(raw));
+      finish(null, JSON.parse(raw));
     } catch (e) {
       var parseErr = new Error("Invalid JSON");
       parseErr.status = 400;
-      callback(parseErr);
+      finish(parseErr);
     }
   });
   req.on("error", function () {
     var readErr = new Error("Read error");
     readErr.status = 400;
-    callback(readErr);
+    finish(readErr);
   });
 }
 

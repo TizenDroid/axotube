@@ -168,6 +168,12 @@ function parseCorsTarget(rawTarget, reqOrigin) {
     return s;
   }
   decoded = unwrapSelfCorsPrefix(decoded);
+  if (/^https?%3A/i.test(decoded)) {
+    try {
+      decoded = decodeURIComponent(decoded);
+      decoded = unwrapSelfCorsPrefix(decoded);
+    } catch (e) {}
+  }
   if (decoded.indexOf("://") === -1) decoded = "https://" + decoded;
   // Plain http to an allowed host is upgraded here, not refused.
   if (/^http:\/\//i.test(decoded)) {

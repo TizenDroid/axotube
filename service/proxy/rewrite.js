@@ -99,6 +99,12 @@ function rewriteTrustedText(text, portOrOpts, contentTypeArg) {
         return before + proxyPrefix + "https://www.youtube.com/api/lounge";
       });
     }
+    if (text.indexOf("api\\/lounge") !== -1) {
+      text = text.replace(
+        /https?:\\\/\\\/www\.youtube\.com\\\/api\\\/lounge/g,
+        escapedProxyPrefix + "https:\\/\\/www.youtube.com\\/api\\/lounge"
+      );
+    }
     if (text.indexOf("suggestqueries-clients6.youtube.com") !== -1) {
       text = text.replace(
         /https:\/\/suggestqueries-clients6\.youtube\.com/g,
