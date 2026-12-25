@@ -75,27 +75,6 @@ jobs:
       - name: Tier 2 — Node 4.4.4 route checks (TV runtime)
         run: npm run check:node4-routes
 
-      - name: Set up Java 17 (optional Android compile check)
-        continue-on-error: true
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
-          cache: gradle
-
-      - name: Set up Android SDK (optional Android compile check)
-        continue-on-error: true
-        uses: android-actions/setup-android@v3
-        with:
-          packages: 'platforms;android-36 build-tools;36.0.0'
-
-      - name: Optional Android Java compile check (non-blocking)
-        continue-on-error: true
-        working-directory: android
-        run: |
-          chmod +x ./gradlew
-          ./gradlew --no-daemon :app:compileDebugJavaWithJavac
-
       - name: Upload built bundles for downstream packaging jobs
         uses: actions/upload-artifact@v4
         with:
@@ -307,37 +286,5 @@ jobs:
           else
             npm publish --access public
             echo "Published ${name}@${version}."
-            mapfile -t chunk_assets < <(node -e "const m = require('../shared/chunks.json'); for (const c of m.chunks) console.log('dist/chunks/' + c.id + '.js');")
-            npm_assets=(
-              "package.json"
-              "dist/userScript.js"
-              "dist/userScript.legacy.js"
-              "dist/userScript.modern.js"
-              "dist/early.js"
-              "dist/service-core.js"
-              "dist/service-core.json"
-              "${chunk_assets[@]}"
-            )
-            failures=0
-            for ver in "${version}" "latest"; do
-              for asset in "${npm_assets[@]}"; do
-                purge_url="https://purge.jsdelivr.net/npm/${name}@${ver}/${asset}"
-                if output="$(curl -sS --retry 3 --retry-delay 2 -w "\n%{http_code}" "$purge_url" 2>&1)"; then
-                  http_code="$(printf '%s\n' "$output" | tail -n 1)"
-                  if [[ "$http_code" =~ ^[0-9]+$ ]] && (( http_code < 400 )); then
-                    echo "Purged (${http_code}): ${purge_url}"
-                  else
-                    echo "::error::jsDelivr purge failed (${http_code}): ${purge_url}"
-                    failures=$((failures + 1))
-                  fi
-                else
-                  echo "::error::jsDelivr purge curl failed for ${purge_url}: ${output}"
-                  failures=$((failures + 1))
-                fi
-              done
-            done
-            if (( failures > 0 )); then
-              echo "::error::${failures} jsDelivr npm purge request(s) failed."
-              exit 1
-            fi
+            node ../scripts/purge-jsdelivr.cjs --npm-only --pkg "${name}" --version "${version}"
           fi

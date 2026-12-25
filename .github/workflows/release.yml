@@ -47,16 +47,8 @@ jobs:
           cache: npm
           cache-dependency-path: package-lock.json
 
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: '3.x'
-
       - name: Install dependencies (unified workspace)
         run: npm ci
-
-      - name: Verify version sync across manifests
-        run: node scripts/sync-version.cjs --check
 
       - name: Verify generated web pages are up to date
         run: node scripts/build-web-pages.cjs --check

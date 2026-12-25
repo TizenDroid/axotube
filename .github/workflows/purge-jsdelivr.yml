@@ -37,86 +37,9 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Purge jsDelivr CDN cache
-        shell: bash
         env:
           INPUT_TAG: ${{ inputs.tag }}
           RELEASE_TAG: ${{ github.event.release.tag_name }}
           PURGE_NPM: ${{ inputs.purge_npm }}
           PURGE_GH: ${{ inputs.purge_gh }}
-        run: |
-          set -euo pipefail
-
-          tag="${INPUT_TAG:-${RELEASE_TAG:-}}"
-          if [[ -z "$tag" ]]; then
-            tag="v$(node -p "require('./package.json').version")"
-          fi
-          version="${tag#v}"
-          pkg="$(node -p "require('./package.json').bundlePackage || require('./package.json').name")"
-
-          gh_assets=(
-            "service/web/config.css"
-            "service/web/config.js"
-            "service/web/config-ui.json"
-          )
-
-          mapfile -t chunk_assets < <(node -e "const m = require('./shared/chunks.json'); for (const c of m.chunks) console.log('dist/chunks/' + c.id + '.js');")
-          npm_assets=(
-            "package.json"
-            "dist/userScript.js"
-            "dist/userScript.legacy.js"
-            "dist/userScript.modern.js"
-            "dist/early.js"
-            "dist/service-core.js"
-            "dist/service-core.json"
-            "${chunk_assets[@]}"
-          )
-
-          paths=()
-          if [[ "${PURGE_GH:-true}" != "false" ]]; then
-            for ref in "${tag}" "main"; do
-              for asset in "${gh_assets[@]}"; do
-                paths+=("gh/${GITHUB_REPOSITORY}@${ref}/${asset}")
-              done
-            done
-          fi
-
-          if [[ "${PURGE_NPM:-true}" != "false" ]]; then
-            for ver in "${version}" "latest"; do
-              for asset in "${npm_assets[@]}"; do
-                paths+=("npm/${pkg}@${ver}/${asset}")
-              done
-            done
-          fi
-
-          if (( ${#paths[@]} == 0 )); then
-            echo "Both purge_gh and purge_npm are false; nothing to purge."
-            echo "### jsDelivr Cache Purge (${tag}) - skipped (both purge_gh and purge_npm disabled)" >> "$GITHUB_STEP_SUMMARY"
-            exit 0
-          fi
-
-          failures=0
-          purged=0
-          for path in "${paths[@]}"; do
-            url="https://purge.jsdelivr.net/${path}"
-            if output="$(curl -sS --retry 3 --retry-delay 2 -w "\n%{http_code}" "$url" 2>&1)"; then
-              code="$(printf '%s\n' "$output" | tail -n 1)"
-              if [[ "$code" =~ ^[0-9]+$ ]] && (( code < 400 )); then
-                echo "Purged (${code}): ${url}"
-                purged=$((purged + 1))
-              else
-                echo "::error::Purge failed (${code}): ${url}"
-                failures=$((failures + 1))
-              fi
-            else
-              echo "::error::Purge curl failed for ${url}: ${output}"
-              failures=$((failures + 1))
-            fi
-          done
-
-          echo "### jsDelivr Cache Purge (${tag})" >> "$GITHUB_STEP_SUMMARY"
-          echo "- Purged: ${purged}" >> "$GITHUB_STEP_SUMMARY"
-          echo "- Failed: ${failures}" >> "$GITHUB_STEP_SUMMARY"
-
-          if (( failures > 0 )); then
-            exit 1
-          fi
+        run: node scripts/purge-jsdelivr.cjs
