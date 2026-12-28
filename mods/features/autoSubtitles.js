@@ -299,14 +299,14 @@ function isWatchActive() {
 }
 
 function isAutoSubtitlesActive() {
-  return !!(configRead("enableAutoSubtitles") || configRead("autoSubtitleForceEnglishAuto"));
+  return !!configRead("enableAutoSubtitles");
 }
 
 function settings() {
   return {
     language: configRead("autoSubtitleLanguage") || "en",
     allowAuto: !!configRead("autoSubtitleAllowAuto"),
-    forceEnglishAuto: !!configRead("autoSubtitleForceEnglishAuto"),
+    forceEnglishAuto: false,
   };
 }
 
@@ -592,8 +592,7 @@ export function initAutoSubtitles() {
         key !== "*" &&
         key !== "enableAutoSubtitles" &&
         key !== "autoSubtitleLanguage" &&
-        key !== "autoSubtitleAllowAuto" &&
-        key !== "autoSubtitleForceEnglishAuto"
+        key !== "autoSubtitleAllowAuto"
       ) {
         return;
       }
@@ -605,16 +604,6 @@ export function initAutoSubtitles() {
       }
       var player = getCurrentPlayer();
       var vid = playerVideoId(player) || activeVideoId;
-      // When Force English Subtitles is turned OFF (e.g. via remote shortcut), do not
-      // immediately re-enable captions if the user just turned them off for this video.
-      if (key === "autoSubtitleForceEnglishAuto" && !configRead("autoSubtitleForceEnglishAuto")) {
-        if (isUserCaptionOffForVideo(vid)) {
-          generation += 1;
-          clearRetryTimer();
-          detachActiveRefresh();
-          return;
-        }
-      }
       if (vid) startForVideo(vid);
     };
     configChangeEmitter.addEventListener("configChange", configChangeListener);

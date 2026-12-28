@@ -761,7 +761,8 @@ function runDeArrowFetchQueued(videoId, entry, onSuccess, onError) {
       }
     );
   }
-  if (activeDeArrowFetches < getDeArrowConcurrencyLimit()) {
+  var navBusy = typeof isNavBusy === "function" && isNavBusy();
+  if (!navBusy && activeDeArrowFetches < getDeArrowConcurrencyLimit()) {
     activeDeArrowFetches += 1;
     start();
   } else {
@@ -772,6 +773,7 @@ function runDeArrowFetchQueued(videoId, entry, onSuccess, onError) {
       }
     }
     deArrowFetchQueue.push({ videoId: videoId, entry: entry, start: start });
+    if (navBusy) drainDeArrowQueue();
   }
 }
 
@@ -840,7 +842,7 @@ function processDeArrowItem(item, titlesEnabled, thumbnailsEnabled) {
   var nfExp = deArrowNotFoundCache.get(videoId);
   if (typeof nfExp === "number") {
     if (Date.now() < nfExp) return;
-    deArrowNotFoundCache.set(videoId, 0);
+    deArrowNotFoundCache.delete(videoId);
   }
   var cached = deArrowCache.get(videoId);
   if (cached) {

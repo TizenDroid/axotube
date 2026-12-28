@@ -841,9 +841,8 @@ export function initAdblock() {
         name: "commerceClutter",
         priority: 12,
         shouldRun: function (_root, meta) {
-          var adBlock = !!configRead("enableAdBlock");
           var hideSuperThanks = !configRead("enableSuperThanksButton");
-          var hideShopping = adBlock || hideSuperThanks;
+          var hideShopping = configRead("hidePromoShelves") !== false;
           var hideAskAi = configRead("hideAskAiButton") !== false;
           var hideAiDisclosed = !!configRead("hideAiDisclosedVideos");
           commerceHideSuperThanks = hideSuperThanks;

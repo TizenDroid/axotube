@@ -361,7 +361,6 @@ var SETTING_ICON = {
   enableAutoSubtitles: "CAPTIONS",
   autoSubtitleLanguage: "LANGUAGE",
   autoSubtitleAllowAuto: "CLOSED_CAPTION",
-  autoSubtitleForceEnglishAuto: "LOCK",
   enableNoTranslationAudio: "AUDIO",
   enableNoTranslationTitles: "TRANSLATE",
   enableShowUserLanguage: "BOOKMARK",
@@ -403,7 +402,6 @@ var SETTING_ICON = {
   enableSigninReminder: "NOTIFICATIONS",
   // TV & System
   performanceMode: "SPARK",
-  enablePerformanceMode: "SPARK",
   enableLowMemoryMode: "CLEAR_COOKIES",
   enableReducedMotion: "SLOW_MOTION_VIDEO",
   enableFixedUI: "AUTO_AWESOME",

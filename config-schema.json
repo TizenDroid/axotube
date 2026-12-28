@@ -39,7 +39,6 @@
     "enableJumpToPeak": true,
     "preferSponsorBlockHighlight": true,
     "hidePremiumJumpAheadPrompt": true,
-    "enableDetachedMediaGuard": true,
     "enableCdnResilience": true,
     "blockAiSuperResolution": false,
     "preferRedirectEnd": true,
@@ -50,6 +49,7 @@
     "preferDolby51Passthrough": true,
     "blockVoiceBoostAudio": false,
     "enableAdBlock": true,
+    "hidePromoShelves": true,
     "blockPlayerAdTracking": true,
     "blockAdTelemetry": true,
     "enableSponsorBlock": true,
@@ -99,7 +99,6 @@
     "enableShorts": true,
     "enablePreviews": true,
     "previewLengthSeconds": 40,
-    "enableHideWatchedVideos": false,
     "hideWatchedVideosThreshold": 80,
     "hideWatchedVideosPages": [],
     "launchToOnStartup": null,
@@ -120,7 +119,6 @@
     "enableAutoSubtitles": true,
     "autoSubtitleLanguage": "en",
     "autoSubtitleAllowAuto": true,
-    "autoSubtitleForceEnglishAuto": false,
     "enableNoTranslationAudio": false,
     "enableNoTranslationTitles": false,
     "youtubeDataApiKey": "",
@@ -190,7 +188,6 @@
     "autoFrameRatePauseVideoFor": 0,
     "enableReducedMotion": false,
     "performanceMode": "off",
-    "enablePerformanceMode": false,
     "enableExperimentalResolution": false,
     "experimentalMaxResolution": "1440p",
     "enableTizenScreenWake": true,
@@ -211,10 +208,10 @@
     "enableLegacyTlsProxy": false,
     "enableAndroidVp9RedTintFix": false,
     "enableAndroidAmbilight": false,
-    "enableExitLifecycleFix": true,
-    "enableVoiceCapabilityFix": true,
     "enableDeviceBudget": true,
-    "enableCommentsPanelFix": true
+    "enableGridWatchNext": true,
+    "enablePremiumHbrSupport": true,
+    "abortPendingPageRequests": true
   },
   "ranges": {
     "videoSpeed": [

@@ -5,7 +5,7 @@
     "section": "ads",
     "group": "Ads",
     "order": 1,
-    "label": "Block ads",
+    "label": "Block video ads",
     "description": "Remove video and banner ads across YouTube.",
     "control": "switch",
     "searchAliases": [
@@ -15,6 +15,24 @@
       "commercials"
     ],
     "tier": "simple"
+  },
+  "hidePromoShelves": {
+    "type": "boolean",
+    "default": true,
+    "section": "ads",
+    "group": "Ads",
+    "order": 1.5,
+    "label": "Hide promo & shopping shelves",
+    "description": "Hide shopping carousels, product cards, QR promos, and commerce clutter independently of video ad blocking.",
+    "control": "switch",
+    "searchAliases": [
+      "promo",
+      "shopping",
+      "commerce",
+      "merch",
+      "products",
+      "qr"
+    ]
   },
   "blockPlayerAdTracking": {
     "type": "boolean",
@@ -96,6 +114,7 @@
     "section": "ads",
     "group": "SponsorBlock",
     "order": 90,
+    "tier": "advanced",
     "label": "Skip buttons",
     "description": "Set per category below: Show skip button or Skip automatically.",
     "control": "derived",
@@ -496,6 +515,7 @@
     "section": "ads",
     "group": "SponsorBlock",
     "order": 91,
+    "tier": "advanced",
     "label": "Category modes (JSON)",
     "description": "Per-category SponsorBlock mode overrides (skip, manual, mute, overlay, or off) as a JSON object.",
     "control": "json",
@@ -521,6 +541,7 @@
     "section": "ads",
     "group": "SponsorBlock",
     "order": 92,
+    "tier": "advanced",
     "label": "Mute-only categories",
     "description": "Categories that mute audio during the segment instead of skipping.",
     "control": "tags",

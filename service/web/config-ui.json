@@ -678,22 +678,6 @@
         "prompt"
       ]
     },
-    "enableDetachedMediaGuard": {
-      "label": "Stop ghost audio",
-      "description": "Force-pause detached video or audio elements shortly after leaving the watch page.",
-      "section": "playback",
-      "group": "Video Behavior",
-      "order": 44,
-      "control": "switch",
-      "tier": "advanced",
-      "searchAliases": [
-        "ghost",
-        "audio",
-        "detached",
-        "pause",
-        "background"
-      ]
-    },
     "enableCdnResilience": {
       "label": "Auto-switch bad CDN",
       "description": "Remember stalling video servers across restarts and switch to a backup server on stalls or 503 errors.",
@@ -825,7 +809,7 @@
       ]
     },
     "enableAdBlock": {
-      "label": "Block ads",
+      "label": "Block video ads",
       "description": "Remove video and banner ads across YouTube.",
       "section": "ads",
       "group": "Ads",
@@ -837,6 +821,22 @@
         "advertising",
         "adblock",
         "commercials"
+      ]
+    },
+    "hidePromoShelves": {
+      "label": "Hide promo & shopping shelves",
+      "description": "Hide shopping carousels, product cards, QR promos, and commerce clutter independently of video ad blocking.",
+      "section": "ads",
+      "group": "Ads",
+      "order": 1.5,
+      "control": "switch",
+      "searchAliases": [
+        "promo",
+        "shopping",
+        "commerce",
+        "merch",
+        "products",
+        "qr"
       ]
     },
     "blockPlayerAdTracking": {
@@ -905,6 +905,7 @@
       "group": "SponsorBlock",
       "order": 90,
       "control": "derived",
+      "tier": "advanced",
       "searchAliases": [
         "manual skip",
         "skip button"
@@ -1226,6 +1227,7 @@
       "order": 91,
       "control": "json",
       "advanced": true,
+      "tier": "advanced",
       "dependencies": [
         "enableSponsorBlock"
       ],
@@ -1245,6 +1247,7 @@
       "group": "SponsorBlock",
       "order": 92,
       "control": "tags",
+      "tier": "advanced",
       "suggestions": [
         "sponsor",
         "intro",
@@ -1577,20 +1580,6 @@
         "preview duration"
       ]
     },
-    "enableHideWatchedVideos": {
-      "label": "Hide watched videos",
-      "description": "Legacy setting replaced by Watched videos mode.",
-      "section": "browse",
-      "group": "Watched Videos",
-      "order": 106,
-      "control": "hidden",
-      "hiddenReason": "Superseded by Watched videos mode (watchedVideosMode). Kept for backward compatibility.",
-      "searchAliases": [
-        "watched",
-        "seen",
-        "hide"
-      ]
-    },
     "hideWatchedVideosThreshold": {
       "label": "Watched threshold",
       "description": "A video counts as watched once you have watched past this percentage.",
@@ -1706,7 +1695,7 @@
     },
     "enableDeArrowPeek": {
       "label": "Long-press peek",
-      "description": "Hold OK on a video to peek at its original title and thumbnail.",
+      "description": "Hold OK on a video to peek at its original title and thumbnail when DeArrow titles or thumbnails are enabled.",
       "section": "browse",
       "group": "DeArrow",
       "order": 22,
@@ -1919,21 +1908,6 @@
         "auto generated",
         "asr",
         "machine subtitles"
-      ]
-    },
-    "autoSubtitleForceEnglishAuto": {
-      "label": "Force English captions",
-      "description": "Always turn on English captions (works even if Auto subtitles is off).",
-      "section": "subtitles",
-      "group": "Auto Subtitles",
-      "order": 4,
-      "control": "switch",
-      "searchAliases": [
-        "english",
-        "asr",
-        "auto generated",
-        "force subtitles",
-        "translate"
       ]
     },
     "enableNoTranslationAudio": {
@@ -2877,6 +2851,7 @@
       "group": "Speed & Memory",
       "order": 16,
       "control": "switch",
+      "tier": "advanced",
       "searchAliases": [
         "statistics",
         "qoe",
@@ -3029,6 +3004,7 @@
       "group": "Speed & Memory",
       "order": 15,
       "control": "switch",
+      "tier": "advanced",
       "searchAliases": [
         "tracking",
         "parse",
@@ -3042,6 +3018,7 @@
       "group": "Speed & Memory",
       "order": 14,
       "control": "switch",
+      "tier": "advanced",
       "searchAliases": [
         "prefetch",
         "scroll",
@@ -3056,6 +3033,7 @@
       "group": "Speed & Memory",
       "order": 17,
       "control": "switch",
+      "tier": "advanced",
       "searchAliases": [
         "log",
         "analytics",
@@ -3091,6 +3069,7 @@
       "group": "Speed & Memory",
       "order": 11,
       "control": "switch",
+      "tier": "advanced",
       "searchAliases": [
         "memory",
         "ram",
@@ -3160,6 +3139,7 @@
       "group": "Speed & Memory",
       "order": 12,
       "control": "switch",
+      "tier": "advanced",
       "searchAliases": [
         "animation",
         "motion",
@@ -3190,21 +3170,6 @@
         "ultra",
         "balanced",
         "medium"
-      ]
-    },
-    "enablePerformanceMode": {
-      "label": "Performance Mode",
-      "description": "Reduce visual effects for smoother browsing on older TVs.",
-      "section": "system",
-      "group": "Speed & Memory",
-      "order": 10,
-      "control": "switch",
-      "hiddenReason": "Legacy boolean alias kept in sync with performanceMode enum",
-      "searchAliases": [
-        "speed",
-        "smooth",
-        "lag",
-        "slow"
       ]
     },
     "enableExperimentalResolution": {
@@ -3395,7 +3360,7 @@
     },
     "enableFidelityMode": {
       "label": "Fidelity mode",
-      "description": "Enable optional visual polish and focus prefetching on faster TVs. Off by default.",
+      "description": "Enable optional visual polish (focus dwell prefetch and thumbnail load cover) on faster TVs. Off by default.",
       "section": "system",
       "group": "Speed & Memory",
       "order": 20,
@@ -3409,11 +3374,15 @@
     },
     "enableDwellPrefetch": {
       "label": "Focus dwell prefetch",
-      "description": "Pre-warm thumbnails and metadata after pausing focus on a tile when Fidelity Mode is on.",
+      "description": "Pre-warm thumbnails and metadata after pausing focus on a tile.",
       "section": "system",
       "group": "Speed & Memory",
       "order": 21,
       "control": "switch",
+      "tier": "advanced",
+      "dependencies": [
+        "enableFidelityMode"
+      ],
       "searchAliases": [
         "dwell",
         "prefetch",
@@ -3424,11 +3393,15 @@
     },
     "enableThumbnailOverSpinner": {
       "label": "Thumbnail load cover",
-      "description": "Show the video thumbnail instead of a black spinner while playback buffers in Fidelity Mode.",
+      "description": "Show the video thumbnail instead of a black spinner while playback buffers.",
       "section": "system",
       "group": "Speed & Memory",
       "order": 22,
       "control": "switch",
+      "tier": "advanced",
+      "dependencies": [
+        "enableFidelityMode"
+      ],
       "searchAliases": [
         "thumbnail",
         "spinner",
@@ -3444,6 +3417,7 @@
       "group": "Speed & Memory",
       "order": 23,
       "control": "switch",
+      "tier": "advanced",
       "searchAliases": [
         "memory",
         "guard",
@@ -3478,6 +3452,7 @@
       "group": "Network",
       "order": 40,
       "control": "switch",
+      "tier": "advanced",
       "searchAliases": [
         "doh",
         "dns",
@@ -3495,6 +3470,7 @@
       "control": "range",
       "unit": "ms",
       "step": 500,
+      "tier": "advanced",
       "searchAliases": [
         "doh",
         "dns",
@@ -3509,6 +3485,7 @@
       "group": "Network",
       "order": 42,
       "control": "switch",
+      "tier": "advanced",
       "searchAliases": [
         "tls",
         "ssl",
@@ -3555,39 +3532,6 @@
         "android"
       ]
     },
-    "enableExitLifecycleFix": {
-      "label": "Safe Back-key exit",
-      "description": "Prevent stuck exit popups and background auto-closes on Tizen multitasking.",
-      "section": "system",
-      "group": "TV Extras",
-      "order": 42,
-      "control": "switch",
-      "tier": "advanced",
-      "searchAliases": [
-        "exit",
-        "back",
-        "tizen",
-        "popup",
-        "lifecycle"
-      ]
-    },
-    "enableVoiceCapabilityFix": {
-      "label": "Voice search fix",
-      "description": "Enable TV microphone capability on Tizen/webOS and route Android TV Assistant/remote voice queries into AxoTube search.",
-      "section": "system",
-      "group": "TV Extras",
-      "order": 45,
-      "control": "switch",
-      "tier": "advanced",
-      "searchAliases": [
-        "voice",
-        "mic",
-        "microphone",
-        "search",
-        "android",
-        "assistant"
-      ]
-    },
     "enableDeviceBudget": {
       "label": "Auto-scale RAM caches",
       "description": "Automatically shrink background caches and concurrent requests on lower-RAM TVs.",
@@ -3604,19 +3548,51 @@
         "low-ram"
       ]
     },
-    "enableCommentsPanelFix": {
-      "label": "Fix blank comments",
-      "description": "Prevent closing animations from collapsing the Comments and Description panel to zero height.",
+    "enableGridWatchNext": {
+      "label": "Grid Watch Next layout",
+      "description": "Use YouTube TV's grid layout for Up Next suggestions instead of a single row.",
       "section": "system",
       "group": "Speed & Memory",
-      "order": 60,
+      "order": 49,
       "control": "switch",
+      "tier": "advanced",
       "searchAliases": [
-        "comments",
-        "description",
-        "blank",
-        "zero height",
-        "panel"
+        "grid",
+        "watch next",
+        "up next",
+        "layout"
+      ]
+    },
+    "enablePremiumHbrSupport": {
+      "label": "High-bitrate quality support",
+      "description": "Allow YouTube TV's high-bitrate (1080p Enhanced) quality flag when available.",
+      "section": "system",
+      "group": "Speed & Memory",
+      "order": 50,
+      "control": "switch",
+      "tier": "advanced",
+      "searchAliases": [
+        "hbr",
+        "high bitrate",
+        "enhanced",
+        "1080p",
+        "quality"
+      ]
+    },
+    "abortPendingPageRequests": {
+      "label": "Abort stale page requests",
+      "description": "Cancel pending network requests from the previous page when navigating away.",
+      "section": "system",
+      "group": "Speed & Memory",
+      "order": 51,
+      "control": "switch",
+      "tier": "advanced",
+      "searchAliases": [
+        "abort",
+        "cancel",
+        "navigation",
+        "requests",
+        "speed"
       ]
     }
   }

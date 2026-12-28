@@ -304,7 +304,7 @@ export function initFocusPrefetch() {
   if (configChangeEmitter && typeof configChangeEmitter.addEventListener === "function") {
     configChangeListener = function (event) {
       var key = event && event.detail && event.detail.key;
-      if (key === "enablePerformanceMode" || key === "performanceMode") {
+      if (key === "performanceMode") {
         if (activePrefetcher) activePrefetcher.syncWithConfig();
       }
     };

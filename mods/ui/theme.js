@@ -305,7 +305,6 @@ var themeInitialized = false;
 
 var STATE_CLASS_KEYS = {
   performanceMode: true,
-  enablePerformanceMode: true,
   enableReducedMotion: true,
   enableReducedThumbnailBrightness: true,
   watchedVideosMode: true,

@@ -64,7 +64,7 @@ const rmAttr = (el, k) => { if (el && typeof el.removeAttribute === "function") 
 const isNonWatchRoute = () => {
   if (typeof location === "undefined" || !location || typeof location.hash !== "string") return false;
   const h = location.hash;
-  return h.length > 0 && h.indexOf("/watch") === -1 && h.indexOf("#watch") === -1;
+  return h.length > 0 && h.indexOf("/watch") === -1 && h.indexOf("#watch") === -1 && h.indexOf("/shorts") === -1;
 };
 const canApply = () => !isNonWatchRoute() && !(typeof hasOpenOverlayInDom === "function" && hasOpenOverlayInDom());
 const getRespVid = (r) =>

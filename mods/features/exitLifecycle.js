@@ -18,9 +18,7 @@ var configListener = null;
 var initialized = false;
 
 function isEnabled() {
-  if (typeof configRead !== "function") return true;
-  var val = configRead("enableExitLifecycleFix");
-  return val === undefined ? true : !!val;
+  return true;
 }
 
 function getDoc(docOverride) {
@@ -193,24 +191,7 @@ function detachListener() {
 export function initExitLifecycle() {
   if (initialized) return;
   initialized = true;
-  if (isEnabled()) {
-    attachListener();
-  }
-  if (configChangeEmitter && typeof configChangeEmitter.addEventListener === "function") {
-    configListener = function (ev) {
-      var key = ev && ev.detail ? ev.detail.key : null;
-      if (key === "enableExitLifecycleFix") {
-        if (isEnabled()) {
-          attachListener();
-        } else {
-          cancelPendingClose();
-          detachListener();
-          modalState.exiting = false;
-        }
-      }
-    };
-    configChangeEmitter.addEventListener("configChange", configListener);
-  }
+  attachListener();
 }
 
 export function destroyExitLifecycle() {

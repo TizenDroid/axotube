@@ -75,7 +75,8 @@ export function executeShortcutAction(actionId, ctx) {
   }
 
   if (actionId === "toggleForceEnglishSubtitles") {
-    var nextForceEn = !readCfg("autoSubtitleForceEnglishAuto");
+    var curLang = String(readCfg("autoSubtitleLanguage") || "en").toLowerCase().split("-")[0];
+    var nextForceEn = !(readCfg("enableAutoSubtitles") && curLang === "en");
     var playerForForce = ctx.getPlayer();
     var forceVid = null;
     if (playerForForce && typeof playerForForce.getVideoData === "function") {
@@ -98,10 +99,15 @@ export function executeShortcutAction(actionId, ctx) {
           }
         } catch (e) {}
       }
-    } else if (typeof window !== "undefined" && window) {
-      window.__axotubeUserCaptionOffVideoId = null;
+      writeCfg("enableAutoSubtitles", false);
+    } else {
+      if (typeof window !== "undefined" && window) {
+        window.__axotubeUserCaptionOffVideoId = null;
+      }
+      writeCfg("autoSubtitleLanguage", "en");
+      writeCfg("autoSubtitleAllowAuto", true);
+      writeCfg("enableAutoSubtitles", true);
     }
-    writeCfg("autoSubtitleForceEnglishAuto", nextForceEn);
     toast(
       "English Subtitles",
       nextForceEn

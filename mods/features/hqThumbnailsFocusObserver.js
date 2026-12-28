@@ -177,36 +177,30 @@ function initFocusObserver() {
     settleTimer = null;
     settleTarget = null;
   };
+  let runSettleUpgrade = function () {
+    settleTimer = null;
+    const target = settleTarget;
+    settleTarget = null;
+    if (getHqMode() === "off") return;
+    if (!target || target.isConnected === false) return;
+    if (typeof isNavBusy === "function" && isNavBusy()) {
+      var rem = typeof getNavBusyRemainingMs === "function" ? getNavBusyRemainingMs() : 250;
+      settleTarget = target;
+      settleTimer = scheduleTimeout(runSettleUpgrade, Math.max(60, rem + 40));
+      return;
+    }
+    const scopeRoot = getScopeRoot();
+    const focused = (scopeRoot && scopeRoot.querySelector ? scopeRoot.querySelector(".zylon-focus") : null) || document.querySelector(".zylon-focus");
+    if (!focused) return;
+    // Still the focused tile, or one that contains it, or one inside it.
+    if (focused !== target && !target.contains(focused) && !focused.contains(target)) return;
+    findTargetsAndUpgrade(target);
+  };
   let scheduleUpgrade = function (container) {
     if (getHqMode() === "off") return;
     settleTarget = container;
     if (typeof settleTimer === "function") settleTimer();
-    settleTimer = scheduleTimeout(function () {
-      settleTimer = null;
-      const target = settleTarget;
-      settleTarget = null;
-      if (getHqMode() === "off") return;
-      if (!target || target.isConnected === false) return;
-      if (typeof isNavBusy === "function" && isNavBusy()) {
-        var rem = typeof getNavBusyRemainingMs === "function" ? getNavBusyRemainingMs() : 250;
-        settleTarget = target;
-        settleTimer = scheduleTimeout(function () {
-          settleTimer = null;
-          var t = settleTarget;
-          settleTarget = null;
-          if (getHqMode() === "off" || !t || t.isConnected === false) return;
-          if (typeof isNavBusy === "function" && isNavBusy()) return;
-          findTargetsAndUpgrade(t);
-        }, Math.max(60, rem + 40));
-        return;
-      }
-      const scopeRoot = getScopeRoot();
-      const focused = (scopeRoot && scopeRoot.querySelector ? scopeRoot.querySelector(".zylon-focus") : null) || document.querySelector(".zylon-focus");
-      if (!focused) return;
-      // Still the focused tile, or one that contains it, or one inside it.
-      if (focused !== target && !target.contains(focused) && !focused.contains(target)) return;
-      findTargetsAndUpgrade(target);
-    }, FOCUS_SETTLE_MS);
+    settleTimer = scheduleTimeout(runSettleUpgrade, FOCUS_SETTLE_MS);
   };
 
   let closestFocused = function (element) {
@@ -395,7 +389,6 @@ function initFocusObserver() {
     "enableHqThumbnails",
     "hqThumbnailQuality",
     "performanceMode",
-    "enablePerformanceMode",
     "enableReducedMotion",
     "enableLowMemoryMode",
   ];

@@ -235,7 +235,6 @@ function isWatchNextEnabled(readCfg) {
 }
 
 function isVoiceSearchEnabled(readCfg) {
-  if (safeConfigRead(readCfg, "enableVoiceCapabilityFix", true) === false) return false;
   if (safeConfigRead(readCfg, "enableAndroidVoiceSearch", true) === false) return false;
   return true;
 }
@@ -647,7 +646,7 @@ export function initAndroidTvUpgrades(deps) {
             b.setWatchNextEnabled(evt.detail.value !== false);
           } catch (e) {}
         }
-      } else if (evt.detail.key === "enableVoiceCapabilityFix" || evt.detail.key === "enableAndroidVoiceSearch") {
+      } else if (evt.detail.key === "enableAndroidVoiceSearch") {
         var bv = getNativeAndroidBridge(activeDeps.window);
         if (bv && typeof bv.setVoiceSearchEnabled === "function") {
           try {

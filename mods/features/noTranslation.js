@@ -282,8 +282,7 @@ export function initNoTranslation() {
         key === "enableNoTranslationAudio" ||
         key === "enableNoTranslationTitles" ||
         key === "youtubeDataApiKey" ||
-        key === "performanceMode" ||
-        key === "enablePerformanceMode"
+        key === "performanceMode"
       ) {
         syncZylonFocusObserver();
         if (!configRead("enableNoTranslationTitles") || isUltraMode()) {

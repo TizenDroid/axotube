@@ -8,6 +8,7 @@ import { getDeviceBudget } from "../core/deviceBudget.js";
 import { getCurrentPlayer } from "../shared/playerLifecycle.js";
 import { isWatchPageActive } from "../shared/ytSelectors.js";
 import { registerKeyHandler, KEY_PRIORITIES } from "../shared/keyDispatcher.js";
+import { isPipPlaying } from "../core/runtimeState.js";
 
 var MIN_LEAN_PREVIEW_DELAY_MS = 2500;
 
@@ -170,6 +171,7 @@ function isPreviewRequestUrl(url) {
 }
 
 function isOutsideWatch(w, d) {
+  if (typeof isPipPlaying === "function" && isPipPlaying()) return false;
   if (onWatchPage(w)) return false;
   if (typeof isWatchPageActive === "function") {
     try {
@@ -316,6 +318,7 @@ var PREVIEW_FLUSH_KEYS = {
 };
 
 export function flushActiveInlinePreview(doc, win) {
+  if (typeof isPipPlaying === "function" && isPipPlaying()) return false;
   var w = win || teardownWin || (typeof window !== "undefined" ? window : null);
   var d = doc || teardownDoc || (w && w.document) || (typeof document !== "undefined" ? document : null);
   if (onWatchPage(w)) return false;
@@ -572,15 +575,26 @@ function collectVideos(root) {
   if (String(root.tagName || "").toUpperCase() === "VIDEO") {
     out.push(root);
   }
-  if (typeof root.querySelectorAll === "function") {
+  if (typeof root.getElementsByTagName === "function") {
     try {
-      var list = root.querySelectorAll("video");
+      var list = root.getElementsByTagName("video");
       if (list && list.length) {
         for (var i = 0; i < list.length; i++) {
           if (out.indexOf(list[i]) === -1) out.push(list[i]);
         }
       }
+      return out;
     } catch (e) {}
+  }
+  if (typeof root.querySelectorAll === "function") {
+    try {
+      var qList = root.querySelectorAll("video");
+      if (qList && qList.length) {
+        for (var j = 0; j < qList.length; j++) {
+          if (out.indexOf(qList[j]) === -1) out.push(qList[j]);
+        }
+      }
+    } catch (e2) {}
   }
   return out;
 }

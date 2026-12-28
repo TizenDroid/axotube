@@ -16,8 +16,7 @@ var targetWin = null;
 var origResizeObserver = null;
 
 function isCommentsPanelFixEnabled() {
-  var val = configRead("enableCommentsPanelFix");
-  return val === undefined ? true : !!val;
+  return true;
 }
 
 function isClosingPanelElement(el) {

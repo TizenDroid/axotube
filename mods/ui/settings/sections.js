@@ -274,7 +274,7 @@ export function buildSettingsTree() {
     }
   }
   var speedSub = sec("settings.submenus.speed", "SPEED_RUN", picks(["videoSpeed", "speedSettingsIncrement", "enableSpeedPerChannel"]));
-  var videoBehaviorSub = sec("settings.submenus.videoBehavior", "REPLAY", picks(["enableStartFromZero", "enableGoHomeOnVideoEnd", "enableReturnDislike", "enableExactUploadDate", "enableChapterStrip", "enablePauseOnBlur", "enableAutoResumeOnMenuClose", "enableAutoUnstall", "sabrFallbackMode", "enableLongSessionRefresh", "enableMostReplayedHeatmap", "enableJumpToPeak", "preferSponsorBlockHighlight", "hidePremiumJumpAheadPrompt", "enableGifComments", "enableDetachedMediaGuard", "enableCdnResilience", "preferRedirectEnd"]));
+  var videoBehaviorSub = sec("settings.submenus.videoBehavior", "REPLAY", picks(["enableStartFromZero", "enableGoHomeOnVideoEnd", "enableReturnDislike", "enableExactUploadDate", "enableChapterStrip", "enablePauseOnBlur", "enableAutoResumeOnMenuClose", "enableAutoUnstall", "sabrFallbackMode", "enableLongSessionRefresh", "enableMostReplayedHeatmap", "enableJumpToPeak", "preferSponsorBlockHighlight", "hidePremiumJumpAheadPrompt", "enableGifComments", "enableCdnResilience", "preferRedirectEnd"]));
   var playerButtonsSub = sec("settings.submenus.playerButtons", "EQUALIZER", picks(["enablePatchingVideoPlayer", "enableSpeedControlsButton", "enableLoopButton", "enableChaptersButton", "enableCinemaZoomButton", "enablePreviousNextButtons", "enableMPButton", "enableSwapMPWithPIP", "enableSuperThanksButton", "enableRemainingTime", "showEndingTime"]));
   var liveStreamsSub = sec("settings.submenus.liveStreams", "LIVE", picks(["enableDesktopLiveChat", "enableCompactLiveChat", "hideLiveSuperChats", "hideLivePolls", "enableLiveEdgeAutoSnap"]));
   var oledScreenOffSub = sec("settings.submenus.oledScreenOff", "HEADSET", picks(["enableAudioOnlyMode", "audioModeShowClock", "audioModeDropVideoQuality"]));
@@ -290,7 +290,7 @@ export function buildSettingsTree() {
     };
   })) : null].concat(picks(["enableSponsorBlockBar", "enableSponsorBlockToasts", "enableSponsorBlockUndoSkip", "sponsorBlockUndoWindowMs", "enableSponsorBlockFullBadge", "enableSponsorBlockHighlight", "enableSponsorBlockExclusiveAccess", "enableSponsorBlockHook", "sponsorBlockMinDurationSec", "enableSponsorBlockChapter", "enableSponsorBlockSubmit"])));
   var aiClutterSub = sec("settings.submenus.aiClutter", "SLASH_CIRCLE_LEFT", picks(["hideAskAiButton", "hideAiDisclosedVideos", "enableHideEndScreenCards"]));
-  var adsSection = sec("settings.sections.ads", "HEALTH_AND_SAFETY", [].concat(picks(["enableAdBlock", "enableSsaiRecovery", "enableCleanNetworkMachine", "enablePaidPromotionOverlay"]), [sponsorBlockSub, aiClutterSub], renderSection("ads"), [resetSectionRow("ads")]));
+  var adsSection = sec("settings.sections.ads", "HEALTH_AND_SAFETY", [].concat(picks(["enableAdBlock", "hidePromoShelves", "enableSsaiRecovery", "enableCleanNetworkMachine", "enablePaidPromotionOverlay"]), [sponsorBlockSub, aiClutterSub], renderSection("ads"), [resetSectionRow("ads")]));
 
   // 3. Home & Browsing
   var watchedPagesNode = isDependencyMet(manifestSetting("hideWatchedVideosPages")) ? arrSub("settings.browsing.hideWatched.pages", "hideWatchedVideosPages", tables.watchedPages, "BOOKMARK") : null;
@@ -306,7 +306,7 @@ export function buildSettingsTree() {
   var browseSection = sec("settings.sections.browse", "EXPLORE", [pick("enableShorts"), watchedSub, deArrowSub, hoverPreviewsSub, thumbnailsSub, homeFeedSub, sidebarSub].concat(renderSection("browse"), [resetSectionRow("browse")]));
 
   // 4. Subtitles & Language
-  var subtitlesSection = sec("settings.sections.subtitles", "CLOSED_CAPTION", [sec("settings.submenus.autoSubtitles", "CAPTIONS", picks(["enableAutoSubtitles", "autoSubtitleLanguage", "autoSubtitleAllowAuto", "autoSubtitleForceEnglishAuto", "enableCaptionStylePersistence"])), sec("settings.submenus.originalLanguage", "TRANSLATE", picks(["enableNoTranslationAudio", "enableNoTranslationTitles"])), sec("settings.submenus.translateMenu", "LANGUAGE", picks(["enableShowUserLanguage", "enableShowOtherLanguages"]))].concat(renderSection("subtitles"), [resetSectionRow("subtitles")]));
+  var subtitlesSection = sec("settings.sections.subtitles", "CLOSED_CAPTION", [sec("settings.submenus.autoSubtitles", "CAPTIONS", picks(["enableAutoSubtitles", "autoSubtitleLanguage", "autoSubtitleAllowAuto", "enableCaptionStylePersistence"])), sec("settings.submenus.originalLanguage", "TRANSLATE", picks(["enableNoTranslationAudio", "enableNoTranslationTitles"])), sec("settings.submenus.translateMenu", "LANGUAGE", picks(["enableShowUserLanguage", "enableShowOtherLanguages"]))].concat(renderSection("subtitles"), [resetSectionRow("subtitles")]));
 
   // 5. Remote & Controls
   var remoteButtonItems = picks(["remoteKeyRed", "remoteKeyGreen", "remoteKeyYellow", "remoteKeyBlue", "remoteKeyInfo", "remoteKeyChannelUp", "remoteKeyChannelDown"]);
@@ -330,7 +330,7 @@ export function buildSettingsTree() {
   }].concat(picks(["enableFcastReceiver", "fcastPort", "fcastLanOnlyMedia"]), renderSection("account"), [resetSectionRow("account")]));
 
   // 8. TV & System
-  var speedMemorySub = sec("settings.submenus.speedMemory", "SPARK", picks(["performanceMode", "enableLowMemoryMode", "enableReducedMotion", "prefetchContinuations", "stripTrackingParams", "blockViewStatsTelemetry", "blockEventLogging", "enableSessionMemoryGuard", "enableFidelityMode", "enableDwellPrefetch", "enableThumbnailOverSpinner", "enableDohFallback", "dohTimeoutMs", "enableLegacyTlsProxy", "enableDeviceBudget", "enableExitLifecycleFix", "enableCommentsPanelFix"]));
+  var speedMemorySub = sec("settings.submenus.speedMemory", "SPARK", picks(["performanceMode", "enableLowMemoryMode", "enableReducedMotion", "prefetchContinuations", "stripTrackingParams", "blockViewStatsTelemetry", "blockEventLogging", "enableSessionMemoryGuard", "enableFidelityMode", "enableDwellPrefetch", "enableThumbnailOverSpinner", "enableDohFallback", "dohTimeoutMs", "enableLegacyTlsProxy", "enableDeviceBudget", "enableGridWatchNext", "enablePremiumHbrSupport", "abortPendingPageRequests"]));
   var updaterRow = pick("enableUpdater");
   var updatesSub = !caps.hasNativeUpdater ? null : submenu(t("settings.system.updates.title"), "SYSTEM_UPDATE", [{
     name: t("settings.system.updates.checkNow"),

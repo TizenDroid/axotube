@@ -12,7 +12,7 @@
 //   5. Disable ad/telemetry/reporting switches that this build reads.
 //   6. Flip commonly-consumed UX switches (captions persistence, one-click
 //      seek, grid watch next, ...) that other chunks likely read.
-import { configChangeEmitter } from "../config.js";
+import { configChangeEmitter, configRead } from "../config.js";
 
 import { scheduleTimeout } from "../shared/scheduler.js";
 const tweaks = {
@@ -72,8 +72,6 @@ const tweaks = {
   enableGelSliLogging: false,
   logPlayerInSqueezeback: false,
   preloadWatchPageFromPreviewDelayMs: 4000,
-  addMdxContextToInnertubeRequests: false,
-  skipBroadcastAfterHandoffRequest: true,
 
   // Plausible-other-chunk flags. main.js never reads these directly (map +
   // defaults snapshot only, hence "dead" inside this single bundle), but the
@@ -95,6 +93,23 @@ const tweaks = {
   useReduxForPlayerStyles: true,
 };
 
+function buildTweaks() {
+  var out = {};
+  var keys = Object.keys(tweaks);
+  for (var i = 0; i < keys.length; i++) {
+    out[keys[i]] = tweaks[keys[i]];
+  }
+  if (typeof configRead === "function") {
+    var hbr = configRead("enablePremiumHbrSupport");
+    if (typeof hbr === "boolean") out.enablePremiumHbrSupport = hbr;
+    var abortNav = configRead("abortPendingPageRequests");
+    if (typeof abortNav === "boolean") out.abortPendingPageRequests = abortNav;
+    var gridWn = configRead("enableGridWatchNext");
+    if (typeof gridWn === "boolean") out.enableGridWatchNext = gridWn;
+  }
+  return out;
+}
+
 function apply() {
   try {
     if (
@@ -106,7 +121,7 @@ function apply() {
     }
 
     window.tectonicConfig.disallowUnifiedFlagAccess = false;
-    Object.assign(window.tectonicConfig.featureSwitches, tweaks);
+    Object.assign(window.tectonicConfig.featureSwitches, buildTweaks());
     return true;
   } catch (err) {
     return false;

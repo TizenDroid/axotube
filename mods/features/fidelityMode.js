@@ -547,7 +547,6 @@ export function initFidelityMode() {
         key === "enableDwellPrefetch" ||
         key === "enableThumbnailOverSpinner" ||
         key === "performanceMode" ||
-        key === "enablePerformanceMode" ||
         key === "enableLowMemoryMode"
       ) {
         if (isFidelityModeActive()) {

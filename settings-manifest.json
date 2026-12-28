@@ -838,24 +838,6 @@
         "prompt"
       ]
     },
-    "enableDetachedMediaGuard": {
-      "type": "boolean",
-      "default": true,
-      "section": "playback",
-      "group": "Video Behavior",
-      "order": 44,
-      "label": "Stop ghost audio",
-      "description": "Force-pause detached video or audio elements shortly after leaving the watch page.",
-      "control": "switch",
-      "searchAliases": [
-        "ghost",
-        "audio",
-        "detached",
-        "pause",
-        "background"
-      ],
-      "tier": "advanced"
-    },
     "enableCdnResilience": {
       "type": "boolean",
       "default": true,
@@ -1010,7 +992,7 @@
       "section": "ads",
       "group": "Ads",
       "order": 1,
-      "label": "Block ads",
+      "label": "Block video ads",
       "description": "Remove video and banner ads across YouTube.",
       "control": "switch",
       "searchAliases": [
@@ -1020,6 +1002,24 @@
         "commercials"
       ],
       "tier": "simple"
+    },
+    "hidePromoShelves": {
+      "type": "boolean",
+      "default": true,
+      "section": "ads",
+      "group": "Ads",
+      "order": 1.5,
+      "label": "Hide promo & shopping shelves",
+      "description": "Hide shopping carousels, product cards, QR promos, and commerce clutter independently of video ad blocking.",
+      "control": "switch",
+      "searchAliases": [
+        "promo",
+        "shopping",
+        "commerce",
+        "merch",
+        "products",
+        "qr"
+      ]
     },
     "blockPlayerAdTracking": {
       "type": "boolean",
@@ -1101,6 +1101,7 @@
       "section": "ads",
       "group": "SponsorBlock",
       "order": 90,
+      "tier": "advanced",
       "label": "Skip buttons",
       "description": "Set per category below: Show skip button or Skip automatically.",
       "control": "derived",
@@ -1501,6 +1502,7 @@
       "section": "ads",
       "group": "SponsorBlock",
       "order": 91,
+      "tier": "advanced",
       "label": "Category modes (JSON)",
       "description": "Per-category SponsorBlock mode overrides (skip, manual, mute, overlay, or off) as a JSON object.",
       "control": "json",
@@ -1526,6 +1528,7 @@
       "section": "ads",
       "group": "SponsorBlock",
       "order": 92,
+      "tier": "advanced",
       "label": "Mute-only categories",
       "description": "Categories that mute audio during the segment instead of skipping.",
       "control": "tags",
@@ -1947,22 +1950,6 @@
         "preview duration"
       ]
     },
-    "enableHideWatchedVideos": {
-      "type": "boolean",
-      "default": false,
-      "section": "browse",
-      "group": "Watched Videos",
-      "order": 106,
-      "label": "Hide watched videos",
-      "description": "Legacy setting replaced by Watched videos mode.",
-      "control": "hidden",
-      "searchAliases": [
-        "watched",
-        "seen",
-        "hide"
-      ],
-      "hiddenReason": "Superseded by Watched videos mode (watchedVideosMode). Kept for backward compatibility."
-    },
     "hideWatchedVideosThreshold": {
       "type": "number",
       "default": 80,
@@ -2111,7 +2098,7 @@
       "group": "DeArrow",
       "order": 22,
       "label": "Long-press peek",
-      "description": "Hold OK on a video to peek at its original title and thumbnail.",
+      "description": "Hold OK on a video to peek at its original title and thumbnail when DeArrow titles or thumbnails are enabled.",
       "control": "switch",
       "searchAliases": [
         "original",
@@ -2381,23 +2368,6 @@
         "auto generated",
         "asr",
         "machine subtitles"
-      ]
-    },
-    "autoSubtitleForceEnglishAuto": {
-      "type": "boolean",
-      "default": false,
-      "section": "subtitles",
-      "group": "Auto Subtitles",
-      "order": 4,
-      "label": "Force English captions",
-      "description": "Always turn on English captions (works even if Auto subtitles is off).",
-      "control": "switch",
-      "searchAliases": [
-        "english",
-        "asr",
-        "auto generated",
-        "force subtitles",
-        "translate"
       ]
     },
     "enableNoTranslationAudio": {
@@ -3692,6 +3662,7 @@
       "section": "system",
       "group": "Speed & Memory",
       "order": 16,
+      "tier": "advanced",
       "label": "Block extra stats",
       "description": "Block background playback quality reports. Watch history and resume position still work.",
       "control": "switch",
@@ -3874,6 +3845,7 @@
       "section": "system",
       "group": "Speed & Memory",
       "order": 15,
+      "tier": "advanced",
       "label": "Clean tracking links",
       "description": "Remove extra tracking info from YouTube page data for faster loading.",
       "control": "switch",
@@ -3889,6 +3861,7 @@
       "section": "system",
       "group": "Speed & Memory",
       "order": 14,
+      "tier": "advanced",
       "label": "Preload next rows",
       "description": "Load upcoming video rows early for faster scrolling (uses more network data).",
       "control": "switch",
@@ -3905,6 +3878,7 @@
       "section": "system",
       "group": "Speed & Memory",
       "order": 17,
+      "tier": "advanced",
       "label": "Block click tracking",
       "description": "Block YouTube click tracking requests. May affect Home recommendations.",
       "control": "switch",
@@ -3949,6 +3923,7 @@
       "section": "system",
       "group": "Speed & Memory",
       "order": 11,
+      "tier": "advanced",
       "label": "Low-Memory Mode",
       "description": "Turn off heavy extras to save TV memory.",
       "control": "switch",
@@ -4034,6 +4009,7 @@
       "section": "system",
       "group": "Speed & Memory",
       "order": 12,
+      "tier": "advanced",
       "label": "Reduce motion",
       "description": "Turn off most menu animations and transitions.",
       "control": "switch",
@@ -4076,24 +4052,6 @@
         "balanced",
         "medium"
       ]
-    },
-    "enablePerformanceMode": {
-      "type": "boolean",
-      "default": false,
-      "section": "system",
-      "group": "Speed & Memory",
-      "order": 10,
-      "label": "Performance Mode",
-      "description": "Reduce visual effects for smoother browsing on older TVs.",
-      "control": "switch",
-      "searchAliases": [
-        "speed",
-        "smooth",
-        "lag",
-        "slow"
-      ],
-      "hidden": true,
-      "hiddenReason": "Legacy boolean alias kept in sync with performanceMode enum"
     },
     "enableExperimentalResolution": {
       "type": "boolean",
@@ -4326,7 +4284,7 @@
       "group": "Speed & Memory",
       "order": 20,
       "label": "Fidelity mode",
-      "description": "Enable optional visual polish and focus prefetching on faster TVs. Off by default.",
+      "description": "Enable optional visual polish (focus dwell prefetch and thumbnail load cover) on faster TVs. Off by default.",
       "control": "switch",
       "searchAliases": [
         "fidelity",
@@ -4341,9 +4299,16 @@
       "section": "system",
       "group": "Speed & Memory",
       "order": 21,
+      "tier": "advanced",
       "label": "Focus dwell prefetch",
-      "description": "Pre-warm thumbnails and metadata after pausing focus on a tile when Fidelity Mode is on.",
+      "description": "Pre-warm thumbnails and metadata after pausing focus on a tile.",
       "control": "switch",
+      "dependencies": [
+        "enableFidelityMode"
+      ],
+      "dependsOn": [
+        "enableFidelityMode"
+      ],
       "searchAliases": [
         "dwell",
         "prefetch",
@@ -4358,9 +4323,16 @@
       "section": "system",
       "group": "Speed & Memory",
       "order": 22,
+      "tier": "advanced",
       "label": "Thumbnail load cover",
-      "description": "Show the video thumbnail instead of a black spinner while playback buffers in Fidelity Mode.",
+      "description": "Show the video thumbnail instead of a black spinner while playback buffers.",
       "control": "switch",
+      "dependencies": [
+        "enableFidelityMode"
+      ],
+      "dependsOn": [
+        "enableFidelityMode"
+      ],
       "searchAliases": [
         "thumbnail",
         "spinner",
@@ -4375,6 +4347,7 @@
       "section": "system",
       "group": "Speed & Memory",
       "order": 23,
+      "tier": "advanced",
       "label": "Session memory guard",
       "description": "Trim off-screen shelves and prune caches during long sessions to prevent TV out-of-memory crashes.",
       "control": "switch",
@@ -4413,6 +4386,7 @@
       "section": "system",
       "group": "Network",
       "order": 40,
+      "tier": "advanced",
       "label": "DNS-over-HTTPS",
       "description": "Fall back to DNS-over-HTTPS when the TV's system DNS fails to resolve YouTube hosts.",
       "control": "switch",
@@ -4430,6 +4404,7 @@
       "section": "system",
       "group": "Network",
       "order": 41,
+      "tier": "advanced",
       "label": "DoH timeout",
       "description": "Maximum time in milliseconds to wait for a DNS-over-HTTPS response before falling back.",
       "control": "range",
@@ -4450,6 +4425,7 @@
       "section": "system",
       "group": "Network",
       "order": 42,
+      "tier": "advanced",
       "label": "Legacy TLS proxy",
       "description": "Enable compatibility TLS options for older TVs with expired root certificates on allowlisted YouTube hosts.",
       "control": "switch",
@@ -4503,43 +4479,6 @@
         "bias lighting"
       ]
     },
-    "enableExitLifecycleFix": {
-      "type": "boolean",
-      "default": true,
-      "section": "system",
-      "group": "TV Extras",
-      "order": 42,
-      "label": "Safe Back-key exit",
-      "description": "Prevent stuck exit popups and background auto-closes on Tizen multitasking.",
-      "control": "switch",
-      "searchAliases": [
-        "exit",
-        "back",
-        "tizen",
-        "popup",
-        "lifecycle"
-      ],
-      "tier": "advanced"
-    },
-    "enableVoiceCapabilityFix": {
-      "type": "boolean",
-      "default": true,
-      "section": "system",
-      "group": "TV Extras",
-      "order": 45,
-      "label": "Voice search fix",
-      "description": "Enable TV microphone capability on Tizen/webOS and route Android TV Assistant/remote voice queries into AxoTube search.",
-      "control": "switch",
-      "searchAliases": [
-        "voice",
-        "mic",
-        "microphone",
-        "search",
-        "android",
-        "assistant"
-      ],
-      "tier": "advanced"
-    },
     "enableDeviceBudget": {
       "type": "boolean",
       "default": true,
@@ -4558,21 +4497,57 @@
       ],
       "tier": "advanced"
     },
-    "enableCommentsPanelFix": {
+    "enableGridWatchNext": {
       "type": "boolean",
       "default": true,
       "section": "system",
       "group": "Speed & Memory",
-      "order": 60,
-      "label": "Fix blank comments",
-      "description": "Prevent closing animations from collapsing the Comments and Description panel to zero height.",
+      "order": 49,
+      "tier": "advanced",
+      "label": "Grid Watch Next layout",
+      "description": "Use YouTube TV's grid layout for Up Next suggestions instead of a single row.",
       "control": "switch",
       "searchAliases": [
-        "comments",
-        "description",
-        "blank",
-        "zero height",
-        "panel"
+        "grid",
+        "watch next",
+        "up next",
+        "layout"
+      ]
+    },
+    "enablePremiumHbrSupport": {
+      "type": "boolean",
+      "default": true,
+      "section": "system",
+      "group": "Speed & Memory",
+      "order": 50,
+      "tier": "advanced",
+      "label": "High-bitrate quality support",
+      "description": "Allow YouTube TV's high-bitrate (1080p Enhanced) quality flag when available.",
+      "control": "switch",
+      "searchAliases": [
+        "hbr",
+        "high bitrate",
+        "enhanced",
+        "1080p",
+        "quality"
+      ]
+    },
+    "abortPendingPageRequests": {
+      "type": "boolean",
+      "default": true,
+      "section": "system",
+      "group": "Speed & Memory",
+      "order": 51,
+      "tier": "advanced",
+      "label": "Abort stale page requests",
+      "description": "Cancel pending network requests from the previous page when navigating away.",
+      "control": "switch",
+      "searchAliases": [
+        "abort",
+        "cancel",
+        "navigation",
+        "requests",
+        "speed"
       ]
     }
   },

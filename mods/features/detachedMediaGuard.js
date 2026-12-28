@@ -22,9 +22,7 @@ var initialized = false;
 var activeDoc = null;
 
 function isEnabled() {
-  if (typeof configRead !== "function") return true;
-  var val = configRead("enableDetachedMediaGuard");
-  return val === undefined ? true : !!val;
+  return true;
 }
 
 function getDoc(docOverride) {
@@ -271,22 +269,7 @@ export function initDetachedMediaGuard(docOverride) {
   if (initialized) return;
   initialized = true;
   activeDoc = getDoc(docOverride);
-  if (isEnabled()) {
-    enableGuard(docOverride);
-  }
-  if (configChangeEmitter && typeof configChangeEmitter.addEventListener === "function") {
-    configListener = function (ev) {
-      var key = ev && ev.detail ? ev.detail.key : null;
-      if (key === "enableDetachedMediaGuard") {
-        if (isEnabled()) {
-          enableGuard(docOverride);
-        } else {
-          disableGuard(docOverride);
-        }
-      }
-    };
-    configChangeEmitter.addEventListener("configChange", configListener);
-  }
+  enableGuard(docOverride);
 }
 
 export function destroyDetachedMediaGuard(docOverride) {

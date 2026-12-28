@@ -152,6 +152,19 @@ function migrateConfigData(raw) {
   ) {
     data.performanceMode = "balanced";
   }
+  // Consolidate autoSubtitleForceEnglishAuto -> enableAutoSubtitles + autoSubtitleLanguage="en" + autoSubtitleAllowAuto=true
+  if (
+    source.autoSubtitleForceEnglishAuto === true &&
+    !Object.prototype.hasOwnProperty.call(source, "autoSubtitleLanguage")
+  ) {
+    data.enableAutoSubtitles = true;
+    data.autoSubtitleLanguage = "en";
+    data.autoSubtitleAllowAuto = true;
+  } else if (source.autoSubtitleForceEnglishAuto === true) {
+    data.enableAutoSubtitles = true;
+    data.autoSubtitleLanguage = "en";
+    data.autoSubtitleAllowAuto = true;
+  }
   // Consolidate enableAndroidVoiceSearch -> enableVoiceCapabilityFix
   if (
     source.enableAndroidVoiceSearch === false &&

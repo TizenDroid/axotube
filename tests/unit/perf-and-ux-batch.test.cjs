@@ -253,7 +253,7 @@ function loadFocusPrefetch({ perfMode = false } = {}) {
     advance,
     setPerfMode(v) {
       perf = v;
-      for (const fn of configListeners) fn({ detail: { key: "enablePerformanceMode" } });
+      for (const fn of configListeners) fn({ detail: { key: "performanceMode" } });
     },
     focusTile(videoId) {
       const tile = {

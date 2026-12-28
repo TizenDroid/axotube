@@ -782,24 +782,6 @@
       "prompt"
     ]
   },
-  "enableDetachedMediaGuard": {
-    "type": "boolean",
-    "default": true,
-    "section": "playback",
-    "group": "Video Behavior",
-    "order": 44,
-    "label": "Stop ghost audio",
-    "description": "Force-pause detached video or audio elements shortly after leaving the watch page.",
-    "control": "switch",
-    "searchAliases": [
-      "ghost",
-      "audio",
-      "detached",
-      "pause",
-      "background"
-    ],
-    "tier": "advanced"
-  },
   "enableCdnResilience": {
     "type": "boolean",
     "default": true,

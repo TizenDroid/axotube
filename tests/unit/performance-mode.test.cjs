@@ -31,14 +31,14 @@ function load(settings) {
 const base = { enableHqThumbnails: true, enablePreviews: true };
 
 test("normal settings give eager thumbnails and previews", () => {
-  const m = load({ ...base, enablePerformanceMode: false });
+  const m = load({ ...base, performanceMode: "off" });
   assert.equal(m.hqThumbnailMode(), "eager");
   assert.equal(m.previewsEnabled(), true);
   assert.equal(m.isReducedMotion(), false);
 });
 
 test("performance mode switches on motion, memory, hover thumbnails and no previews", () => {
-  const m = load({ ...base, enablePerformanceMode: true });
+  const m = load({ ...base, performanceMode: "balanced" });
   assert.equal(m.isReducedMotion(), true);
   assert.equal(m.isLowMemory(), true);
   assert.equal(m.hqThumbnailMode(), "hover");
@@ -55,6 +55,6 @@ test("older reduce motion and low memory switches still count", () => {
 });
 
 test("HQ thumbnails off stays off in every mode", () => {
-  const m = load({ enableHqThumbnails: false, enablePerformanceMode: true });
+  const m = load({ enableHqThumbnails: false, performanceMode: "balanced" });
   assert.equal(m.hqThumbnailMode(), "off");
 });

@@ -35,7 +35,15 @@ export function scanYttv(force) {
   }
 
   var now = nowMs();
-  if (!force && cachedResult && cachedRegistry === roots && now - cachedAt < CACHE_TTL_MS) {
+  if (
+    !force &&
+    cachedResult &&
+    cachedRegistry === roots &&
+    cachedResult.jsonModules &&
+    cachedResult.jsonModules.length > 0 &&
+    cachedResult.resolverEntry &&
+    now - cachedAt < CACHE_TTL_MS
+  ) {
     return cachedResult;
   }
 

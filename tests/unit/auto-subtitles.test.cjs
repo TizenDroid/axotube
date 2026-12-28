@@ -186,14 +186,13 @@ test("forceEnglishAuto prefers English ASR, falls back to English manual, then a
   assert.equal(t.mod.chooseTrack([FR], "fr", false, true), null);
 });
 
-test("onStateChange(1) refreshes captions and forceEnglishAuto re-applies even if YouTube cleared track", () => {
+test("onStateChange(1) refreshes captions once and cleans up listeners", () => {
   const t = load({
     enableAutoSubtitles: true,
-    autoSubtitleLanguage: "fr",
-    autoSubtitleAllowAuto: false,
-    autoSubtitleForceEnglishAuto: true,
+    autoSubtitleLanguage: "en",
+    autoSubtitleAllowAuto: true,
   });
-  const p = player("v7", [EN, EN_ASR]);
+  const p = player("v7", [EN_ASR]);
   t.sandbox.player = p;
   t.start("v7");
   assert.deepEqual(p.state.sets, ["English (auto-generated)"]);
@@ -202,9 +201,8 @@ test("onStateChange(1) refreshes captions and forceEnglishAuto re-applies even i
   p.state.track = {};
   p.state.listeners.onStateChange(3);
   assert.equal(p.state.sets.length, 1);
-  // Playing (state 1) triggers refresh and forces English ASR even though track was cleared to {}
+  // Playing (state 1) triggers refresh once when a track is set
   p.state.listeners.onStateChange(1);
-  assert.deepEqual(p.state.sets, ["English (auto-generated)", "English (auto-generated)"]);
   assert.equal(p.state.listeners.onStateChange, undefined, "cleans up onStateChange after refresh");
   assert.equal(p.state.listeners.onPlaybackStartExternal, undefined, "cleans up onPlaybackStartExternal too");
 });
@@ -214,56 +212,47 @@ test("configChangeEmitter applies updated subtitle settings immediately mid-vide
     {
       enableAutoSubtitles: true,
       autoSubtitleLanguage: "en",
-      autoSubtitleAllowAuto: true,
-      autoSubtitleForceEnglishAuto: false,
+      autoSubtitleAllowAuto: false,
     },
     { withConfigEmitter: true },
   );
-  const p = player("v8", [EN, EN_ASR]);
+  const p = player("v8", [EN_ASR]);
   t.sandbox.player = p;
   t.start("v8");
-  assert.deepEqual(p.state.sets, ["English"]);
-  // Toggle forceEnglishAuto on mid-video -> immediately switches to English ASR
-  t.emitter.emit("autoSubtitleForceEnglishAuto", true);
-  assert.deepEqual(p.state.sets, ["English", "English (auto-generated)"]);
+  assert.deepEqual(p.state.sets, []);
+  // Allow auto-generated captions mid-video -> immediately selects English ASR
+  t.emitter.emit("autoSubtitleAllowAuto", true);
+  assert.deepEqual(p.state.sets, ["English (auto-generated)"]);
 });
 
-test("autoSubtitleForceEnglishAuto works independently even when enableAutoSubtitles is false", () => {
+test("enableAutoSubtitles respects autoSubtitleLanguage and autoSubtitleAllowAuto", () => {
   const t = load(
     {
-      enableAutoSubtitles: false,
-      autoSubtitleLanguage: "fr",
-      autoSubtitleAllowAuto: false,
-      autoSubtitleForceEnglishAuto: true,
+      enableAutoSubtitles: true,
+      autoSubtitleLanguage: "en",
+      autoSubtitleAllowAuto: true,
     },
     { withConfigEmitter: true },
   );
-  const p = player("v9", [EN, EN_ASR, FR]);
+  const p = player("v9", [EN_ASR, FR]);
   t.sandbox.player = p;
   t.start("v9");
-  assert.deepEqual(p.state.sets, ["English (auto-generated)"], "applies English ASR when enableAutoSubtitles is off");
+  assert.deepEqual(p.state.sets, ["English (auto-generated)"], "selects English ASR when allowed");
 
-  // Refresh on playback start also works when enableAutoSubtitles is off
-  p.state.track = {};
-  p.state.listeners.onStateChange(1);
-  assert.deepEqual(p.state.sets, ["English (auto-generated)", "English (auto-generated)"]);
-
-  // Toggling autoSubtitleForceEnglishAuto on mid-video when enableAutoSubtitles is off applies immediately
   const t2 = load(
     {
       enableAutoSubtitles: false,
       autoSubtitleLanguage: "en",
-      autoSubtitleAllowAuto: false,
-      autoSubtitleForceEnglishAuto: false,
+      autoSubtitleAllowAuto: true,
     },
     { withConfigEmitter: true },
   );
   const p2 = player("v10", [EN, EN_ASR]);
   t2.sandbox.player = p2;
   t2.start("v10");
-  assert.deepEqual(p2.state.sets, [], "nothing set while both toggles are off");
-  t2.emitter.emit("autoSubtitleForceEnglishAuto", true);
-  assert.deepEqual(p2.state.sets, ["English (auto-generated)"], "enabling forceEnglishAuto alone applies immediately");
+  assert.deepEqual(p2.state.sets, [], "nothing set while enableAutoSubtitles is off");
+  t2.emitter.emit("enableAutoSubtitles", true);
+  assert.deepEqual(p2.state.sets, ["English"], "enabling enableAutoSubtitles applies immediately");
 });
 
 test("refreshOnPlaybackStart cleans up previous listeners across video switches and config toggles (no leaks)", () => {

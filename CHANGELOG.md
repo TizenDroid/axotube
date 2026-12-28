@@ -4,6 +4,23 @@ All notable changes to AxoTube are documented in this file.
 
 Each release tag (`vX.Y.Z`) automatically pulls its matching `## vX.Y.Z` section from this file into the GitHub Release body (below `TBI_METADATA` and above GitHub's auto-generated changelog).
 
+## v1.93.4
+
+### Bug Fixes
+- **Protected Picture-in-Picture from Preview Flush (`mods/features/videoPreviews.js`):** Guarded `isOutsideWatch()` and `flushActiveInlinePreview()` with `isPipPlaying()` so D-pad arrow or Back presses while browsing Home/Search never pause PiP playback or abort its `googlevideo.com/videoplayback` requests.
+- **Fixed Cold-Boot `_yttv` Scanner Blind Spot (`mods/shared/yttvScanner.js`):** Only honor the 2-second TTL cache when `jsonModules.length > 0 && resolverEntry` is populated so an incomplete boot scan never blocks `bindNativeParsers()` from seeing newly loaded modules.
+- **Restored MDX / Cast Protocol Flags (`mods/features/featureTweaks.js`, `mods/features/youtubeTurbo.js`):** Removed `addMdxContextToInnertubeRequests: false` and `skipBroadcastAfterHandoffRequest: true` so phone-to-TV Cast queue sync and playback handoff stay intact.
+- **Fixed Focus Thumbnail Retry & Stale-Tile Guard (`mods/features/hqThumbnailsFocusObserver.js`):** Extracted `runSettleUpgrade()` so continued D-pad movement reschedules cleanly instead of dropping permanently, and re-checks the live `.zylon-focus` tile before upgrading.
+
+### Minor Cleanups & Optimizations
+- **Shorts & Hot-Path Cleanups (`mods/features/returnDislike.js`, `mods/features/deArrow.js`, `mods/features/videoPreviews.js`):** Allowed `#/shorts/...` in `returnDislike.isNonWatchRoute()`, switched expired `deArrowNotFoundCache` cleanup from `.set(videoId, 0)` to `.delete(videoId)`, deferred initial fetches inside `runDeArrowFetchQueued()` while `isNavBusy()` is true, and switched `collectVideos()` to `getElementsByTagName("video")`.
+
+### Settings Cleanup & Consolidation (207 → 204 Settings)
+- **Always-On Core Fixes:** Removed redundant toggles and made `commentsPanelFix`, `exitLifecycle`, `voiceCapability`, and `detachedMediaGuard` unconditionally enabled.
+- **Legacy Alias Cleanup:** Dropped hidden aliases `enablePerformanceMode` and `enableHideWatchedVideos` (one-way migrations preserved in `shared/configPolicy.js` and `mods/shared/earlyFlags.js`).
+- **Consolidated Menus & Subtitles:** Marked low-level performance/network knobs and SponsorBlock override fields as `tier: "advanced"`, tied `enableDwellPrefetch` and `enableThumbnailOverSpinner` to `dependsOn: ["enableFidelityMode"]`, and merged `autoSubtitleForceEnglishAuto` into `enableAutoSubtitles` + `autoSubtitleLanguage` + `autoSubtitleAllowAuto` (with automatic migration).
+- **Separated Ad & UX Controls:** Split `hidePromoShelves` (default `true`) out of `enableAdBlock` (now **Block video ads**), tied `avatarQuality.js` to `enableHqThumbnails` (capping to `=s88` on `deviceBudget.tier === 0` TVs), and exposed `enableGridWatchNext`, `enablePremiumHbrSupport`, and `abortPendingPageRequests` as advanced settings.
+
 ## v1.93.3
 
 ### Bug Fixes & Preview Isolation

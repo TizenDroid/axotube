@@ -69,8 +69,6 @@ function parseHashParams(hash) {
 export function getEffectiveWatchedMode() {
   var mode = configRead("watchedVideosMode");
   if (mode === "dim" || mode === "hide") return mode;
-  // Backward compatibility: legacy enableHideWatchedVideos=true implies "hide".
-  if (configRead("enableHideWatchedVideos") === true) return "hide";
   return "off";
 }
 
@@ -568,40 +566,11 @@ function onWatchedConfigChange(ev) {
   var key = ev && ev.detail && ev.detail.key;
   if (
     key !== "watchedVideosMode" &&
-    key !== "enableHideWatchedVideos" &&
     key !== "hideWatchedVideosThreshold" &&
     key !== "hideWatchedVideosPages" &&
-    key !== "performanceMode" &&
-    key !== "enablePerformanceMode"
+    key !== "performanceMode"
   ) {
     return;
-  }
-
-  if (
-    !syncingWatchedConfig &&
-    typeof configWrite === "function" &&
-    (key === "watchedVideosMode" || key === "enableHideWatchedVideos")
-  ) {
-    syncingWatchedConfig = true;
-    try {
-      if (key === "watchedVideosMode") {
-        var mode = configRead("watchedVideosMode");
-        var expectedEnabled = mode === "dim" || mode === "hide";
-        if (configRead("enableHideWatchedVideos") !== expectedEnabled) {
-          configWrite("enableHideWatchedVideos", expectedEnabled);
-        }
-      } else if (key === "enableHideWatchedVideos") {
-        var enabled = !!configRead("enableHideWatchedVideos");
-        var currentMode = configRead("watchedVideosMode");
-        if (!enabled && currentMode !== "off") {
-          configWrite("watchedVideosMode", "off");
-        } else if (enabled && currentMode !== "dim" && currentMode !== "hide") {
-          configWrite("watchedVideosMode", "hide");
-        }
-      }
-    } finally {
-      syncingWatchedConfig = false;
-    }
   }
 
   syncWatchedDimMode();

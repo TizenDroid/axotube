@@ -10,7 +10,7 @@ import { configRead, configWrite, configChangeEmitter } from "../config.js";
 export function getPerformanceMode() {
   var mode = configRead("performanceMode");
   if (mode === "ultra" || mode === "balanced" || mode === "medium") return mode;
-  return configRead("enablePerformanceMode") ? "balanced" : "off";
+  return "off";
 }
 
 export function isMediumPerformance() {
@@ -92,29 +92,7 @@ export function initPerformanceMode() {
       var isOn = mode === "balanced" || mode === "ultra";
       syncing = true;
       try {
-        if (!!configRead("enablePerformanceMode") !== isOn) {
-          configWrite("enablePerformanceMode", isOn);
-        }
         if (!isOn) {
-          configWrite("enableReducedMotion", false);
-          configWrite("enableLowMemoryMode", false);
-        }
-      } finally {
-        syncing = false;
-      }
-    } else if (key === "enablePerformanceMode") {
-      var enabled = !!configRead("enablePerformanceMode");
-      var currentMode = configRead("performanceMode");
-      syncing = true;
-      try {
-        if (enabled) {
-          if (currentMode !== "balanced" && currentMode !== "ultra") {
-            configWrite("performanceMode", "balanced");
-          }
-        } else {
-          if (currentMode !== "off" && currentMode !== "medium") {
-            configWrite("performanceMode", "off");
-          }
           configWrite("enableReducedMotion", false);
           configWrite("enableLowMemoryMode", false);
         }

@@ -14,9 +14,7 @@ var configListener = null;
 var savedDefaults = null;
 
 function isEnabled() {
-  if (typeof configRead !== "function") return true;
-  var val = configRead("enableVoiceCapabilityFix");
-  return val === undefined ? true : !!val;
+  return true;
 }
 
 function getFeatureSwitches(winOverride) {
@@ -82,24 +80,7 @@ export function initVoiceCapability() {
   if (initialized) return;
   initialized = true;
   retries = 0;
-  if (isEnabled()) {
-    tryApply();
-  }
-  if (configChangeEmitter && typeof configChangeEmitter.addEventListener === "function") {
-    configListener = function (ev) {
-      var key = ev && ev.detail ? ev.detail.key : null;
-      if (key === "enableVoiceCapabilityFix") {
-        clearRetry();
-        if (isEnabled()) {
-          retries = 0;
-          tryApply();
-        } else {
-          applyVoiceCapability(false);
-        }
-      }
-    };
-    configChangeEmitter.addEventListener("configChange", configListener);
-  }
+  tryApply();
 }
 
 export function destroyVoiceCapability() {

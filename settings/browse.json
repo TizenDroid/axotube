@@ -247,22 +247,6 @@
       "preview duration"
     ]
   },
-  "enableHideWatchedVideos": {
-    "type": "boolean",
-    "default": false,
-    "section": "browse",
-    "group": "Watched Videos",
-    "order": 106,
-    "label": "Hide watched videos",
-    "description": "Legacy setting replaced by Watched videos mode.",
-    "control": "hidden",
-    "searchAliases": [
-      "watched",
-      "seen",
-      "hide"
-    ],
-    "hiddenReason": "Superseded by Watched videos mode (watchedVideosMode). Kept for backward compatibility."
-  },
   "hideWatchedVideosThreshold": {
     "type": "number",
     "default": 80,
@@ -411,7 +395,7 @@
     "group": "DeArrow",
     "order": 22,
     "label": "Long-press peek",
-    "description": "Hold OK on a video to peek at its original title and thumbnail.",
+    "description": "Hold OK on a video to peek at its original title and thumbnail when DeArrow titles or thumbnails are enabled.",
     "control": "switch",
     "searchAliases": [
       "original",

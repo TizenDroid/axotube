@@ -129,6 +129,7 @@ test("treeBuilder.js automatically renders every standard non-hidden manifest se
     enableScreenDimming: true,
     enableWhoIsWatchingMenu: true,
     enableExperimentalResolution: true,
+    enableFidelityMode: true,
     autoFrameRate: true,
     syslogEnabled: true,
   }, allCaps);
@@ -333,7 +334,6 @@ test("duplicate settings are removed from manifest and replacements remain", () 
     );
   }
   for (const key of [
-    "enableVoiceCapabilityFix",
     "enableAndroidHomeChannel",
     "clockMode",
     "enableReducedMotion",
@@ -380,7 +380,6 @@ test("isSettingAllowed enforces platform filtering on Tizen (hides android & web
     );
   }
   assert.equal(isSettingAllowed(manifest.settings.enableTizenSmartHubPreview, tizenCaps), true);
-  assert.equal(isSettingAllowed(manifest.settings.enableVoiceCapabilityFix, tizenCaps), true);
 });
 
 test("isSettingAllowed enforces platform filtering on Android (hides tizen & webos settings)", () => {
@@ -455,7 +454,6 @@ test("configPolicy.migrateConfigData preserves backwards compatibility for all 6
     },
   });
 
-  assert.equal(migrated.data.enableVoiceCapabilityFix, false);
   assert.equal(migrated.data.enableAndroidHomeChannel, false);
   assert.equal(migrated.data.clockMode, "notPlaying");
   assert.equal(migrated.data.enableReducedMotion, true);
@@ -466,8 +464,6 @@ test("configPolicy.migrateConfigData preserves backwards compatibility for all 6
   const explicit = configPolicy.migrateConfigData({
     version: 3,
     data: {
-      enableVoiceCapabilityFix: true,
-      enableAndroidVoiceSearch: false,
       enableAndroidHomeChannel: true,
       enableAndroidWatchNext: false,
       enableReducedMotion: false,
@@ -476,7 +472,6 @@ test("configPolicy.migrateConfigData preserves backwards compatibility for all 6
       enableWebosExperimentalSpeed: false,
     },
   });
-  assert.equal(explicit.data.enableVoiceCapabilityFix, true);
   assert.equal(explicit.data.enableAndroidHomeChannel, true);
   assert.equal(explicit.data.enableReducedMotion, false);
   assert.equal(explicit.data.enableWebosNoReloadSpeed, true);

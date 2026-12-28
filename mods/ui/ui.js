@@ -594,7 +594,6 @@ function handleConfigChange(e) {
     key === "enableFixedUI" ||
     key === "enableReducedMotion" ||
     key === "performanceMode" ||
-    key === "enablePerformanceMode" ||
     key === "enableLowMemoryMode"
   ) {
     syncFixedUI();

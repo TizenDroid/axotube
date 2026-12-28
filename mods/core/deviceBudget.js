@@ -210,7 +210,7 @@ export function getMemoryHeadroom(env) {
   var lowMemory = safeConfigRead("enableLowMemoryMode", env) === true;
   var perfMode = safeConfigRead("performanceMode", env);
   if (perfMode !== "ultra" && perfMode !== "balanced" && perfMode !== "medium" && perfMode !== "off") {
-    perfMode = safeConfigRead("enablePerformanceMode", env) === true ? "balanced" : "off";
+    perfMode = "off";
   }
   var budget = env && typeof env === "object" ? classifyDeviceBudget(env) : getDeviceBudget();
   var heapRatio = null;

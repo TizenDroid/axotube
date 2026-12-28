@@ -56,8 +56,6 @@ export var TURBO_TIER_A_FLAGS = {
   enableGelSliLogging: false,
   logPlayerInSqueezeback: false,
   preloadWatchPageFromPreviewDelayMs: 4000,
-  addMdxContextToInnertubeRequests: false,
-  skipBroadcastAfterHandoffRequest: true,
   html5_log_trigger_events_with_debug_data: false,
   web_enable_wiz_next_hover_logging: false,
   embeds_web_enable_fullscreen_conversion_ve_logging: false,
@@ -572,7 +570,7 @@ export function initYoutubeTurbo(winOverride, docOverride) {
   if (!turboConfigListener && configChangeEmitter && typeof configChangeEmitter.addEventListener === "function") {
     turboConfigListener = function (event) {
       var key = event && event.detail ? event.detail.key : null;
-      if (key === "performanceMode" || key === "enablePerformanceMode") {
+      if (key === "performanceMode") {
         applyYoutubeTurbo(activeWin, activeDoc);
       }
     };

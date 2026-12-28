@@ -128,7 +128,6 @@ function toggleSubtitlesOnPlayer(player, readCfg) {
       return { ok: false, state: "unavailable" };
     }
     var prefLang = String((readCfg && readCfg("autoSubtitleLanguage")) || "en").toLowerCase().split("-")[0];
-    var forceEnAuto = !!(readCfg && readCfg("autoSubtitleForceEnglishAuto"));
     var allowAuto = readCfg ? readCfg("autoSubtitleAllowAuto") !== false : true;
     var manualMatch = null;
     var asrMatch = null;
@@ -136,15 +135,14 @@ function toggleSubtitlesOnPlayer(player, readCfg) {
       var item = tracks[i];
       if (!item || !item.languageCode) continue;
       var base = String(item.languageCode).toLowerCase().split("-")[0];
-      var matchLang = forceEnAuto ? base === "en" : base === prefLang;
-      if (!matchLang) continue;
+      if (base !== prefLang) continue;
       if (isAsrCaptionTrack(item)) {
         if (!asrMatch) asrMatch = item;
       } else if (!manualMatch) {
         manualMatch = item;
       }
     }
-    var chosen = forceEnAuto ? (asrMatch || manualMatch) : (manualMatch || (allowAuto ? asrMatch : null));
+    var chosen = manualMatch || (allowAuto ? asrMatch : null);
     if (!chosen) chosen = tracks[0];
     player.setOption("captions", "track", chosen);
     if (typeof player.toggleSubtitlesOn === "function") {
