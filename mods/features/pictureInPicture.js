@@ -8,13 +8,14 @@ import { configRead } from "../config.js";
 import { isPipPlaying, setPipPlaying, setAndroidSystemPipActive } from "../core/runtimeState.js";
 
 import { scheduleTimeout } from "../shared/scheduler.js";
+import { scanYttv } from "../shared/yttvScanner.js";
 var PlayerService = null;
 var pipLoadTimer = null;
 var pipLoadAttempts = 0;
 var pipUiObserver = null;
 var pipEntryObserver = null;
 var pipTransitionTimers = [];
-var MAX_PIP_LOAD_ATTEMPTS = 120;
+var MAX_PIP_LOAD_ATTEMPTS = 16;
 var originalClasses = {
   ytlrSearchVoice: { length: 0, classes: [] },
   ytlrSearchVoiceMicButton: { length: 0, classes: [] },
@@ -57,18 +58,24 @@ function tryAndroidSystemPip() {
 
 function schedulePipLoad() {
   if (pipLoadTimer || pipLoadAttempts >= MAX_PIP_LOAD_ATTEMPTS) return;
+  var delay = Math.min(250 * Math.pow(2, Math.min(pipLoadAttempts, 4)), 5000);
   pipLoadTimer = scheduleTimeout(function () {
     pipLoadTimer = null;
     pipLoad();
-  }, 250);
+  }, delay);
 }
 
-function findInYttv(predicate) {
+function findMappingsInYttv() {
+  if (typeof scanYttv === "function") {
+    var scan = scanYttv(false);
+    if (scan && scan.mappings) return scan.mappings;
+    return null;
+  }
   if (!window._yttv) return null;
   var keys = Object.keys(window._yttv);
   for (var i = 0; i < keys.length; i++) {
     var val = window._yttv[keys[i]];
-    if (predicate(val)) return val;
+    if (val && val.mappings instanceof Map) return val.mappings;
   }
   return null;
 }
@@ -76,9 +83,7 @@ function findInYttv(predicate) {
 function pipLoad() {
   pipLoadAttempts += 1;
   try {
-    var mappings = findInYttv(function (a) {
-      return a && a.mappings instanceof Map;
-    });
+    var mappings = findMappingsInYttv();
     if (!mappings) {
       schedulePipLoad();
       return false;

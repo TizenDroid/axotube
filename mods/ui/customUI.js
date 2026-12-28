@@ -691,17 +691,23 @@ function applyPatches() {
   }
 }
 
+function isOnWatchRoute() {
+  var hash = typeof location !== "undefined" && location ? String(location.hash || "") : "";
+  return /#\/watch/i.test(hash);
+}
+
 function schedulePatchRetry(reset) {
   if (customUIInitialized || !configRead("enablePatchingVideoPlayer")) return;
   if (reset) attempts = 0;
   if (retryTimer) return;
   var runRetry = function () {
     retryTimer = null;
+    if (!isOnWatchRoute()) return;
     attempts += 1;
     if (applyPatches()) return;
     if (attempts < MAX_ATTEMPTS) schedulePatchRetry(false);
   };
-  var delayMs = attempts < 5 ? 150 : 500;
+  var delayMs = Math.min(250 * Math.pow(2, Math.min(attempts, 3)), 2000);
   retryTimer = typeof scheduleTimeout === "function" ? scheduleTimeout(runRetry, delayMs) : setTimeout(runRetry, delayMs);
 }
 
@@ -726,7 +732,9 @@ function retryOnWatchRoute() {
 export function initCustomUI() {
   if (customUIBooted) return;
   customUIBooted = true;
-  startPatching();
+  if (isOnWatchRoute()) {
+    startPatching();
+  }
   if (
     !customUIInitialized &&
     typeof document !== "undefined" &&

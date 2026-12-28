@@ -197,13 +197,10 @@ function initFocusObserver() {
 
   let closestFocused = function (element) {
     let current = element;
-    while (current) {
+    let depth = 0;
+    while (current && depth < 16) {
       if (current.classList && current.classList.contains("zylon-focus")) {
         return current;
-      }
-      if (current.closest) {
-        let viaClosest = current.closest(".zylon-focus");
-        if (viaClosest) return viaClosest;
       }
       let nextParent = current.parentElement;
       if (!nextParent && current.getRootNode) {
@@ -211,18 +208,15 @@ function initFocusObserver() {
         nextParent = (rootNode && rootNode.host) || null;
       }
       current = nextParent;
+      depth += 1;
     }
     return null;
   };
 
   let isInsideOverlayStage = function (el) {
-    if (!el) return false;
-    if (typeof el.closest === "function") {
-      try { if (el.closest("yt-unified-overlay-stage")) return true; } catch (e) {}
-    }
     var node = el;
     var depth = 0;
-    while (node && depth < 8) {
+    while (node && depth < 10) {
       if (node.tagName && String(node.tagName).toLowerCase() === "yt-unified-overlay-stage") return true;
       node = node.parentNode;
       depth += 1;
@@ -315,6 +309,7 @@ function initFocusObserver() {
         }
 
         if (mutation.type === "childList") {
+          if (!mutation.addedNodes || mutation.addedNodes.length === 0) continue;
           if (isInsideOverlayStage(element)) continue;
           if (onWatchPage && !isInsideWatchNextShelf(element)) continue;
           if (!focusedEl) {

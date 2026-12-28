@@ -1,5 +1,6 @@
 import { subscribeRoute } from "./eventBus.js";
 import { scheduleTimeout } from "./scheduler.js";
+import { scanYttv } from "./yttvScanner.js";
 // The only adapter for YouTube TV's native command resolver. Keep this module
 // independent of UI and feature modules so they can use it without import cycles.
 let cachedRegistry = null;
@@ -46,7 +47,7 @@ function applyPatch(instance) {
 function findResolver() {
   const roots = registry();
   if (roots) {
-    if (roots === cachedRegistry && cachedRoot !== null && cachedIsCtor) {
+    if (roots === cachedRegistry && cachedRoot !== null) {
       const cached = inspectRoot(roots, cachedKey);
       if (cached && cached.root === cachedRoot && cached.instance === cachedInstance) {
         applyPatch(cached.instance);
@@ -54,6 +55,7 @@ function findResolver() {
       }
     }
 
+    const wasReplaced = roots === cachedRegistry && cachedRoot !== null;
     cachedRegistry = roots;
     cachedRoot = null;
     cachedInstance = null;
@@ -62,6 +64,18 @@ function findResolver() {
     let fallbackKey = null;
     let fallbackFound = null;
     try {
+      if (typeof scanYttv === "function") {
+        const scanned = scanYttv(wasReplaced);
+        const entry = scanned && scanned.resolverEntry;
+        if (entry && entry.instance && typeof entry.instance.resolveCommand === "function") {
+          cachedKey = entry.key;
+          cachedRoot = entry.root;
+          cachedInstance = entry.instance;
+          cachedIsCtor = !!entry.isCtor;
+          applyPatch(entry.instance);
+          return entry.instance;
+        }
+      }
       for (const key in roots) {
         const found = inspectRoot(roots, key);
         if (!found) continue;

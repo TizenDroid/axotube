@@ -4,6 +4,18 @@ All notable changes to AxoTube are documented in this file.
 
 Each release tag (`vX.Y.Z`) automatically pulls its matching `## vX.Y.Z` section from this file into the GitHub Release body (below `TBI_METADATA` and above GitHub's auto-generated changelog).
 
+## v1.93.2
+
+### Performance & CPU Optimization
+- **Eliminated Home `_yttv` Scan Loops (`mods/ui/customUI.js`, `mods/features/pictureInPicture.js`, `mods/shared/yttvScanner.js`):** Gated `customUI.js` player-bar patching to `#/watch` with exponential backoff (eliminating `85.9 ms` of Home D-pad CPU time), added exponential backoff and a `16`-attempt cap to `pictureInPicture.js` (`43.2 ms` → `0.0 ms`), and introduced a shared single-pass cached `_yttv` scanner (`mods/shared/yttvScanner.js`) exposed through `runtimeBridge.js` and reused by `nativeCommand.js`, `responsePipeline.js`, and `pictureInPicture.js`.
+- **Single-Pass Regex Ad Pre-Scan & Pipeline Fast Paths (`mods/features/ads/rules.js`, `mods/features/ads/responseAds.js`, `mods/shared/responsePipeline.js`, `mods/shared/scheduler.js`):** Replaced the 52-pass `indexOf()` loop in `textMayHaveAds()` with a single pre-compiled regex (`153.3 ms` → `41.4 ms`, −73%), added a fast length guard in `textMayHaveCommerceClutter()`, skipped `<8`-byte JSON strings and empty `registeredHooks.slice()` copies in `responsePipeline.js`, and upgraded `scheduler.js` timeout tracking from `O(n)` `indexOf`/`splice` to `O(1)` swap-and-pop.
+- **Pre-Boot YouTube Telemetry Flags & Memoized Experiment Sanitizer (`mods/features/youtubeTurbo.js`, `mods/shared/earlyFlags.js`, `mods/features/hqThumbnailsFocusObserver.js`):** Moved the 14 safe non-visual YouTube telemetry, logging, page-cache, and left-nav debounce flags into `TURBO_TIER_A_FLAGS` so they apply pre-boot via `early.js`, memoized `sanitizeSerializedExperimentFlags()` (`early.js` `98.0 ms` → `1.0 ms`), and replaced `O(depth²)` `closest()` loops and empty `childList` scans in `hqThumbnailsFocusObserver.js`.
+
+### Network & Background Cleanup
+- **Dedicated DeArrow 404 Negative Cache (`mods/features/deArrow.js`):** Added a dedicated `512`-entry `deArrowNotFoundCache` (10-min TTL) so `tier: 0` TVs' `40`-entry payload cache no longer evicts `404` entries and re-fetches missing branding metadata repeatedly during long sessions.
+- **Sequential SponsorBlock Failover (`mods/features/sponsorblock/fetcher.js`):** Changed `requestSegments()` from racing both primary mirrors simultaneously to sequential primary → mirror → fallback, stopping immediately on `404` (no segments) and cutting redundant background requests in half.
+- **Repo Hygiene & Regression Tests (`.gitignore`, `tests/unit/dearrow-peek.test.cjs`, `tests/unit/sponsorblock.test.cjs`):** Ignored runtime-generated `service/preview-data.json` and added unit tests covering `deArrowNotFoundCache`, `yttvScanner`, and sequential SponsorBlock failover.
+
 ## v1.93.1
 
 ### Bug Fixes

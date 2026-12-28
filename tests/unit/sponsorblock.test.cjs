@@ -629,7 +629,7 @@ test("a segment is fetched once per video, by its full ID, and reopening it reus
   const world = makeWorld({ entries: [seg("sponsor", 30, 60)] });
   await play(world, 2000);
   const first = world.getJsonCalls.filter((u) => u.includes("videoID=vid1"));
-  assert.equal(first.length, 2, "one request to each server");
+  assert.equal(first.length, 1, "one request to primary server when it responds");
   assert.ok(first.every((u) => !u.includes("skipSegments/")), "no hash-prefix lookup");
 
   world.navigate("#/watch?v=vid2");
@@ -637,7 +637,7 @@ test("a segment is fetched once per video, by its full ID, and reopening it reus
   world.navigate("#/watch?v=vid1");
   await play(world, 500);
   const again = world.getJsonCalls.filter((u) => u.includes("videoID=vid1"));
-  assert.equal(again.length, 2, "reopening vid1 made no new request");
+  assert.equal(again.length, 1, "reopening vid1 made no new request");
 });
 
 test("leaving a video while its request is in flight aborts it", async () => {

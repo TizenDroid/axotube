@@ -236,9 +236,18 @@ function serializeFlagValue(val) {
   return String(val);
 }
 
+var _lastSanitizeIn = null;
+var _lastSanitizeOverrides = null;
+var _lastSanitizeForce = false;
+var _lastSanitizeOut = null;
+
 export function sanitizeSerializedExperimentFlags(str, overrides, forceAppendOnesie) {
   if (typeof str !== "string" || !str) return str;
   var map = overrides || {};
+  var force = !!forceAppendOnesie;
+  if (str === _lastSanitizeIn && map === _lastSanitizeOverrides && force === _lastSanitizeForce) {
+    return _lastSanitizeOut;
+  }
   var parts = str.split("&");
   var seen = {};
   var i;
@@ -252,7 +261,7 @@ export function sanitizeSerializedExperimentFlags(str, overrides, forceAppendOne
       seen[key] = true;
     }
   }
-  if (forceAppendOnesie) {
+  if (force) {
     for (i = 0; i < SERIALIZED_FORCE_APPEND_KEYS.length; i++) {
       var k = SERIALIZED_FORCE_APPEND_KEYS[i];
       if (!seen[k] && Object.prototype.hasOwnProperty.call(map, k)) {
@@ -270,7 +279,12 @@ export function sanitizeSerializedExperimentFlags(str, overrides, forceAppendOne
       }
     }
   }
-  return parts.join("&");
+  var result = parts.join("&");
+  _lastSanitizeIn = str;
+  _lastSanitizeOverrides = map;
+  _lastSanitizeForce = force;
+  _lastSanitizeOut = result;
+  return result;
 }
 
 function defineLockedFlagAccessor(target, propName, overrideVal) {

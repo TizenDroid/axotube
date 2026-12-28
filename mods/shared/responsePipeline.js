@@ -1,6 +1,7 @@
 import { configRead } from "../config.js";
 import { setPipelineMetricsState } from "../core/runtimeState.js";
 import { scheduleTimeout } from "./scheduler.js";
+import { scanYttv } from "./yttvScanner.js";
 
 // Unified JSON.parse response pipeline + iterative single-pass AST visitor (ES5-safe).
 var installedParse = null;
@@ -623,6 +624,9 @@ export function installResponsePipeline(filters) {
     if (!result || typeof result !== "object" || Array.isArray(result)) {
       return result;
     }
+    if (typeof text === "string" && text.length < 8) {
+      return result;
+    }
 
     for (var i = 0; i < filters.length; i++) {
       try {
@@ -636,15 +640,17 @@ export function installResponsePipeline(filters) {
       }
     }
 
-    var hooksSnapshot = registeredHooks.slice();
-    for (var h = 0; h < hooksSnapshot.length; h++) {
-      var hook = hooksSnapshot[h];
-      try {
-        hook.fn(result, text);
-      } catch (err) {
-        if (!hook.reportedError) {
-          hook.reportedError = true;
-          console.error("[AxoTube:responsePipeline] AxoTube response hook failed:", err);
+    if (registeredHooks.length > 0) {
+      var hooksSnapshot = registeredHooks.slice();
+      for (var h = 0; h < hooksSnapshot.length; h++) {
+        var hook = hooksSnapshot[h];
+        try {
+          hook.fn(result, text);
+        } catch (err) {
+          if (!hook.reportedError) {
+            hook.reportedError = true;
+            console.error("[AxoTube:responsePipeline] AxoTube response hook failed:", err);
+          }
         }
       }
     }
@@ -697,6 +703,23 @@ export function installResponsePipeline(filters) {
     var foundParser = false;
     try {
       if (typeof window === "undefined" || !window._yttv) return false;
+      if (typeof scanYttv === "function") {
+        var scanned = scanYttv(false);
+        if (scanned && scanned.jsonModules) {
+          for (var i = 0; i < scanned.jsonModules.length; i++) {
+            var jsonMod = scanned.jsonModules[i];
+            try {
+              if (jsonMod && typeof jsonMod.parse === "function") {
+                foundParser = true;
+                if (jsonMod.parse !== parse) jsonMod.parse = parse;
+              }
+            } catch (err) {
+              // A frozen/host-owned module must not prevent other bindings.
+            }
+          }
+          return foundParser;
+        }
+      }
       var modules = window._yttv;
       for (var key in modules) {
         try {

@@ -244,6 +244,7 @@ var COMMERCE_TEXT_RE =
 
 export function textMayHaveCommerceClutter(text) {
   if (typeof text !== "string") return true;
+  if (text.length < 16) return false;
   return COMMERCE_TEXT_RE.test(text);
 }
 

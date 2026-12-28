@@ -262,19 +262,18 @@ export function normalize(entries) {
   return out;
 }
 
-// Asks both primary servers for the segments of one video, by its full ID. The first answer
-// wins: a 404 is an answer (no segments), a list is an answer, a failure is not.
-// Falls back to FALLBACK_SERVERS (api.sponsor.ajay.app/api) ONLY if both primary and mirror fail.
-// Resolves null only when no server answered. abort() drops all active requests.
+// Asks primary SponsorBlock servers sequentially (primary -> mirror -> fallback).
+// A 404 is a valid answer (no segments) and stops failover immediately; only real
+// errors/timeouts/non-array responses advance to the next server. Cuts redundant
+// 404 requests in half on normal TV browsing. abort() drops the active request.
 export function requestSegments(videoID) {
-  var requests = [];
+  var activeRequest = null;
   var settled = false;
-  var abortAll = function () {
-    for (var i = 0; i < requests.length; i++) {
-      if (requests[i] && typeof requests[i].abort === "function") {
-        requests[i].abort();
-      }
+  var abortActive = function () {
+    if (activeRequest && typeof activeRequest.abort === "function") {
+      activeRequest.abort();
     }
+    activeRequest = null;
   };
   var query =
     "videoID=" +
@@ -283,6 +282,12 @@ export function requestSegments(videoID) {
     encodeURIComponent(JSON.stringify(CATEGORIES)) +
     "&actionTypes=" +
     encodeURIComponent(JSON.stringify(ACTION_TYPES));
+
+  var chain = [];
+  for (var s = 0; s < SERVERS.length; s++) chain.push(SERVERS[s]);
+  if (FALLBACK_SERVERS && FALLBACK_SERVERS.length) {
+    for (var f = 0; f < FALLBACK_SERVERS.length; f++) chain.push(FALLBACK_SERVERS[f]);
+  }
 
   function makeReq(url) {
     return typeof requestJsonWithRetry === "function"
@@ -297,55 +302,41 @@ export function requestSegments(videoID) {
   }
 
   var promise = new Promise(function (resolve) {
-    var failures = 0;
     var finish = function (value) {
       if (settled) return;
       settled = true;
-      abortAll();
+      abortActive();
       resolve(value);
     };
-    var tryFallbacks = function (idx) {
+    var tryAt = function (idx) {
       if (settled) return;
-      if (!FALLBACK_SERVERS || idx >= FALLBACK_SERVERS.length) {
+      if (idx >= chain.length) {
         finish(null);
         return;
       }
-      var fbUrl = FALLBACK_SERVERS[idx] + "/skipSegments?" + query;
-      var fbReq = makeReq(fbUrl);
-      requests.push(fbReq);
-      fbReq.promise.then(
+      var url = chain[idx] + "/skipSegments?" + query;
+      var req = makeReq(url);
+      activeRequest = req;
+      req.promise.then(
         function (data) {
+          if (settled) return;
           if (data === null) finish([]);
           else if (Array.isArray(data)) finish(data);
-          else tryFallbacks(idx + 1);
+          else tryAt(idx + 1);
         },
         function () {
-          tryFallbacks(idx + 1);
+          tryAt(idx + 1);
         },
       );
     };
-    var fail = function () {
-      if (settled) return;
-      failures += 1;
-      if (failures === SERVERS.length) tryFallbacks(0);
-    };
-    for (var i = 0; i < SERVERS.length; i++) {
-      var url = SERVERS[i] + "/skipSegments?" + query;
-      var request = makeReq(url);
-      requests.push(request);
-      request.promise.then(function (data) {
-        if (data === null) finish([]);
-        else if (Array.isArray(data)) finish(data);
-        else fail();
-      }, fail);
-    }
+    tryAt(0);
   });
 
   return {
     promise: promise,
     abort: function () {
       settled = true;
-      abortAll();
+      abortActive();
     },
   };
 }

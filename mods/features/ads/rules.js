@@ -167,13 +167,16 @@ export function hasKnownTopLevelKey(r) {
   return false;
 }
 
+var AD_TEXT_MARKERS_RE = new RegExp(
+  AD_TEXT_MARKERS.map(function (m) {
+    return m.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  }).join("|")
+);
+
 /** True when the raw text might hold ad structures. No text means "unknown", so scan. */
 export function textMayHaveAds(text) {
   if (typeof text !== "string") return true;
-  for (var i = 0; i < AD_TEXT_MARKERS.length; i++) {
-    if (text.indexOf(AD_TEXT_MARKERS[i]) !== -1) return true;
-  }
-  return false;
+  return AD_TEXT_MARKERS_RE.test(text);
 }
 
 export function dropItemsWithKey(list, key) {

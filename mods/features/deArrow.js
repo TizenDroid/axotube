@@ -73,6 +73,7 @@ function createBudgetedCache(getLimit) {
 }
 
 var deArrowCache = createBudgetedCache(getDeArrowCacheLimit);
+var deArrowNotFoundCache = createBoundedCache(512);
 var originalByVideoId = createBudgetedCache(getDeArrowCacheLimit);
 var activeDeArrowFetches = 0;
 var deArrowFetchQueue = [];
@@ -751,10 +752,16 @@ function processDeArrowItem(item, titlesEnabled, thumbnailsEnabled) {
   recordOriginal(item, videoId);
 
   var waiter = { item: item, titlesEnabled: titlesEnabled, thumbnailsEnabled: thumbnailsEnabled };
+  var nfExp = deArrowNotFoundCache.get(videoId);
+  if (typeof nfExp === "number") {
+    if (Date.now() < nfExp) return;
+    deArrowNotFoundCache.set(videoId, 0);
+  }
   var cached = deArrowCache.get(videoId);
   if (cached) {
     if (cached.data) {
       applyDeArrow(item, videoId, cached.data, titlesEnabled, thumbnailsEnabled);
+      return;
     } else if (Array.isArray(cached.waiters)) {
       var alreadyQueued = false;
       for (var w = 0; w < cached.waiters.length; w++) {
@@ -764,8 +771,8 @@ function processDeArrowItem(item, titlesEnabled, thumbnailsEnabled) {
         }
       }
       if (!alreadyQueued) cached.waiters.push(waiter);
+      return;
     }
-    return;
   }
 
   var entry = { data: null, waiters: [waiter] };
@@ -775,6 +782,7 @@ function processDeArrowItem(item, titlesEnabled, thumbnailsEnabled) {
     videoId,
     function (data) {
       if (!data) {
+        deArrowNotFoundCache.set(videoId, Date.now() + 10 * 60 * 1000);
         if (deArrowCache.get(videoId) === entry) deArrowCache.delete(videoId);
         return;
       }
@@ -806,7 +814,13 @@ function processDeArrowItem(item, titlesEnabled, thumbnailsEnabled) {
     },
     function (err) {
       debugLog("thumbnails", "DeArrow failed for", videoId, err);
-      if (deArrowCache.get(videoId) === entry) deArrowCache.delete(videoId);
+      var is404 = err && (err.status === 404 || err.statusCode === 404 || /\b404\b/.test(String(err.message || err)));
+      if (is404) {
+        deArrowNotFoundCache.set(videoId, Date.now() + 10 * 60 * 1000);
+      }
+      if (deArrowCache.get(videoId) === entry) {
+        deArrowCache.delete(videoId);
+      }
     }
   );
 }

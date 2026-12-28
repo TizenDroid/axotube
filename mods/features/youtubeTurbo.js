@@ -26,6 +26,20 @@ export var TURBO_TIER_A_FLAGS = {
   csi_on_gel: false,
   web_session_replay_sample_rate: 0,
   web_tracing_enabled_spans: [],
+  enableListLatencyMeasurements: false,
+  lrLoggingAvoidBlockingDuringNavigation: true,
+  disableLifecycleLogging: true,
+  disableMdxFlowLogging: true,
+  enableIpValidationGelEvents: false,
+  enableMdxShortsReporting: false,
+  enableReportCastMisattribution: false,
+  enableShortsReportingForPlaybackStart: false,
+  enableUserFeedbackLogging: false,
+  enableKabukiReminderForAudioLogging: false,
+  interactionLatencyLogPct: 0,
+  deviceSnapshotLoggingIntervalMs: 0,
+  enablePageServiceCache: true,
+  leftNavDebounceAll: true,
 };
 
 export var TURBO_TIER_B_FLAGS = {

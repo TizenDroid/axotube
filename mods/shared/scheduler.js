@@ -94,6 +94,19 @@ export function scheduleInterval(intervalMs, cb, opts) {
   };
 }
 
+function removeTimeout(entry) {
+  var idx = entry.idx;
+  if (idx < 0 || idx >= timeouts.length || timeouts[idx] !== entry) return;
+  var lastIdx = timeouts.length - 1;
+  if (idx !== lastIdx) {
+    var moved = timeouts[lastIdx];
+    timeouts[idx] = moved;
+    moved.idx = idx;
+  }
+  timeouts.pop();
+  entry.idx = -1;
+}
+
 export function scheduleTimeout(fn, delayMs, opts) {
   if (typeof fn !== "function") return function () {};
   var o = opts || {};
@@ -108,13 +121,13 @@ export function scheduleTimeout(fn, delayMs, opts) {
     id: null,
     clearFn: clearFn,
     done: false,
+    idx: timeouts.length,
   };
 
   function cancel() {
     if (entry.done) return;
     entry.done = true;
-    var idx = timeouts.indexOf(entry);
-    if (idx !== -1) timeouts.splice(idx, 1);
+    removeTimeout(entry);
     if (entry.id !== null && entry.clearFn) {
       try {
         entry.clearFn(entry.id);
@@ -128,8 +141,7 @@ export function scheduleTimeout(fn, delayMs, opts) {
     entry.id = setFn(function () {
       if (entry.done) return;
       entry.done = true;
-      var idx = timeouts.indexOf(entry);
-      if (idx !== -1) timeouts.splice(idx, 1);
+      removeTimeout(entry);
       entry.id = null;
       try {
         fn();
@@ -137,8 +149,7 @@ export function scheduleTimeout(fn, delayMs, opts) {
     }, ms);
   } catch (e) {
     entry.done = true;
-    var errIdx = timeouts.indexOf(entry);
-    if (errIdx !== -1) timeouts.splice(errIdx, 1);
+    removeTimeout(entry);
     return function () {};
   }
 
