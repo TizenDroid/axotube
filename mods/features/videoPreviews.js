@@ -4,6 +4,20 @@ import { configRead, cloneJSON } from "../config.js";
 import { previewsEnabled } from "../shared/performanceMode.js";
 import { isBootHeld } from "../shared/bootState.js";
 import { getLockupInlinePlayback } from "../shared/lockupHelper.js";
+import { getDeviceBudget } from "../core/deviceBudget.js";
+import { getCurrentPlayer } from "../shared/playerLifecycle.js";
+import { isWatchPageActive } from "../shared/ytSelectors.js";
+import { registerKeyHandler, KEY_PRIORITIES } from "../shared/keyDispatcher.js";
+
+var MIN_LEAN_PREVIEW_DELAY_MS = 2500;
+
+function getPreviewDelayFloorMs() {
+  try {
+    var budget = typeof getDeviceBudget === "function" ? getDeviceBudget() : null;
+    if (budget && budget.tier === 0) return MIN_LEAN_PREVIEW_DELAY_MS;
+  } catch (e) {}
+  return 0;
+}
 
 // A preview plays muted unless "Preview sound" is on: audio decode runs on every browse page.
 
@@ -65,6 +79,7 @@ export function addPreviews(items) {
   var initialFocusTile = isBootHeld() && !initialFocusHandled;
   var durationMs = configRead("previewLengthSeconds") * 1000; // read once, not per item
   var muted = !configRead("previewSound");
+  var delayFloorMs = getPreviewDelayFloorMs();
   for (var j = 0; j < items.length; j++) {
     var item = items[j];
     if (!item || typeof item !== "object") continue;
@@ -75,6 +90,9 @@ export function addPreviews(items) {
         var inlineTarget = pbCmd.startInlinePlaybackCommand || pbCmd;
         inlineTarget.muted = muted;
         if (durationMs > 0) inlineTarget.durationMs = durationMs;
+        if (delayFloorMs > 0 && (!inlineTarget.delayMs || inlineTarget.delayMs < delayFloorMs)) {
+          inlineTarget.delayMs = delayFloorMs;
+        }
       }
       continue;
     }
@@ -87,9 +105,12 @@ export function addPreviews(items) {
     var existingInline =
       item.tileRenderer.onFocusCommand && item.tileRenderer.onFocusCommand.startInlinePlaybackCommand;
     if (existingInline && existingInline.playbackEndpoint) {
-      // Preserve YouTube's native inline playback command and delay; only sync muted/duration.
+      // Preserve YouTube's native inline playback command; only sync muted/duration and floor delay on lean TVs.
       existingInline.muted = muted;
       if (durationMs > 0) existingInline.durationMs = durationMs;
+      if (delayFloorMs > 0 && (!existingInline.delayMs || existingInline.delayMs < delayFloorMs)) {
+        existingInline.delayMs = delayFloorMs;
+      }
       continue;
     }
     if (initialFocusTile) {
@@ -129,10 +150,227 @@ var teardownWin = null;
 var onFocusOutHandler = null;
 var onFocusInHandler = null;
 var onRouteHandler = null;
+var onPreviewKeyDownHandler = null;
 var unsubscribeRoute = null;
+var unregisterPreviewKeys = null;
 var lastFocusedTile = null;
 var trackedPreviewVideos = [];
 var totalPrevsTornDown = 0;
+var PREVIEW_REQ_RE = /\/youtubei\/v1\/player|googlevideo\.com\/videoplayback/i;
+var inFlightPreviewControllers = [];
+var inFlightPreviewXhrs = [];
+var previewNetPatched = false;
+var previewNetWin = null;
+var origPreviewFetch = null;
+var origPreviewXhrOpen = null;
+var origPreviewXhrSend = null;
+
+function isPreviewRequestUrl(url) {
+  return typeof url === "string" && PREVIEW_REQ_RE.test(url);
+}
+
+function isOutsideWatch(w, d) {
+  if (onWatchPage(w)) return false;
+  if (typeof isWatchPageActive === "function") {
+    try {
+      if (isWatchPageActive(w, d)) return false;
+    } catch (e) {}
+  }
+  return true;
+}
+
+function removeFromList(list, item) {
+  var idx = list.indexOf(item);
+  if (idx !== -1) list.splice(idx, 1);
+}
+
+function abortInFlightPreviewRequests() {
+  var ctrls = inFlightPreviewControllers.slice();
+  inFlightPreviewControllers.length = 0;
+  var aborted = 0;
+  for (var i = 0; i < ctrls.length; i++) {
+    try {
+      ctrls[i].abort();
+      aborted++;
+    } catch (e) {}
+  }
+  var xhrs = inFlightPreviewXhrs.slice();
+  inFlightPreviewXhrs.length = 0;
+  for (var j = 0; j < xhrs.length; j++) {
+    try {
+      xhrs[j].abort();
+      aborted++;
+    } catch (e2) {}
+  }
+  return aborted;
+}
+
+function installPreviewNetworkTracker(w, d) {
+  if (previewNetPatched || !w) return;
+  previewNetPatched = true;
+  previewNetWin = w;
+  if (typeof w.fetch === "function" && typeof w.AbortController === "function") {
+    origPreviewFetch = w.fetch;
+    w.fetch = function (input, init) {
+      var url = typeof input === "string" ? input : (input && input.url) || "";
+      if (
+        !isPreviewRequestUrl(url) ||
+        !isOutsideWatch(w, d) ||
+        (init && init.signal)
+      ) {
+        return origPreviewFetch.apply(this, arguments);
+      }
+      var ctrl = null;
+      try {
+        ctrl = new w.AbortController();
+      } catch (e) {
+        return origPreviewFetch.apply(this, arguments);
+      }
+      inFlightPreviewControllers.push(ctrl);
+      var opts = {};
+      if (init && typeof init === "object") {
+        var keys = Object.keys(init);
+        for (var k = 0; k < keys.length; k++) opts[keys[k]] = init[keys[k]];
+      }
+      opts.signal = ctrl.signal;
+      var p;
+      try {
+        p = origPreviewFetch.call(this, input, opts);
+      } catch (err) {
+        removeFromList(inFlightPreviewControllers, ctrl);
+        throw err;
+      }
+      if (p && typeof p.then === "function") {
+        p.then(
+          function () { removeFromList(inFlightPreviewControllers, ctrl); },
+          function () { removeFromList(inFlightPreviewControllers, ctrl); }
+        );
+      } else {
+        removeFromList(inFlightPreviewControllers, ctrl);
+      }
+      return p;
+    };
+  }
+  if (w.XMLHttpRequest && w.XMLHttpRequest.prototype) {
+    var proto = w.XMLHttpRequest.prototype;
+    if (typeof proto.open === "function" && typeof proto.send === "function") {
+      origPreviewXhrOpen = proto.open;
+      origPreviewXhrSend = proto.send;
+      proto.open = function (method, url) {
+        try {
+          this.__axoPreviewTrack = isPreviewRequestUrl(String(url || "")) && isOutsideWatch(w, d);
+        } catch (e) {
+          this.__axoPreviewTrack = false;
+        }
+        return origPreviewXhrOpen.apply(this, arguments);
+      };
+      proto.send = function () {
+        var self = this;
+        if (self.__axoPreviewTrack) {
+          inFlightPreviewXhrs.push(self);
+          var cleanup = function () {
+            removeFromList(inFlightPreviewXhrs, self);
+            try { self.removeEventListener("loadend", cleanup); } catch (e) {}
+          };
+          try { self.addEventListener("loadend", cleanup); } catch (e2) {}
+        }
+        return origPreviewXhrSend.apply(this, arguments);
+      };
+    }
+  }
+}
+
+function uninstallPreviewNetworkTracker() {
+  if (!previewNetPatched) return;
+  previewNetPatched = false;
+  var w = previewNetWin;
+  previewNetWin = null;
+  if (w) {
+    if (origPreviewFetch) {
+      try { w.fetch = origPreviewFetch; } catch (e) {}
+    }
+    if (w.XMLHttpRequest && w.XMLHttpRequest.prototype) {
+      if (origPreviewXhrOpen) {
+        try { w.XMLHttpRequest.prototype.open = origPreviewXhrOpen; } catch (e2) {}
+      }
+      if (origPreviewXhrSend) {
+        try { w.XMLHttpRequest.prototype.send = origPreviewXhrSend; } catch (e3) {}
+      }
+    }
+  }
+  origPreviewFetch = null;
+  origPreviewXhrOpen = null;
+  origPreviewXhrSend = null;
+  inFlightPreviewControllers.length = 0;
+  inFlightPreviewXhrs.length = 0;
+}
+
+var PREVIEW_FLUSH_KEYS = {
+  27: true,    // Escape / Back
+  37: true,    // ArrowLeft
+  38: true,    // ArrowUp
+  39: true,    // ArrowRight
+  40: true,    // ArrowDown
+  461: true,   // webOS Back
+  10009: true, // Tizen Return
+};
+
+export function flushActiveInlinePreview(doc, win) {
+  var w = win || teardownWin || (typeof window !== "undefined" ? window : null);
+  var d = doc || teardownDoc || (w && w.document) || (typeof document !== "undefined" ? document : null);
+  if (onWatchPage(w)) return false;
+  if (typeof isWatchPageActive === "function") {
+    try {
+      if (isWatchPageActive(w, d)) return false;
+    } catch (eWatch) {}
+  }
+
+  var flushed = false;
+  if (abortInFlightPreviewRequests() > 0) {
+    flushed = true;
+  }
+  // Flush YouTube's persistent inline preview player via its API without detaching its <video> node.
+  if (typeof getCurrentPlayer === "function") {
+    try {
+      var player = getCurrentPlayer();
+      if (player) {
+        var st = typeof player.getPlayerState === "function" ? player.getPlayerState() : null;
+        if (st === 1 || st === 3 || st === null) {
+          if (typeof player.stopVideo === "function") {
+            player.stopVideo();
+            flushed = true;
+          } else if (typeof player.pauseVideo === "function") {
+            player.pauseVideo();
+            flushed = true;
+          }
+        }
+      }
+    } catch (ePlayer) {}
+  }
+
+  if (d) {
+    var vids = collectVideos(d);
+    for (var i = 0; i < vids.length; i++) {
+      var v = vids[i];
+      if (!v) continue;
+      if (hasMainPlayerAncestor(v)) {
+        try {
+          if (v.paused === false && typeof v.pause === "function") {
+            v.pause();
+            flushed = true;
+          }
+        } catch (ePause) {}
+      } else if (teardownPreviewVideo(v, { win: w })) {
+        flushed = true;
+      }
+    }
+  }
+
+  if (trackedPreviewVideos.length > 0 && teardownAllPreviewVideos(d, { win: w }) > 0) {
+    flushed = true;
+  }
+  return flushed;
+}
 
 export function isTizenPreviewTeardownTarget(win, opts) {
   if (opts && opts.force === true) return true;
@@ -407,6 +645,9 @@ export function initPreviewTeardown(opts) {
   teardownWin = w;
   teardownDoc = d;
   lastFocusedTile = null;
+  if (typeof window !== "undefined" && w === window) {
+    installPreviewNetworkTracker(w, d);
+  }
 
   onFocusOutHandler = function (event) {
     if (!teardownInitialized) return;
@@ -452,9 +693,31 @@ export function initPreviewTeardown(opts) {
     teardownAllPreviewVideos(d, { win: w });
   };
 
+  onPreviewKeyDownHandler = function (event) {
+    if (!teardownInitialized || !event) return false;
+    if (event.type && event.type !== "keydown") return false;
+    var kc = event.keyCode || event.which || 0;
+    if (!PREVIEW_FLUSH_KEYS[kc]) return false;
+    if (!previewsEnabled() && trackedPreviewVideos.length === 0) return false;
+    flushActiveInlinePreview(d, w);
+    return false;
+  };
+
   if (typeof d.addEventListener === "function") {
     d.addEventListener("focusout", onFocusOutHandler, true);
     d.addEventListener("focusin", onFocusInHandler, true);
+  }
+  if (typeof registerKeyHandler === "function" && typeof window !== "undefined" && w === window) {
+    unregisterPreviewKeys = registerKeyHandler({
+      id: "videoPreviews:flush",
+      priority: KEY_PRIORITIES && typeof KEY_PRIORITIES.PASSIVE === "number" ? KEY_PRIORITIES.PASSIVE : 90,
+      events: ["keydown"],
+      allowInTextInput: false,
+      allowUntrusted: true,
+      handler: onPreviewKeyDownHandler,
+    });
+  } else if (typeof d.addEventListener === "function") {
+    d.addEventListener("keydown", onPreviewKeyDownHandler, true);
   }
   if (typeof subscribeRoute === "function" && typeof window !== "undefined" && w === window) {
     unsubscribeRoute = subscribeRoute(onRouteHandler);
@@ -467,9 +730,15 @@ export function initPreviewTeardown(opts) {
 export function destroyPreviewTeardown() {
   if (!teardownInitialized) return;
   teardownInitialized = false;
+  uninstallPreviewNetworkTracker();
+  if (typeof unregisterPreviewKeys === "function") {
+    try { unregisterPreviewKeys(); } catch (eKey) {}
+    unregisterPreviewKeys = null;
+  }
   if (teardownDoc && typeof teardownDoc.removeEventListener === "function") {
     if (onFocusOutHandler) teardownDoc.removeEventListener("focusout", onFocusOutHandler, true);
     if (onFocusInHandler) teardownDoc.removeEventListener("focusin", onFocusInHandler, true);
+    if (onPreviewKeyDownHandler) teardownDoc.removeEventListener("keydown", onPreviewKeyDownHandler, true);
   }
   if (typeof unsubscribeRoute === "function") {
     try { unsubscribeRoute(); } catch (eRoute) {}
@@ -483,6 +752,7 @@ export function destroyPreviewTeardown() {
   onFocusOutHandler = null;
   onFocusInHandler = null;
   onRouteHandler = null;
+  onPreviewKeyDownHandler = null;
   lastFocusedTile = null;
   trackedPreviewVideos = [];
   teardownDoc = null;

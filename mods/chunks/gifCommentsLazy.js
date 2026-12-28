@@ -74,11 +74,11 @@ function watchForCommentsPanel() {
     return;
   }
   if (!unsubDom && typeof subscribeDom === "function") {
-    unsubDom = subscribeDom("gifCommentsLazy:commentsDetect", function () {
+    unsubDom = subscribeDom(function () {
       if (hasCommentsPanelInDom()) {
         loadGifCommentsIfEnabled();
       }
-    }, { throttleMs: 400 });
+    }, { debounceMs: 400, ignoreFocusClass: true });
   }
 }
 

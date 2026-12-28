@@ -267,7 +267,10 @@ function refreshPlayerLifecycle() {
   var watchActive = evaluateWatchActive();
   var player = getCurrentPlayer();
   var video = getCurrentVideo();
-  var videoId = getPlayerVideoId(player);
+  // Never emit videoChange / videoId for Home/Browse inline previews so
+  // watch-only features (SponsorBlock, captions, RYD, chapters, heatmap, etc.)
+  // never wake up during browsing.
+  var videoId = watchActive ? getPlayerVideoId(player) : null;
   var oldPlayer = currentPlayer;
   var oldVideo = currentVideo;
   var oldVideoId = currentVideoId;

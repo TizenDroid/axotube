@@ -7,7 +7,7 @@ import { configRead } from "../config.js";
 import { scheduleTimeout, scheduleInterval } from "../shared/scheduler.js";
 import { checkSelectorHealth, hasOpenOverlayInDom, isTextInputActive } from "../shared/ytSelectors.js";
 import { isAudioModeActive } from "../chunks/audioModeLazy.js";
-import { registerKeyHandler, KEY_PRIORITIES } from "../shared/keyDispatcher.js";
+import { registerKeyHandler, KEY_PRIORITIES, isNavBusy } from "../shared/keyDispatcher.js";
 import { getDiagErrors } from "../shared/diagTelemetry.js";
 import {
   getProxyUrl,
@@ -180,12 +180,29 @@ function isDnsDegradedPayload(data) {
   return data.degraded === true || data.fallbackActive === true || data.status === "degraded";
 }
 
+var dnsCheckInFlight = false;
+
 export function checkDnsStatus(opts, callback) {
   var options = opts || {};
   var cb = typeof callback === "function" ? callback : function () {};
+  if (!options.force && !options.fetch && typeof isNavBusy === "function" && isNavBusy()) {
+    cb({ ok: false, degraded: false, reason: "nav-busy" });
+    return null;
+  }
+  if (!options.fetch && dnsCheckInFlight) {
+    cb({ ok: false, degraded: false, reason: "in-flight" });
+    return null;
+  }
   var url = dnsStatusUrl(options);
+  var trackInFlight = !options.fetch;
+  if (trackInFlight) dnsCheckInFlight = true;
+
+  function finishOnce() {
+    if (trackInFlight) dnsCheckInFlight = false;
+  }
 
   function handlePayload(data) {
+    finishOnce();
     lastDnsStatus = data || null;
     if (isDnsDegradedPayload(data)) {
       var bannerRes = showDnsWarningBanner(data, options);
@@ -209,6 +226,7 @@ export function checkDnsStatus(opts, callback) {
         return p.then(
           function (res) {
             if (!res || (res.ok === false && !(typeof res.status === "number" && res.status >= 200 && res.status < 300))) {
+              finishOnce();
               cb({ ok: false, degraded: false, reason: "http-error" });
               return null;
             }
@@ -219,6 +237,7 @@ export function checkDnsStatus(opts, callback) {
                   return json;
                 },
                 function () {
+                  finishOnce();
                   cb({ ok: false, degraded: false, reason: "parse-error" });
                   return null;
                 }
@@ -228,12 +247,14 @@ export function checkDnsStatus(opts, callback) {
             return res.data || null;
           },
           function () {
+            finishOnce();
             cb({ ok: false, degraded: false, reason: "network-error" });
             return null;
           }
         );
       }
     } catch (e) {
+      finishOnce();
       cb({ ok: false, degraded: false, reason: "fetch-exception" });
       return null;
     }

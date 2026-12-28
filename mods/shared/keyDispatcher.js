@@ -117,10 +117,35 @@ function matchAndClearKeyUp(ev) {
   return false;
 }
 
+var navBusyUntil = 0;
+
+export function markNavBusy(durationMs) {
+  var dur = typeof durationMs === "number" && isFinite(durationMs) && durationMs > 0 ? durationMs : 250;
+  var next = nowMs() + dur;
+  if (next > navBusyUntil) navBusyUntil = next;
+  return navBusyUntil;
+}
+
+export function getNavBusyRemainingMs() {
+  var rem = navBusyUntil - nowMs();
+  return rem > 0 ? rem : 0;
+}
+
+export function isNavBusy() {
+  return getNavBusyRemainingMs() > 0;
+}
+
 function dispatchForTarget(target, eventType, event) {
   if (event && event === lastEvent && eventType === lastType) return;
   lastEvent = event || null;
   lastType = eventType;
+
+  if (eventType === "keydown" && event) {
+    var navCode = eventCode(event);
+    if (navCode >= 37 && navCode <= 40) {
+      markNavBusy(250);
+    }
+  }
 
   if (eventType === "keyup" && matchAndClearKeyUp(event)) {
     stopEvent(event);

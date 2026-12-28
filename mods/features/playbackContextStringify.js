@@ -58,12 +58,16 @@ export function installPlaybackStringifyFix() {
       value.settingItemIds ||
       value.botguardData
     ) {
-      return origStringify.apply(this, arguments);
+      return arguments.length === 1
+        ? origStringify.call(this, value)
+        : origStringify.call(this, value, replacer, space);
     }
     try {
       return stringifyWithNoAdFlag(origStringify, this, arguments);
     } catch (_err) {
-      return origStringify.apply(this, arguments);
+      return arguments.length === 1
+        ? origStringify.call(this, value)
+        : origStringify.call(this, value, replacer, space);
     }
   };
   try {

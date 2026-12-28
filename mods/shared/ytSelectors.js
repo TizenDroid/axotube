@@ -105,6 +105,23 @@ var YT_SELECTORS = {
   ],
 };
 
+var OVERLAY_DIRECT_IDS = [
+  "axo-video-details-modal",
+  "axotube-share-qr-modal",
+  "axo-audio-mode-overlay",
+  "axo-sleep-timer-overlay",
+];
+var OVERLAY_DIRECT_TAGS = [
+  "ytlr-engagement-panel-section-list-renderer",
+  "ytlr-dialog-layout-renderer",
+  "ytlr-modal-dialog-renderer",
+  "ytlr-modal-overlay-renderer",
+  "ytlr-dialog-renderer",
+];
+var OVERLAY_STAGE_CHILD_SELECTOR =
+  "ytlr-overlay-panel-renderer, ytlr-overlay-section-renderer, ytlr-animated-overlay, ytlr-dialog-layout-renderer, ytlr-dialog-renderer";
+var OVERLAY_POPUP_CHILD_SELECTOR =
+  "ytlr-overlay-section-renderer, ytlr-overlay-panel-renderer, ytlr-dialog-renderer";
 var CORE_HEALTH_KEYS = ["video", "player", "watchPage", "overlayContainer", "tile"];
 
 function resolveRoot(root) {
@@ -474,6 +491,49 @@ function isElementClosingOrHidden(el, win) {
   return false;
 }
 
+function hasVisibleInList(list, w) {
+  if (!list || !list.length) return false;
+  for (var i = 0; i < list.length; i++) {
+    if (!isElementClosingOrHidden(list[i], w)) return true;
+  }
+  return false;
+}
+
+function hasVisibleInScopedContainers(container, tagName, childSelector, w) {
+  var containers = container.getElementsByTagName(tagName);
+  if (!containers || !containers.length) return false;
+  for (var c = 0; c < containers.length; c++) {
+    var root = containers[c];
+    if (!root || (root.children && root.children.length === 0)) continue;
+    if (typeof root.querySelectorAll !== "function") continue;
+    var matches = root.querySelectorAll(childSelector);
+    if (hasVisibleInList(matches, w)) return true;
+  }
+  return false;
+}
+
+function checkOpenOverlayFast(container, w) {
+  var i;
+  if (typeof container.getElementById === "function") {
+    for (i = 0; i < OVERLAY_DIRECT_IDS.length; i++) {
+      var byId = container.getElementById(OVERLAY_DIRECT_IDS[i]);
+      if (byId && !isElementClosingOrHidden(byId, w)) return true;
+    }
+  }
+  for (i = 0; i < OVERLAY_DIRECT_TAGS.length; i++) {
+    if (hasVisibleInList(container.getElementsByTagName(OVERLAY_DIRECT_TAGS[i]), w)) return true;
+  }
+  if (typeof container.getElementsByClassName === "function") {
+    if (hasVisibleInList(container.getElementsByClassName("axo-settings-open"), w)) return true;
+  }
+  if (hasVisibleInScopedContainers(container, "yt-unified-overlay-stage", OVERLAY_STAGE_CHILD_SELECTOR, w)) return true;
+  if (hasVisibleInScopedContainers(container, "ytlr-popup-container", OVERLAY_POPUP_CHILD_SELECTOR, w)) return true;
+  if (typeof container.querySelectorAll === "function") {
+    if (hasVisibleInList(container.querySelectorAll("[role='dialog']"), w)) return true;
+  }
+  return false;
+}
+
 function hasOpenOverlayInDom(doc, win, opts) {
   var container = resolveRoot(doc);
   if (!container) return false;
@@ -491,12 +551,10 @@ function hasOpenOverlayInDom(doc, win, opts) {
   var w = resolveWin(win, container);
   var result = false;
   try {
-    var nodes = queryAll("overlayAll", container);
-    for (var i = 0; i < nodes.length; i++) {
-      if (!isElementClosingOrHidden(nodes[i], w)) {
-        result = true;
-        break;
-      }
+    if (typeof container.getElementsByTagName === "function") {
+      result = checkOpenOverlayFast(container, w);
+    } else {
+      result = hasVisibleInList(queryAll("overlayAll", container), w);
     }
   } catch (e) {}
   if (canUseCache) {

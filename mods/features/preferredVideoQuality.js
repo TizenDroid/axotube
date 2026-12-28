@@ -14,6 +14,7 @@ import {
 import { subscribeRoute } from "../shared/eventBus.js";
 import { scheduleInterval, scheduleTimeout } from "../shared/scheduler.js";
 import { debugLog } from "../shared/debugLog.js";
+import { getDeviceBudget } from "../core/deviceBudget.js";
 
 var EVENTS = { YT_STATE_CHANGE: "onStateChange", YT_QUALITY_CHANGE: "onPlaybackQualityChange", CONFIG_CHANGE: "configChange" };
 var CONFIG_KEYS = { QUALITY: "preferredVideoQuality", PREVIEW_CAP: "previewMaxQuality" };
@@ -118,7 +119,14 @@ export function isShortsVideo(player) {
 
 function previewCap() {
   var cap = typeof configRead === "function" ? configRead(CONFIG_KEYS.PREVIEW_CAP) : null;
-  return cap === "480p" || cap === "720p" ? cap : null;
+  if (cap !== "240p" && cap !== "360p" && cap !== "480p" && cap !== "720p") return null;
+  try {
+    var budget = typeof getDeviceBudget === "function" ? getDeviceBudget() : null;
+    if (budget && budget.tier === 0 && (cap === "480p" || cap === "720p")) {
+      return "360p";
+    }
+  } catch (e) {}
+  return cap;
 }
 
 function isPlaybackActiveState(state) {

@@ -23,6 +23,7 @@ import {
 
 import { handleDevAccessStatus } from "./devAccess.js";
 import { scheduleTimeout } from "../shared/scheduler.js";
+import { isNavBusy, getNavBusyRemainingMs } from "../shared/keyDispatcher.js";
 import { debugLog } from "../shared/debugLog.js";
 const WEB_CONFIG_URL = "http://127.0.0.1:8090";
 const POLL_INTERVAL_MS = 5000;
@@ -581,6 +582,11 @@ export function resetWebConfigBackoff() {
 function pollOnce() {
   webConfigPollTimer = null;
   if (circuitOpen) return;
+  if (typeof isNavBusy === "function" && isNavBusy()) {
+    const rem = typeof getNavBusyRemainingMs === "function" ? getNavBusyRemainingMs() : 250;
+    webConfigPollTimer = scheduleTimeout(pollOnce, Math.max(120, rem + 60));
+    return;
+  }
   pullAndApply();
   // While the service is unreachable (pollFailures > 0), only probe /api/config
   // instead of firing 4 parallel failing requests every poll cycle.

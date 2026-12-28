@@ -1331,7 +1331,7 @@ export function initGifComments(deps) {
     unsubDom = subDomFn(function (mutations) {
       if (isOnlyNonPanelFocusMutation(mutations)) return;
       scheduleScan();
-    });
+    }, { debounceMs: 120, ignoreFocusClass: true });
   }
 
   var subRouteFn = depsRef && typeof depsRef.subscribeRoute === "function" ? depsRef.subscribeRoute : subscribeRoute;

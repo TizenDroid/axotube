@@ -18,6 +18,7 @@ import {
 } from "../shared/hqThumbnails.js";
 
 import { scheduleTimeout } from "../shared/scheduler.js";
+import { isNavBusy, getNavBusyRemainingMs } from "../shared/keyDispatcher.js";
 
 var YTIMG_VIDEO_ID_RE = /(?:^|\/\/)[^/]*ytimg\.com\/vi(?:_webp)?\/([a-zA-Z0-9_-]+)\//i;
 var YTIMG_FILE_RE = /\/(maxresdefault|sddefault|hqdefault|mqdefault|default)(_live)?\.(?:jpg|webp)(?:[?#]|$)/i;
@@ -186,6 +187,19 @@ function initFocusObserver() {
       settleTarget = null;
       if (getHqMode() === "off") return;
       if (!target || target.isConnected === false) return;
+      if (typeof isNavBusy === "function" && isNavBusy()) {
+        var rem = typeof getNavBusyRemainingMs === "function" ? getNavBusyRemainingMs() : 250;
+        settleTarget = target;
+        settleTimer = scheduleTimeout(function () {
+          settleTimer = null;
+          var t = settleTarget;
+          settleTarget = null;
+          if (getHqMode() === "off" || !t || t.isConnected === false) return;
+          if (typeof isNavBusy === "function" && isNavBusy()) return;
+          findTargetsAndUpgrade(t);
+        }, Math.max(60, rem + 40));
+        return;
+      }
       const scopeRoot = getScopeRoot();
       const focused = (scopeRoot && scopeRoot.querySelector ? scopeRoot.querySelector(".zylon-focus") : null) || document.querySelector(".zylon-focus");
       if (!focused) return;
@@ -250,6 +264,7 @@ function initFocusObserver() {
     if (typeof hasOpenOverlayInDom === "function" && hasOpenOverlayInDom(typeof document !== "undefined" ? document : null)) return;
     try {
       let focusedEl = null;
+      let focusedLookupDone = false;
       const preferred = currentPreference();
       for (let m = 0; m < mutations.length; m++) {
         let mutation = mutations[m];
@@ -312,7 +327,8 @@ function initFocusObserver() {
           if (!mutation.addedNodes || mutation.addedNodes.length === 0) continue;
           if (isInsideOverlayStage(element)) continue;
           if (onWatchPage && !isInsideWatchNextShelf(element)) continue;
-          if (!focusedEl) {
+          if (!focusedLookupDone) {
+            focusedLookupDone = true;
             let scopeRoot = getScopeRoot();
             focusedEl = (scopeRoot && scopeRoot.querySelector ? scopeRoot.querySelector(".zylon-focus") : null) || document.querySelector(".zylon-focus");
           }

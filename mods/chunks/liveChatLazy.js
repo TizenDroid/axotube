@@ -5,6 +5,7 @@ import { configRead, configChangeEmitter } from "../config.js";
 import { loadChunk, getLoadedChunk, handleChunkError } from "../core/chunkLoader.js";
 import { onWatchEnter, onWatchLeave, onVideoChange, getCurrentPlayer } from "../shared/playerLifecycle.js";
 import { subscribeDom } from "../shared/domBus.js";
+import { isWatchPageActive } from "../shared/ytSelectors.js";
 
 var LIVE_DOM_SELECTOR =
   ".ytp-live, ytlr-live-badge-renderer, ytlr-live-chat-renderer, [is-live]";
@@ -34,6 +35,9 @@ function stopLiveWatchers() {
 }
 
 function isLiveStreamActive() {
+  if (typeof isWatchPageActive === "function" && !isWatchPageActive()) {
+    return false;
+  }
   try {
     var player = typeof getCurrentPlayer === "function" ? getCurrentPlayer() : null;
     if (player && typeof player.getVideoData === "function") {
@@ -88,11 +92,11 @@ function checkLiveAndLoad() {
     return;
   }
   if (!unsubDom && typeof subscribeDom === "function") {
-    unsubDom = subscribeDom("liveChatLazy:liveDetect", function () {
+    unsubDom = subscribeDom(function () {
       if (isLiveStreamActive()) {
         loadLiveChatIfEnabled();
       }
-    }, { throttleMs: 500 });
+    }, { debounceMs: 500, ignoreFocusClass: true });
   }
 }
 

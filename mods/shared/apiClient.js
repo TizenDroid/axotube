@@ -17,12 +17,13 @@ import { getJSON } from "./getJSON.js";
 import { setApiStats, getProxyUrl } from "../core/runtimeState.js";
 
 import { scheduleTimeout } from "./scheduler.js";
+import { isNavBusy, getNavBusyRemainingMs } from "./keyDispatcher.js";
 export const DEFAULT_MAX_RETRIES = 2;
 export const DEFAULT_BACKOFF_MS = [400, 1000];
 export const DEFAULT_TIMEOUT_MS = 5000;
 
 const KNOWN_SERVICES = ["sponsorblock", "dearrow", "ryd"];
-const DIAGNOSTICS_POST_MIN_INTERVAL_MS = 3000;
+const DIAGNOSTICS_POST_MIN_INTERVAL_MS = 30000;
 const DIAGNOSTICS_POST_TIMEOUT_MS = 1500;
 
 function emptyServiceStat() {
@@ -121,6 +122,11 @@ function canPostDiagnostics() {
 
 function sendDiagnosticsSnapshot() {
   diagnosticsPostTimer = null;
+  if (typeof isNavBusy === "function" && isNavBusy()) {
+    const rem = typeof getNavBusyRemainingMs === "function" ? getNavBusyRemainingMs() : 250;
+    diagnosticsPostTimer = scheduleTimeout(sendDiagnosticsSnapshot, Math.max(80, rem + 40));
+    return;
+  }
   const endpoint = getDiagnosticsEndpoint();
   if (!endpoint) return;
   lastDiagnosticsPostAt = Date.now();

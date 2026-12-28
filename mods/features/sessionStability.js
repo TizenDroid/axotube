@@ -13,6 +13,7 @@ import { subscribeRoute, subscribeVisibility } from "../shared/eventBus.js";
 import { onVideoChange, onWatchLeave, getCurrentPlayer, getCurrentVideo, getPlayerVideoId } from "../shared/playerLifecycle.js";
 import { isWatchPageActive } from "../shared/ytSelectors.js";
 import { getServiceUrl, getProxyUrl } from "../core/runtimeState.js";
+import { isNavBusy } from "../shared/keyDispatcher.js";
 
 import {
   createZeroGcThrottle,
@@ -489,6 +490,10 @@ function probeHealthEndpoints(opts, cb) {
     return;
   }
   var urls = resolveWakeBaseUrls(options);
+  if (!options.probeHealth && typeof isNavBusy === "function" && isNavBusy()) {
+    cb(false);
+    return;
+  }
   var idx = 0;
   function tryNext() {
     if (idx >= urls.length) {

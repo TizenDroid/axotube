@@ -16,6 +16,8 @@ import { isWatchPageActive, hasOpenOverlayInDom } from "../shared/ytSelectors.js
 import { prefetchSponsorBlock, prefetchReturnDislike } from "../chunks/watchLazy.js";
 
 import { scheduleTimeout } from "../shared/scheduler.js";
+import { isNavBusy, getNavBusyRemainingMs } from "../shared/keyDispatcher.js";
+import { getDeviceBudget } from "../core/deviceBudget.js";
 import { isBotCheckCircuitOpen } from "./continuationPrefetch.js";
 export var FOCUS_DWELL_MS = 400;
 
@@ -123,7 +125,12 @@ export function createFocusPrefetcher(deps) {
     typeof d.prefetchSponsorBlock === "function" ? d.prefetchSponsorBlock : prefetchSponsorBlock;
   var doReturnDislike =
     typeof d.prefetchReturnDislike === "function" ? d.prefetchReturnDislike : prefetchReturnDislike;
-  var dwellMs = typeof d.dwellMs === "number" && d.dwellMs >= 0 ? d.dwellMs : FOCUS_DWELL_MS;
+  var defaultDwellMs = FOCUS_DWELL_MS;
+  try {
+    var budget = typeof getDeviceBudget === "function" ? getDeviceBudget() : null;
+    if (budget && budget.tier === 0) defaultDwellMs = 750;
+  } catch (e) {}
+  var dwellMs = typeof d.dwellMs === "number" && d.dwellMs >= 0 ? d.dwellMs : defaultDwellMs;
 
   var dwellTimer = null;
   var pendingTarget = null;
@@ -173,6 +180,10 @@ export function createFocusPrefetcher(deps) {
       var el = pendingTarget;
       pendingTarget = null;
       if (!active || isPrefetchBlocked()) return;
+      if (typeof isNavBusy === "function" && isNavBusy()) {
+        scheduleForTarget(el);
+        return;
+      }
       if (!isStillFocused(el)) return;
       var videoId = extractVideoIdFromTile(el);
       if (!videoId || videoId === lastPrefetchedId) return;

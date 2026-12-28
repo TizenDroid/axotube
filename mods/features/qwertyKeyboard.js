@@ -234,15 +234,26 @@ export function shouldIgnoreKeyboardEvent(event, docOverride, winOverride) {
   var doc = getDoc(docOverride);
   if (doc) {
     if (typeof doc.querySelector === "function") {
-      var modal = doc.querySelector('#axo-settings-root, .axo-modal, [data-axotube-modal="true"]');
+      var hasModalNodes =
+        typeof doc.getElementById !== "function" ||
+        !!doc.getElementById("axo-settings-root") ||
+        (typeof doc.getElementsByClassName === "function" && doc.getElementsByClassName("axo-modal").length > 0);
+      var modal = hasModalNodes
+        ? doc.querySelector('#axo-settings-root, .axo-modal, [data-axotube-modal="true"]')
+        : doc.querySelector('[data-axotube-modal="true"]');
       if (modal && (!modal.style || modal.style.display !== "none")) {
         return true;
       }
-      var activeOverlay = doc.querySelector(
-        "yt-unified-overlay-stage ytlr-overlay-panel-renderer, yt-unified-overlay-stage ytlr-overlay-section-renderer, yt-unified-overlay-stage ytlr-dialog-layout-renderer, yt-unified-overlay-stage ytlr-dialog-renderer"
-      );
-      if (activeOverlay && (!activeOverlay.style || activeOverlay.style.display !== "none")) {
-        return true;
+      var hasOverlayStage =
+        typeof doc.getElementsByTagName !== "function" ||
+        doc.getElementsByTagName("yt-unified-overlay-stage").length > 0;
+      if (hasOverlayStage) {
+        var activeOverlay = doc.querySelector(
+          "yt-unified-overlay-stage ytlr-overlay-panel-renderer, yt-unified-overlay-stage ytlr-overlay-section-renderer, yt-unified-overlay-stage ytlr-dialog-layout-renderer, yt-unified-overlay-stage ytlr-dialog-renderer"
+        );
+        if (activeOverlay && (!activeOverlay.style || activeOverlay.style.display !== "none")) {
+          return true;
+        }
       }
     }
     if (event && event.target && isInsideModalOrSettings(event.target)) {
