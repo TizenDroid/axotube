@@ -263,8 +263,19 @@ function disconnectFixedUIBodyObserver() {
   }
 }
 
+function isYouTubeDeviceConstrained() {
+  try {
+    if (typeof window === "undefined" || !window) return false;
+    var fs = window.tectonicConfig && window.tectonicConfig.featureSwitches;
+    if (fs && fs.isLimitedMemory === true) return true;
+    var envFs = window.environment && window.environment.feature_switches;
+    if (envFs && envFs.enable_animation === false) return true;
+  } catch (e) {}
+  return false;
+}
+
 function syncFixedUI() {
-  var shouldEnable = !isLowMemory() && !isReducedMotion();
+  var shouldEnable = !isLowMemory() && !isReducedMotion() && !isYouTubeDeviceConstrained();
   if (shouldEnable) {
     try {
       if (typeof window !== "undefined" && window && window.tectonicConfig) {

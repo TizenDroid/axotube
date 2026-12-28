@@ -68,6 +68,10 @@ function capPreferredForMode(preferred, mode) {
 let prefetcher = null;
 function warmThumbnails(urls) {
   if (getHqMode() === "off") return;
+  try {
+    const budget = typeof getDeviceBudget === "function" ? getDeviceBudget() : null;
+    if (budget && budget.tier === 0) return;
+  } catch (e) {}
   if (!prefetcher) {
     if (typeof Image === "undefined") return;
     prefetcher = createPrefetcher(Image);

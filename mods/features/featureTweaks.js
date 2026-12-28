@@ -41,6 +41,22 @@ const tweaks = {
   enableCobaltHttpCacheLogging: false,
   reportAuthCredentialIntervalSeconds: 0,
 
+  // Additional live-TV YouTube telemetry, logging, and list/nav overhead flags.
+  enableListLatencyMeasurements: false,
+  lrLoggingAvoidBlockingDuringNavigation: true,
+  disableLifecycleLogging: true,
+  disableMdxFlowLogging: true,
+  enableIpValidationGelEvents: false,
+  enableMdxShortsReporting: false,
+  enableReportCastMisattribution: false,
+  enableShortsReportingForPlaybackStart: false,
+  enableUserFeedbackLogging: false,
+  enableKabukiReminderForAudioLogging: false,
+  interactionLatencyLogPct: 0,
+  deviceSnapshotLoggingIntervalMs: 0,
+  enablePageServiceCache: true,
+  leftNavDebounceAll: true,
+
   // Plausible-other-chunk flags. main.js never reads these directly (map +
   // defaults snapshot only, hence "dead" inside this single bundle), but the
   // player/watch/search/settings chunks shipped separately likely consume

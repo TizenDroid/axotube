@@ -305,3 +305,23 @@ test("BUG-27: shared/host-protocol.json matches live health, launch, and session
   assert.ok(proto.endpoints["/api/session-info"].jsonKeys.includes("authenticated"));
   assert.ok(proto.endpoints["/api/session-info"].jsonKeys.includes("controlPort"));
 });
+
+test("DIAL yumi self-registration does not relaunch standalone WGT", () => {
+  const src = read("service/service.js");
+  // onLaunch must inspect rawBody via parseLaunchData because dialServer strips yumi from parsedData.
+  const onLaunchIdx = src.indexOf("onLaunch: function (rawBody, parsedData, callback)");
+  assert.ok(onLaunchIdx !== -1, "onLaunch handler not found");
+  const onLaunchSlice = src.slice(onLaunchIdx, onLaunchIdx + 700);
+  assert.match(onLaunchSlice, /var\s+rawParsed\s*=\s*parseLaunchData\(rawBody\)/);
+  assert.match(onLaunchSlice, /typeof\s+rawParsed\.yumi\s*!==\s*"undefined"/);
+
+  // In standalone mode, tizenLaunchAppControl must stay inside the real cast launch guard.
+  const launchFnIdx = src.indexOf("function launchYouTubeApp(launchData)");
+  assert.ok(launchFnIdx !== -1, "launchYouTubeApp not found");
+  const standaloneIdx = src.indexOf("if (global.isAxoTubeStandalone)", launchFnIdx);
+  const castGuardIdx = src.indexOf("if (videoId || playlistId || pairingCode)", standaloneIdx);
+  const launchCtrlIdx = src.indexOf("tizenLaunchAppControl(standaloneControl, targetAppId)", standaloneIdx);
+  const returnIdx = src.indexOf("    return;\n  }", standaloneIdx);
+  assert.ok(castGuardIdx !== -1 && launchCtrlIdx > castGuardIdx && launchCtrlIdx < returnIdx,
+    "standalone tizenLaunchAppControl must be gated inside the real cast launch guard");
+});

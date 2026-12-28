@@ -236,12 +236,12 @@ function launchYouTubeApp(launchData) {
         playCmd.index = String(indexRaw).trim();
       }
       commandStore.enqueue(playCmd);
-    }
-    // Also wake/foreground the standalone WGT via Tizen AppControl when available.
-    if (targetAppId) {
-      var standaloneControl = buildYouTubeAppControl(launchData);
-      if (standaloneControl) {
-        tizenLaunchAppControl(standaloneControl, targetAppId);
+      // Wake/foreground the standalone WGT via Tizen AppControl only for real cast launches.
+      if (targetAppId) {
+        var standaloneControl = buildYouTubeAppControl(launchData);
+        if (standaloneControl) {
+          tizenLaunchAppControl(standaloneControl, targetAppId);
+        }
       }
     }
     return;
@@ -299,7 +299,10 @@ function getDialServer() {
       getHttpPort: function () { return PORT; },
       onLaunch: function (rawBody, parsedData, callback) {
         console.log("Got request to launch YouTube with launch data: " + rawBody);
-        if (parsedData && typeof parsedData.yumi !== "undefined") {
+        // dialServer sanitizes parsedData through ALLOWED_LAUNCH_PARAM_PATTERNS, which strips yumi.
+        // Inspect rawBody directly so YouTube's self-registration POST never relaunches the app.
+        var rawParsed = parseLaunchData(rawBody);
+        if ((rawParsed && typeof rawParsed.yumi !== "undefined") || (parsedData && typeof parsedData.yumi !== "undefined")) {
           if (dialServerInstance && typeof dialServerInstance.setAppState === "function") {
             dialServerInstance.setAppState("running");
           }

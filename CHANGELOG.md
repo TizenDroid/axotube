@@ -4,6 +4,16 @@ All notable changes to AxoTube are documented in this file.
 
 Each release tag (`vX.Y.Z`) automatically pulls its matching `## vX.Y.Z` section from this file into the GitHub Release body (below `TBI_METADATA` and above GitHub's auto-generated changelog).
 
+## v1.93.1
+
+### Bug Fixes
+- **DIAL `yumi` Self-Relaunch Boot Loop (`service/service.js`, `tests/unit/audit-regression-fixes.test.cjs`):** Checked `yumi` against `parseLaunchData(rawBody)` in `onLaunch` (since `dialServer.js` strips `yumi` from sanitized `parsedData`) so YouTube TV's boot self-registration `POST /dial/apps/YouTube` never triggers `launchYouTubeApp()`. Also gated standalone `tizenLaunchAppControl()` inside real cast launches (`videoId || playlistId || pairingCode`).
+
+### Performance & TV Responsiveness
+- **Respect YouTube Constrained-Device Flags (`mods/ui/ui.js`):** Added `isYouTubeDeviceConstrained()` so `syncFixedUI()` does not force `full-animation` / `enableAnimations` / `enableOnScrollLinearAnimation` / `enableListAnimations` when YouTube itself reports `isLimitedMemory: true` or `enable_animation: false`, even with `enableLowMemoryMode` turned off.
+- **Reduced Background Polling & Prefetch Contention (`mods/features/webConfig.js`, `mods/features/hqThumbnails.js`):** Removed the global capture-phase `keydown` listener and stopped `pushNowPlaying()` from calling `noteCompanionActivity()` so companion polling backs off cleanly to `15s` during TV browsing/watching (phone commands and `axotube-poll-now` still wake immediately). Skipped background `warmThumbnails()` `new Image()` prefetching on `deviceBudget.tier === 0` TVs while keeping HQ thumbnails enabled.
+- **Lighter Tile Compositor Layers & YouTube Telemetry Flags (`mods/ui/ui.css`, `mods/features/featureTweaks.js`):** Scoped `backface-visibility: hidden` to `.zylon-focus` instead of every unfocused tile. Disabled additional YouTube telemetry/logging switches (`enableListLatencyMeasurements`, `disableLifecycleLogging`, `disableMdxFlowLogging`, `enableIpValidationGelEvents`, `enableMdxShortsReporting`, `enableReportCastMisattribution`, `enableShortsReportingForPlaybackStart`, `enableUserFeedbackLogging`, `enableKabukiReminderForAudioLogging`, `interactionLatencyLogPct: 0`, `deviceSnapshotLoggingIntervalMs: 0`) and enabled `lrLoggingAvoidBlockingDuringNavigation`, `enablePageServiceCache`, and `leftNavDebounceAll`.
+
 ## v1.93.0
 
 ### Proxy, Service & Loader Fixes

@@ -517,11 +517,8 @@ function pushNowPlaying() {
   if (identity === lastNowPlayingIdentity && now - lastNowPlayingPushAt < NOW_PLAYING_PROGRESS_INTERVAL_MS) {
     return;
   }
-  const identityChanged = identity !== lastNowPlayingIdentity;
   lastNowPlayingIdentity = identity;
   lastNowPlayingPushAt = now;
-  if (identityChanged) (typeof noteCompanionActivity === "function" && noteCompanionActivity());
-
   const serialized = info ? nativeJSONStringify(info) : "none";
   nowPlayingPushing = true;
   fetchWithTimeout(`${serviceBaseUrl()}/api/nowplaying`, {
@@ -620,9 +617,6 @@ export function initWebConfig() {
         resetWebConfigBackoff();
       }
     };
-    userActivityListener = () => {
-      if (idlePolls > 0) noteCompanionActivity();
-    };
     // Sent by the service through the debugger (service/devAccess.js).
     pollNowListener = () => {
       if (typeof webConfigPollTimer === "function") webConfigPollTimer();
@@ -630,7 +624,6 @@ export function initWebConfig() {
     };
     window.addEventListener("axotube-poll-now", pollNowListener);
     window.addEventListener("online", onlineListener);
-    window.addEventListener("keydown", userActivityListener, true);
   }
   webConfigPollTimer = scheduleTimeout(pollOnce, 3000);
 }
