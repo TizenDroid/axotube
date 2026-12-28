@@ -22,7 +22,7 @@
     "section": "ads",
     "group": "Ads",
     "order": 1.5,
-    "label": "Hide promo & shopping shelves",
+    "label": "Hide promo shelves",
     "description": "Hide shopping carousels, product cards, QR promos, and commerce clutter independently of video ad blocking.",
     "control": "switch",
     "searchAliases": [

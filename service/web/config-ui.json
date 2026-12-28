@@ -824,7 +824,7 @@
       ]
     },
     "hidePromoShelves": {
-      "label": "Hide promo & shopping shelves",
+      "label": "Hide promo shelves",
       "description": "Hide shopping carousels, product cards, QR promos, and commerce clutter independently of video ad blocking.",
       "section": "ads",
       "group": "Ads",
@@ -3564,7 +3564,7 @@
       ]
     },
     "enablePremiumHbrSupport": {
-      "label": "High-bitrate quality support",
+      "label": "High-bitrate support",
       "description": "Allow YouTube TV's high-bitrate (1080p Enhanced) quality flag when available.",
       "section": "system",
       "group": "Speed & Memory",
@@ -3580,7 +3580,7 @@
       ]
     },
     "abortPendingPageRequests": {
-      "label": "Abort stale page requests",
+      "label": "Abort stale requests",
       "description": "Cancel pending network requests from the previous page when navigating away.",
       "section": "system",
       "group": "Speed & Memory",

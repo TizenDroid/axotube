@@ -1009,7 +1009,7 @@
       "section": "ads",
       "group": "Ads",
       "order": 1.5,
-      "label": "Hide promo & shopping shelves",
+      "label": "Hide promo shelves",
       "description": "Hide shopping carousels, product cards, QR promos, and commerce clutter independently of video ad blocking.",
       "control": "switch",
       "searchAliases": [
@@ -4521,7 +4521,7 @@
       "group": "Speed & Memory",
       "order": 50,
       "tier": "advanced",
-      "label": "High-bitrate quality support",
+      "label": "High-bitrate support",
       "description": "Allow YouTube TV's high-bitrate (1080p Enhanced) quality flag when available.",
       "control": "switch",
       "searchAliases": [
@@ -4539,7 +4539,7 @@
       "group": "Speed & Memory",
       "order": 51,
       "tier": "advanced",
-      "label": "Abort stale page requests",
+      "label": "Abort stale requests",
       "description": "Cancel pending network requests from the previous page when navigating away.",
       "control": "switch",
       "searchAliases": [

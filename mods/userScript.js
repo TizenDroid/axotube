@@ -597,12 +597,6 @@ registerFeature({ id: "shareQrModal", stage: "idle", init: function () {}, destr
 registerFeature({
   id: "androidTvUpgrades",
   stage: "idle",
-  enabledWhen: function (ctx) {
-    return !!(
-      ctx.configRead("enableAndroidVp9RedTintFix") ||
-      ctx.configRead("enableAndroidHomeChannel")
-    );
-  },
   init: initAndroidTvUpgradesLazy,
   destroy: destroyAndroidTvUpgradesLazy,
 });
