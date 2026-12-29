@@ -296,6 +296,7 @@ export class SponsorBlockHandler {
     this.frameId = null;
     this.seekIssuedAt = 0;
     this.barAt = 0;
+    this.missingOverlayRetryAt = 0;
 
     var self = this;
     this.onTick = function () {
@@ -811,7 +812,11 @@ export class SponsorBlockHandler {
         typeof document.getElementById === "function" &&
         !document.getElementById(OVERLAY_ID)
       ) {
-        renderSponsorBlockOverlay(this.drawn, duration);
+        var retryNow = Date.now();
+        if (this.missingOverlayRetryAt === 0 || retryNow - this.missingOverlayRetryAt >= 3000) {
+          this.missingOverlayRetryAt = retryNow;
+          renderSponsorBlockOverlay(this.drawn, duration);
+        }
       }
     }
   }

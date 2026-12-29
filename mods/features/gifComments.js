@@ -109,6 +109,7 @@ var currentVideoEntryKeys = Object.create(null);
 var requestedTokens = Object.create(null);
 var tokenRing = [];
 var latestReloadToken = "";
+var hasInjectedGifDom = false;
 
 // Lifecycle state.
 var initialized = false;
@@ -776,6 +777,8 @@ function unloadImageEl(img) {
 }
 
 function unloadAllGifs(docOverride) {
+  if (!hasInjectedGifDom && !docOverride) return;
+  hasInjectedGifDom = false;
   var doc = docOverride || getDoc();
   if (!doc || typeof doc.querySelectorAll !== "function") return;
   var i;
@@ -936,6 +939,7 @@ function ensureGifDom(doc, slot, entry, isDetailView) {
 
   wrap.appendChild(img);
   slot.appendChild(wrap);
+  hasInjectedGifDom = true;
   return { wrap: wrap, img: img };
 }
 

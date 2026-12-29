@@ -2293,7 +2293,7 @@
     },
     "enableAutoSubtitles": {
       "type": "boolean",
-      "default": true,
+      "default": false,
       "section": "subtitles",
       "group": "Auto Subtitles",
       "order": 1,

@@ -79,6 +79,7 @@ var MAX_EMPTY_HEATMAP_CACHE = 100;
 var mountedAnchor = null;
 var mountedHeatmapEl = null;
 var mountedGapsEl = null;
+var hasRenderedAnyHeatmap = false;
 var anchorObserver = null;
 var intentionalClear = false;
 var heatmapPosCache = null;
@@ -629,6 +630,7 @@ function renderChapterBarGaps(chapterStarts, duration, anchor, doc) {
     existing.getAttribute("data-axo-cg-sig") === gapSig
   ) {
     mountedGapsEl = existing;
+  hasRenderedAnyHeatmap = true;
     observeHeatmapAnchor(anchor, doc);
     syncChapterGapsPosition(existing, anchor);
     return;
@@ -667,6 +669,7 @@ function renderChapterBarGaps(chapterStarts, duration, anchor, doc) {
     existing.appendChild(tick);
   }
   mountedGapsEl = existing;
+  hasRenderedAnyHeatmap = true;
   observeHeatmapAnchor(anchor, doc);
 }
 
@@ -674,8 +677,27 @@ export function clearHeatmapOverlay(docOverride) {
   intentionalClear = true;
   disconnectAnchorObserver();
   clearPosCaches();
+  var prevHm = mountedHeatmapEl;
+  var prevGaps = mountedGapsEl;
   mountedHeatmapEl = null;
   mountedGapsEl = null;
+  if (!hasRenderedAnyHeatmap && !prevHm && !prevGaps && !docOverride) {
+    intentionalClear = false;
+    return false;
+  }
+  hasRenderedAnyHeatmap = false;
+  if (!docOverride && (prevHm || prevGaps)) {
+    var fastRemoved = false;
+    if (prevHm && prevHm.parentNode && typeof prevHm.parentNode.removeChild === "function") {
+      prevHm.parentNode.removeChild(prevHm);
+      fastRemoved = true;
+    }
+    if (prevGaps && prevGaps.parentNode && typeof prevGaps.parentNode.removeChild === "function") {
+      prevGaps.parentNode.removeChild(prevGaps);
+    }
+    intentionalClear = false;
+    return fastRemoved;
+  }
   var doc = getDoc(docOverride);
   if (!doc || typeof doc.getElementById !== "function") {
     intentionalClear = false;
@@ -756,6 +778,7 @@ export function renderHeatmapOverlay(markers, duration, docOverride, opts) {
     overlay.getAttribute("data-axo-hm-sig") === sig
   ) {
     mountedHeatmapEl = overlay;
+    hasRenderedAnyHeatmap = true;
     observeHeatmapAnchor(anchor, doc);
     syncHeatmapPosition(overlay, anchor);
     renderChapterBarGaps(chapterStarts, effDur, anchor, doc);
@@ -776,6 +799,7 @@ export function renderHeatmapOverlay(markers, duration, docOverride, opts) {
       anchor.style.position = "relative";
     }
     anchor.appendChild(overlay);
+    hasRenderedAnyHeatmap = true;
   }
   syncHeatmapPosition(overlay, anchor);
 
