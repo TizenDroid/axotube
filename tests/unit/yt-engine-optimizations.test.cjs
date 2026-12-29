@@ -259,8 +259,8 @@ test("ui.css: avoids double brightness filter, promotes watch scrim, adds webkit
     "focused tile has -webkit-transform for Chromium 38-47",
   );
   assert.ok(
-    /body\.WEB_PAGE_TYPE_WATCH ytlr-watch-default ytlr-player-actions-container,\s*body\.WEB_PAGE_TYPE_WATCH ytlr-watch-default ytlr-time-counter\s*\{\s*contain:\s*layout style/.test(css),
-    "watch time counter and actions container isolate layout/style",
+    /body\.app-quality-root\.WEB_PAGE_TYPE_WATCH ytlr-watch-default ytlr-player-actions-container,\s*body\.WEB_PAGE_TYPE_WATCH ytlr-watch-default ytlr-time-counter\s*\{\s*contain:\s*layout style/.test(css),
+    "watch time counter and actions container isolate layout/style (actions gated by app-quality-root)",
   );
   assert.ok(!/\bcontain\s*:\s*[^;}]*\bpaint\b/i.test(css), "never use contain: paint");
 });

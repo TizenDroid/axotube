@@ -129,6 +129,8 @@ export var HEAVY_TELEMETRY_FLAGS = {
   web_logging_max_batch: 60,
 };
 
+var hasOwn = Object.prototype.hasOwnProperty;
+
 function cloneValue(val) {
   return Array.isArray(val) ? val.slice() : val;
 }
@@ -202,13 +204,13 @@ export function readEarlyConfigMap(winOverride) {
     // Legacy migrations aligned with shared/configPolicy.js.
     if (
       src.enablePerformanceMode === true &&
-      !Object.prototype.hasOwnProperty.call(src, "performanceMode")
+      !hasOwn.call(src, "performanceMode")
     ) {
       out.performanceMode = "balanced";
     }
     if (
       src.enableHideWatchedVideos === true &&
-      !Object.prototype.hasOwnProperty.call(src, "watchedVideosMode")
+      !hasOwn.call(src, "watchedVideosMode")
     ) {
       out.watchedVideosMode = "hide";
     }
@@ -282,7 +284,7 @@ export function sanitizeSerializedExperimentFlags(str, overrides, forceAppendOne
     if (!seg) continue;
     var eq = seg.indexOf("=");
     var key = eq === -1 ? seg : seg.slice(0, eq);
-    if (Object.prototype.hasOwnProperty.call(map, key)) {
+    if (hasOwn.call(map, key)) {
       var nextSeg = key + "=" + serializeFlagValue(map[key]);
       if (nextSeg !== seg) {
         parts[i] = nextSeg;
@@ -294,7 +296,7 @@ export function sanitizeSerializedExperimentFlags(str, overrides, forceAppendOne
   if (force) {
     for (i = 0; i < SERIALIZED_FORCE_APPEND_KEYS.length; i++) {
       var k = SERIALIZED_FORCE_APPEND_KEYS[i];
-      if (!seen[k] && Object.prototype.hasOwnProperty.call(map, k)) {
+      if (!seen[k] && hasOwn.call(map, k)) {
         parts.push(k + "=" + serializeFlagValue(map[k]));
         seen[k] = true;
         changed = true;
@@ -303,7 +305,7 @@ export function sanitizeSerializedExperimentFlags(str, overrides, forceAppendOne
     if (map.tvhtml5_disable_ad_network_machine === true) {
       for (i = 0; i < CLEAN_NETWORK_MACHINE_APPEND_KEYS.length; i++) {
         var ck = CLEAN_NETWORK_MACHINE_APPEND_KEYS[i];
-        if (!seen[ck] && Object.prototype.hasOwnProperty.call(map, ck)) {
+        if (!seen[ck] && hasOwn.call(map, ck)) {
           parts.push(ck + "=" + serializeFlagValue(map[ck]));
           seen[ck] = true;
           changed = true;
@@ -474,7 +476,7 @@ export function installEarlyFlags(winOverride) {
 
   function sanitizeSinglePlayerContextConfig(cfg) {
     if (!cfg || typeof cfg !== "object") return;
-    if (Object.prototype.hasOwnProperty.call(cfg, "onesieHotConfig")) {
+    if (hasOwn.call(cfg, "onesieHotConfig")) {
       try {
         delete cfg.onesieHotConfig;
       } catch (e) {
@@ -560,7 +562,7 @@ export function installEarlyFlags(winOverride) {
 
   function sanitizeConfigContainer(obj) {
     if (!obj || typeof obj !== "object") return;
-    if (Object.prototype.hasOwnProperty.call(obj, "onesieHotConfig")) {
+    if (hasOwn.call(obj, "onesieHotConfig")) {
       try {
         delete obj.onesieHotConfig;
       } catch (e) {
@@ -649,7 +651,7 @@ export function installEarlyFlags(winOverride) {
           key === "EXPERIMENT_FLAGS" ||
           key === "serializedExperimentFlags" ||
           key === "serializedClientExperimentFlags" ||
-          Object.prototype.hasOwnProperty.call(overrides, key);
+          hasOwn.call(overrides, key);
 
         var args = null;
         if (consumers.length > 0) {
@@ -673,7 +675,7 @@ export function installEarlyFlags(winOverride) {
             res = origSet.call(this, key, sanitizeSerializedExperimentFlags(val, overrides, true));
           } else if (key === "serializedClientExperimentFlags" && typeof val === "string") {
             res = origSet.call(this, key, sanitizeSerializedExperimentFlags(val, overrides, false));
-          } else if (Object.prototype.hasOwnProperty.call(overrides, key)) {
+          } else if (hasOwn.call(overrides, key)) {
             res = origSet.call(this, key, cloneValue(overrides[key]));
           } else {
             res = origSet.apply(this, arguments);
