@@ -140,7 +140,11 @@ function errorVisible() {
     return false;
   }
   var el = document.querySelector(TV_ERROR_OVERLAY_SELECTOR);
-  return !!el && el.offsetWidth > 0 && el.offsetHeight > 0;
+  if (!el) return false;
+  if (el.hidden === true) return false;
+  if (el.style && (el.style.display === "none" || el.style.visibility === "hidden")) return false;
+  if (typeof el.getAttribute === "function" && el.getAttribute("aria-hidden") === "true") return false;
+  return el.offsetWidth > 0 && el.offsetHeight > 0;
 }
 
 function isWatchActive() {
@@ -552,27 +556,28 @@ export function checkAutoUnstallTick(nowOverride) {
 
   var ct = getCurrentTime({ video: video });
   var rs = typeof video.readyState === "number" ? video.readyState : 4;
-  var sabrInfo = parseSabrDebugInfo(player);
-  var sabrNet = countRecentSabrHttp200(now, 30000);
-  var bufferedAhead = getBufferedAhead(video, ct);
 
   // 2.4 Long-session 6h+ mid-stream refresh before googlevideo signatures expire.
-  if (
-    checkLongSessionRefresh(now, {
-      player: player,
-      video: video,
-      videoId: vid,
-      seconds: Math.max(0, Math.floor(ct)),
-      hash: hash,
-      loc: loc,
-      sabrNet: sabrNet,
-    })
-  ) {
-    resetStallState();
-    return "session-refreshed";
+  // Short-circuit while well below threshold to avoid polling SABR/watch-time every 2s.
+  if (now - sessionStartedAt >= LONG_SESSION_REFRESH_MS) {
+    if (
+      checkLongSessionRefresh(now, {
+        player: player,
+        video: video,
+        videoId: vid,
+        seconds: Math.max(0, Math.floor(ct)),
+        hash: hash,
+        loc: loc,
+        sabrNet: countRecentSabrHttp200(now, 30000),
+      })
+    ) {
+      resetStallState();
+      return "session-refreshed";
+    }
   }
 
-  // Normal forward playback: reset stall trackers & unstuck ladder.
+  // Normal forward playback: reset stall trackers & unstuck ladder without
+  // parsing SABR debug info or querying buffer ranges every 2 seconds.
   if (rs >= 3 && (lastObservedTime === null || ct !== lastObservedTime)) {
     lastObservedTime = ct;
     stallStartedAt = null;
@@ -591,6 +596,10 @@ export function checkAutoUnstallTick(nowOverride) {
     unstuckLadderStep = 0;
     return "playing";
   }
+
+  var sabrInfo = parseSabrDebugInfo(player);
+  var sabrNet = countRecentSabrHttp200(now, 30000);
+  var bufferedAhead = getBufferedAhead(video, ct);
 
   // Silent freeze detection: readyState >= 2 with currentTime frozen while SABR/HTTP-200 or buffer is present.
   var isSilentFreeze =
@@ -817,7 +826,21 @@ function checkNow() {
   }
 }
 
-function scheduleCheck() {
+function hasErrorOverlayRelevantMutation(mutations) {
+  if (!mutations || !mutations.length) return true;
+  for (var i = 0; i < mutations.length; i++) {
+    var m = mutations[i];
+    if (!m) continue;
+    if (m.type === "childList") return true;
+    if (m.type === "attributes" && (m.attributeName === "class" || m.attributeName === "hidden" || m.attributeName === "aria-hidden" || m.attributeName === "style")) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function scheduleCheck(mutations) {
+  if (Array.isArray(mutations) && !hasErrorOverlayRelevantMutation(mutations)) return;
   if (checkTimer === null) checkTimer = scheduleTimeout(checkNow, CHECK_DELAY_MS);
 }
 

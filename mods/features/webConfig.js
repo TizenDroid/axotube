@@ -153,6 +153,7 @@ function differsFromServer(snapshot) {
 
 function pushIfChanged() {
   if (!serviceHost() || configSyncing || appliedRevision < 0 || !serverConfig || circuitOpen) return;
+  if (dirtyKeys.size === 0) return;
   const snapshot = configSnapshot();
   if (!differsFromServer(snapshot)) {
     dirtyKeys.clear();

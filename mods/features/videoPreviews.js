@@ -665,7 +665,7 @@ export function initPreviewTeardown(opts) {
 
   onFocusOutHandler = function (event) {
     if (!teardownInitialized) return;
-    if (!previewsEnabled() && trackedPreviewVideos.length === 0) return;
+    if (trackedPreviewVideos.length === 0 && (onWatchPage(w) || !previewsEnabled())) return;
     var target = event && event.target;
     var related = event && event.relatedTarget;
     var leavingTile = findTileRoot(target) || lastFocusedTile;
@@ -684,7 +684,7 @@ export function initPreviewTeardown(opts) {
 
   onFocusInHandler = function (event) {
     if (!teardownInitialized) return;
-    if (!previewsEnabled() && trackedPreviewVideos.length === 0) return;
+    if (trackedPreviewVideos.length === 0 && (onWatchPage(w) || !previewsEnabled())) return;
     var target = event && event.target;
     var nextTile = findTileRoot(target);
     if (lastFocusedTile && lastFocusedTile !== nextTile) {
@@ -712,7 +712,7 @@ export function initPreviewTeardown(opts) {
     if (event.type && event.type !== "keydown") return false;
     var kc = event.keyCode || event.which || 0;
     if (!PREVIEW_FLUSH_KEYS[kc]) return false;
-    if (!previewsEnabled() && trackedPreviewVideos.length === 0) return false;
+    if (trackedPreviewVideos.length === 0 && (onWatchPage(w) || !previewsEnabled())) return false;
     flushActiveInlinePreview(d, w);
     return false;
   };

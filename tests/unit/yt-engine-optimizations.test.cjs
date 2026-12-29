@@ -259,8 +259,8 @@ test("ui.css: avoids double brightness filter, promotes watch scrim, adds webkit
     "focused tile has -webkit-transform for Chromium 38-47",
   );
   assert.ok(
-    /body\.app-quality-root\.WEB_PAGE_TYPE_WATCH ytlr-watch-default ytlr-player-actions-container,\s*body\.WEB_PAGE_TYPE_WATCH ytlr-watch-default ytlr-time-counter\s*\{\s*contain:\s*layout style/.test(css),
-    "watch time counter and actions container isolate layout/style (actions gated by app-quality-root)",
+    /body\.app-quality-root\.WEB_PAGE_TYPE_WATCH ytlr-watch-default ytlr-player-actions-container,\s*body\.WEB_PAGE_TYPE_WATCH ytlr-watch-default ytlr-time-counter\s*\{\s*contain:\s*style/.test(css),
+    "watch time counter and actions container isolate style without creating a layout containing block",
   );
   assert.ok(!/\bcontain\s*:\s*[^;}]*\bpaint\b/i.test(css), "never use contain: paint");
 });
@@ -450,35 +450,35 @@ test("early.js: adaptive 100ms tv-player throttle cuts idle ticks while keeping 
   assert.equal(realIntervals.length, 1);
   const cb = realIntervals[0].fn;
 
-  // Playing mid-video: throttled to 250ms (4 Hz)
+  // Playing mid-video: unthrottled (10 Hz) so progress bar/captions/buffering stay crisp
   cb(); // t=1000 -> runs (1)
-  fakeNow = 1100; cb(); // skipped
-  fakeNow = 1200; cb(); // skipped
-  fakeNow = 1250; cb(); // runs (2)
-  assert.equal(ticks, 2);
+  fakeNow = 1100; cb(); // runs (2)
+  fakeNow = 1200; cb(); // runs (3)
+  fakeNow = 1250; cb(); // runs (4)
+  assert.equal(ticks, 4);
 
   // Last 3s of video: runs every tick (100ms) for accurate ended detection
   video.currentTime = 98;
-  fakeNow = 1350; cb(); // runs (3)
-  fakeNow = 1450; cb(); // runs (4)
-  assert.equal(ticks, 4);
+  fakeNow = 1350; cb(); // runs (5)
+  fakeNow = 1450; cb(); // runs (6)
+  assert.equal(ticks, 6);
 
   // Seeking: runs every tick (100ms)
   video.currentTime = 20;
   video.seeking = true;
-  fakeNow = 1550; cb(); // runs (5)
-  assert.equal(ticks, 5);
+  fakeNow = 1550; cb(); // runs (7)
+  assert.equal(ticks, 7);
 
   // Paused: throttled to 500ms (2 Hz)
   video.seeking = false;
   video.paused = true;
   fakeNow = 1750; cb(); // skipped (<500ms)
-  fakeNow = 2050; cb(); // runs (6)
-  assert.equal(ticks, 6);
+  fakeNow = 2050; cb(); // runs (8)
+  assert.equal(ticks, 8);
 
   // Hidden: throttled to 1000ms (1 Hz)
   doc.hidden = true;
   fakeNow = 2550; cb(); // skipped (<1000ms)
-  fakeNow = 3050; cb(); // runs (7)
-  assert.equal(ticks, 7);
+  fakeNow = 3050; cb(); // runs (9)
+  assert.equal(ticks, 9);
 });

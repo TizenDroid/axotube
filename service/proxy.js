@@ -413,10 +413,20 @@ var cachedProxyConfig = {
   enableDebugLogs: false,
   logCategories: null
 };
-function readProxyConfigSnapshot() {
-  var now = Date.now();
-  if (now - cachedProxyConfig.ts < 2000) return cachedProxyConfig;
-  cachedProxyConfig.ts = now;
+var proxyConfigPath = null;
+var proxyConfigRefreshInFlight = false;
+function applyParsedProxyConfig(parsed) {
+  var cfg = (parsed && parsed.config) || parsed || {};
+  cachedProxyConfig.enableAdBlock = cfg.enableAdBlock !== false;
+  cachedProxyConfig.userAgentProfile = typeof cfg.userAgentProfile === "string" ? cfg.userAgentProfile : "auto";
+  cachedProxyConfig.enableDohFallback = cfg.enableDohFallback !== false;
+  var rawDohMs = Number(cfg.dohTimeoutMs);
+  cachedProxyConfig.dohTimeoutMs = isFinite(rawDohMs) && rawDohMs >= 500 && rawDohMs <= 10000 ? rawDohMs : 3000;
+  cachedProxyConfig.enableLegacyTlsProxy = cfg.enableLegacyTlsProxy === true;
+  cachedProxyConfig.enableDebugLogs = cfg.enableDebugLogs === true;
+  cachedProxyConfig.logCategories = Array.isArray(cfg.logCategories) ? cfg.logCategories : null;
+}
+function findProxyConfigPath() {
   var candidates = [
     path.join(DATA_DIR, "axotube-config-store.json"),
     path.join(__dirname, "axotube-config-store.json"),
@@ -424,21 +434,41 @@ function readProxyConfigSnapshot() {
   ];
   for (var i = 0; i < candidates.length; i++) {
     try {
-      if (!fs.existsSync(candidates[i])) continue;
-      var raw = fs.readFileSync(candidates[i], "utf8");
-      var parsed = JSON.parse(raw);
-      var cfg = (parsed && parsed.config) || parsed || {};
-      cachedProxyConfig.enableAdBlock = cfg.enableAdBlock !== false;
-      cachedProxyConfig.userAgentProfile = typeof cfg.userAgentProfile === "string" ? cfg.userAgentProfile : "auto";
-      cachedProxyConfig.enableDohFallback = cfg.enableDohFallback !== false;
-      var rawDohMs = Number(cfg.dohTimeoutMs);
-      cachedProxyConfig.dohTimeoutMs = isFinite(rawDohMs) && rawDohMs >= 500 && rawDohMs <= 10000 ? rawDohMs : 3000;
-      cachedProxyConfig.enableLegacyTlsProxy = cfg.enableLegacyTlsProxy === true;
-      cachedProxyConfig.enableDebugLogs = cfg.enableDebugLogs === true;
-      cachedProxyConfig.logCategories = Array.isArray(cfg.logCategories) ? cfg.logCategories : null;
-      return cachedProxyConfig;
+      if (fs.existsSync(candidates[i])) return candidates[i];
     } catch (e) {}
   }
+  return null;
+}
+function readProxyConfigSnapshot() {
+  var now = Date.now();
+  var isCold = cachedProxyConfig.ts === 0;
+  if (!isCold && now - cachedProxyConfig.ts < 2000) return cachedProxyConfig;
+  cachedProxyConfig.ts = now;
+  if (isCold) {
+    proxyConfigPath = findProxyConfigPath();
+    if (proxyConfigPath) {
+      try {
+        applyParsedProxyConfig(JSON.parse(fs.readFileSync(proxyConfigPath, "utf8")));
+      } catch (e) {}
+    }
+    return cachedProxyConfig;
+  }
+  if (proxyConfigRefreshInFlight) return cachedProxyConfig;
+  if (!proxyConfigPath) {
+    proxyConfigPath = findProxyConfigPath();
+    if (!proxyConfigPath) return cachedProxyConfig;
+  }
+  proxyConfigRefreshInFlight = true;
+  fs.readFile(proxyConfigPath, "utf8", function (err, raw) {
+    proxyConfigRefreshInFlight = false;
+    if (err) {
+      proxyConfigPath = null;
+      return;
+    }
+    try {
+      applyParsedProxyConfig(JSON.parse(raw));
+    } catch (e) {}
+  });
   return cachedProxyConfig;
 }
 
@@ -1453,7 +1483,11 @@ app.all("*", function (req, res) {
           res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
         }
 
-        var skipLoopbackGzip = clientIsLoopback && !canCacheAsset && !isTvHtml && req.method === "POST";
+        var skipLoopbackGzip =
+          clientIsLoopback &&
+          !canCacheAsset &&
+          !isTvHtml &&
+          (req.method === "POST" || lowerCt.indexOf("application/json") !== -1);
         if (clientWantsGzip && !skipLoopbackGzip && rawBuf.length >= GZIP_MIN_BYTES) {
           zlib.gzip(rawBuf, function (gzErr, gzBuf) {
             if (clientAborted || res.finished) return;

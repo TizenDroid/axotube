@@ -1,6 +1,7 @@
 import { subscribeRoute } from "./eventBus.js";
 import { scheduleTimeout } from "./scheduler.js";
 import { scanYttv } from "./yttvScanner.js";
+import { isNavBusy, getNavBusyRemainingMs } from "./keyDispatcher.js";
 // The only adapter for YouTube TV's native command resolver. Keep this module
 // independent of UI and feature modules so they can use it without import cycles.
 let cachedRegistry = null;
@@ -9,8 +10,14 @@ let cachedRoot = null;
 let cachedInstance = null;
 let cachedIsCtor = false;
 let resolverPatcher = null;
+let patchedMethods = typeof WeakMap === "function" ? new WeakMap() : null;
+let lastPatchedInst = null;
+let lastPatchedFn = null;
 let watchingRoutes = false;
 let retryTimers = [];
+let lastRouteScanAt = 0;
+let lastRouteKeyCount = -1;
+const ROUTE_RESCAN_MIN_INTERVAL_MS = 1500;
 
 function registry() {
   try {
@@ -20,14 +27,21 @@ function registry() {
   }
 }
 
+function getInstanceIfValid(root) {
+  if (!root) return null;
+  var t = typeof root;
+  if (t !== "function" && t !== "object") return null;
+  var inst = root.instance;
+  if (inst && typeof inst.resolveCommand === "function") return inst;
+  return null;
+}
+
 function inspectRoot(roots, key) {
   try {
-    const root = roots[key];
-    if (typeof root === "function" && root.instance && typeof root.instance.resolveCommand === "function") {
-      return { root, instance: root.instance, isCtor: true };
-    }
-    if (root && typeof root === "object" && root.instance && typeof root.instance.resolveCommand === "function") {
-      return { root, instance: root.instance, isCtor: false };
+    var root = roots[key];
+    var inst = getInstanceIfValid(root);
+    if (inst) {
+      return { root: root, instance: inst, isCtor: typeof root === "function" };
     }
   } catch (e) {
     // Some host entries have getters that throw on older YouTube builds.
@@ -35,24 +49,54 @@ function inspectRoot(roots, key) {
   return null;
 }
 
+function isAlreadyPatched(instance) {
+  if (!instance || typeof instance.resolveCommand !== "function") return false;
+  var fn = instance.resolveCommand;
+  if (patchedMethods) {
+    return patchedMethods.get(instance) === fn;
+  }
+  return lastPatchedInst === instance && lastPatchedFn === fn;
+}
+
+function markPatched(instance) {
+  if (!instance || typeof instance.resolveCommand !== "function") return;
+  var fn = instance.resolveCommand;
+  if (patchedMethods) {
+    patchedMethods.set(instance, fn);
+  }
+  lastPatchedInst = instance;
+  lastPatchedFn = fn;
+}
+
 function applyPatch(instance) {
-  if (!resolverPatcher) return;
+  if (!resolverPatcher || !instance) return;
+  if (isAlreadyPatched(instance)) return;
   try {
     resolverPatcher(instance);
+    markPatched(instance);
   } catch (e) {
     // A patch failure must not prevent native commands from being dispatched.
+  }
+}
+
+function cachedEntryStillValid(roots) {
+  if (!roots || roots !== cachedRegistry || cachedRoot === null || cachedKey === null) return false;
+  try {
+    var cur = roots[cachedKey];
+    if (cur !== cachedRoot) return false;
+    var inst = cur && cur.instance;
+    return !!(inst && inst === cachedInstance && typeof inst.resolveCommand === "function");
+  } catch (e) {
+    return false;
   }
 }
 
 function findResolver() {
   const roots = registry();
   if (roots) {
-    if (roots === cachedRegistry && cachedRoot !== null) {
-      const cached = inspectRoot(roots, cachedKey);
-      if (cached && cached.root === cachedRoot && cached.instance === cachedInstance) {
-        applyPatch(cached.instance);
-        return cached.instance;
-      }
+    if (cachedEntryStillValid(roots)) {
+      applyPatch(cachedInstance);
+      return cachedInstance;
     }
 
     const wasReplaced = roots === cachedRegistry && cachedRoot !== null;
@@ -192,6 +236,11 @@ export function dispatchNativeCommandWhenReady(command, options = {}) {
  */
 export function registerNativeResolverPatcher(patcher) {
   resolverPatcher = patcher;
+  patchedMethods = typeof WeakMap === "function" ? new WeakMap() : null;
+  lastPatchedInst = null;
+  lastPatchedFn = null;
+  lastRouteScanAt = 0;
+  lastRouteKeyCount = -1;
   return refreshNativeResolverPatches();
 }
 
@@ -200,26 +249,95 @@ export function refreshNativeResolverPatches() {
   const roots = registry();
   if (!roots) return false;
   let found = false;
+  let keyCount = 0;
+  let preferredKey = null;
+  let preferredRoot = null;
+  let preferredInst = null;
+  let preferredIsCtor = false;
   try {
     for (const key in roots) {
-      const entry = inspectRoot(roots, key);
-      if (!entry) continue;
+      keyCount += 1;
+      let root = null;
+      let inst = null;
+      try {
+        root = roots[key];
+        inst = getInstanceIfValid(root);
+      } catch (eGet) {
+        continue;
+      }
+      if (!inst) continue;
       found = true;
-      applyPatch(entry.instance);
+      const isCtor = typeof root === "function";
+      if (!preferredInst || (isCtor && !preferredIsCtor)) {
+        preferredKey = key;
+        preferredRoot = root;
+        preferredInst = inst;
+        preferredIsCtor = isCtor;
+      }
+      applyPatch(inst);
     }
+    if (preferredInst) {
+      cachedRegistry = roots;
+      cachedKey = preferredKey;
+      cachedRoot = preferredRoot;
+      cachedInstance = preferredInst;
+      cachedIsCtor = preferredIsCtor;
+    }
+    lastRouteKeyCount = keyCount;
+    lastRouteScanAt = Date.now ? Date.now() : new Date().getTime();
   } catch (e) {}
   return found;
 }
 
 // Replacement resolvers appear when the route changes, so discovery runs on
-// navigation instead of on a timer (the registry walk is not cheap). Three
-// short retries after each navigation cover resolvers the client builds late.
+// navigation instead of on a timer (the registry walk is not cheap).
+// Defer full _yttv rescans when the cached resolver is already valid & patched
+// and avoid interrupting active D-pad/navigation bursts.
 const RETRY_DELAYS_MS = [250, 1000, 3000];
 
-function onRouteChange() {
+function clearRetryTimers() {
+  for (var i = 0; i < retryTimers.length; i++) {
+    if (typeof retryTimers[i] === "function") retryTimers[i]();
+  }
+  retryTimers = [];
+}
+
+function runRouteRefresh() {
+  if (!resolverPatcher) return;
+  if (typeof isNavBusy === "function" && isNavBusy()) {
+    var rem = typeof getNavBusyRemainingMs === "function" ? getNavBusyRemainingMs() : 200;
+    retryTimers.push(scheduleTimeout(runRouteRefresh, Math.max(80, rem + 40)));
+    return;
+  }
+  var roots = registry();
+  if (!roots) return;
+  var now = Date.now ? Date.now() : new Date().getTime();
+  if (cachedEntryStillValid(roots)) {
+    if (isAlreadyPatched(cachedInstance) && now - lastRouteScanAt < ROUTE_RESCAN_MIN_INTERVAL_MS) {
+      return;
+    }
+    applyPatch(cachedInstance);
+    if (lastRouteKeyCount >= 0 && now - lastRouteScanAt < 5000) {
+      return;
+    }
+  }
   refreshNativeResolverPatches();
-  for (const timer of retryTimers) { if (typeof timer === "function") timer(); }
-  retryTimers = RETRY_DELAYS_MS.map((delay) => scheduleTimeout(refreshNativeResolverPatches, delay));
+}
+
+function onRouteChange() {
+  clearRetryTimers();
+  if (!resolverPatcher) return;
+  var roots = registry();
+  if (roots && cachedEntryStillValid(roots) && isAlreadyPatched(cachedInstance)) {
+    // Existing healthy resolver already patched; schedule one deferred settle check
+    // instead of scanning all _yttv getters 4x during navigation transitions.
+    retryTimers = [scheduleTimeout(runRouteRefresh, 1000)];
+    return;
+  }
+  runRouteRefresh();
+  retryTimers = RETRY_DELAYS_MS.map(function (delay) {
+    return scheduleTimeout(runRouteRefresh, delay);
+  });
 }
 
 /** Refresh resolver patches on navigation. Idempotent. */

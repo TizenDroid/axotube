@@ -26,7 +26,7 @@ export var MAX_CONTINUE_WATCHING_ENTRIES = 20;
 export var MIN_DURATION_SEC = 90;
 export var MIN_PROGRESS_RATIO = 0.05;
 export var MAX_PROGRESS_RATIO = 0.92;
-var RECORD_THROTTLE_MS = 5000;
+var RECORD_THROTTLE_MS = 15000;
 
 var initialized = false;
 var playerUnsubs = [];
@@ -35,6 +35,9 @@ var unsubResponseHook = null;
 var videoMetaCache = {};
 var videoMetaOrder = [];
 var MAX_VIDEO_META_CACHE = 40;
+var cachedListStorage = null;
+var cachedListRaw = null;
+var cachedListVal = null;
 
 function getWin(winOverride) {
   return winOverride !== undefined ? winOverride : (typeof window !== "undefined" ? window : null);
@@ -134,7 +137,15 @@ function sanitizeEntry(raw) {
 export function getContinueWatchingList(storageOverride) {
   var storage = getStorage(storageOverride);
   var rawStr = readStorageItem(storage, CONTINUE_WATCHING_STORAGE_KEY);
-  if (!rawStr || typeof rawStr !== "string") return [];
+  if (!rawStr || typeof rawStr !== "string") {
+    cachedListStorage = storage;
+    cachedListRaw = null;
+    cachedListVal = [];
+    return [];
+  }
+  if (storage === cachedListStorage && rawStr === cachedListRaw && cachedListVal) {
+    return cachedListVal.slice();
+  }
   try {
     var parsed = safeParse(rawStr);
     if (!Array.isArray(parsed)) return [];
@@ -153,7 +164,10 @@ export function getContinueWatchingList(storageOverride) {
     if (out.length > MAX_CONTINUE_WATCHING_ENTRIES) {
       out = out.slice(0, MAX_CONTINUE_WATCHING_ENTRIES);
     }
-    return out;
+    cachedListStorage = storage;
+    cachedListRaw = rawStr;
+    cachedListVal = out;
+    return out.slice();
   } catch (e) {
     return [];
   }
@@ -162,7 +176,11 @@ export function getContinueWatchingList(storageOverride) {
 function persistList(list, storageOverride) {
   var storage = getStorage(storageOverride);
   var bounded = Array.isArray(list) ? list.slice(0, MAX_CONTINUE_WATCHING_ENTRIES) : [];
-  writeStorageItem(storage, CONTINUE_WATCHING_STORAGE_KEY, safeStringify(bounded));
+  var serialized = safeStringify(bounded);
+  writeStorageItem(storage, CONTINUE_WATCHING_STORAGE_KEY, serialized);
+  cachedListStorage = storage;
+  cachedListRaw = serialized;
+  cachedListVal = bounded.slice();
   return bounded;
 }
 
@@ -720,6 +738,9 @@ export function destroyContinueWatchingShelf() {
   lastRecordAt = 0;
   videoMetaCache = {};
   videoMetaOrder = [];
+  cachedListStorage = null;
+  cachedListRaw = null;
+  cachedListVal = null;
   if (typeof unsubResponseHook === "function") {
     try {
       unsubResponseHook();

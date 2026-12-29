@@ -713,7 +713,7 @@ body.axotube-hide-update-reminder [data-axotube-update-reminder="1"] {
 /* Player UI readability & visibility (top gradient, title/timestamp contrast, captions) */
 body.app-quality-root.WEB_PAGE_TYPE_WATCH ytlr-watch-default ytlr-player-actions-container,
 body.WEB_PAGE_TYPE_WATCH ytlr-watch-default ytlr-time-counter {
-  contain: layout style
+  contain: style
 }
 
 body.WEB_PAGE_TYPE_WATCH ytlr-watch-metadata yt-formatted-string,
