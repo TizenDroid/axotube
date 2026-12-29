@@ -4,6 +4,15 @@ All notable changes to AxoTube are documented in this file.
 
 Each release tag (`vX.Y.Z`) automatically pulls its matching `## vX.Y.Z` section from this file into the GitHub Release body (below `TBI_METADATA` and above GitHub's auto-generated changelog).
 
+## v1.93.6
+
+### Bug Fixes & Stability (Post-v1.93.5 Review)
+- **Active Playback Timer Integrity (`mods/early.js`):** Restricted the `tv-player` 100 ms interval throttle strictly to paused (`500 ms`) and hidden (`1000 ms`) states so active playback runs unthrottled at 10 Hz.
+- **Heatmap & Chapter Gaps Recovery (`mods/features/mostReplayedHeatmap.js`):** Replaced permanent hidden latches with a `1500 ms` timestamp throttle so controls reappearing re-measure cleanly; added Chromium 38–50 `isElConnected()` fallback.
+- **Visibility & Overlay Accuracy (`mods/shared/ytSelectors.js`, `mods/features/scrollBoost.js`, `mods/features/playbackRecovery.js`, `mods/shared/playerLifecycle.js`):** Added Leanback wrapper tags plus `[active="false"]`, `zylon-inactive`, and `offscreen` checks to `isNodeHiddenInTree()`; dropped stale 250 ms `hasBlockingUi()` `false` caching; allowed `style` mutations in `hasErrorOverlayRelevantMutation()`; removed the `!OVERLAY_SENSITIVE_ATTRS` catch-all skip and scoped `"span"` style skips to playback containers with a Chromium 38–50 `isNodeStillConnected()` fallback.
+- **Safe Teardown & Lookups (`mods/features/ads/domFallback.js`, `mods/ui/customUI.js`, `mods/features/focusPrefetch.js`):** Wrapped `setTimeout` fallback in a cancel closure; guarded `safeReadOwn()` with `hasOwnProperty`; searched both `shadowRoot` and light-DOM `container` in `focusPrefetch.js`.
+- **Edge-Case Fixes (`mods/ui/ui.css`, `service/proxy/dnsCache.js`, `mods/ui/settings/renderers.js`, `mods/features/remainingTime.js`, `mods/features/liveChat.js`):** Switched `contain: layout style` → `contain: style` to avoid clipping tooltips/popups on Chromium 52–69; stored IPv4 DNS fallback results under `host` instead of `host|6`; added `#/shorts` guard to `pauseBackgroundInlinePreview()`; added wall-clock minute to `remainingTime` cache key when `showEndingTime` is on; and guarded `liveChat` non-live caching behind `readyState >= 3` / `currentTime >= 15`.
+
 ## v1.93.5
 
 ### Performance & Responsiveness (20×–25× CPU Verified)

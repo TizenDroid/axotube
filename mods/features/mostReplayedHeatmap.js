@@ -84,17 +84,32 @@ var intentionalClear = false;
 var heatmapPosCache = null;
 var gapsPosCache = null;
 var heatmapHiddenKey = null;
+var heatmapHiddenUntil = 0;
 var gapsHiddenKey = null;
+var gapsHiddenUntil = 0;
+var HIDDEN_RETRY_MS = 1500;
 var deferredFetchTimer = null;
 var deferredFetchVideoId = null;
 var resizeListener = null;
 var resizeWin = null;
 
+function isElConnected(el, doc) {
+  if (!el) return false;
+  if (typeof el.isConnected === "boolean") return el.isConnected;
+  var d = doc || getDoc();
+  if (d && d.body && typeof d.body.contains === "function") {
+    try { return !!d.body.contains(el); } catch (e) {}
+  }
+  return !!el.parentNode;
+}
+
 function clearPosCaches() {
   heatmapPosCache = null;
   gapsPosCache = null;
   heatmapHiddenKey = null;
+  heatmapHiddenUntil = 0;
   gapsHiddenKey = null;
+  gapsHiddenUntil = 0;
 }
 
 function clearDeferredHeatmapFetch() {
@@ -107,7 +122,9 @@ function clearDeferredHeatmapFetch() {
 
 function clearHiddenMeasureFlags() {
   heatmapHiddenKey = null;
+  heatmapHiddenUntil = 0;
   gapsHiddenKey = null;
+  gapsHiddenUntil = 0;
 }
 
 function posCacheKey() {
@@ -435,7 +452,7 @@ function syncHeatmapPosition(overlay, anchor) {
     if (isOverlayBlockingMeasure(overlay) && overlay.style.bottom && overlay.style.bottom !== "100%") {
       return;
     }
-    if (heatmapHiddenKey === key) {
+    if (heatmapHiddenKey === key && Date.now() < heatmapHiddenUntil) {
       return;
     }
     var track = findVisualTrackElement(anchor);
@@ -483,8 +500,9 @@ function syncHeatmapPosition(overlay, anchor) {
           }
           measured = true;
         } else {
-          // Controls are hidden (0x0 rect): stop re-measuring until overlayOpen/resize.
+          // Controls are hidden (0x0 rect): throttle re-measurement for 1.5s instead of latching permanently.
           heatmapHiddenKey = key;
+          heatmapHiddenUntil = Date.now() + HIDDEN_RETRY_MS;
           return;
         }
       } catch (e) {}
@@ -539,7 +557,7 @@ function syncChapterGapsPosition(gapsEl, anchor) {
     if (isOverlayBlockingMeasure(gapsEl) && gapsEl.style.bottom) {
       return;
     }
-    if (gapsHiddenKey === key) {
+    if (gapsHiddenKey === key && Date.now() < gapsHiddenUntil) {
       return;
     }
     var track = findVisualTrackElement(anchor);
@@ -564,6 +582,7 @@ function syncChapterGapsPosition(gapsEl, anchor) {
           measured = true;
         } else {
           gapsHiddenKey = key;
+          gapsHiddenUntil = Date.now() + HIDDEN_RETRY_MS;
           return;
         }
       } catch (e) {}
@@ -1375,8 +1394,8 @@ export function initMostReplayedHeatmap() {
         lastTimeTickMountCheckAt = now;
         if (!readBoolConfig("enableMostReplayedHeatmap", true)) return;
         var key = posCacheKey();
-        if (heatmapHiddenKey === key) return;
-        if (heatmapPosCache && heatmapPosCache.anchor && heatmapPosCache.anchor.isConnected !== false) {
+        if (heatmapHiddenKey === key && now < heatmapHiddenUntil) return;
+        if (heatmapPosCache && heatmapPosCache.anchor && isElConnected(heatmapPosCache.anchor, getDoc())) {
           if (heatmapPosCache.key === key) return;
         }
         ensureHeatmapMounted();

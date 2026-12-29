@@ -353,7 +353,6 @@ var PLAYBACK_NOISE_TAGS = {
   "ytlr-caption-window": true,
   "ytp-caption-window-container": true,
   "ytp-progress-bar": true,
-  "span": true,
 };
 
 var PLAYBACK_STYLE_ONLY_ATTRS = {
@@ -362,11 +361,32 @@ var PLAYBACK_STYLE_ONLY_ATTRS = {
   "aria-valuetext": true,
 };
 
+function isNodeStillConnected(el) {
+  if (!el) return false;
+  if (typeof el.isConnected === "boolean") return el.isConnected;
+  if (typeof document !== "undefined" && document && document.body && typeof document.body.contains === "function") {
+    try { return !!document.body.contains(el); } catch (e) {}
+  }
+  return !!el.parentNode;
+}
+
+function isInsidePlaybackNoiseContainer(el) {
+  var cur = el;
+  var depth = 0;
+  while (cur && depth < 4) {
+    var t = cur.tagName ? String(cur.tagName).toLowerCase() : "";
+    if (PLAYBACK_NOISE_TAGS[t]) return true;
+    cur = cur.parentNode;
+    depth += 1;
+  }
+  return false;
+}
+
 function isPurePlaybackNoiseBatch(records) {
   if (!records || !records.length) return false;
   // Only skip playback noise when player/video are already attached and watch state is settled.
   if (!currentVideo || !currentPlayer) return false;
-  if (currentVideo.isConnected === false || currentPlayer.isConnected === false) return false;
+  if (!isNodeStillConnected(currentVideo) || !isNodeStillConnected(currentPlayer)) return false;
   for (var i = 0; i < records.length; i++) {
     var rec = records[i];
     if (!rec) return false;
@@ -377,9 +397,8 @@ function isPurePlaybackNoiseBatch(records) {
         if (attr === "aria-valuenow" || attr === "aria-valuetext") continue;
         var target = rec.target;
         var tag = target && target.tagName ? String(target.tagName).toLowerCase() : "";
-        if (PLAYBACK_NOISE_TAGS[tag]) continue;
+        if (PLAYBACK_NOISE_TAGS[tag] || (tag === "span" && isInsidePlaybackNoiseContainer(target))) continue;
       }
-      if (attr && !OVERLAY_SENSITIVE_ATTRS[attr]) continue;
     }
     return false;
   }

@@ -458,7 +458,14 @@ var HIDDEN_CHECK_ROOT_TAGS = {
   "ytlr-watch-default": 1,
   "ytlr-watch-page": 1,
   "ytlr-player-page": 1,
+  "ytlr-player": 1,
   "ytlr-browse-page": 1,
+  "ytlr-tv-browse-renderer": 1,
+  "ytlr-screen": 1,
+  "ytlr-section-list-renderer": 1,
+  "ytlr-pivot": 1,
+  "ytlr-watch-next-shelf": 1,
+  "ytlr-video-with-context-renderer": 1,
   "ytlr-search-page": 1,
   "ytlr-classic-search-page": 1,
   "ytlr-shorts-page": 1,
@@ -468,6 +475,8 @@ var HIDDEN_CHECK_ROOT_TAGS = {
   "ytlr-overlay-section-renderer": 1,
   "ytlr-animated-overlay": 1,
   "ytlr-engagement-panel-section-list-renderer": 1,
+  "ytlr-modal-dialog-renderer": 1,
+  "ytlr-dialog-renderer": 1,
   "yt-unified-overlay-stage": 1,
   "ytlr-popup-container": 1,
 };
@@ -476,6 +485,9 @@ function hasAncestorHidingHint(el) {
   if (!el) return false;
   if (el.style && (el.style.display || el.style.visibility || el.style.opacity)) {
     return true;
+  }
+  if (typeof el.getAttribute === "function") {
+    if (el.getAttribute("active") === "false") return true;
   }
   var cls = typeof el.className === "string" ? el.className : "";
   if (cls) {
@@ -486,7 +498,9 @@ function hasAncestorHidingHint(el) {
       lower.indexOf("close") !== -1 ||
       lower.indexOf("closing") !== -1 ||
       lower.indexOf("collapsed") !== -1 ||
-      lower.indexOf("invisible") !== -1
+      lower.indexOf("invisible") !== -1 ||
+      lower.indexOf("zylon-inactive") !== -1 ||
+      lower.indexOf("offscreen") !== -1
     ) {
       return true;
     }

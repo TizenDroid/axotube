@@ -66,31 +66,31 @@ export function extractVideoIdFromTile(container) {
     }
   }
 
-  if (root.getElementsByTagName) {
-    var thumbDetails = null;
-    try { thumbDetails = root.getElementsByTagName("ytlr-thumbnail-details"); } catch (e) {}
-    for (var ti = 0; thumbDetails && ti < thumbDetails.length; ti++) {
-      var tStyle = thumbDetails[ti] && thumbDetails[ti].style;
-      if (!tStyle || !tStyle.backgroundImage) continue;
-      var tm = tStyle.backgroundImage.match(/url\(['"]?(.*?)['"]?\)/);
-      if (tm && tm[1]) {
-        var fromThumbBg = extractVideoIdFromThumbnailUrl(tm[1]);
-        if (fromThumbBg) return fromThumbBg;
+  var scopeList = root !== container ? [root, container] : [root];
+  for (var si = 0; si < scopeList.length; si++) {
+    var scope = scopeList[si];
+    if (scope.getElementsByTagName) {
+      var thumbDetails = null;
+      try { thumbDetails = scope.getElementsByTagName("ytlr-thumbnail-details"); } catch (e) {}
+      for (var ti = 0; thumbDetails && ti < thumbDetails.length; ti++) {
+        var tStyle = thumbDetails[ti] && thumbDetails[ti].style;
+        if (!tStyle || !tStyle.backgroundImage) continue;
+        var tm = tStyle.backgroundImage.match(/url\(['"]?(.*?)['"]?\)/);
+        if (tm && tm[1]) {
+          var fromThumbBg = extractVideoIdFromThumbnailUrl(tm[1]);
+          if (fromThumbBg) return fromThumbBg;
+        }
       }
     }
-  }
-  var bgNodes = root.querySelectorAll
-    ? root.querySelectorAll('[style*="background-image"]')
-    : container.querySelectorAll
-      ? container.querySelectorAll('[style*="background-image"]')
-      : [];
-  for (var i = 0; i < bgNodes.length; i++) {
-    var style = bgNodes[i] && bgNodes[i].style;
-    if (!style || !style.backgroundImage) continue;
-    var m = style.backgroundImage.match(/url\(['"]?(.*?)['"]?\)/);
-    if (m && m[1]) {
-      var fromBg = extractVideoIdFromThumbnailUrl(m[1]);
-      if (fromBg) return fromBg;
+    var bgNodes = scope.querySelectorAll ? scope.querySelectorAll('[style*="background-image"]') : [];
+    for (var i = 0; i < bgNodes.length; i++) {
+      var style = bgNodes[i] && bgNodes[i].style;
+      if (!style || !style.backgroundImage) continue;
+      var m = style.backgroundImage.match(/url\(['"]?(.*?)['"]?\)/);
+      if (m && m[1]) {
+        var fromBg = extractVideoIdFromThumbnailUrl(m[1]);
+        if (fromBg) return fromBg;
+      }
     }
   }
 

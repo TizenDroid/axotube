@@ -192,7 +192,8 @@ function createBoundedLookup(opts) {
       clearTimer();
       if (!err && address) {
         var resolvedFam = family || net.isIP(address) || 4;
-        storeEntry(cacheKey, address, resolvedFam);
+        var storeKey = resolvedFam === 6 ? (host + "|6") : host;
+        storeEntry(storeKey, address, resolvedFam);
         flushWaiters(null, address, resolvedFam);
       } else {
         flushWaiters(err || new Error("DNS resolution failed for " + host), null, 0);

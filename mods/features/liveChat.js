@@ -1324,11 +1324,21 @@ function syncToggleVisibility(d) {
       video &&
       typeof video.duration === "number" &&
       isFinite(video.duration) &&
-      video.duration > 0
+      video.duration > 0 &&
+      (typeof video.readyState !== "number" || video.readyState >= 3)
     );
     if (!isVodSettled) {
       isLive = detectLiveStream(video, d.document, d);
-      if (!isLive && curVidId && video && typeof video.duration === "number" && isFinite(video.duration) && video.duration > 0) {
+      if (
+        !isLive &&
+        curVidId &&
+        video &&
+        typeof video.duration === "number" &&
+        isFinite(video.duration) &&
+        video.duration > 0 &&
+        typeof video.currentTime === "number" &&
+        video.currentTime >= 15
+      ) {
         lastCheckedNonLiveVideoId = curVidId;
       } else if (isLive) {
         lastCheckedNonLiveVideoId = null;

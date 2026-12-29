@@ -322,12 +322,12 @@ export function installMouseShakeTimerGate(win) {
       if (delay === 100 && /tv-player/i.test(s)) {
         var last = 0, v = null, d = w.document, args = Array.prototype.slice.call(arguments);
         args[0] = function () {
-          var now = Date.now(), gap = 250;
+          var now = Date.now(), gap = 0;
           try {
             if (w.__AXOTUBE_REAL_HIDDEN__ === true || (d && d.hidden)) gap = 1000;
             else {
               if (!v || !v.parentNode) v = d && d.getElementsByTagName ? d.getElementsByTagName("video")[0] : null;
-              if (v) gap = v.paused ? 500 : (v.seeking || (v.duration > 0 && v.duration - v.currentTime < 3)) ? 0 : 250;
+              if (v && v.paused && !v.seeking) gap = 500;
             }
           } catch (e3) {}
           if (gap && now - last < gap) return;

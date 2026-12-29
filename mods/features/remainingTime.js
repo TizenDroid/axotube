@@ -258,7 +258,8 @@ function render(evt, isTimeTick) {
   const elapsed = Math.floor(getCurrentTime({ player: player }));
   const rate = getPlaybackRate({ player: player }) || 1;
   const showEnding = configRead("showEndingTime") === true;
-  const key = elapsed + "|" + duration + "|" + rate + "|" + (showEnding ? "1" : "0");
+  const minuteKey = showEnding ? "|" + Math.floor(Date.now() / 60000) : "";
+  const key = elapsed + "|" + duration + "|" + rate + "|" + (showEnding ? "1" : "0") + minuteKey;
   if (showing && key === lastRenderKey && lastRenderedText) {
     const curData = typeof node.data === "string" ? node.data : "";
     if (curData === lastRenderedText || curData.indexOf(lastRenderedText + " / ") === 0) {

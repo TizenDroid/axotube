@@ -303,7 +303,7 @@ function pauseBackgroundInlinePreview() {
     var win = typeof window !== "undefined" ? window : null;
     var doc = typeof document !== "undefined" ? document : null;
     var hash = win && win.location && typeof win.location.hash === "string" ? win.location.hash : "";
-    if (/#\/watch/i.test(hash)) return;
+    if (/#\/(?:watch|shorts)/i.test(hash)) return;
     if (doc && doc.body && doc.body.classList && typeof doc.body.classList.contains === "function") {
       if (doc.body.classList.contains("WEB_PAGE_TYPE_WATCH")) return;
     }
