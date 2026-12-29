@@ -147,12 +147,16 @@ function getOverrideKey(player) {
   return getVideoId({ player: player }) || "";
 }
 
+var lastSeededHeight = 0;
+
 export function seedYtPlayerQuality(preferredOverride, nowOverride, storageOverride) {
   var pref = preferredOverride !== undefined
     ? preferredOverride
     : (typeof configRead === "function" ? configRead(CONFIG_KEYS.QUALITY) : null);
   var h = parseQualityHeight(pref);
   if (!h) return false;
+  var isDefaultCall = preferredOverride === undefined && nowOverride === undefined && storageOverride === undefined;
+  if (isDefaultCall && lastSeededHeight === h) return true;
   var storage = storageOverride || (typeof localStorage !== "undefined" ? localStorage : null);
   if (!storage || typeof storage.setItem !== "function") return false;
   var now = typeof nowOverride === "number" && isFinite(nowOverride)
@@ -165,6 +169,7 @@ export function seedYtPlayerQuality(preferredOverride, nowOverride, storageOverr
   };
   try {
     storage.setItem(STORAGE_KEY, JSON.stringify(payload));
+    if (isDefaultCall) lastSeededHeight = h;
     return true;
   } catch (e) {
     return false;
@@ -226,14 +231,14 @@ class PreferredQualityHandler {
   var routeIsWatch = onWatchRoute();
   var onRouteTransition = function () {
     var nowWatch = onWatchRoute();
-    seedYtPlayerQuality();
     if (nowWatch === routeIsWatch) return;
     routeIsWatch = nowWatch;
     self._resetApplyState();
     if (isWatchHash()) {
+      seedYtPlayerQuality();
       self._startPreStreamLock();
+      self._onStateChange();
     }
-    self._onStateChange();
   };
 
   if (typeof onWatchEnter === "function" && typeof onWatchLeave === "function") {
@@ -243,11 +248,11 @@ class PreferredQualityHandler {
     this.#trackUnsub(subscribeRoute(onRouteTransition));
   }
 
-  // Always seed on route/hash transitions as well.
+  // Ensure pre-stream lock restarts on watch-to-watch hash navigation.
   if (typeof subscribeRoute === "function") {
     this.#trackUnsub(subscribeRoute(function () {
-      seedYtPlayerQuality();
       if (isWatchHash() && self._player && !self._hasAppliedQuality && !isShortsVideo(self._player)) {
+        seedYtPlayerQuality();
         self._startPreStreamLock();
       }
     }));

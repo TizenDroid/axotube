@@ -57,6 +57,13 @@ let responseHookRegistered = false;
 let initialized = false;
 let configChangeListener = null;
 let unwatchVideoId = null;
+let cachedDislikeBtn = null;
+let cachedDislikeBtnVid = null;
+
+function clearCachedDislikeBtn() {
+  cachedDislikeBtn = null;
+  cachedDislikeBtnVid = null;
+}
 
 const getAttr = (el, k) => (el && typeof el.getAttribute === "function" ? el.getAttribute(k) : null);
 const setAttr = (el, k, v) => { if (el && typeof el.setAttribute === "function") el.setAttribute(k, v); };
@@ -97,6 +104,7 @@ function resetState() {
   const seq = ++requestSeq;
   clearRetryTimers();
   stopDomWatch();
+  clearCachedDislikeBtn();
   if (activeRequest) { try { activeRequest.abort(); } catch (e) {} activeRequest = null; }
   clearDislikeDisplay();
   return seq;
@@ -110,21 +118,49 @@ function isInActions(el) {
   return false;
 }
 
+function isNavOrActionKey(e) {
+  if (!e) return false;
+  const code = e.keyCode || e.which || 0;
+  return code === 13 || code === 37 || code === 38 || code === 39 || code === 40 || code === 27 || code === 8 || code === 461 || code === 10009;
+}
+
+function hasRelevantDomMutation(mutations) {
+  if (!mutations || !mutations.length) return true;
+  for (let i = 0; i < mutations.length; i++) {
+    const m = mutations[i];
+    if (!m) continue;
+    if (m.type === "childList") return true;
+    if (m.type === "attributes" && (m.attributeName === "aria-label" || m.attributeName === "class")) return true;
+  }
+  return false;
+}
+
 function startDomWatch(videoId, count, seq) {
   stopDomWatch();
-  const trigger = () => {
+  const trigger = (mutations) => {
     if (seq !== requestSeq || activeVideoId !== videoId || !rydEnabled()) { stopDomWatch(); return; }
+    if (Array.isArray(mutations) && !hasRelevantDomMutation(mutations)) return;
+    if (typeof isPlayerControlsVisible === "function" && !isPlayerControlsVisible()) return;
     if (canApply()) runCoalescedDomApply(videoId, count, seq);
   };
   if (typeof subscribeDom === "function") domBusUnsub = subscribeDom(trigger, { debounceMs: 120, ignoreFocusClass: true });
   if (typeof document !== "undefined" && document && typeof document.addEventListener === "function") {
-    const onFocusIn = (e) => { if (!e || !e.target || isInActions(e.target)) trigger(); };
+    const onFocusIn = (e) => {
+      if (!e || !e.target || isInActions(e.target)) {
+        if (seq !== requestSeq || activeVideoId !== videoId || !rydEnabled()) { stopDomWatch(); return; }
+        if (canApply()) runCoalescedDomApply(videoId, count, seq);
+      }
+    };
     const onKeyUp = (e) => {
       if (e && e.repeat) return;
-      if (e && (e.keyCode === 13 || e.which === 13) && isInActions(e.target) && videoId) {
+      const inAct = e && isInActions(e.target);
+      if (e && (e.keyCode === 13 || e.which === 13) && inAct && videoId) {
         likeLabelCache.delete(videoId);
       }
-      if (canApply() && (typeof isPlayerControlsVisible !== "function" || isPlayerControlsVisible())) trigger();
+      if (!inAct && !isNavOrActionKey(e)) return;
+      if (canApply() && (typeof isPlayerControlsVisible !== "function" || isPlayerControlsVisible())) {
+        runCoalescedDomApply(videoId, count, seq);
+      }
     };
     try {
       document.addEventListener("focusin", onFocusIn, true);
@@ -481,20 +517,41 @@ export function applyDislikeCountToDom(count, videoId, docOverride) {
   if (!validNum(count) || count <= 0) return false;
   const formatted = formatDislikeCount(count);
   if (!doc || !formatted) return false;
-  const button = findDislikeButton(doc);
+  let button = null;
+  if (!docOverride && cachedDislikeBtn && cachedDislikeBtnVid === videoId && cachedDislikeBtn.isConnected !== false) {
+    if (doc.body && typeof doc.body.contains === "function") {
+      try {
+        if (doc.body.contains(cachedDislikeBtn)) button = cachedDislikeBtn;
+      } catch (e) {}
+    } else {
+      button = cachedDislikeBtn;
+    }
+  }
+  if (!button) {
+    button = findDislikeButton(doc);
+    if (!docOverride && button) {
+      cachedDislikeBtn = button;
+      cachedDislikeBtnVid = videoId || null;
+    }
+  }
   if (!button) return false;
 
   updateButtonAccessibility(button, formatted, videoId);
-  setAttr(button, DISLIKE_LABEL_ATTR, formatted);
+  if (getAttr(button, DISLIKE_LABEL_ATTR) !== formatted) {
+    setAttr(button, DISLIKE_LABEL_ATTR, formatted);
+  }
   const likeBtn = findLikeButton(doc, button);
   if (likeBtn) {
     const likeLbl = resolveLikeLabel(likeBtn, videoId);
-    if (likeLbl) setAttr(likeBtn, LIKE_LABEL_ATTR, likeLbl);
-    else rmAttr(likeBtn, LIKE_LABEL_ATTR);
+    if (likeLbl) {
+      if (getAttr(likeBtn, LIKE_LABEL_ATTR) !== likeLbl) setAttr(likeBtn, LIKE_LABEL_ATTR, likeLbl);
+    } else {
+      rmAttr(likeBtn, LIKE_LABEL_ATTR);
+    }
   }
   for (let pNode = button.parentNode, d = 0; pNode && d < 4; d++, pNode = pNode.parentNode) {
     if (typeof pNode.tagName === "string" && pNode.tagName.toLowerCase() === "ytlr-like-button-renderer") {
-      setAttr(pNode, "data-axotube-counts-visible", "1");
+      if (getAttr(pNode, "data-axotube-counts-visible") !== "1") setAttr(pNode, "data-axotube-counts-visible", "1");
       break;
     }
   }

@@ -389,6 +389,20 @@ function getActiveVideo() {
 
 export function playbackGuard(nowOverride) {
   if (!isEnabled()) return "disabled";
+  try {
+    if (
+      typeof location !== "undefined" &&
+      location &&
+      typeof location.hash === "string" &&
+      location.hash &&
+      location.hash.indexOf("/watch") === -1
+    ) {
+      stallVideoRef = null;
+      stallLastTime = null;
+      stallStartedAt = null;
+      return "idle";
+    }
+  } catch (e) {}
   var video = getActiveVideo();
   if (!video || video.paused || video.ended) {
     stallVideoRef = null;

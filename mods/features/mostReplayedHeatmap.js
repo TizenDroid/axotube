@@ -56,6 +56,22 @@ var unsubResponseHook = null;
 var playerUnsubs = [];
 var configListener = null;
 var refreshTimerCancel = null;
+var heatmapOverlayTimers = [];
+var lastTimeTickMountCheckAt = 0;
+
+function clearHeatmapOverlayTimers() {
+  for (var i = 0; i < heatmapOverlayTimers.length; i++) {
+    try {
+      if (typeof heatmapOverlayTimers[i] === "function") heatmapOverlayTimers[i]();
+    } catch (e) {}
+  }
+  heatmapOverlayTimers = [];
+}
+
+function resetHeatmapRuntimeTimers() {
+  clearHeatmapOverlayTimers();
+  lastTimeTickMountCheckAt = 0;
+}
 var inFlightHeatmapFetches = {};
 var emptyHeatmapVideos = {};
 var emptyHeatmapOrder = [];
@@ -1237,8 +1253,11 @@ export function initMostReplayedHeatmap() {
 
   if (PlayerController && typeof PlayerController.on === "function") {
     var ensureHeatmapMounted = function () {
+      if (!readBoolConfig("enableMostReplayedHeatmap", true)) return;
       var d = getDoc();
       if (!d || typeof d.getElementById !== "function") return;
+      var currentId = typeof getCurrentVideoId === "function" ? getCurrentVideoId() : null;
+      if (!currentId || emptyHeatmapVideos[currentId]) return;
       var anchor = findHeatmapAnchor(d);
       if (!anchor) return;
       var existing = d.getElementById(HEATMAP_OVERLAY_ID);
@@ -1254,29 +1273,41 @@ export function initMostReplayedHeatmap() {
     };
     playerUnsubs.push(
       PlayerController.on("videoChange", function () {
+        resetHeatmapRuntimeTimers();
         clearPosCaches();
         refreshHeatmapForCurrentVideo();
       })
     );
     playerUnsubs.push(
       PlayerController.on("overlayOpen", function () {
+        clearHeatmapOverlayTimers();
         refreshHeatmapForCurrentVideo();
-        scheduleTimeout(ensureHeatmapMounted, 150);
-        scheduleTimeout(ensureHeatmapMounted, 600);
+        heatmapOverlayTimers.push(scheduleTimeout(ensureHeatmapMounted, 150));
+        heatmapOverlayTimers.push(scheduleTimeout(ensureHeatmapMounted, 600));
       })
     );
     playerUnsubs.push(
       PlayerController.on("play", function () {
+        lastTimeTickMountCheckAt = Date.now();
         ensureHeatmapMounted();
       })
     );
     playerUnsubs.push(
       PlayerController.on("timeTick", function () {
+        var now = Date.now();
+        if (lastTimeTickMountCheckAt > 0 && now - lastTimeTickMountCheckAt < 2000) return;
+        lastTimeTickMountCheckAt = now;
+        if (!readBoolConfig("enableMostReplayedHeatmap", true)) return;
+        if (heatmapPosCache && heatmapPosCache.anchor && heatmapPosCache.anchor.isConnected !== false) {
+          var key = posCacheKey();
+          if (heatmapPosCache.key === key) return;
+        }
         ensureHeatmapMounted();
       })
     );
     playerUnsubs.push(
       PlayerController.on("watchLeave", function () {
+        resetHeatmapRuntimeTimers();
         clearPosCaches();
         clearHeatmapOverlay();
       })
@@ -1306,6 +1337,7 @@ export function destroyMostReplayedHeatmap() {
   initialized = false;
   inFlightHeatmapFetches = {};
   emptyHeatmapVideos = {};
+  resetHeatmapRuntimeTimers();
   if (refreshTimerCancel) {
     refreshTimerCancel();
     refreshTimerCancel = null;

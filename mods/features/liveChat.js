@@ -118,6 +118,7 @@ var chatDisabled = false;
 var activeXhr = null;
 var cancelPollTimer = null;
 var stopControlsTimer = null;
+var lastCheckedNonLiveVideoId = null;
 var messageOrder = [];
 var messageNodesById = Object.create(null);
 var syntheticSeq = 1;
@@ -1312,11 +1313,27 @@ function syncToggleVisibility(d) {
   }
   var isLive = isKnownLiveVideo(d);
   if (!isLive) {
+    var curVidId = typeof d.getCurrentVideoId === "function" ? d.getCurrentVideoId() : activeVideoId;
     var video = typeof d.getCurrentVideo === "function" ? d.getCurrentVideo() : null;
     if (!video && d.document && typeof d.document.querySelector === "function") {
       try { video = d.document.querySelector("video"); } catch (e) {}
     }
-    isLive = detectLiveStream(video, d.document, d);
+    var isVodSettled = !!(
+      curVidId &&
+      curVidId === lastCheckedNonLiveVideoId &&
+      video &&
+      typeof video.duration === "number" &&
+      isFinite(video.duration) &&
+      video.duration > 0
+    );
+    if (!isVodSettled) {
+      isLive = detectLiveStream(video, d.document, d);
+      if (!isLive && curVidId && video && typeof video.duration === "number" && isFinite(video.duration) && video.duration > 0) {
+        lastCheckedNonLiveVideoId = curVidId;
+      } else if (isLive) {
+        lastCheckedNonLiveVideoId = null;
+      }
+    }
   }
   lastKnownLive = isLive;
   syncVideoListeners(d);
@@ -1347,6 +1364,7 @@ function startControlsMonitor(d) {
 }
 
 function resetStreamState(keepOpen) {
+  lastCheckedNonLiveVideoId = null;
   clearPollTimer();
   abortActiveRequest();
   clearChatMessages();
