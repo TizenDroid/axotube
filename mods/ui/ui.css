@@ -198,20 +198,20 @@ body.app-quality-root ytlr-player-actions-container ytlr-button.zylon-focus [str
   stroke: #0f0f0f!important
 }
 
-ytlr-watch-default ytlr-player-actions-container > div > ytlr-button-renderer:not(.zylon-focus) yt-button-container:not(.zylon-focus),
-ytlr-watch-default ytlr-player-actions-container > div > ytlr-toggle-button-renderer:not(.zylon-focus) yt-button-container:not(.zylon-focus),
-ytlr-watch-default ytlr-player-actions-container > div > ytlr-video-owner-renderer:not(.zylon-focus) yt-button-container:not(.zylon-focus),
-ytlr-watch-default ytlr-player-actions-container > div > ytlr-redux-connect-ytlr-subscribe-button-renderer ytlr-subscribe-button-renderer:not(.zylon-focus) ytlr-button-renderer:not(.zylon-focus) yt-button-container:not(.zylon-focus),
-ytlr-watch-default ytlr-player-actions-container > div > ytlr-redux-connect-ytlr-subscribe-button-renderer ytlr-subscribe-button-renderer:not(.zylon-focus) ytlr-toggle-button-renderer:not(.zylon-focus) yt-button-container:not(.zylon-focus),
-ytlr-watch-default ytlr-player-actions-container > div > ytlr-redux-connect-ytlr-subscribe-button-renderer ytlr-subscribe-button-renderer:not(.zylon-focus) > yt-button-container:not(.zylon-focus),
-ytlr-watch-default ytlr-player-actions-container > div > ytlr-redux-connect-ytlr-subscribe-button-renderer ytlr-subscribe-button-renderer:not(.zylon-focus) ytlr-subscription-notification-toggle-button-renderer:not(.zylon-focus) yt-button-container:not(.zylon-focus),
-ytlr-watch-default ytlr-player-actions-container > div > ytlr-subscribe-button-renderer:not(.zylon-focus) yt-button-container:not(.zylon-focus) {
+body.app-quality-root.WEB_PAGE_TYPE_WATCH ytlr-watch-default ytlr-player-actions-container > div > ytlr-button-renderer:not(.zylon-focus) yt-button-container:not(.zylon-focus),
+body.app-quality-root.WEB_PAGE_TYPE_WATCH ytlr-watch-default ytlr-player-actions-container > div > ytlr-toggle-button-renderer:not(.zylon-focus) yt-button-container:not(.zylon-focus),
+body.app-quality-root.WEB_PAGE_TYPE_WATCH ytlr-watch-default ytlr-player-actions-container > div > ytlr-video-owner-renderer:not(.zylon-focus) yt-button-container:not(.zylon-focus),
+body.app-quality-root.WEB_PAGE_TYPE_WATCH ytlr-watch-default ytlr-player-actions-container > div > ytlr-redux-connect-ytlr-subscribe-button-renderer ytlr-subscribe-button-renderer:not(.zylon-focus) ytlr-button-renderer:not(.zylon-focus) yt-button-container:not(.zylon-focus),
+body.app-quality-root.WEB_PAGE_TYPE_WATCH ytlr-watch-default ytlr-player-actions-container > div > ytlr-redux-connect-ytlr-subscribe-button-renderer ytlr-subscribe-button-renderer:not(.zylon-focus) ytlr-toggle-button-renderer:not(.zylon-focus) yt-button-container:not(.zylon-focus),
+body.app-quality-root.WEB_PAGE_TYPE_WATCH ytlr-watch-default ytlr-player-actions-container > div > ytlr-redux-connect-ytlr-subscribe-button-renderer ytlr-subscribe-button-renderer:not(.zylon-focus) > yt-button-container:not(.zylon-focus),
+body.app-quality-root.WEB_PAGE_TYPE_WATCH ytlr-watch-default ytlr-player-actions-container > div > ytlr-redux-connect-ytlr-subscribe-button-renderer ytlr-subscribe-button-renderer:not(.zylon-focus) ytlr-subscription-notification-toggle-button-renderer:not(.zylon-focus) yt-button-container:not(.zylon-focus),
+body.app-quality-root.WEB_PAGE_TYPE_WATCH ytlr-watch-default ytlr-player-actions-container > div > ytlr-subscribe-button-renderer:not(.zylon-focus) yt-button-container:not(.zylon-focus) {
   background-color: #373737!important
 }
 
-ytlr-watch-default ytlr-transport-controls-renderer ytlr-button-renderer:not(.zylon-focus) yt-button-container:not(.zylon-focus),
-ytlr-watch-default ytlr-player-controls-container > div > ytlr-button-renderer:not(.zylon-focus) yt-button-container:not(.zylon-focus),
-ytlr-watch-default ytlr-player-control-bar > div > ytlr-button-renderer:not(.zylon-focus) yt-button-container:not(.zylon-focus) {
+body.WEB_PAGE_TYPE_WATCH ytlr-watch-default ytlr-transport-controls-renderer ytlr-button-renderer:not(.zylon-focus) yt-button-container:not(.zylon-focus),
+body.WEB_PAGE_TYPE_WATCH ytlr-watch-default ytlr-player-controls-container > div > ytlr-button-renderer:not(.zylon-focus) yt-button-container:not(.zylon-focus),
+body.WEB_PAGE_TYPE_WATCH ytlr-watch-default ytlr-player-control-bar > div > ytlr-button-renderer:not(.zylon-focus) yt-button-container:not(.zylon-focus) {
   background-color: #373737!important
 }
 
@@ -420,17 +420,17 @@ body.axotube-reduced-motion .html5-video-player {
   will-change: auto!important
 }
 
-ytlr-watch-default > ytlr-pivot,
-ytlr-watch-next-shelf,
-ytlr-pivot-shelf-renderer,
-ytlr-pivot-renderer,
-ytlr-watch-default ytlr-pivot-renderer,
-ytlr-watch-metadata + ytlr-shelf-renderer,
-ytlr-player-page ytlr-section-list-renderer,
-ytlr-player-page ytlr-shelf-renderer,
+body.WEB_PAGE_TYPE_WATCH ytlr-watch-default > ytlr-pivot,
+body.WEB_PAGE_TYPE_WATCH ytlr-watch-next-shelf,
+body.WEB_PAGE_TYPE_WATCH ytlr-pivot-shelf-renderer,
+body.WEB_PAGE_TYPE_WATCH ytlr-pivot-renderer,
+body.WEB_PAGE_TYPE_WATCH ytlr-watch-default ytlr-pivot-renderer,
+body.WEB_PAGE_TYPE_WATCH ytlr-watch-metadata + ytlr-shelf-renderer,
+body.WEB_PAGE_TYPE_WATCH ytlr-player-page ytlr-section-list-renderer,
+body.WEB_PAGE_TYPE_WATCH ytlr-player-page ytlr-shelf-renderer,
 ytlr-watch-next-results-renderer,
-ytlr-pivot ytlr-section-list-renderer,
-ytlr-pivot ytlr-shelf-renderer {
+body.WEB_PAGE_TYPE_WATCH ytlr-pivot ytlr-section-list-renderer,
+body.WEB_PAGE_TYPE_WATCH ytlr-pivot ytlr-shelf-renderer {
   background: transparent!important;
   background-image: none!important;
   border: none!important;
@@ -439,42 +439,42 @@ ytlr-pivot ytlr-shelf-renderer {
   overflow: visible!important
 }
 
-ytlr-pivot ytlr-tile-metadata-renderer,
-ytlr-watch-next-shelf ytlr-tile-metadata-renderer,
-ytlr-pivot-shelf-renderer ytlr-tile-metadata-renderer,
-ytlr-pivot-renderer ytlr-tile-metadata-renderer,
-ytlr-watch-default ytlr-tile-metadata-renderer,
-ytlr-player-page ytlr-tile-metadata-renderer,
-ytlr-pivot yt-lockup-metadata-view-model,
-ytlr-watch-next-shelf yt-lockup-metadata-view-model,
-ytlr-pivot-shelf-renderer yt-lockup-metadata-view-model,
-ytlr-pivot-renderer yt-lockup-metadata-view-model,
-ytlr-watch-default yt-lockup-metadata-view-model,
-ytlr-player-page yt-lockup-metadata-view-model {
+body.WEB_PAGE_TYPE_WATCH ytlr-pivot ytlr-tile-metadata-renderer,
+body.WEB_PAGE_TYPE_WATCH ytlr-watch-next-shelf ytlr-tile-metadata-renderer,
+body.WEB_PAGE_TYPE_WATCH ytlr-pivot-shelf-renderer ytlr-tile-metadata-renderer,
+body.WEB_PAGE_TYPE_WATCH ytlr-pivot-renderer ytlr-tile-metadata-renderer,
+body.WEB_PAGE_TYPE_WATCH ytlr-watch-default ytlr-tile-metadata-renderer,
+body.WEB_PAGE_TYPE_WATCH ytlr-player-page ytlr-tile-metadata-renderer,
+body.WEB_PAGE_TYPE_WATCH ytlr-pivot yt-lockup-metadata-view-model,
+body.WEB_PAGE_TYPE_WATCH ytlr-watch-next-shelf yt-lockup-metadata-view-model,
+body.WEB_PAGE_TYPE_WATCH ytlr-pivot-shelf-renderer yt-lockup-metadata-view-model,
+body.WEB_PAGE_TYPE_WATCH ytlr-pivot-renderer yt-lockup-metadata-view-model,
+body.WEB_PAGE_TYPE_WATCH ytlr-watch-default yt-lockup-metadata-view-model,
+body.WEB_PAGE_TYPE_WATCH ytlr-player-page yt-lockup-metadata-view-model {
   background: transparent!important
 }
 
-ytlr-pivot ytlr-tile-renderer ytlr-tile-metadata-renderer yt-formatted-string,
-ytlr-pivot ytlr-tile-renderer ytlr-tile-metadata-renderer yt-core-attributed-string,
-ytlr-pivot yt-lockup-view-model yt-lockup-metadata-view-model yt-core-attributed-string,
-ytlr-watch-next-shelf ytlr-tile-metadata-renderer yt-formatted-string,
-ytlr-watch-next-shelf ytlr-tile-metadata-renderer yt-core-attributed-string,
-ytlr-watch-next-shelf yt-lockup-metadata-view-model yt-core-attributed-string,
-ytlr-pivot-shelf-renderer ytlr-tile-metadata-renderer yt-formatted-string,
-ytlr-pivot-shelf-renderer ytlr-tile-metadata-renderer yt-core-attributed-string,
-ytlr-pivot-shelf-renderer yt-lockup-metadata-view-model yt-core-attributed-string,
-ytlr-pivot-renderer ytlr-tile-metadata-renderer yt-formatted-string,
-ytlr-pivot-renderer ytlr-tile-metadata-renderer yt-core-attributed-string,
-ytlr-pivot-renderer yt-lockup-metadata-view-model yt-core-attributed-string,
-ytlr-watch-metadata ytlr-tile-metadata-renderer yt-formatted-string,
-ytlr-watch-metadata ytlr-tile-metadata-renderer yt-core-attributed-string,
-ytlr-watch-metadata yt-lockup-metadata-view-model yt-core-attributed-string,
-ytlr-player-page ytlr-tile-metadata-renderer yt-formatted-string,
-ytlr-player-page ytlr-tile-metadata-renderer yt-core-attributed-string,
-ytlr-player-page yt-lockup-metadata-view-model yt-core-attributed-string,
-ytlr-watch-default ytlr-tile-metadata-renderer yt-formatted-string,
-ytlr-watch-default ytlr-tile-metadata-renderer yt-core-attributed-string,
-ytlr-watch-default yt-lockup-metadata-view-model yt-core-attributed-string {
+body.WEB_PAGE_TYPE_WATCH ytlr-pivot ytlr-tile-renderer ytlr-tile-metadata-renderer yt-formatted-string,
+body.WEB_PAGE_TYPE_WATCH ytlr-pivot ytlr-tile-renderer ytlr-tile-metadata-renderer yt-core-attributed-string,
+body.WEB_PAGE_TYPE_WATCH ytlr-pivot yt-lockup-view-model yt-lockup-metadata-view-model yt-core-attributed-string,
+body.WEB_PAGE_TYPE_WATCH ytlr-watch-next-shelf ytlr-tile-metadata-renderer yt-formatted-string,
+body.WEB_PAGE_TYPE_WATCH ytlr-watch-next-shelf ytlr-tile-metadata-renderer yt-core-attributed-string,
+body.WEB_PAGE_TYPE_WATCH ytlr-watch-next-shelf yt-lockup-metadata-view-model yt-core-attributed-string,
+body.WEB_PAGE_TYPE_WATCH ytlr-pivot-shelf-renderer ytlr-tile-metadata-renderer yt-formatted-string,
+body.WEB_PAGE_TYPE_WATCH ytlr-pivot-shelf-renderer ytlr-tile-metadata-renderer yt-core-attributed-string,
+body.WEB_PAGE_TYPE_WATCH ytlr-pivot-shelf-renderer yt-lockup-metadata-view-model yt-core-attributed-string,
+body.WEB_PAGE_TYPE_WATCH ytlr-pivot-renderer ytlr-tile-metadata-renderer yt-formatted-string,
+body.WEB_PAGE_TYPE_WATCH ytlr-pivot-renderer ytlr-tile-metadata-renderer yt-core-attributed-string,
+body.WEB_PAGE_TYPE_WATCH ytlr-pivot-renderer yt-lockup-metadata-view-model yt-core-attributed-string,
+body.WEB_PAGE_TYPE_WATCH ytlr-watch-metadata ytlr-tile-metadata-renderer yt-formatted-string,
+body.WEB_PAGE_TYPE_WATCH ytlr-watch-metadata ytlr-tile-metadata-renderer yt-core-attributed-string,
+body.WEB_PAGE_TYPE_WATCH ytlr-watch-metadata yt-lockup-metadata-view-model yt-core-attributed-string,
+body.WEB_PAGE_TYPE_WATCH ytlr-player-page ytlr-tile-metadata-renderer yt-formatted-string,
+body.WEB_PAGE_TYPE_WATCH ytlr-player-page ytlr-tile-metadata-renderer yt-core-attributed-string,
+body.WEB_PAGE_TYPE_WATCH ytlr-player-page yt-lockup-metadata-view-model yt-core-attributed-string,
+body.WEB_PAGE_TYPE_WATCH ytlr-watch-default ytlr-tile-metadata-renderer yt-formatted-string,
+body.WEB_PAGE_TYPE_WATCH ytlr-watch-default ytlr-tile-metadata-renderer yt-core-attributed-string,
+body.WEB_PAGE_TYPE_WATCH ytlr-watch-default yt-lockup-metadata-view-model yt-core-attributed-string {
   background: transparent!important;
   color: #ffffff!important;
   color: var(--axo-text-primary,#ffffff)!important;
@@ -488,25 +488,25 @@ ytlr-watch-default yt-lockup-metadata-view-model yt-core-attributed-string {
   -webkit-box-orient: vertical!important
 }
 
-ytlr-pivot ytlr-tile-metadata-renderer ytlr-line-renderer,
-ytlr-pivot ytlr-tile-metadata-renderer ytlr-line,
-ytlr-pivot ytlr-tile-metadata-renderer ytlr-line-renderer yt-formatted-string,
-ytlr-pivot yt-lockup-metadata-view-model yt-metadata-row,
-ytlr-watch-next-shelf ytlr-tile-metadata-renderer ytlr-line-renderer,
-ytlr-watch-next-shelf ytlr-tile-metadata-renderer ytlr-line-renderer yt-formatted-string,
-ytlr-watch-next-shelf yt-lockup-metadata-view-model yt-metadata-row,
-ytlr-pivot-shelf-renderer ytlr-tile-metadata-renderer ytlr-line-renderer,
-ytlr-pivot-shelf-renderer ytlr-tile-metadata-renderer ytlr-line-renderer yt-formatted-string,
-ytlr-pivot-shelf-renderer yt-lockup-metadata-view-model yt-metadata-row,
-ytlr-pivot-renderer ytlr-tile-metadata-renderer ytlr-line-renderer,
-ytlr-pivot-renderer ytlr-tile-metadata-renderer ytlr-line-renderer yt-formatted-string,
-ytlr-pivot-renderer yt-lockup-metadata-view-model yt-metadata-row,
-ytlr-player-page ytlr-tile-metadata-renderer ytlr-line-renderer,
-ytlr-player-page ytlr-tile-metadata-renderer ytlr-line-renderer yt-formatted-string,
-ytlr-player-page yt-lockup-metadata-view-model yt-metadata-row,
-ytlr-watch-default ytlr-tile-metadata-renderer ytlr-line-renderer,
-ytlr-watch-default ytlr-tile-metadata-renderer ytlr-line-renderer yt-formatted-string,
-ytlr-watch-default yt-lockup-metadata-view-model yt-metadata-row {
+body.WEB_PAGE_TYPE_WATCH ytlr-pivot ytlr-tile-metadata-renderer ytlr-line-renderer,
+body.WEB_PAGE_TYPE_WATCH ytlr-pivot ytlr-tile-metadata-renderer ytlr-line,
+body.WEB_PAGE_TYPE_WATCH ytlr-pivot ytlr-tile-metadata-renderer ytlr-line-renderer yt-formatted-string,
+body.WEB_PAGE_TYPE_WATCH ytlr-pivot yt-lockup-metadata-view-model yt-metadata-row,
+body.WEB_PAGE_TYPE_WATCH ytlr-watch-next-shelf ytlr-tile-metadata-renderer ytlr-line-renderer,
+body.WEB_PAGE_TYPE_WATCH ytlr-watch-next-shelf ytlr-tile-metadata-renderer ytlr-line-renderer yt-formatted-string,
+body.WEB_PAGE_TYPE_WATCH ytlr-watch-next-shelf yt-lockup-metadata-view-model yt-metadata-row,
+body.WEB_PAGE_TYPE_WATCH ytlr-pivot-shelf-renderer ytlr-tile-metadata-renderer ytlr-line-renderer,
+body.WEB_PAGE_TYPE_WATCH ytlr-pivot-shelf-renderer ytlr-tile-metadata-renderer ytlr-line-renderer yt-formatted-string,
+body.WEB_PAGE_TYPE_WATCH ytlr-pivot-shelf-renderer yt-lockup-metadata-view-model yt-metadata-row,
+body.WEB_PAGE_TYPE_WATCH ytlr-pivot-renderer ytlr-tile-metadata-renderer ytlr-line-renderer,
+body.WEB_PAGE_TYPE_WATCH ytlr-pivot-renderer ytlr-tile-metadata-renderer ytlr-line-renderer yt-formatted-string,
+body.WEB_PAGE_TYPE_WATCH ytlr-pivot-renderer yt-lockup-metadata-view-model yt-metadata-row,
+body.WEB_PAGE_TYPE_WATCH ytlr-player-page ytlr-tile-metadata-renderer ytlr-line-renderer,
+body.WEB_PAGE_TYPE_WATCH ytlr-player-page ytlr-tile-metadata-renderer ytlr-line-renderer yt-formatted-string,
+body.WEB_PAGE_TYPE_WATCH ytlr-player-page yt-lockup-metadata-view-model yt-metadata-row,
+body.WEB_PAGE_TYPE_WATCH ytlr-watch-default ytlr-tile-metadata-renderer ytlr-line-renderer,
+body.WEB_PAGE_TYPE_WATCH ytlr-watch-default ytlr-tile-metadata-renderer ytlr-line-renderer yt-formatted-string,
+body.WEB_PAGE_TYPE_WATCH ytlr-watch-default yt-lockup-metadata-view-model yt-metadata-row {
   background: transparent!important;
   color: rgba(255,255,255,0.78)!important;
   color: var(--axo-text-secondary,rgba(255,255,255,0.78))!important;
@@ -515,26 +515,26 @@ ytlr-watch-default yt-lockup-metadata-view-model yt-metadata-row {
   line-height: 1.35!important
 }
 
-ytlr-pivot ytlr-tile-metadata-renderer ytlr-line-renderer yt-formatted-string,
-ytlr-pivot ytlr-tile-metadata-renderer ytlr-line-renderer yt-core-attributed-string,
-ytlr-pivot ytlr-tile-metadata-renderer ytlr-line yt-formatted-string,
-ytlr-pivot ytlr-tile-metadata-renderer ytlr-line yt-core-attributed-string,
-ytlr-pivot ytlr-tile-metadata-renderer yt-badge yt-formatted-string,
-ytlr-pivot ytlr-tile-metadata-renderer yt-badge yt-core-attributed-string,
-ytlr-pivot ytlr-tile-metadata-renderer ytlr-badge-renderer yt-formatted-string,
-ytlr-pivot ytlr-tile-metadata-renderer ytlr-badge-renderer yt-core-attributed-string,
-ytlr-pivot yt-lockup-metadata-view-model yt-metadata-row yt-formatted-string,
-ytlr-pivot yt-lockup-metadata-view-model yt-metadata-row yt-core-attributed-string,
-ytlr-watch-default ytlr-tile-metadata-renderer ytlr-line-renderer yt-formatted-string,
-ytlr-watch-default ytlr-tile-metadata-renderer ytlr-line-renderer yt-core-attributed-string,
-ytlr-watch-default ytlr-tile-metadata-renderer ytlr-line yt-formatted-string,
-ytlr-watch-default ytlr-tile-metadata-renderer ytlr-line yt-core-attributed-string,
-ytlr-watch-default ytlr-tile-metadata-renderer yt-badge yt-formatted-string,
-ytlr-watch-default ytlr-tile-metadata-renderer yt-badge yt-core-attributed-string,
-ytlr-watch-default ytlr-tile-metadata-renderer ytlr-badge-renderer yt-formatted-string,
-ytlr-watch-default ytlr-tile-metadata-renderer ytlr-badge-renderer yt-core-attributed-string,
-ytlr-watch-default yt-lockup-metadata-view-model yt-metadata-row yt-formatted-string,
-ytlr-watch-default yt-lockup-metadata-view-model yt-metadata-row yt-core-attributed-string {
+body.WEB_PAGE_TYPE_WATCH ytlr-pivot ytlr-tile-metadata-renderer ytlr-line-renderer yt-formatted-string,
+body.WEB_PAGE_TYPE_WATCH ytlr-pivot ytlr-tile-metadata-renderer ytlr-line-renderer yt-core-attributed-string,
+body.WEB_PAGE_TYPE_WATCH ytlr-pivot ytlr-tile-metadata-renderer ytlr-line yt-formatted-string,
+body.WEB_PAGE_TYPE_WATCH ytlr-pivot ytlr-tile-metadata-renderer ytlr-line yt-core-attributed-string,
+body.WEB_PAGE_TYPE_WATCH ytlr-pivot ytlr-tile-metadata-renderer yt-badge yt-formatted-string,
+body.WEB_PAGE_TYPE_WATCH ytlr-pivot ytlr-tile-metadata-renderer yt-badge yt-core-attributed-string,
+body.WEB_PAGE_TYPE_WATCH ytlr-pivot ytlr-tile-metadata-renderer ytlr-badge-renderer yt-formatted-string,
+body.WEB_PAGE_TYPE_WATCH ytlr-pivot ytlr-tile-metadata-renderer ytlr-badge-renderer yt-core-attributed-string,
+body.WEB_PAGE_TYPE_WATCH ytlr-pivot yt-lockup-metadata-view-model yt-metadata-row yt-formatted-string,
+body.WEB_PAGE_TYPE_WATCH ytlr-pivot yt-lockup-metadata-view-model yt-metadata-row yt-core-attributed-string,
+body.WEB_PAGE_TYPE_WATCH ytlr-watch-default ytlr-tile-metadata-renderer ytlr-line-renderer yt-formatted-string,
+body.WEB_PAGE_TYPE_WATCH ytlr-watch-default ytlr-tile-metadata-renderer ytlr-line-renderer yt-core-attributed-string,
+body.WEB_PAGE_TYPE_WATCH ytlr-watch-default ytlr-tile-metadata-renderer ytlr-line yt-formatted-string,
+body.WEB_PAGE_TYPE_WATCH ytlr-watch-default ytlr-tile-metadata-renderer ytlr-line yt-core-attributed-string,
+body.WEB_PAGE_TYPE_WATCH ytlr-watch-default ytlr-tile-metadata-renderer yt-badge yt-formatted-string,
+body.WEB_PAGE_TYPE_WATCH ytlr-watch-default ytlr-tile-metadata-renderer yt-badge yt-core-attributed-string,
+body.WEB_PAGE_TYPE_WATCH ytlr-watch-default ytlr-tile-metadata-renderer ytlr-badge-renderer yt-formatted-string,
+body.WEB_PAGE_TYPE_WATCH ytlr-watch-default ytlr-tile-metadata-renderer ytlr-badge-renderer yt-core-attributed-string,
+body.WEB_PAGE_TYPE_WATCH ytlr-watch-default yt-lockup-metadata-view-model yt-metadata-row yt-formatted-string,
+body.WEB_PAGE_TYPE_WATCH ytlr-watch-default yt-lockup-metadata-view-model yt-metadata-row yt-core-attributed-string {
   display: inline!important;
   -webkit-line-clamp: unset!important;
   -webkit-box-orient: initial!important;
@@ -542,7 +542,7 @@ ytlr-watch-default yt-lockup-metadata-view-model yt-metadata-row yt-core-attribu
   overflow: visible!important
 }
 
-ytlr-watch-default ytlr-pivot.zylon-focus::before {
+body.WEB_PAGE_TYPE_WATCH ytlr-watch-default ytlr-pivot.zylon-focus::before {
   content: ""!important;
   position: fixed!important;
   top: 0!important;
@@ -556,18 +556,18 @@ ytlr-watch-default ytlr-pivot.zylon-focus::before {
   z-index: -1!important
 }
 
-ytlr-watch-default ytlr-tile-metadata-renderer yt-badge,
-ytlr-watch-default ytlr-tile-metadata-renderer ytlr-badge-renderer,
-ytlr-pivot ytlr-tile-metadata-renderer yt-badge,
-ytlr-pivot ytlr-tile-metadata-renderer ytlr-badge-renderer {
+body.WEB_PAGE_TYPE_WATCH ytlr-watch-default ytlr-tile-metadata-renderer yt-badge,
+body.WEB_PAGE_TYPE_WATCH ytlr-watch-default ytlr-tile-metadata-renderer ytlr-badge-renderer,
+body.WEB_PAGE_TYPE_WATCH ytlr-pivot ytlr-tile-metadata-renderer yt-badge,
+body.WEB_PAGE_TYPE_WATCH ytlr-pivot ytlr-tile-metadata-renderer ytlr-badge-renderer {
   display: inline-block!important;
   vertical-align: middle!important;
   margin-top: 2px!important;
   text-shadow: none!important
 }
 
-ytlr-watch-default ytlr-tile-metadata-renderer ytlr-line yt-badge,
-ytlr-pivot ytlr-tile-metadata-renderer ytlr-line yt-badge {
+body.WEB_PAGE_TYPE_WATCH ytlr-watch-default ytlr-tile-metadata-renderer ytlr-line yt-badge,
+body.WEB_PAGE_TYPE_WATCH ytlr-pivot ytlr-tile-metadata-renderer ytlr-line yt-badge {
   background-color: rgba(255,255,255,0.16)!important;
   color: #f1f1f1!important;
   border-radius: 4px!important;

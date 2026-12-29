@@ -202,26 +202,18 @@ registerFeature({
 });
 registerFeature({
   id: "scrollBoost",
-  stage: "pre-boot",
+  stage: "idle",
   init: initScrollBoostLazy,
   destroy: destroyScrollBoostLazy
 });
 registerFeature({
   id: "voiceCapability",
-  stage: "pre-boot",
+  stage: "idle",
   init: initVoiceCapabilityLazy,
   destroy: destroyVoiceCapabilityLazy
 });
 
-// 2. Boot stage
-registerFeature({
-  id: "syslogRelay",
-  stage: "boot",
-  enabledWhen: "syslogEnabled",
-  requiresCapability: "hasControlServer",
-  init: initSyslogRelay,
-  destroy: destroySyslogRelay,
-});
+// 2. Boot stage (strictly first-paint & core runtime only)
 registerFeature({
   id: "performanceMode",
   stage: "boot",
@@ -229,56 +221,66 @@ registerFeature({
   init: initPerformanceMode
 });
 registerFeature({ id: "adblock", stage: "boot", init: initAdblock });
-registerFeature({ id: "watchedVideosDimmer", stage: "boot", init: initWatchedVideosDimmer, destroy: destroyWatchedVideosDimmer });
 registerFeature({ id: "featureTweaks", stage: "boot", init: initFeatureTweaks });
+registerFeature({ id: "ui", stage: "boot", init: initUI, destroy: destroyUI });
+registerFeature({ id: "theme", stage: "boot", init: initTheme });
+registerFeature({ id: "settings", stage: "boot", safeModeEssential: true, init: function () {} });
+
+// 2b. Deferred non-first-paint features (idle stage: requestIdleCallback / setTimeout 150ms)
+registerFeature({
+  id: "syslogRelay",
+  stage: "idle",
+  enabledWhen: "syslogEnabled",
+  requiresCapability: "hasControlServer",
+  init: initSyslogRelay,
+  destroy: destroySyslogRelay,
+});
+registerFeature({ id: "watchedVideosDimmer", stage: "idle", init: initWatchedVideosDimmer, destroy: destroyWatchedVideosDimmer });
 registerFeature({
   id: "hqThumbnailsFocusObserver",
-  stage: "boot",
+  stage: "idle",
   init: initHqThumbnailsFocusObserver
 });
-registerFeature({ id: "continuationPrefetch", stage: "boot", init: initContinuationPrefetch });
+registerFeature({ id: "continuationPrefetch", stage: "idle", init: initContinuationPrefetch });
 registerFeature({
   id: "focusPrefetch",
-  stage: "boot",
+  stage: "idle",
   enabledWhen: function () {
     return shouldAllowFocusPrefetch();
   },
   init: initFocusPrefetch,
   destroy: destroyFocusPrefetch,
 });
-registerFeature({ id: "ui", stage: "boot", init: initUI, destroy: destroyUI });
-registerFeature({ id: "speedUI", stage: "boot", init: initSpeedUI });
-registerFeature({ id: "theme", stage: "boot", init: initTheme });
-registerFeature({ id: "settings", stage: "boot", safeModeEssential: true, init: function () {} });
+registerFeature({ id: "speedUI", stage: "idle", init: initSpeedUI });
 registerFeature({
   id: "disableWhosWatching",
-  stage: "boot",
+  stage: "idle",
   init: initDisableWhosWatching
 });
 registerFeature({
   id: "updater",
-  stage: "boot",
+  stage: "idle",
   requiresCapability: "hasNativeUpdater",
   safeModeEssential: true,
   init: initUpdater
 });
-registerFeature({ id: "enableFeatures", stage: "boot", init: initEnableFeatures });
-registerFeature({ id: "castReceiver", stage: "boot", init: initCastReceiver });
-registerFeature({ id: "castDiscovery", stage: "boot", init: initCastDiscovery });
+registerFeature({ id: "enableFeatures", stage: "idle", init: initEnableFeatures });
+registerFeature({ id: "castReceiver", stage: "idle", init: initCastReceiver });
+registerFeature({ id: "castDiscovery", stage: "idle", init: initCastDiscovery });
 registerFeature({
   id: "clock",
-  stage: "boot",
+  stage: "idle",
   enabledWhen: function (ctx) {
     return ctx.configRead("clockMode") !== "off";
   },
   init: initClockLazy,
   destroy: destroyClockLazy,
 });
-registerFeature({ id: "panelShrink", stage: "boot", init: initPanelShrink });
-registerFeature({ id: "customUI", stage: "boot", init: initCustomUI });
+registerFeature({ id: "panelShrink", stage: "idle", init: initPanelShrink });
+registerFeature({ id: "customUI", stage: "idle", init: initCustomUI });
 registerFeature({
   id: "numberKeyShortcuts",
-  stage: "boot",
+  stage: "idle",
   enabledWhen: function (ctx) {
     var m = ctx.configRead("numberKeyMode");
     return m === "navigation" || m === "seekPercent";
@@ -288,14 +290,14 @@ registerFeature({
 });
 registerFeature({
   id: "sessionStability",
-  stage: "boot",
+  stage: "idle",
   enabledWhen: "enableSessionMemoryGuard",
   init: initSessionStability,
   destroy: destroySessionStability,
 });
 registerFeature({
   id: "qwertyKeyboard",
-  stage: "boot",
+  stage: "idle",
   enabledWhen: function (ctx) {
     return !!(ctx.configRead("enableQwertyKeyboard") || ctx.configRead("enableSystemKeyboard"));
   },
@@ -304,53 +306,53 @@ registerFeature({
 });
 registerFeature({
   id: "continueWatchingShelf",
-  stage: "boot",
+  stage: "idle",
   enabledWhen: "enableContinueWatchingShelf",
   init: initContinueWatchingShelf,
   destroy: destroyContinueWatchingShelf,
 });
 registerFeature({
   id: "fidelityMode",
-  stage: "boot",
+  stage: "idle",
   enabledWhen: "enableFidelityMode",
   init: initFidelityModeLazy,
   destroy: destroyFidelityModeLazy,
 });
 registerFeature({
   id: "originalTitles",
-  stage: "boot",
+  stage: "idle",
   enabledWhen: "enableNoTranslationTitles",
   init: initOriginalTitlesLazy,
   destroy: destroyOriginalTitlesLazy,
 });
 registerFeature({
   id: "previewTeardown",
-  stage: "boot",
+  stage: "idle",
   init: initPreviewTeardown,
   destroy: destroyPreviewTeardown,
 });
 registerFeature({
   id: "exitLifecycle",
-  stage: "boot",
+  stage: "idle",
   init: initExitLifecycleLazy,
   destroy: destroyExitLifecycleLazy,
 });
 registerFeature({
   id: "cleanWatchOverlay",
-  stage: "boot",
+  stage: "idle",
   enabledWhen: "enableCleanWatchOverlay",
   init: initCleanWatchOverlayLazy,
   destroy: destroyCleanWatchOverlayLazy,
 });
 registerFeature({
   id: "detachedMediaGuard",
-  stage: "boot",
+  stage: "idle",
   init: initDetachedMediaGuardLazy,
   destroy: destroyDetachedMediaGuardLazy,
 });
 registerFeature({
   id: "cdnResilience",
-  stage: "boot",
+  stage: "idle",
   enabledWhen: "enableCdnResilience",
   init: initCdnResilienceLazy,
   destroy: destroyCdnResilienceLazy,
