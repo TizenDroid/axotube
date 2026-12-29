@@ -39,6 +39,7 @@ import {
 import {
   hasKnownTopLevelKey,
   textMayHaveAds,
+  textMayHaveAdBadge,
   isAdItem,
   isShortsItem,
   isAdShelf,
@@ -128,11 +129,12 @@ function readFlags() {
   };
 }
 
-function shelfOptions(flags, adsOn, previews) {
+function shelfOptions(flags, adsOn, previews, skipBadgeWalk) {
   return {
     removeAds: adsOn,
     removeShorts: !flags.shorts,
     addPreviews: previews,
+    skipBadgeWalk: !!skipBadgeWalk,
     disableEnlargingThumbnails: !!flags.disableEnlargingThumbnails,
     enableShrinkingThumbnails: !!flags.enableShrinkingThumbnails,
     optional: {
@@ -361,6 +363,7 @@ function filterYoutubeResponse(r, text) {
   // The text pre-scan skips ad work for responses that cannot contain ad structures.
   var scanAds = textMayHaveAds(text);
   var adsOn = flags.adBlock && scanAds;
+  var skipBadgeWalk = adsOn && typeof text === "string" && !textMayHaveAdBadge(text);
 
   if (flags.adBlock) {
     applyInlineNoAdFlag(r);
@@ -406,7 +409,7 @@ function filterYoutubeResponse(r, text) {
       if (flags.hideUpdateReminder) browseList.contents = stripUpdateReminderItems(browseList.contents, true);
       if (adsOn) browseList.contents = removeBrowseAdSlots(browseList.contents);
       applySeparateWatchedShelf(browseList.contents, r);
-      processShelves(browseList.contents, shelfOptions(flags, adsOn, true));
+      processShelves(browseList.contents, shelfOptions(flags, adsOn, true, skipBadgeWalk));
       injectContinueWatchingShelf(browseList.contents, r);
     });
   }
@@ -421,7 +424,7 @@ function filterYoutubeResponse(r, text) {
       if (adsOn) {
         r.contents.sectionListRenderer.contents = removeBrowseAdSlots(r.contents.sectionListRenderer.contents);
       }
-      processShelves(r.contents.sectionListRenderer.contents, shelfOptions(flags, adsOn, true));
+      processShelves(r.contents.sectionListRenderer.contents, shelfOptions(flags, adsOn, true, skipBadgeWalk));
     });
   }
 
@@ -440,7 +443,7 @@ function filterYoutubeResponse(r, text) {
       if (adsOn) {
         slc.contents = removeBrowseAdSlots(slc.contents);
       }
-      processShelves(slc.contents, shelfOptions(flags, adsOn, true));
+      processShelves(slc.contents, shelfOptions(flags, adsOn, true, skipBadgeWalk));
     });
   }
 
@@ -456,7 +459,7 @@ function filterYoutubeResponse(r, text) {
       if (adsOn || !flags.shorts) {
         var before = items.length;
         items = items.filter(function (item) {
-          return !(adsOn && isAdItem(item)) && !(!flags.shorts && isShortsItem(item));
+          return !(adsOn && isAdItem(item, skipBadgeWalk)) && !(!flags.shorts && isShortsItem(item));
         });
         var dropped = before - items.length;
         if (dropped) bump("itemRemoved", dropped);
@@ -477,7 +480,7 @@ function filterYoutubeResponse(r, text) {
       if (adsOn || !flags.shorts) {
         var before = items.length;
         items = items.filter(function (item) {
-          return !(adsOn && isAdItem(item)) && !(!flags.shorts && isShortsItem(item));
+          return !(adsOn && isAdItem(item, skipBadgeWalk)) && !(!flags.shorts && isShortsItem(item));
         });
         var dropped = before - items.length;
         if (dropped) bump("itemRemoved", dropped);
@@ -524,7 +527,7 @@ function filterYoutubeResponse(r, text) {
                 surface.sectionListRenderer.contents,
               );
             }
-            processShelves(surface.sectionListRenderer.contents, shelfOptions(flags, adsOn, true));
+            processShelves(surface.sectionListRenderer.contents, shelfOptions(flags, adsOn, true, skipBadgeWalk));
           }
         }
       }
@@ -542,7 +545,7 @@ function filterYoutubeResponse(r, text) {
       watchNext.contents = applySigninPromptFilter(watchNext.contents, "alertWithActionsRenderer", flags);
       if (flags.hideUpdateReminder) watchNext.contents = stripUpdateReminderItems(watchNext.contents, true);
       if (adsOn) watchNext.contents = removeBrowseAdSlots(watchNext.contents);
-      processShelves(watchNext.contents, shelfOptions(flags, adsOn, false));
+      processShelves(watchNext.contents, shelfOptions(flags, adsOn, false, skipBadgeWalk));
       injectQueuedVideosShelf(watchNext.contents);
     });
   }
@@ -666,20 +669,35 @@ export function initAdblock() {
     var adPassAdBlock = true;
     var adPassHideEndScreens = false;
     var adPassHidePaidPromo = true;
+    var adPassCheckBadges = true;
+    var adPassCheckDynamicKeys = true;
+    var adPassCheckBanners = true;
+    var BANNER_SHELF_TEXT_RE =
+      /tvMasthead|promo|Promo|hideLogo|adActionInterstitial|adPlacement|pageTopAd|aboveFeedAd|belowPlayerAd|playerUnderlayAd|sequenceItemInPlayerAd|playerBytesSequenceItemAd|videoInterstitial|merchandiseShelf|productListRenderer|productShelfRenderer|Survey/;
+    var EXTRA_SHOPPING_TEXT_RE =
+      /featuredProducts|productsOverlay|shoppingOverlay|featuredProductsOverlay|productList|productShelf/;
+    var SHOPPING_KEY_FAST_RE =
+      /productsInVideo|shoppingOverlay|shoppingShelf|productList|merchandiseShelf|productShelf|qrCode|adInfoRenderer|visitAdvertiserLink|brandInteractionRenderer|shoppingTimely|productOverlay|tvSurfaceQrCode|productSticker|productCard|productItem|productDetails|productOffer|shoppingCard|shoppingCarousel|shoppingPanel|merchandiseCard|featuredProduct|timelyActionRenderer|engagement-panel-shopping|PAproduct_list|SHOPPING|LOCAL_MALL|STOREFRONT|TAG|OFFER|SELL|view products|featured products|tagged products|see products|shop products|shop now|buy now|scan qr|scan to |scan with|scan code|scan the qr|visit advertiser|affiliate|sponsored product|items in this video|Shop/i;
+    var SUPER_THANKS_FAST_RE = /SUPER_THANKS|MONEY_HEART|HANDS_HEART|super thanks|thanks/i;
+    var ASK_AI_FAST_RE =
+      /TRANSPORT_CONTROLS_BUTTON_TYPE_ASK|TRANSPORT_CONTROLS_BUTTON_TYPE_YOUCHAT_BUTTON|"ASK"|"SPARK"|"SPARKLES"|"AI_CHAT"|ask about this video|ask ai|chat_ai|conversation|"Ask"/i;
+    var AI_DISCLOSED_FAST_RE =
+      /hasAlteredContent|syntheticMedia|alteredContentDisclosure|altered or synthetic content/i;
     registerNodeVisitor(
       ADBLOCK_VISITOR_TYPES,
       function adblockNodeVisitor(node, ctx) {
         var key = ctx && ctx.key;
-        if (adPassHideEndScreens && key && isEndscreenKey(key)) {
+        if (!key) return;
+        if (adPassHideEndScreens && isEndscreenKey(key)) {
           bump("itemRemoved");
           return REMOVE_NODE;
         }
-        if (adPassHidePaidPromo && key && isPaidPromoKey(key)) {
+        if (adPassHidePaidPromo && isPaidPromoKey(key)) {
           bump("itemRemoved");
           return REMOVE_NODE;
         }
         if (!adPassAdBlock) return;
-        if (key && (DIRECT_AD_REMOVE_KEYS[key] || isDynamicAdOrQrKey(key))) {
+        if (DIRECT_AD_REMOVE_KEYS[key] || (adPassCheckDynamicKeys && isDynamicAdOrQrKey(key))) {
           bump(
             key === "tvMastheadRenderer" || key === "tvMastheadAutoplayVideoRenderer"
               ? "bannerRemoved"
@@ -691,20 +709,24 @@ export function initAdblock() {
           bump("itemRemoved");
           return REMOVE_NODE;
         }
-        if (key === "tileRenderer") {
-          if (isAdItem({ tileRenderer: node })) {
-            bump("itemRemoved");
-            return REMOVE_NODE;
+        if (adPassCheckBadges) {
+          if (key === "tileRenderer") {
+            if (isAdItem({ tileRenderer: node })) {
+              bump("itemRemoved");
+              return REMOVE_NODE;
+            }
+          } else if (key === "lockupViewModel") {
+            if (isAdItem({ lockupViewModel: node })) {
+              bump("itemRemoved");
+              return REMOVE_NODE;
+            }
           }
-        } else if (key === "lockupViewModel") {
-          if (isAdItem({ lockupViewModel: node })) {
-            bump("itemRemoved");
-            return REMOVE_NODE;
-          }
-        } else if (
-          key === "shelfRenderer" ||
-          key === "clusterShelfRenderer" ||
-          key === "clusterShelfViewModel"
+        }
+        if (
+          adPassCheckBanners &&
+          (key === "shelfRenderer" ||
+            key === "clusterShelfRenderer" ||
+            key === "clusterShelfViewModel")
         ) {
           var wrapper = {};
           wrapper[key] = node;
@@ -722,7 +744,20 @@ export function initAdblock() {
           adPassHideEndScreens = !!configRead("enableHideEndScreenCards");
           adPassHidePaidPromo = !configRead("enablePaidPromotionOverlay");
           if (!adPassAdBlock && !adPassHideEndScreens && !adPassHidePaidPromo) return false;
-          if (meta && typeof meta.text === "string") return textMayHaveAds(meta.text);
+          if (meta && typeof meta.text === "string") {
+            var txt = meta.text;
+            if (!textMayHaveAds(txt)) return false;
+            adPassCheckBadges = textMayHaveAdBadge(txt);
+            adPassCheckDynamicKeys =
+              txt.indexOf("inVideoQrCode") !== -1 ||
+              txt.indexOf("promotedSparkles") !== -1 ||
+              txt.indexOf("productsInVideo") !== -1;
+            adPassCheckBanners = BANNER_SHELF_TEXT_RE.test(txt);
+            return true;
+          }
+          adPassCheckBadges = true;
+          adPassCheckDynamicKeys = true;
+          adPassCheckBanners = true;
           return true;
         },
       },
@@ -734,6 +769,11 @@ export function initAdblock() {
     var commerceHideShopping = false;
     var commerceHideAskAi = true;
     var commerceHideAiDisclosed = false;
+    var commerceHasExtraProps = false;
+    var commerceHasShoppingKeys = false;
+    var commerceHasSuperThanks = false;
+    var commerceHasAskAi = false;
+    var commerceHasAiDisclosed = false;
     registerNodeVisitor(
       SHOPPING_RENDERER_KEYS.concat([
         "tileRenderer",
@@ -744,14 +784,20 @@ export function initAdblock() {
         "*",
       ]),
       function commerceClutterNodeVisitor(node, ctx) {
-        if (!commerceHideSuperThanks && !commerceHideShopping && !commerceHideAskAi && !commerceHideAiDisclosed) {
+        if (
+          !commerceHasExtraProps &&
+          !commerceHasShoppingKeys &&
+          !commerceHasSuperThanks &&
+          !commerceHasAskAi &&
+          !commerceHasAiDisclosed
+        ) {
           return;
         }
         var key = ctx && ctx.key;
-        if (commerceHideShopping && key && SHOPPING_RENDERER_KEY_SET[key]) {
+        if (commerceHasShoppingKeys && key && SHOPPING_RENDERER_KEY_SET[key]) {
           return REMOVE_NODE;
         }
-        if (commerceHideShopping) {
+        if (commerceHasExtraProps) {
           if (node.featuredProducts !== undefined && Object.prototype.hasOwnProperty.call(node, "featuredProducts")) delete node.featuredProducts;
           if (node.productsOverlay !== undefined && Object.prototype.hasOwnProperty.call(node, "productsOverlay")) delete node.productsOverlay;
           if (node.shoppingOverlay !== undefined && Object.prototype.hasOwnProperty.call(node, "shoppingOverlay")) delete node.shoppingOverlay;
@@ -760,7 +806,7 @@ export function initAdblock() {
           if (node.productShelf !== undefined && Object.prototype.hasOwnProperty.call(node, "productShelf")) delete node.productShelf;
         }
         if (
-          commerceHideAiDisclosed &&
+          commerceHasAiDisclosed &&
           (key === "tileRenderer" ||
             key === "lockupViewModel" ||
             key === "videoRenderer" ||
@@ -780,10 +826,10 @@ export function initAdblock() {
             node.toggleButtonRenderer !== undefined ||
             node.compactLinkRenderer !== undefined ||
             node.buttonViewModel !== undefined;
-          if (commerceHideSuperThanks && hasButtonKey && isSuperThanksItem(node)) {
+          if (commerceHasSuperThanks && hasButtonKey && isSuperThanksItem(node)) {
             return REMOVE_NODE;
           }
-          if (commerceHideShopping) {
+          if (commerceHasShoppingKeys) {
             if (
               hasButtonKey ||
               node.timelyActionRenderer !== undefined ||
@@ -807,14 +853,14 @@ export function initAdblock() {
             }
           }
           if (
-            commerceHideAskAi &&
+            commerceHasAskAi &&
             (hasButtonKey || node.chipCloudChipRenderer !== undefined) &&
             isAskAiItem(node)
           ) {
             return REMOVE_NODE;
           }
           if (
-            commerceHideAiDisclosed &&
+            commerceHasAiDisclosed &&
             (node.tileRenderer !== undefined ||
               node.lockupViewModel !== undefined ||
               node.lockupMetadataViewModel !== undefined ||
@@ -850,7 +896,27 @@ export function initAdblock() {
           commerceHideAskAi = hideAskAi;
           commerceHideAiDisclosed = hideAiDisclosed;
           if (!hideSuperThanks && !hideShopping && !hideAskAi && !hideAiDisclosed) return false;
-          if (meta && typeof meta.text === "string") return textMayHaveCommerceClutter(meta.text);
+          if (meta && typeof meta.text === "string") {
+            var txt = meta.text;
+            if (!textMayHaveCommerceClutter(txt)) return false;
+            commerceHasExtraProps = hideShopping && EXTRA_SHOPPING_TEXT_RE.test(txt);
+            commerceHasShoppingKeys = hideShopping && SHOPPING_KEY_FAST_RE.test(txt);
+            commerceHasSuperThanks = hideSuperThanks && SUPER_THANKS_FAST_RE.test(txt);
+            commerceHasAskAi = hideAskAi && ASK_AI_FAST_RE.test(txt);
+            commerceHasAiDisclosed = hideAiDisclosed && AI_DISCLOSED_FAST_RE.test(txt);
+            return (
+              commerceHasExtraProps ||
+              commerceHasShoppingKeys ||
+              commerceHasSuperThanks ||
+              commerceHasAskAi ||
+              commerceHasAiDisclosed
+            );
+          }
+          commerceHasExtraProps = hideShopping;
+          commerceHasShoppingKeys = hideShopping;
+          commerceHasSuperThanks = hideSuperThanks;
+          commerceHasAskAi = hideAskAi;
+          commerceHasAiDisclosed = hideAiDisclosed;
           return true;
         },
       },

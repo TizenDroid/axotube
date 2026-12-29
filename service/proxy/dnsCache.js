@@ -61,6 +61,7 @@ function createBoundedLookup(opts) {
     timeouts: 0,
     evictions: 0
   };
+  var inFlight = {};
 
   function getStore() {
     if (useDefault) {
@@ -126,13 +127,18 @@ function createBoundedLookup(opts) {
       return;
     }
 
+    var requestedFamily = (lookupOpts && typeof lookupOpts === "object" && typeof lookupOpts.family === "number")
+      ? lookupOpts.family
+      : (typeof lookupOpts === "number" ? lookupOpts : 0);
+    var cacheKey = requestedFamily === 6 ? (host + "|6") : host;
+
     var now = nowFn();
-    if (Object.prototype.hasOwnProperty.call(cache, host)) {
-      var entry = cache[host];
+    if (Object.prototype.hasOwnProperty.call(cache, cacheKey)) {
+      var entry = cache[cacheKey];
       if (entry && now < entry.expiresAt) {
         stats.hits += 1;
-        removeOrderKey(host);
-        order.push(host);
+        removeOrderKey(cacheKey);
+        order.push(cacheKey);
         var cachedAddr = entry.address;
         var cachedFam = entry.family || 4;
         process.nextTick(function () {
@@ -140,9 +146,16 @@ function createBoundedLookup(opts) {
         });
         return;
       }
-      delete cache[host];
-      removeOrderKey(host);
+      delete cache[cacheKey];
+      removeOrderKey(cacheKey);
     }
+
+    var queryFamily = requestedFamily === 6 ? 6 : 4;
+    if (Object.prototype.hasOwnProperty.call(inFlight, cacheKey)) {
+      inFlight[cacheKey].push({ cb: cb, all: all });
+      return;
+    }
+    inFlight[cacheKey] = [{ cb: cb, all: all }];
 
     stats.misses += 1;
     var settled = false;
@@ -156,11 +169,22 @@ function createBoundedLookup(opts) {
       }
     }
 
-    var requestedFamily = (lookupOpts && typeof lookupOpts === "object" && typeof lookupOpts.family === "number")
-      ? lookupOpts.family
-      : (typeof lookupOpts === "number" ? lookupOpts : 0);
     var primaryTimeoutMs = Math.max(50, Math.floor(timeoutMs * 0.6));
     var fallbackTimeoutMs = Math.max(50, timeoutMs - primaryTimeoutMs);
+
+    function flushWaiters(err, address, family) {
+      var waiters = inFlight[cacheKey] || [];
+      delete inFlight[cacheKey];
+      for (var w = 0; w < waiters.length; w++) {
+        try {
+          if (!err && address) {
+            deliverAddress(waiters[w].cb, waiters[w].all, address, family);
+          } else {
+            waiters[w].cb(err || new Error("DNS resolution failed for " + host));
+          }
+        } catch (eWait) {}
+      }
+    }
 
     function finish(err, address, family) {
       if (settled) return;
@@ -168,10 +192,10 @@ function createBoundedLookup(opts) {
       clearTimer();
       if (!err && address) {
         var resolvedFam = family || net.isIP(address) || 4;
-        storeEntry(host, address, resolvedFam);
-        deliverAddress(cb, all, address, resolvedFam);
+        storeEntry(cacheKey, address, resolvedFam);
+        flushWaiters(null, address, resolvedFam);
       } else {
-        cb(err || new Error("DNS resolution failed for " + host));
+        flushWaiters(err || new Error("DNS resolution failed for " + host), null, 0);
       }
     }
 
@@ -216,7 +240,6 @@ function createBoundedLookup(opts) {
     }, primaryTimeoutMs);
     if (timer && typeof timer.unref === "function") timer.unref();
 
-    var queryFamily = requestedFamily === 6 ? 6 : 4;
     try {
       lookupFn(host, { family: queryFamily }, function (err, address, family) {
         if (settled || fallbackStarted) return;

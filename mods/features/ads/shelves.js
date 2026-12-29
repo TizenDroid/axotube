@@ -143,8 +143,9 @@ export function processShelves(shelves, opts) {
     var dropped = 0;
     if (o.removeAds || o.removeShorts) {
       var before = items.length;
+      var skipBadgeWalk = o.skipBadgeWalk === true;
       items = items.filter(function (item) {
-        return !(o.removeAds && isAdItem(item)) && !(o.removeShorts && isShortsItem(item));
+        return !(o.removeAds && isAdItem(item, skipBadgeWalk)) && !(o.removeShorts && isShortsItem(item));
       });
       dropped = before - items.length;
       if (dropped) {

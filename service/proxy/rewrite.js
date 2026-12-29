@@ -18,15 +18,15 @@ function extractHostname(origin) {
 
 function hasRewritableToken(text) {
   return (
-    text.indexOf("youtube.com") !== -1 ||
-    text.indexOf("youtu.be") !== -1 ||
-    text.indexOf("ytimg.com") !== -1 ||
     text.indexOf("googlevideo.com") !== -1 ||
+    text.indexOf("youtube.com") !== -1 ||
+    text.indexOf("ytimg.com") !== -1 ||
     text.indexOf("gstatic.com") !== -1 ||
     text.indexOf("ggpht.com") !== -1 ||
-    text.indexOf("clients1.google.com") !== -1 ||
     text.indexOf("googleapis.com") !== -1 ||
     text.indexOf("yt3.googleusercontent.com") !== -1 ||
+    text.indexOf("clients1.google.com") !== -1 ||
+    text.indexOf("youtu.be") !== -1 ||
     text.indexOf("location.href") !== -1 ||
     text.indexOf("location.toString") !== -1 ||
     text.indexOf("euri:") !== -1 ||
@@ -68,6 +68,7 @@ function rewriteTrustedText(text, portOrOpts, contentTypeArg) {
   var runJsRules = !isJson && !isCss;
   var runNonCssApiRules = !isCss;
 
+  var origText = text;
   var proxyPrefix = origin + "/cors-bypass/";
   var escapedOrigin = origin.replace(/\//g, "\\/");
   var escapedProxyPrefix = escapedOrigin + "\\/cors-bypass\\/";
@@ -296,11 +297,13 @@ function rewriteTrustedText(text, portOrOpts, contentTypeArg) {
   }
 
   // Collapse any stacked cors-bypass prefixes so rewriting is idempotent.
-  var doubled = proxyPrefix + proxyPrefix;
-  while (text.indexOf(doubled) !== -1) text = text.split(doubled).join(proxyPrefix);
+  if (text !== origText) {
+    var doubled = proxyPrefix + proxyPrefix;
+    while (text.indexOf(doubled) !== -1) text = text.split(doubled).join(proxyPrefix);
 
-  var escapedDoubled = escapedProxyPrefix + escapedProxyPrefix;
-  while (text.indexOf(escapedDoubled) !== -1) text = text.split(escapedDoubled).join(escapedProxyPrefix);
+    var escapedDoubled = escapedProxyPrefix + escapedProxyPrefix;
+    while (text.indexOf(escapedDoubled) !== -1) text = text.split(escapedDoubled).join(escapedProxyPrefix);
+  }
 
   return text;
 }
