@@ -1350,13 +1350,19 @@ export function initMostReplayedHeatmap() {
       })
     );
     playerUnsubs.push(
-      PlayerController.on("play", function () {
+      PlayerController.on("play", function (evt) {
         lastTimeTickMountCheckAt = Date.now();
         if (deferredFetchVideoId) {
-          var playVid = typeof getCurrentVideoId === "function" ? getCurrentVideoId() : null;
-          if (playVid && playVid === deferredFetchVideoId) {
-            clearDeferredHeatmapFetch();
-            fetchHeatmapFromService(playVid, { document: getDoc(), window: getWin() });
+          var evVideo = evt && evt.video;
+          var ready = evVideo && typeof evVideo.readyState === "number"
+            ? evVideo.readyState >= 2
+            : !shouldDeferHeatmapFetch();
+          if (ready) {
+            var playVid = typeof getCurrentVideoId === "function" ? getCurrentVideoId() : null;
+            if (playVid && playVid === deferredFetchVideoId) {
+              clearDeferredHeatmapFetch();
+              fetchHeatmapFromService(playVid, { document: getDoc(), window: getWin() });
+            }
           }
         }
         ensureHeatmapMounted();
