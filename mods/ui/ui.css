@@ -550,6 +550,8 @@ ytlr-watch-default ytlr-pivot.zylon-focus::before {
   bottom: 0!important;
   left: 0!important;
   background: linear-gradient(to top,rgba(0,0,0,0.92) 0%,rgba(0,0,0,0.72) 55%,rgba(0,0,0,0.22) 85%,rgba(0,0,0,0) 100%)!important;
+  -webkit-transform: translateZ(0)!important;
+  transform: translateZ(0)!important;
   pointer-events: none!important;
   z-index: -1!important
 }
@@ -641,24 +643,34 @@ body.axo-adblock-enabled .html5-video-player ytlr-product-overlay-renderer {
   display: none!important
 }
 
+/* Single filter pass per thumbnail: avoid double-filtering both wrapper and inner img */
 body.axo-dim-thumbnails ytlr-thumbnail-details,
-body.axo-dim-thumbnails ytlr-thumbnail-details img,
-body.axo-dim-thumbnails ytlr-tile-renderer img,
-body.axo-dim-thumbnails yt-lockup-view-model img {
+body.axo-dim-thumbnails ytlr-tile-renderer > img,
+body.axo-dim-thumbnails yt-lockup-view-model > img {
   -webkit-filter: brightness(0.75)!important;
   filter: brightness(0.75)!important;
   transition: -webkit-filter 0.18s ease,filter 0.18s ease!important
 }
 
+body.axo-dim-thumbnails ytlr-thumbnail-details img {
+  -webkit-filter: none!important;
+  filter: none!important;
+  transition: none!important
+}
+
 body.axo-dim-thumbnails .zylon-focus ytlr-thumbnail-details,
 body.axo-dim-thumbnails ytlr-tile-renderer.zylon-focus ytlr-thumbnail-details,
 body.axo-dim-thumbnails ytlr-thumbnail-details.zylon-focus,
-body.axo-dim-thumbnails ytlr-tile-renderer.zylon-focus img,
-body.axo-dim-thumbnails ytlr-tile-renderer.zylon-focus ytlr-thumbnail-details img,
-body.axo-dim-thumbnails yt-lockup-view-model.zylon-focus img,
-body.axo-dim-thumbnails ytlr-thumbnail-details.zylon-focus img {
+body.axo-dim-thumbnails ytlr-tile-renderer.zylon-focus > img,
+body.axo-dim-thumbnails yt-lockup-view-model.zylon-focus > img {
   -webkit-filter: brightness(0.92)!important;
   filter: brightness(0.92)!important
+}
+
+body.axo-dim-thumbnails ytlr-tile-renderer.zylon-focus ytlr-thumbnail-details img,
+body.axo-dim-thumbnails ytlr-thumbnail-details.zylon-focus img {
+  -webkit-filter: none!important;
+  filter: none!important
 }
 
 body.axo-dim-watched ytlr-tile-renderer.axo-watched-tile,
@@ -699,12 +711,17 @@ body.axotube-hide-update-reminder [data-axotube-update-reminder="1"] {
 }
 
 /* Player UI readability & visibility (top gradient, title/timestamp contrast, captions) */
+body.app-quality-root.WEB_PAGE_TYPE_WATCH ytlr-watch-default ytlr-player-actions-container,
+body.WEB_PAGE_TYPE_WATCH ytlr-watch-default ytlr-time-counter {
+  contain: style
+}
+
 body.WEB_PAGE_TYPE_WATCH ytlr-watch-metadata yt-formatted-string,
 body.WEB_PAGE_TYPE_WATCH ytlr-watch-metadata yt-core-attributed-string,
 body.WEB_PAGE_TYPE_WATCH ytlr-video-title-tray yt-formatted-string,
 body.WEB_PAGE_TYPE_WATCH ytlr-video-title-tray yt-core-attributed-string {
   color: #ffffff!important;
-  text-shadow: 0 2px 6px rgba(0,0,0,0.92),0 0 2px rgba(0,0,0,0.85)!important
+  text-shadow: 0 2px 5px rgba(0,0,0,0.92)!important
 }
 
 body.WEB_PAGE_TYPE_WATCH ytlr-watch-default ytlr-progress-bar > div,
@@ -713,12 +730,12 @@ body.WEB_PAGE_TYPE_WATCH ytlr-watch-default ytlr-progress-bar span,
 body.WEB_PAGE_TYPE_WATCH ytlr-watch-default ytlr-time-counter,
 body.WEB_PAGE_TYPE_WATCH ytlr-watch-default ytlr-time-counter span {
   color: #f1f1f1!important;
-  text-shadow: 0 1px 4px rgba(0,0,0,0.95),0 0 2px rgba(0,0,0,0.95)!important
+  text-shadow: 0 1px 3px rgba(0,0,0,0.95)!important
 }
 
 body.WEB_PAGE_TYPE_WATCH .ytp-caption-segment {
   background-color: rgba(8,8,8,0.82)!important;
-  text-shadow: 0 2px 4px rgba(0,0,0,0.95),0 0 2px rgba(0,0,0,0.95)!important;
+  text-shadow: 0 2px 4px rgba(0,0,0,0.95)!important;
   border-radius: 4px;
   padding: 0.06em 0.25em
 }
@@ -751,8 +768,8 @@ ytlr-multiview-container .ytp-caption-segment,
 }
 
 /* GPU D-pad focus transitions (overridden by perf-balanced/ultra below) */
-ytlr-tile-renderer,yt-lockup-view-model{transition:transform 120ms cubic-bezier(0.2,0,0,1)}
-ytlr-tile-renderer.zylon-focus,yt-lockup-view-model.zylon-focus{backface-visibility:hidden;transform:translate3d(0,0,0);box-shadow:none!important;backdrop-filter:none!important}
+ytlr-tile-renderer,yt-lockup-view-model{-webkit-transition:-webkit-transform 120ms cubic-bezier(0.2,0,0,1);transition:transform 120ms cubic-bezier(0.2,0,0,1)}
+ytlr-tile-renderer.zylon-focus,yt-lockup-view-model.zylon-focus{-webkit-backface-visibility:hidden;backface-visibility:hidden;-webkit-transform:translate3d(0,0,0);transform:translate3d(0,0,0);box-shadow:none!important;backdrop-filter:none!important}
 
 /* Performance Mode: Medium (Keep Visuals) */
 body.axotube-perf-medium ytlr-tile-renderer,

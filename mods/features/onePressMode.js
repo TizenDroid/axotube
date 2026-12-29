@@ -232,7 +232,9 @@ function isHiddenByAncestor(el) {
     if (node.getAttribute && (node.getAttribute("aria-hidden") === "true" || node.getAttribute("hidden") !== null)) return true;
     if (node.classList && node.classList.contains("zylon-hidden")) return true;
     if (node.style && (node.style.display === "none" || node.style.visibility === "hidden")) return true;
-    if (typeof window.getComputedStyle === "function") {
+    if (node === document.body) break;
+    var hasClass = typeof node.className === "string" ? node.className.length > 0 : !!node.className;
+    if (hasClass && typeof window.getComputedStyle === "function") {
       var style = window.getComputedStyle(node);
       if (style && (style.display === "none" || style.visibility === "hidden")) return true;
     }

@@ -89,6 +89,14 @@ export var WHOS_WATCHING_FLAGS = {
   whos_watching_enabled: false,
 };
 
+export var ENGINE_PERF_FLAGS = {
+  enable_faster_inline_styles: true,
+  disable_pretty_print_innertube_responses: true,
+  playback_preview_detach_on_unmount: true,
+  render_watch_ui_after_playback_start_warm: true,
+  enable_watch_perf_improvements: true,
+};
+
 export var HEAVY_TELEMETRY_FLAGS = {
   web_attention_logging_enabled: false,
   web_attention_logging_export_to_gel: false,
@@ -107,7 +115,21 @@ export var HEAVY_TELEMETRY_FLAGS = {
   web_tracing_enabled_spans: [],
   device_snapshot_logging_ratio: 0,
   max_device_snapshot_logging_calls: 0,
+  web_log_memory_total_kbytes: false,
+  enable_memory_total_kbytes_logging: false,
+  html5_log_trigger_events_with_debug_data: false,
+  web_enable_wiz_next_hover_logging: false,
+  embeds_web_enable_fullscreen_conversion_ve_logging: false,
+  att_web_record_metrics: false,
+  web_fix_reused_component_impression_logging: false,
+  log_heartbeat_with_lifecycles: false,
+  log_window_onerror_fraction: 0,
+  prefetch_coordinator_error_logging_sampling_rate: 0,
+  initial_gel_batch_timeout: 30000,
+  web_logging_max_batch: 60,
 };
+
+var hasOwn = Object.prototype.hasOwnProperty;
 
 function cloneValue(val) {
   return Array.isArray(val) ? val.slice() : val;
@@ -182,13 +204,13 @@ export function readEarlyConfigMap(winOverride) {
     // Legacy migrations aligned with shared/configPolicy.js.
     if (
       src.enablePerformanceMode === true &&
-      !Object.prototype.hasOwnProperty.call(src, "performanceMode")
+      !hasOwn.call(src, "performanceMode")
     ) {
       out.performanceMode = "balanced";
     }
     if (
       src.enableHideWatchedVideos === true &&
-      !Object.prototype.hasOwnProperty.call(src, "watchedVideosMode")
+      !hasOwn.call(src, "watchedVideosMode")
     ) {
       out.watchedVideosMode = "hide";
     }
@@ -205,6 +227,9 @@ export function computeSafeEarlyFlags(cfg) {
 
   // Always disable Onesie client-side behind local proxy.
   mergeInto(overrides, ONESIE_FLAGS);
+
+  // Zero-visual-regression YouTube TV engine performance flags (verified in live kabuki m=base).
+  mergeInto(overrides, ENGINE_PERF_FLAGS);
 
   // AdBlock-controlled groups (default enableAdBlock = true).
   if (c.enableAdBlock !== false) {
@@ -236,54 +261,63 @@ function serializeFlagValue(val) {
   return String(val);
 }
 
-var _lastSanitizeIn = null;
-var _lastSanitizeOverrides = null;
-var _lastSanitizeForce = false;
-var _lastSanitizeOut = null;
+var SANITIZE_CACHE_MAX = 4;
+var _sanitizeCache = [];
 
 export function sanitizeSerializedExperimentFlags(str, overrides, forceAppendOnesie) {
   if (typeof str !== "string" || !str) return str;
   var map = overrides || {};
   var force = !!forceAppendOnesie;
-  if (str === _lastSanitizeIn && map === _lastSanitizeOverrides && force === _lastSanitizeForce) {
-    return _lastSanitizeOut;
+  var ci;
+  for (ci = 0; ci < _sanitizeCache.length; ci++) {
+    var entry = _sanitizeCache[ci];
+    if (entry.input === str && entry.map === map && entry.force === force) {
+      return entry.out;
+    }
   }
   var parts = str.split("&");
   var seen = {};
+  var changed = false;
   var i;
   for (i = 0; i < parts.length; i++) {
     var seg = parts[i];
     if (!seg) continue;
     var eq = seg.indexOf("=");
     var key = eq === -1 ? seg : seg.slice(0, eq);
-    if (Object.prototype.hasOwnProperty.call(map, key)) {
-      parts[i] = key + "=" + serializeFlagValue(map[key]);
+    if (hasOwn.call(map, key)) {
+      var nextSeg = key + "=" + serializeFlagValue(map[key]);
+      if (nextSeg !== seg) {
+        parts[i] = nextSeg;
+        changed = true;
+      }
       seen[key] = true;
     }
   }
   if (force) {
     for (i = 0; i < SERIALIZED_FORCE_APPEND_KEYS.length; i++) {
       var k = SERIALIZED_FORCE_APPEND_KEYS[i];
-      if (!seen[k] && Object.prototype.hasOwnProperty.call(map, k)) {
+      if (!seen[k] && hasOwn.call(map, k)) {
         parts.push(k + "=" + serializeFlagValue(map[k]));
         seen[k] = true;
+        changed = true;
       }
     }
     if (map.tvhtml5_disable_ad_network_machine === true) {
       for (i = 0; i < CLEAN_NETWORK_MACHINE_APPEND_KEYS.length; i++) {
         var ck = CLEAN_NETWORK_MACHINE_APPEND_KEYS[i];
-        if (!seen[ck] && Object.prototype.hasOwnProperty.call(map, ck)) {
+        if (!seen[ck] && hasOwn.call(map, ck)) {
           parts.push(ck + "=" + serializeFlagValue(map[ck]));
           seen[ck] = true;
+          changed = true;
         }
       }
     }
   }
-  var result = parts.join("&");
-  _lastSanitizeIn = str;
-  _lastSanitizeOverrides = map;
-  _lastSanitizeForce = force;
-  _lastSanitizeOut = result;
+  var result = changed ? parts.join("&") : str;
+  if (_sanitizeCache.length >= SANITIZE_CACHE_MAX) {
+    _sanitizeCache.shift();
+  }
+  _sanitizeCache.push({ input: str, map: map, force: force, out: result });
   return result;
 }
 
@@ -295,12 +329,13 @@ function defineLockedFlagAccessor(target, propName, overrideVal) {
     return false;
   }
   if (desc && desc.configurable === false) return false;
+  var isArr = Array.isArray(overrideVal);
   try {
     Object.defineProperty(target, propName, {
       configurable: true,
       enumerable: desc ? !!desc.enumerable : true,
       get: function () {
-        return cloneValue(overrideVal);
+        return isArr ? overrideVal.slice() : overrideVal;
       },
       set: function () {
         // Ignore late direct mutations to overridden experiment flags.
@@ -331,7 +366,8 @@ function defineStringSanitizingAccessor(target, propName, sanitizer) {
       configurable: true,
       enumerable: desc ? !!desc.enumerable : true,
       get: function () {
-        var v = hasAccessor && typeof desc.get === "function" ? desc.get.call(target) : currentVal;
+        if (!hasAccessor) return currentVal;
+        var v = typeof desc.get === "function" ? desc.get.call(target) : undefined;
         return typeof v === "string" ? sanitizer(v) : v;
       },
       set: function (val) {
@@ -343,7 +379,7 @@ function defineStringSanitizingAccessor(target, propName, sanitizer) {
   } catch (e2) {}
 }
 
-function patchFlagsObject(target, overrides) {
+function patchFlagsObject(target, overrides, overrideKeys) {
   if (!target || typeof target !== "object") return;
   var lockedMap = target.__axoFlagLocks;
   if (!lockedMap) {
@@ -357,7 +393,7 @@ function patchFlagsObject(target, overrides) {
       });
     } catch (e0) {}
   }
-  var keys = Object.keys(overrides);
+  var keys = overrideKeys || Object.keys(overrides);
   for (var i = 0; i < keys.length; i++) {
     var k = keys[i];
     if (lockedMap[k]) continue;
@@ -424,6 +460,7 @@ export function installEarlyFlags(winOverride) {
   }
 
   var overrides = computeSafeEarlyFlags(readEarlyConfigMap(win));
+  var overrideKeys = Object.keys(overrides);
   var consumers = [];
 
   function notifyConsumers(hookName, arg1, arg2) {
@@ -439,7 +476,7 @@ export function installEarlyFlags(winOverride) {
 
   function sanitizeSinglePlayerContextConfig(cfg) {
     if (!cfg || typeof cfg !== "object") return;
-    if (Object.prototype.hasOwnProperty.call(cfg, "onesieHotConfig")) {
+    if (hasOwn.call(cfg, "onesieHotConfig")) {
       try {
         delete cfg.onesieHotConfig;
       } catch (e) {
@@ -520,12 +557,12 @@ export function installEarlyFlags(winOverride) {
   }
 
   function sanitizeExperimentFlags(flagsObj) {
-    patchFlagsObject(flagsObj, overrides);
+    patchFlagsObject(flagsObj, overrides, overrideKeys);
   }
 
   function sanitizeConfigContainer(obj) {
     if (!obj || typeof obj !== "object") return;
-    if (Object.prototype.hasOwnProperty.call(obj, "onesieHotConfig")) {
+    if (hasOwn.call(obj, "onesieHotConfig")) {
       try {
         delete obj.onesieHotConfig;
       } catch (e) {
@@ -576,21 +613,18 @@ export function installEarlyFlags(winOverride) {
     } catch (e) {}
   }
 
+  function hookAllYtcfgStores(ytcfg) {
+    var d = null;
+    try { if (typeof ytcfg.d === "function") d = ytcfg.d(); } catch (e) {}
+    if (d && typeof d === "object") hookYtcfgDataStore(d);
+    if (ytcfg.data_ && typeof ytcfg.data_ === "object" && ytcfg.data_ !== d) hookYtcfgDataStore(ytcfg.data_);
+    var yc = win.yt && win.yt.config_;
+    if (yc && typeof yc === "object" && yc !== d && yc !== ytcfg.data_) hookYtcfgDataStore(yc);
+  }
+
   function applyToYtcfg(ytcfg) {
     if (!ytcfg || typeof ytcfg !== "object") return;
-    var dataObj = null;
-    try {
-      if (typeof ytcfg.d === "function") dataObj = ytcfg.d();
-    } catch (e) {}
-    if (dataObj && typeof dataObj === "object") {
-      hookYtcfgDataStore(dataObj);
-    }
-    if (ytcfg.data_ && typeof ytcfg.data_ === "object" && ytcfg.data_ !== dataObj) {
-      hookYtcfgDataStore(ytcfg.data_);
-    }
-    if (win.yt && typeof win.yt === "object" && win.yt.config_ && typeof win.yt.config_ === "object" && win.yt.config_ !== dataObj && win.yt.config_ !== ytcfg.data_) {
-      hookYtcfgDataStore(win.yt.config_);
-    }
+    hookAllYtcfgStores(ytcfg);
 
     if (typeof ytcfg.set === "function" && !ytcfg.__axoEarlyFlagsSetWrapped) {
       var origSet = ytcfg.set;
@@ -604,13 +638,28 @@ export function installEarlyFlags(winOverride) {
       } catch (e0) {}
 
       var wrappedSet = function () {
-        var args = Array.prototype.slice.call(arguments);
-        notifyConsumers("onBeforeYtcfgSet", ytcfg, args);
+        var argLen = arguments.length;
+        var isSingleKey = argLen >= 2 && typeof arguments[0] === "string";
+        var key = isSingleKey ? arguments[0] : null;
+        var needsContainerCheck =
+          !isSingleKey ||
+          key === "onesieHotConfig" ||
+          key === "WEB_PLAYER_CONTEXT_CONFIGS" ||
+          key === "EXPERIMENT_FLAGS" ||
+          key === "serializedExperimentFlags" ||
+          key === "serializedClientExperimentFlags" ||
+          hasOwn.call(overrides, key);
+
+        var args = null;
+        if (consumers.length > 0) {
+          args = new Array(argLen);
+          for (var ai = 0; ai < argLen; ai++) args[ai] = arguments[ai];
+          notifyConsumers("onBeforeYtcfgSet", ytcfg, args);
+        }
 
         var res;
-        if (args.length >= 2 && typeof args[0] === "string") {
-          var key = args[0];
-          var val = args[1];
+        if (isSingleKey) {
+          var val = arguments[1];
           if (key === "onesieHotConfig") {
             res = undefined;
           } else if (key === "WEB_PLAYER_CONTEXT_CONFIGS" && val && typeof val === "object") {
@@ -623,33 +672,27 @@ export function installEarlyFlags(winOverride) {
             res = origSet.call(this, key, sanitizeSerializedExperimentFlags(val, overrides, true));
           } else if (key === "serializedClientExperimentFlags" && typeof val === "string") {
             res = origSet.call(this, key, sanitizeSerializedExperimentFlags(val, overrides, false));
-          } else if (Object.prototype.hasOwnProperty.call(overrides, key)) {
+          } else if (hasOwn.call(overrides, key)) {
             res = origSet.call(this, key, cloneValue(overrides[key]));
           } else {
-            res = origSet.apply(this, args);
+            res = origSet.apply(this, arguments);
           }
         } else {
-          if (args.length >= 1 && args[0] && typeof args[0] === "object") {
-            sanitizeConfigContainer(args[0]);
+          if (argLen >= 1 && arguments[0] && typeof arguments[0] === "object") {
+            sanitizeConfigContainer(arguments[0]);
           }
-          res = origSet.apply(this, args);
+          res = origSet.apply(this, arguments);
         }
 
-        var dAfter = null;
-        try {
-          if (typeof ytcfg.d === "function") dAfter = ytcfg.d();
-        } catch (e2) {}
-        if (dAfter && typeof dAfter === "object") {
-          hookYtcfgDataStore(dAfter);
-        }
-        if (ytcfg.data_ && typeof ytcfg.data_ === "object" && ytcfg.data_ !== dAfter) {
+        if (needsContainerCheck) {
+          hookAllYtcfgStores(ytcfg);
+        } else if (ytcfg.data_ && typeof ytcfg.data_ === "object" && !ytcfg.data_.__axoEarlyFlagsStoreHooked) {
           hookYtcfgDataStore(ytcfg.data_);
         }
-        if (win.yt && typeof win.yt === "object" && win.yt.config_ && typeof win.yt.config_ === "object" && win.yt.config_ !== dAfter && win.yt.config_ !== ytcfg.data_) {
-          hookYtcfgDataStore(win.yt.config_);
-        }
 
-        notifyConsumers("onAfterYtcfgSet", ytcfg, args);
+        if (consumers.length > 0) {
+          notifyConsumers("onAfterYtcfgSet", ytcfg, args);
+        }
         return res;
       };
 
@@ -691,7 +734,7 @@ export function installEarlyFlags(winOverride) {
     if (!env || typeof env !== "object") return;
     try {
       if (env.flags && typeof env.flags === "object") {
-        patchFlagsObject(env.flags, overrides);
+        patchFlagsObject(env.flags, overrides, overrideKeys);
       }
       if (!env.__axoEarlyFlagsEnvHooked) {
         defineSanitizingAccessor(env, "flags", sanitizeExperimentFlags);

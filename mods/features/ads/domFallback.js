@@ -280,7 +280,10 @@ function scheduleObservedFlush() {
   if (typeof scheduleTimeout === "function") {
     pendingFrame = scheduleTimeout(flushObservedNodes, delay);
   } else if (typeof setTimeout === "function") {
-    pendingFrame = setTimeout(flushObservedNodes, delay);
+    var tid = setTimeout(flushObservedNodes, delay);
+    pendingFrame = function () {
+      clearTimeout(tid);
+    };
   } else {
     flushObservedNodes();
   }

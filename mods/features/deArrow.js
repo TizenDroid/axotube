@@ -560,8 +560,11 @@ export function flushPendingDomPatches(docOverride) {
 function scheduleLiveDomPatch(videoId, data, titlesEnabled, thumbnailsEnabled) {
   if (!titlesEnabled && !thumbnailsEnabled) return;
   if (typeof document === "undefined" || !document) return;
-  var patched = patchLiveDomForVideo(videoId, data, titlesEnabled, thumbnailsEnabled, document);
-  if (patched > 0) return;
+  var navBusy = typeof isNavBusy === "function" && isNavBusy();
+  if (!navBusy) {
+    var patched = patchLiveDomForVideo(videoId, data, titlesEnabled, thumbnailsEnabled, document);
+    if (patched > 0) return;
+  }
 
   var now = Date.now ? Date.now() : new Date().getTime();
   pendingDomPatches[videoId] = {
@@ -570,6 +573,13 @@ function scheduleLiveDomPatch(videoId, data, titlesEnabled, thumbnailsEnabled) {
     thumbnailsEnabled: thumbnailsEnabled,
     expiresAt: now + PENDING_DOM_TTL_MS,
   };
+  if (navBusy && !deArrowNavRetryTimer && typeof scheduleTimeout === "function") {
+    var patchRem = typeof getNavBusyRemainingMs === "function" ? getNavBusyRemainingMs() : 250;
+    deArrowNavRetryTimer = scheduleTimeout(function () {
+      deArrowNavRetryTimer = null;
+      flushPendingDomPatches();
+    }, Math.max(60, patchRem + 40));
+  }
   if (!domBusUnsub && typeof subscribeDom === "function") {
     domBusUnsub = subscribeDom(
       function (mutations) {
@@ -986,6 +996,14 @@ export function resetDeArrowCache(videoID) {
   }
   deArrowCache.clear();
   pendingDomPatches = {};
+  if (typeof deArrowNavRetryTimer === "function") {
+    try { deArrowNavRetryTimer(); } catch (e) {}
+    deArrowNavRetryTimer = null;
+  }
+  if (typeof deArrowDrainRetryTimer === "function") {
+    try { deArrowDrainRetryTimer(); } catch (e) {}
+    deArrowDrainRetryTimer = null;
+  }
   detachPendingDomObserver();
 }
 

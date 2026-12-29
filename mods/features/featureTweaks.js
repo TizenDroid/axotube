@@ -72,6 +72,26 @@ const tweaks = {
   enableGelSliLogging: false,
   logPlayerInSqueezeback: false,
   preloadWatchPageFromPreviewDelayMs: 4000,
+  deviceSnapshotLoggingRatio: 0,
+  maxDeviceSnapshotLoggingCalls: 0,
+  spanTracingMaxSnapshots: 0,
+  spanTracingSnapshotIntervalMS: 0,
+  cobaltMetricsEventIntervalSecs: 0,
+  cobaltRequestHistogramsIntervalSecs: 0,
+  enableCobaltHttpCacheLoggingObserver: false,
+  enableCsiSpansWithBufferSize: 0,
+  reloadFlushLogsTimeoutMs: 0,
+  disableLogEventSliHoldback: true,
+  delayLaunchUrlLogging: true,
+  delayRenderOffscreenThumbnailOverlays: true,
+  enableConditionalLeftNavDebounceRequests: true,
+  enableLeftNavDebounceRequests: true,
+  // Verified live YouTube TV engine performance switches (preserve HQ thumbs, animations, MDX/Cast).
+  enableFasterInlineStyles: true,
+  disablePrettyPrintInnertubeResponses: true,
+  playbackPreviewDetachOnUnmount: true,
+  renderWatchUiAfterPlaybackStartWarm: true,
+  enableWatchPerfImprovements: true,
 
   // Plausible-other-chunk flags. main.js never reads these directly (map +
   // defaults snapshot only, hence "dead" inside this single bundle), but the
@@ -93,35 +113,40 @@ const tweaks = {
   useReduxForPlayerStyles: true,
 };
 
-function buildTweaks() {
-  var out = {};
-  var keys = Object.keys(tweaks);
-  for (var i = 0; i < keys.length; i++) {
-    out[keys[i]] = tweaks[keys[i]];
-  }
-  if (typeof configRead === "function") {
-    var hbr = configRead("enablePremiumHbrSupport");
-    if (typeof hbr === "boolean") out.enablePremiumHbrSupport = hbr;
-    var abortNav = configRead("abortPendingPageRequests");
-    if (typeof abortNav === "boolean") out.abortPendingPageRequests = abortNav;
-    var gridWn = configRead("enableGridWatchNext");
-    if (typeof gridWn === "boolean") out.enableGridWatchNext = gridWn;
-  }
-  return out;
-}
+var TWEAK_KEYS = Object.keys(tweaks);
+var REACTIVE_CONFIG_KEYS = {
+  enablePremiumHbrSupport: true,
+  abortPendingPageRequests: true,
+  enableGridWatchNext: true,
+};
 
 function apply() {
   try {
     if (
       typeof window === "undefined" ||
       !window.tectonicConfig ||
-      typeof window.tectonicConfig.featureSwitches !== "object"
+      typeof window.tectonicConfig.featureSwitches !== "object" ||
+      !window.tectonicConfig.featureSwitches
     ) {
       return false;
     }
 
-    window.tectonicConfig.disallowUnifiedFlagAccess = false;
-    Object.assign(window.tectonicConfig.featureSwitches, buildTweaks());
+    if (window.tectonicConfig.disallowUnifiedFlagAccess !== false) {
+      window.tectonicConfig.disallowUnifiedFlagAccess = false;
+    }
+    var fs = window.tectonicConfig.featureSwitches;
+    var hasConfigRead = typeof configRead === "function";
+    for (var i = 0; i < TWEAK_KEYS.length; i++) {
+      var key = TWEAK_KEYS[i];
+      var nextVal = tweaks[key];
+      if (hasConfigRead && REACTIVE_CONFIG_KEYS[key]) {
+        var cfgVal = configRead(key);
+        if (typeof cfgVal === "boolean") nextVal = cfgVal;
+      }
+      if (fs[key] !== nextVal) {
+        fs[key] = nextVal;
+      }
+    }
     return true;
   } catch (err) {
     return false;
@@ -152,7 +177,9 @@ export function initFeatureTweaks() {
   retries = 0;
   tryApply();
   if (configChangeEmitter && typeof configChangeEmitter.addEventListener === "function") {
-    tweakConfigListener = () => {
+    tweakConfigListener = function (event) {
+      var key = event && event.detail ? event.detail.key : null;
+      if (key && !REACTIVE_CONFIG_KEYS[key]) return;
       apply();
     };
     configChangeEmitter.addEventListener("configChange", tweakConfigListener);

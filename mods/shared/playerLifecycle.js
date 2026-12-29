@@ -166,6 +166,7 @@ function attachVideoListeners(video) {
     emitEvent("timeTick", {
       videoId: currentVideoId,
       video: video,
+      player: currentPlayer,
       currentTime: m.currentTime,
       duration: m.duration,
       playbackRate: m.playbackRate,
@@ -178,6 +179,7 @@ function attachVideoListeners(video) {
     emitEvent("timeTick", {
       videoId: currentVideoId,
       video: video,
+      player: currentPlayer,
       currentTime: m.currentTime,
       duration: m.duration,
       playbackRate: m.playbackRate,
@@ -333,6 +335,76 @@ var BROWSE_TILE_TAGS = {
   "ytlr-avatar-lockup": true,
 };
 
+var OVERLAY_SENSITIVE_ATTRS = {
+  "class": true,
+  "hidden": true,
+  "aria-hidden": true,
+  "aria-modal": true,
+  "role": true,
+  "open": true,
+  "style": true,
+};
+
+var PLAYBACK_NOISE_TAGS = {
+  "ytlr-progress-bar": true,
+  "ytlr-time-counter": true,
+  "ytlr-multi-markers-player-bar-renderer": true,
+  "ytlr-caption-window-container": true,
+  "ytlr-caption-window": true,
+  "ytp-caption-window-container": true,
+  "ytp-progress-bar": true,
+};
+
+var PLAYBACK_STYLE_ONLY_ATTRS = {
+  "style": true,
+  "aria-valuenow": true,
+  "aria-valuetext": true,
+};
+
+function isNodeStillConnected(el) {
+  if (!el) return false;
+  if (typeof el.isConnected === "boolean") return el.isConnected;
+  if (typeof document !== "undefined" && document && document.body && typeof document.body.contains === "function") {
+    try { return !!document.body.contains(el); } catch (e) {}
+  }
+  return !!el.parentNode;
+}
+
+function isInsidePlaybackNoiseContainer(el) {
+  var cur = el;
+  var depth = 0;
+  while (cur && depth < 4) {
+    var t = cur.tagName ? String(cur.tagName).toLowerCase() : "";
+    if (PLAYBACK_NOISE_TAGS[t]) return true;
+    cur = cur.parentNode;
+    depth += 1;
+  }
+  return false;
+}
+
+function isPurePlaybackNoiseBatch(records) {
+  if (!records || !records.length) return false;
+  // Only skip playback noise when player/video are already attached and watch state is settled.
+  if (!currentVideo || !currentPlayer) return false;
+  if (!isNodeStillConnected(currentVideo) || !isNodeStillConnected(currentPlayer)) return false;
+  for (var i = 0; i < records.length; i++) {
+    var rec = records[i];
+    if (!rec) return false;
+    if (rec.type === "characterData") continue;
+    if (rec.type === "attributes") {
+      var attr = rec.attributeName;
+      if (attr && PLAYBACK_STYLE_ONLY_ATTRS[attr]) {
+        if (attr === "aria-valuenow" || attr === "aria-valuetext") continue;
+        var target = rec.target;
+        var tag = target && target.tagName ? String(target.tagName).toLowerCase() : "";
+        if (PLAYBACK_NOISE_TAGS[tag] || (tag === "span" && isInsidePlaybackNoiseContainer(target))) continue;
+      }
+    }
+    return false;
+  }
+  return true;
+}
+
 function isPureBrowseTileFocusBatch(records) {
   if (!records || !records.length) return false;
   for (var i = 0; i < records.length; i++) {
@@ -361,7 +433,7 @@ function isWatchHashNow() {
 }
 
 function onDomMutation(records) {
-  if (isPureBrowseTileFocusBatch(records)) {
+  if (isPureBrowseTileFocusBatch(records) || isPurePlaybackNoiseBatch(records)) {
     return;
   }
   refreshPlayerLifecycle();
