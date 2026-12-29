@@ -30,6 +30,7 @@ android/**/axotube-config-store.json
 bundle-pkg/
 # Local service bundle cache written when the service runs from the repo.
 service/bundle-cache/
+service/yt-bundle-cache/
 # Private Android release signing backup; GitHub Actions uses encrypted secrets.
 .android-signing/
 # CI output of TV installers.
