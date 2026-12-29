@@ -580,3 +580,182 @@ test("settings renderPanel pauses confirmed inline preview on Home while preserv
   assert.equal(stopCalls, 1);
   assert.equal(pauseCalls, 1);
 });
+
+test("Round 2: ytSelectors caches getComputedStyle per flush and isPlayerControlsVisible uses getElementsByTagName", () => {
+  let gcsCalls = 0;
+  let qsaCalls = 0;
+  const win = {
+    location: { hash: "#/watch?v=abc123" },
+    getComputedStyle: () => {
+      gcsCalls++;
+      return { display: "none", visibility: "hidden", opacity: "0" };
+    },
+  };
+  const pb = {
+    nodeType: 1,
+    tagName: "YTLR-PROGRESS-BAR",
+    className: "controls-hidden",
+    style: {},
+    parentNode: null,
+    getAttribute: () => null,
+    getClientRects: () => [],
+    getBoundingClientRect: () => ({ width: 0, height: 0 }),
+  };
+  const doc = {
+    body: { className: "" },
+    getElementById: () => null,
+    getElementsByTagName: (tag) => (tag === "ytlr-progress-bar" ? [pb] : []),
+    querySelectorAll: () => { qsaCalls++; return []; },
+    querySelector: () => null,
+  };
+  pb.parentNode = doc.body;
+  const ctx = chrome47.createContext({ window: win, document: doc, console });
+  vm.runInContext(stripModuleSyntax(read("mods/shared/ytSelectors.js")), ctx);
+
+  ctx.beginOverlayCacheFlush();
+  assert.equal(ctx.isPlayerControlsVisible(doc, win), false);
+  assert.equal(ctx.isPlayerControlsVisible(doc, win), false);
+  assert.equal(qsaCalls, 0, "isPlayerControlsVisible must use getElementsByTagName fast path");
+  assert.equal(gcsCalls, 1, "repeated check within same domBus flush must reuse cached getComputedStyle result");
+  ctx.endOverlayCacheFlush();
+});
+
+test("Round 2: focusPrefetch skips automatic browse prefetch on Channel and History pages", () => {
+  const sbCalls = [];
+  const rydCalls = [];
+  const scheduled = [];
+  const win = makeTarget();
+  win.location = { hash: "#/browse?c=UC1234567890" };
+  const doc = makeTarget();
+  doc.hidden = false;
+  doc.defaultView = win;
+  doc.body = { contains: () => true };
+  doc.getElementById = () => doc.body;
+  doc.querySelector = () => null;
+
+  const ctx = injectRuntimeBuses(chrome47.createContext({
+    window: win,
+    document: doc,
+    configChangeEmitter: { addEventListener() {}, removeEventListener() {} },
+    subscribeDom: () => () => {},
+    subscribeRoute: () => () => {},
+    shouldAllowFocusPrefetch: () => true,
+    isPerformanceMode: () => false,
+    isBotCheckCircuitOpen: () => false,
+    extractVideoIdFromThumbnailUrl: (u) => u,
+    prefetchSponsorBlock: (id) => sbCalls.push(id),
+    prefetchReturnDislike: (id) => rydCalls.push(id),
+    isWatchPageActive: () => false,
+    hasOpenOverlayInDom: () => false,
+    getDeviceBudget: () => null,
+    scheduleTimeout: (fn, ms) => {
+      const rec = { fn, ms, canceled: false };
+      scheduled.push(rec);
+      return () => { rec.canceled = true; };
+    },
+    console,
+  }));
+  ctx.window = win;
+  vm.runInContext(stripModuleSyntax(read("mods/shared/ytSelectors.js")), ctx);
+  vm.runInContext(stripModuleSyntax(read("mods/shared/keyDispatcher.js")), ctx);
+  vm.runInContext(stripModuleSyntax(read("mods/features/focusPrefetch.js")), ctx);
+
+  const fp = ctx.createFocusPrefetcher({ window: win, document: doc, dwellMs: 400 });
+  fp.start();
+  const tile = { isConnected: true, getAttribute: (k) => (k === "data-video-id" ? "chanVid1234" : null) };
+
+  // Channel page -> blocked
+  fp.scheduleForTarget(tile);
+  scheduled[scheduled.length - 1].fn();
+  assert.equal(sbCalls.length, 0);
+  assert.equal(rydCalls.length, 0);
+
+  // History page -> blocked
+  win.location.hash = "#/browse?c=FEhistory";
+  fp.scheduleForTarget(tile);
+  scheduled[scheduled.length - 1].fn();
+  assert.equal(sbCalls.length, 0);
+  assert.equal(rydCalls.length, 0);
+
+  // Home page -> allowed
+  win.location.hash = "#/";
+  fp.scheduleForTarget(tile);
+  scheduled[scheduled.length - 1].fn();
+  assert.deepEqual(sbCalls, ["chanVid1234"]);
+  assert.deepEqual(rydCalls, ["chanVid1234"]);
+
+  fp.stop();
+  ctx.clearAllKeyHandlers();
+});
+
+test("Round 2: hideWatchedVideos skips non-tile leaf addedNodes and continueWatching caches parsed list", () => {
+  let hwCb = null;
+  let scanCalls = 0;
+  const hwDoc = {
+    body: { classList: { add() {}, remove() {}, contains: () => false } },
+    querySelectorAll: () => { scanCalls++; return []; },
+  };
+  const hwCtx = injectRuntimeBuses(chrome47.createContext({
+    window: { location: { hash: "#/" } },
+    location: { hash: "#/" },
+    document: hwDoc,
+    configRead: (k) => (k === "watchedVideosMode" ? "dim" : k === "hideWatchedVideosPages" ? [] : 80),
+    configWrite: () => {},
+    configChangeEmitter: { addEventListener() {}, removeEventListener() {} },
+    subscribeDom: (cb) => { hwCb = cb; return () => {}; },
+    subscribeBodyClass: () => () => {},
+    registerNodeVisitor: () => {},
+    isUltraPerformance: () => false,
+    isWatchPageActive: () => false,
+    isNavBusy: () => false,
+    getNavBusyRemainingMs: () => 0,
+    ShelfRenderer: () => ({}),
+    isAdItem: () => false,
+    unwrapCard: () => null,
+    getLockupVideoId: () => null,
+    getLockupWatchedPercent: () => 0,
+    subscribeRoute: () => () => {},
+    scheduleTimeout: () => () => {},
+    console,
+  }));
+  vm.runInContext(stripModuleSyntax(read("mods/features/hideWatchedVideos.js")), hwCtx);
+  hwCtx.syncWatchedDimMode();
+  scanCalls = 0;
+  hwCb([{
+    type: "childList",
+    target: hwDoc.body,
+    addedNodes: [
+      { nodeType: 1, tagName: "SPAN", querySelectorAll: () => { scanCalls++; return []; } },
+      { nodeType: 1, tagName: "IMG", querySelectorAll: () => { scanCalls++; return []; } },
+      { nodeType: 1, tagName: "YT-ICON", querySelectorAll: () => { scanCalls++; return []; } },
+    ],
+  }]);
+  assert.equal(scanCalls, 0, "must skip non-tile inline leaf addedNodes");
+
+  let parseCalls = 0;
+  const store = { data: {} };
+  const fakeStorage = {
+    getItem: (k) => store.data[k] || null,
+    setItem: (k, v) => { store.data[k] = String(v); },
+  };
+  const cwCtx = chrome47.createContext({
+    window: { localStorage: fakeStorage, location: { hash: "#/" } },
+    document: null,
+    configRead: () => true,
+    nativeJSONParse: (s) => { parseCalls++; return JSON.parse(s); },
+    nativeJSONStringify: (o) => JSON.stringify(o),
+    PlayerController: null,
+    getCurrentPlayer: () => null,
+    registerResponseHook: null,
+    ShelfRenderer: () => ({}),
+    console,
+  });
+  vm.runInContext(stripModuleSyntax(read("mods/features/continueWatchingShelf.js")), cwCtx);
+  cwCtx.recordWatchProgress({ videoId: "vid1", title: "T1", currentTime: 30, duration: 200, updatedAt: 1000 }, fakeStorage);
+  parseCalls = 0;
+  const l1 = cwCtx.getContinueWatchingList(fakeStorage);
+  const l2 = cwCtx.getContinueWatchingList(fakeStorage);
+  assert.equal(l1.length, 1);
+  assert.equal(l2.length, 1);
+  assert.equal(parseCalls, 0, "repeated reads with unchanged raw string must reuse cached list");
+});

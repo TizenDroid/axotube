@@ -128,8 +128,15 @@ export function createFocusPrefetcher(deps) {
     }
     return false;
   };
+  var isNonPrefetchBrowsePage = function (win) {
+    if (!win || !win.location || typeof win.location.hash !== "string") return false;
+    var hash = win.location.hash;
+    // Skip automatic browse-tile prefetch on Channel and History feeds where users scan rapidly.
+    return /(?:[?&](?:c|browseId)=(?:UC|FEhistory)|#\/(?:channel|history)|#\/browse\/(?:UC|FEhistory))/i.test(hash);
+  };
   var isBlockedPage = function () {
     var win = d.window !== undefined ? d.window : (doc && doc.defaultView ? doc.defaultView : (typeof window !== "undefined" ? window : null));
+    if (isNonPrefetchBrowsePage(win)) return true;
     var watchFn = typeof d.isWatchPageActive === "function" ? d.isWatchPageActive : (typeof isWatchPageActive === "function" ? isWatchPageActive : null);
     var overlayFn = typeof d.hasOpenOverlayInDom === "function" ? d.hasOpenOverlayInDom : (typeof hasOpenOverlayInDom === "function" ? hasOpenOverlayInDom : null);
     try { if (watchFn && watchFn(win, doc)) return true; } catch (e) {}

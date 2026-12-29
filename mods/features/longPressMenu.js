@@ -491,26 +491,80 @@ function isWatchContext() {
   return !!(win && win.location && String(win.location.hash || "").indexOf("#/watch") === 0);
 }
 
-function appendWave2Actions(menuItems) {
-  if (!isWatchContext()) return;
+function scanMenuFlags(items) {
+  var flags = {
+    hasQueue: false,
+    hasDetails: false,
+    hasPlayFromStart: false,
+    hasDismissal: false,
+    hasAudioMode: false,
+    hasSbJump: false,
+    hasSbUpvote: false,
+    hasSbDownvote: false,
+  };
+  for (var i = 0; i < items.length; i++) {
+    var menuItem = items[i];
+    if (!menuItem || typeof menuItem !== "object") continue;
+    var r = menuItem.menuServiceItemRenderer || menuItem.menuNavigationItemRenderer || menuItem.compactLinkRenderer;
+    if (!r) continue;
+    var se = r.serviceEndpoint;
+    if (
+      !flags.hasQueue &&
+      se && se.playlistEditEndpoint && se.playlistEditEndpoint.customAction &&
+      se.playlistEditEndpoint.customAction.action === "ADD_TO_QUEUE"
+    ) {
+      flags.hasQueue = true;
+    }
+    var customAction = se && se.signalAction && se.signalAction.customAction && se.signalAction.customAction.action;
+    if (customAction) {
+      if (customAction === "AXO_VIDEO_DETAILS") flags.hasDetails = true;
+      else if (customAction === "AXO_PLAY_FROM_START") flags.hasPlayFromStart = true;
+      else if (customAction === "AXO_NOT_INTERESTED" || customAction === "AXO_DONT_RECOMMEND_CHANNEL") flags.hasDismissal = true;
+      else if (customAction === "AXO_TOGGLE_AUDIO_MODE") flags.hasAudioMode = true;
+      else if (customAction === "AXO_SB_JUMP_HIGHLIGHT") flags.hasSbJump = true;
+      else if (customAction === "AXO_SB_UPVOTE") flags.hasSbUpvote = true;
+      else if (customAction === "AXO_SB_DOWNVOTE") flags.hasSbDownvote = true;
+    }
+    if (!flags.hasPlayFromStart || !flags.hasDismissal) {
+      var txt = readTextNode(r.text).toLowerCase();
+      if (txt) {
+        if (txt === "play from start") flags.hasPlayFromStart = true;
+        if (
+          txt.indexOf("not interested") !== -1 ||
+          txt.indexOf("don't recommend") !== -1 ||
+          txt.indexOf("dont recommend") !== -1
+        ) {
+          flags.hasDismissal = true;
+        }
+      }
+    }
+  }
+  return flags;
+}
+
+function appendWave2Actions(menuItems, batchFlags, menuFlags) {
+  var onWatch = batchFlags ? batchFlags.onWatch : isWatchContext();
+  if (!onWatch) return;
   if (!Array.isArray(menuItems)) return;
-  if (configRead("enableSponsorBlock") !== false) {
+  var sbOn = batchFlags ? batchFlags.sbOn : configRead("enableSponsorBlock") !== false;
+  if (sbOn) {
+    var sbHlOn = batchFlags ? batchFlags.sbHighlightOn : configRead("enableSponsorBlockHighlight") !== false;
     if (
       typeof sbJumpHighlightMenuItem === "function" &&
-      configRead("enableSponsorBlockHighlight") !== false &&
-      !hasSignalAction(menuItems, "AXO_SB_JUMP_HIGHLIGHT")
+      sbHlOn &&
+      !(menuFlags ? menuFlags.hasSbJump : hasSignalAction(menuItems, "AXO_SB_JUMP_HIGHLIGHT"))
     ) {
       menuItems.push(sbJumpHighlightMenuItem());
     }
     if (
       typeof sbUpvoteMenuItem === "function" &&
-      !hasSignalAction(menuItems, "AXO_SB_UPVOTE")
+      !(menuFlags ? menuFlags.hasSbUpvote : hasSignalAction(menuItems, "AXO_SB_UPVOTE"))
     ) {
       menuItems.push(sbUpvoteMenuItem());
     }
     if (
       typeof sbDownvoteMenuItem === "function" &&
-      !hasSignalAction(menuItems, "AXO_SB_DOWNVOTE")
+      !(menuFlags ? menuFlags.hasSbDownvote : hasSignalAction(menuItems, "AXO_SB_DOWNVOTE"))
     ) {
       menuItems.push(sbDownvoteMenuItem());
     }
@@ -751,45 +805,51 @@ function resolveItemVideoAndEndpoint(item) {
   };
 }
 
-function appendAxoActionsToMenu(existingItems, item) {
+function appendAxoActionsToMenu(existingItems, item, batchFlags) {
   if (!Array.isArray(existingItems)) return;
-  if (!hasQueueItem(existingItems)) {
+  var flags = scanMenuFlags(existingItems);
+  var onWatch = batchFlags ? batchFlags.onWatch : isWatchContext();
+  if (!flags.hasQueue) {
     existingItems.push(queueMenuItem(makeQueuePayload(item)));
   }
-  if (typeof videoDetailsMenuItem === "function" && !hasSignalAction(existingItems, "AXO_VIDEO_DETAILS")) {
+  if (typeof videoDetailsMenuItem === "function" && !flags.hasDetails) {
     existingItems.push(videoDetailsMenuItem(makeVideoDetailsPayload(item)));
   }
-  var info = resolveItemVideoAndEndpoint(item);
-  if (
-    !isWatchContext() &&
-    info.videoId &&
-    configRead("enableLongPressPlayFromStart") === true &&
-    !hasPlayFromStartItem(existingItems)
-  ) {
-    existingItems.push(playFromStartMenuItem(info.videoId, info.watchEndpoint));
+  var needPlayFromStart = !onWatch && (batchFlags ? batchFlags.playFromStartOn : configRead("enableLongPressPlayFromStart") === true) && !flags.hasPlayFromStart;
+  var needFeedback = (batchFlags ? batchFlags.feedbackFallbackOn : configRead("enableLongPressFeedbackFallback") === true) && !flags.hasDismissal;
+  if (needPlayFromStart || needFeedback) {
+    var info = resolveItemVideoAndEndpoint(item);
+    if (needPlayFromStart && info.videoId) {
+      existingItems.push(playFromStartMenuItem(info.videoId, info.watchEndpoint));
+    }
+    if (needFeedback && info.videoId) {
+      existingItems.push(fallbackDismissMenuItem("Not interested", "AXO_NOT_INTERESTED", info.videoId));
+      existingItems.push(fallbackDismissMenuItem("Don't recommend channel", "AXO_DONT_RECOMMEND_CHANNEL", info.videoId));
+    }
   }
   if (
-    info.videoId &&
-    configRead("enableLongPressFeedbackFallback") === true &&
-    !hasDismissalItem(existingItems)
-  ) {
-    existingItems.push(fallbackDismissMenuItem("Not interested", "AXO_NOT_INTERESTED", info.videoId));
-    existingItems.push(fallbackDismissMenuItem("Don't recommend channel", "AXO_DONT_RECOMMEND_CHANNEL", info.videoId));
-  }
-  if (
-    isWatchContext() &&
+    onWatch &&
     typeof audioModeMenuItem === "function" &&
-    configRead("enableAudioOnlyMode") !== false &&
-    !hasSignalAction(existingItems, "AXO_TOGGLE_AUDIO_MODE")
+    (batchFlags ? batchFlags.audioModeOn : configRead("enableAudioOnlyMode") !== false) &&
+    !flags.hasAudioMode
   ) {
     existingItems.push(audioModeMenuItem());
   }
-  appendWave2Actions(existingItems);
+  appendWave2Actions(existingItems, batchFlags, flags);
 }
 
 export function addLongPress(items) {
   if (!configRead("enableLongPress")) return;
   if (!Array.isArray(items)) return;
+
+  var batchFlags = {
+    onWatch: isWatchContext(),
+    playFromStartOn: configRead("enableLongPressPlayFromStart") === true,
+    feedbackFallbackOn: configRead("enableLongPressFeedbackFallback") === true,
+    audioModeOn: configRead("enableAudioOnlyMode") !== false,
+    sbOn: configRead("enableSponsorBlock") !== false,
+    sbHighlightOn: configRead("enableSponsorBlockHighlight") !== false,
+  };
 
   for (var i = 0; i < items.length; i++) {
     var item = items[i];
@@ -803,7 +863,7 @@ export function addLongPress(items) {
 
         var existingLockupLongPress = getLockupLongPressCommand(lockup);
         if (existingLockupLongPress) {
-          appendAxoActionsToMenu(getExistingMenuItems(existingLockupLongPress), item);
+          appendAxoActionsToMenu(getExistingMenuItems(existingLockupLongPress), item, batchFlags);
           continue;
         }
 
@@ -830,7 +890,7 @@ export function addLongPress(items) {
           lvData.showMenuCommand.menu &&
           lvData.showMenuCommand.menu.menuRenderer &&
           lvData.showMenuCommand.menu.menuRenderer.items;
-        appendWave2Actions(lvBuiltItems);
+        appendWave2Actions(lvBuiltItems, batchFlags);
         if (!lockup.rendererContext || typeof lockup.rendererContext !== "object") {
           lockup.rendererContext = {};
         }
@@ -853,7 +913,7 @@ export function addLongPress(items) {
       // "Go to channel", ...). Never replace it: when we can read its item list,
       // append Add to Queue, Video Details, and Wave 2 actions to it.
       if (item.tileRenderer.onLongPressCommand) {
-        appendAxoActionsToMenu(getExistingMenuItems(item.tileRenderer.onLongPressCommand), item);
+        appendAxoActionsToMenu(getExistingMenuItems(item.tileRenderer.onLongPressCommand), item, batchFlags);
         continue;
       }
 
@@ -892,7 +952,7 @@ export function addLongPress(items) {
         data.showMenuCommand.menu &&
         data.showMenuCommand.menu.menuRenderer &&
         data.showMenuCommand.menu.menuRenderer.items;
-      appendWave2Actions(builtItems);
+      appendWave2Actions(builtItems, batchFlags);
       item.tileRenderer.onLongPressCommand = data;
     } catch (err) {
       if (typeof reportNonFatal === "function") {
