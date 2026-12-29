@@ -460,20 +460,26 @@ function hookFetchFor503() {
   if (typeof window === "undefined" || !window || typeof window.fetch !== "function") return;
   if (window.fetch.__axotubeCdnGuard) return;
   origFetch = window.fetch;
-  wrappedFetch = function cdnResilienceFetch(input) {
+  wrappedFetch = function cdnResilienceFetch(input, init) {
     var url =
       typeof input === "string"
         ? input
         : input && typeof input.url === "string"
           ? input.url
           : "";
-    var promise = origFetch.apply(this, arguments);
-    if (
-      !promise ||
-      typeof promise.then !== "function" ||
-      !url ||
-      url.indexOf("/videoplayback") === -1
-    ) {
+    if (!url || url.indexOf("/videoplayback") === -1) {
+      return arguments.length <= 1
+        ? origFetch.call(this, input)
+        : arguments.length === 2
+          ? origFetch.call(this, input, init)
+          : origFetch.apply(this, arguments);
+    }
+    var promise = arguments.length <= 1
+      ? origFetch.call(this, input)
+      : arguments.length === 2
+        ? origFetch.call(this, input, init)
+        : origFetch.apply(this, arguments);
+    if (!promise || typeof promise.then !== "function") {
       return promise;
     }
     var reqHost = normalizeHost(url);

@@ -217,3 +217,135 @@ test("chapters overlay skips getElementById when pill/hint are unmounted and no 
   assert.equal(ctx.__ov.syncChapterChannelHint(), false);
   assert.equal(lookups, 0);
 });
+
+test("cdnResilience fetch wrapper bypasses promise wrapping for non-videoplayback URLs", () => {
+  const sentinel = { thenCalls: 0, then() { this.thenCalls++; return this; } };
+  const calls = [];
+  const win = {
+    fetch() {
+      calls.push(arguments.length);
+      return sentinel;
+    },
+  };
+  const ctx = chrome47.createContext({
+    window: win,
+    configRead: () => true,
+    debugLog() {},
+    scheduleInterval: () => () => {},
+    console: { warn() {}, error() {}, log() {} },
+  });
+  loadInto(
+    ctx,
+    "mods/features/cdnResilience.js",
+    "\ninitCdnResilience(); globalThis.__destroyCdn = destroyCdnResilience;",
+  );
+  const res1 = win.fetch("https://www.youtube.com/youtubei/v1/browse");
+  const res2 = win.fetch({ url: "https://i.ytimg.com/vi/abc/hqdefault.jpg" }, { method: "GET" });
+  assert.equal(res1, sentinel);
+  assert.equal(res2, sentinel);
+  assert.equal(sentinel.thenCalls, 0);
+  assert.deepEqual(calls, [1, 2]);
+  ctx.__destroyCdn();
+});
+
+test("mostReplayedHeatmap stops calling getBoundingClientRect while controls are hidden", () => {
+  let rectCalls = 0;
+  let listenerMap = {};
+  const track = {
+    tagName: "DIV",
+    id: "",
+    children: [],
+    style: {},
+    querySelector: () => null,
+    getBoundingClientRect() {
+      rectCalls++;
+      return { top: 0, bottom: 0, left: 0, right: 0, width: 0, height: 0 };
+    },
+  };
+  const overlayEl = {
+    id: "axotube-most-replayed-heatmap",
+    style: { bottom: "29px" },
+    parentNode: null,
+    firstChild: { nodeType: 1 },
+    getAttribute: () => "2|10000|50|",
+    setAttribute() {},
+  };
+  const anchor = {
+    tagName: "YTLR-PROGRESS-BAR",
+    isConnected: true,
+    children: [track],
+    style: { position: "relative" },
+    appendChild(el) {
+      el.parentNode = anchor;
+    },
+    getBoundingClientRect() {
+      rectCalls++;
+      return { top: 0, bottom: 0, left: 0, right: 0, width: 0, height: 0 };
+    },
+  };
+  overlayEl.parentNode = anchor;
+  const doc = {
+    body: { classList: { contains: () => false } },
+    getElementById: (id) => (id === "axotube-most-replayed-heatmap" ? overlayEl : null),
+    querySelector: (sel) => (sel === "ytlr-progress-bar" ? anchor : null),
+    createElement: () => ({ style: {}, setAttribute() {}, appendChild() {} }),
+  };
+  const win = {
+    innerWidth: 1280,
+    innerHeight: 720,
+    addEventListener() {},
+    removeEventListener() {},
+  };
+  let nowVal = 1000;
+  const fakeDate = function () { return new Date(nowVal); };
+  fakeDate.now = () => nowVal;
+
+  const ctx = chrome47.createContext({
+    Date: fakeDate,
+    window: win,
+    document: doc,
+    configRead: () => true,
+    configChangeEmitter: null,
+    registerResponseHook: () => () => {},
+    getCurrentVideoId: () => "vid12345678",
+    getCurrentTime: () => 10,
+    getDuration: () => 100,
+    seekTo() {},
+    setStyle() {},
+    removeStyle() {},
+    showToast() {},
+    getSponsorBlock: () => null,
+    getProxyUrl: () => "",
+    scheduleTimeout: () => () => {},
+    observeDirectChildren: () => () => {},
+    hasOpenOverlayInDom: () => false,
+    PlayerController: {
+      on(ev, fn) {
+        listenerMap[ev] = fn;
+        return () => { delete listenerMap[ev]; };
+      },
+    },
+    console: { warn() {}, error() {}, log() {} },
+  });
+  loadInto(ctx, "mods/features/mostReplayedHeatmap/parser.js");
+  loadInto(
+    ctx,
+    "mods/features/mostReplayedHeatmap.js",
+    "\nglobalThis.__hm = { initMostReplayedHeatmap, destroyMostReplayedHeatmap, syncHeatmapPosition };",
+  );
+  ctx.__hm.initMostReplayedHeatmap();
+
+  // First call with 0x0 rect records hidden key; subsequent calls must skip getBoundingClientRect.
+  ctx.__hm.syncHeatmapPosition(overlayEl, anchor);
+  assert.equal(rectCalls, 2);
+  ctx.__hm.syncHeatmapPosition(overlayEl, anchor);
+  ctx.__hm.syncHeatmapPosition(overlayEl, anchor);
+  assert.equal(rectCalls, 2);
+
+  // timeTick after 5s must also skip measuring while hidden.
+  nowVal = 6000;
+  listenerMap.timeTick();
+  assert.equal(rectCalls, 2);
+
+  ctx.__hm.destroyMostReplayedHeatmap();
+});
