@@ -40,6 +40,25 @@ function clearDeferredDimScan() {
   pendingScanRoots.length = 0;
 }
 
+var NON_TILE_LEAF_TAGS = {
+  SPAN: 1,
+  IMG: 1,
+  SVG: 1,
+  PATH: 1,
+  "YT-ICON": 1,
+  "YT-FORMATTED-STRING": 1,
+  "YT-CORE-ATTRIBUTED-STRING": 1,
+  BUTTON: 1,
+  A: 1,
+  P: 1,
+  H1: 1,
+  H2: 1,
+  H3: 1,
+  H4: 1,
+  H5: 1,
+  H6: 1,
+};
+
 function isRelevantWatchedStyleTarget(el) {
   if (!el || el.nodeType !== 1) return false;
   var tag = el.tagName ? String(el.tagName).toUpperCase() : "";
@@ -543,6 +562,8 @@ export function syncWatchedDimMode() {
       dimmerObserver = subscribeDom(
         function (mutations) {
           if (typeof isWatchPageActive === "function" && isWatchPageActive()) return;
+          var dimCtx = getHideContext();
+          if (!dimCtx || dimCtx.mode !== "dim") return;
           if (!mutations || !mutations.length) {
             if (typeof isNavBusy === "function" && isNavBusy() && typeof scheduleTimeout === "function") {
               if (pendingScanRoots.indexOf(null) === -1) pendingScanRoots.push(null);
@@ -565,6 +586,8 @@ export function syncWatchedDimMode() {
               for (var ni = 0; ni < mut.addedNodes.length; ni++) {
                 var added = mut.addedNodes[ni];
                 if (!added || added.nodeType !== 1) continue;
+                var addedTag = added.tagName ? String(added.tagName).toUpperCase() : "";
+                if (NON_TILE_LEAF_TAGS[addedTag]) continue;
                 if (seenSet) {
                   if (seenSet.has(added)) continue;
                   seenSet.add(added);

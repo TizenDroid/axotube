@@ -59,8 +59,11 @@ export function rowFor(node, id, arrayKey, panelId, visibleIndex) {
   if (node.action) {
     const actionParams = { panel: panelId, index: rowIndex };
     if (node.actionParams) {
-      const keys = Object.keys(node.actionParams);
-      for (let k = 0; k < keys.length; k++) actionParams[keys[k]] = node.actionParams[keys[k]];
+      for (const k in node.actionParams) {
+        if (Object.prototype.hasOwnProperty.call(node.actionParams, k)) {
+          actionParams[k] = node.actionParams[k];
+        }
+      }
     }
     return buttonItem(
       { title: node.name, subtitle: node.hint },

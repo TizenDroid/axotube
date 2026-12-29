@@ -12,18 +12,48 @@ export var DISCORD_URL = "https://discord.gg/UDb8nak5YD";
 export var DIAGNOSTICS_URL = "http://127.0.0.1:8081/axotube/diagnostics";
 var _indexSrc = null;
 var _byKey = null;
+var _bySection = null;
 var _cachedTables = null;
+var _rangeCache = typeof WeakMap === "function" ? new WeakMap() : null;
+var _enumKeysCache = typeof WeakMap === "function" ? new WeakMap() : null;
 function manifestList() {
   return typeof MANIFEST_SETTINGS !== "undefined" && Array.isArray(MANIFEST_SETTINGS) ? MANIFEST_SETTINGS : [];
 }
-function manifestIndex() {
+function ensureManifestIndexes() {
   var list = manifestList();
-  if (_byKey && _indexSrc === list) return _byKey;
+  if (_byKey && _bySection && _indexSrc === list) return;
   var map = {};
-  for (var i = 0; i < list.length; i++) map[list[i].key] = list[i];
+  var sections = {};
+  for (var i = 0; i < list.length; i++) {
+    var entry = list[i];
+    if (!entry) continue;
+    map[entry.key] = entry;
+    var sec = entry.section || "";
+    if (!sections[sec]) sections[sec] = [];
+    sections[sec].push(entry);
+  }
   _indexSrc = list;
   _byKey = map;
-  return map;
+  _bySection = sections;
+}
+function manifestIndex() {
+  ensureManifestIndexes();
+  return _byKey;
+}
+export function manifestSectionList(sectionId) {
+  ensureManifestIndexes();
+  return _bySection[sectionId || ""] || [];
+}
+export function manifestOptionKeys(entry) {
+  if (!entry || !entry.options) return [];
+  if (_enumKeysCache) {
+    var cached = _enumKeysCache.get(entry);
+    if (cached) return cached;
+    var computed = Object.keys(entry.options);
+    _enumKeysCache.set(entry, computed);
+    return computed;
+  }
+  return Object.keys(entry.options);
 }
 export function manifestRef() {
   return typeof configSchema !== "undefined" && configSchema ? configSchema : {
@@ -36,11 +66,9 @@ export function manifestSetting(key) {
   return manifestIndex()[key] || null;
 }
 export function manifestSectionKeys(sectionId) {
-  var list = manifestList();
-  var keys = [];
-  for (var i = 0; i < list.length; i++) {
-    if (list[i] && list[i].section === sectionId) keys.push(list[i].key);
-  }
+  var entries = manifestSectionList(sectionId);
+  var keys = new Array(entries.length);
+  for (var i = 0; i < entries.length; i++) keys[i] = entries[i].key;
   return keys;
 }
 export function manifestEnum(key, fallback) {
@@ -217,7 +245,12 @@ function frameRateSupported() {
   var host = nativeHost();
   return !!(host && host.SetFrameRate) || !!(platformCaps() && platformCaps().supportsFrameRateSwitch);
 }
-export function isSettingAllowed(entry, caps) {
+export function getActivePlatformCached() {
+  if (typeof getActivePlatformId === "function") return getActivePlatformId();
+  if (typeof isWebOS === "function" && isWebOS()) return "webos";
+  return "";
+}
+export function isSettingAllowed(entry, caps, activePlatformOverride) {
   if (!entry) return false;
   if (entry.requiresCapability) {
     if (entry.requiresCapability === "supportsFrameRateSwitch") {
@@ -225,12 +258,7 @@ export function isSettingAllowed(entry, caps) {
     } else if (caps && caps[entry.requiresCapability] === false) return false;
   }
   if (Array.isArray(entry.platforms) && entry.platforms.length) {
-    var activePlatform = "";
-    if (typeof getActivePlatformId === "function") {
-      activePlatform = getActivePlatformId();
-    } else if (typeof isWebOS === "function" && isWebOS()) {
-      activePlatform = "webos";
-    }
+    var activePlatform = activePlatformOverride !== undefined ? activePlatformOverride : getActivePlatformCached();
     if (activePlatform && entry.platforms.indexOf(activePlatform) === -1) return false;
   }
   return true;
@@ -254,17 +282,22 @@ export function areDependenciesMet(entry) {
   return isDependencyMet(entry);
 }
 function rangeValuesFor(entry) {
+  if (_rangeCache && entry && typeof entry === "object") {
+    var cached = _rangeCache.get(entry);
+    if (cached) return cached;
+  }
   var min = typeof entry.min === "number" ? entry.min : 0;
   var max = typeof entry.max === "number" ? entry.max : 10;
   var step = typeof entry.step === "number" && entry.step > 0 ? entry.step : 1;
   while ((max - min) / step > 20) step = Math.round(step * 2 * 1000) / 1000;
   var vals = [];
   for (var v = min; v <= max + step * 0.001; v += step) vals.push(Math.round(v * 1000) / 1000);
+  if (_rangeCache && entry && typeof entry === "object") _rangeCache.set(entry, vals);
   return vals;
 }
 function formatRangeVal(val, entry) {
   var n = typeof entry.scale === "number" ? Math.round(val * entry.scale * 100) / 100 : val;
-  return entry.unit ? "".concat(n).concat(entry.unit) : String(n);
+  return entry.unit ? String(n) + entry.unit : String(n);
 }
 var SECTION_ICON = {
   playback: "VIDEO_QUALITY",

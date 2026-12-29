@@ -309,15 +309,32 @@ export function installMouseShakeTimerGate(win) {
   try { w.addEventListener("mousemove", onMove, true); } catch (e) { return false; }
 
   w.setInterval = function (fn, delay) {
-    if (!moved && delay === 25 && typeof fn === "function") {
+    if (typeof fn === "function" && ((delay === 25 && !moved) || delay === 100)) {
       var s = "";
       try { s = String(new Error().stack || ""); } catch (e) {}
-      if (YT_TIMER_STACK_RE.test(s)) {
+      if (delay === 25 && YT_TIMER_STACK_RE.test(s)) {
         var h = nextId++, a = [], i;
         for (i = 0; i < arguments.length; i++) a.push(arguments[i]);
         deferred[h] = a;
         count++;
         return h;
+      }
+      if (delay === 100 && /tv-player/i.test(s)) {
+        var last = 0, v = null, d = w.document, args = Array.prototype.slice.call(arguments);
+        args[0] = function () {
+          var now = Date.now(), gap = 250;
+          try {
+            if (w.__AXOTUBE_REAL_HIDDEN__ === true || (d && d.hidden)) gap = 1000;
+            else {
+              if (!v || !v.parentNode) v = d && d.getElementsByTagName ? d.getElementsByTagName("video")[0] : null;
+              if (v) gap = v.paused ? 500 : (v.seeking || (v.duration > 0 && v.duration - v.currentTime < 3)) ? 0 : 250;
+            }
+          } catch (e3) {}
+          if (gap && now - last < gap) return;
+          last = now;
+          return fn.apply(this, arguments);
+        };
+        return origSet.apply(w, args);
       }
     }
     return origSet.apply(w, arguments);

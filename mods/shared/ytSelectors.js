@@ -376,6 +376,7 @@ var watchActiveFlushWin = null;
 var watchActiveFlushDoc = null;
 var watchActiveFlushHash = "";
 var watchActiveFlushValue = false;
+var computedHiddenCache = null;
 
 function getOverlayCacheNow() {
   if (typeof performance !== "undefined" && performance && typeof performance.now === "function") {
@@ -392,11 +393,13 @@ function invalidateOverlayCache() {
   watchActiveFlushWin = null;
   watchActiveFlushDoc = null;
   watchActiveFlushHash = "";
+  computedHiddenCache = null;
 }
 
 function beginOverlayCacheFlush() {
   if (overlayCacheFlushDepth === 0) {
     invalidateOverlayCache();
+    if (typeof WeakMap === "function") computedHiddenCache = new WeakMap();
   }
   overlayCacheFlushDepth += 1;
 }
@@ -410,6 +413,7 @@ function endOverlayCacheFlush() {
     watchActiveFlushWin = null;
     watchActiveFlushDoc = null;
     watchActiveFlushHash = "";
+    computedHiddenCache = null;
   }
 }
 
@@ -433,13 +437,20 @@ function isCheaplyClosingOrHidden(el) {
 
 function hasComputedHiddenStyle(el, win) {
   if (!el || !win || typeof win.getComputedStyle !== "function") return false;
+  if (computedHiddenCache && computedHiddenCache.has(el)) {
+    return computedHiddenCache.get(el);
+  }
+  var hidden = false;
   try {
     var st = win.getComputedStyle(el);
     if (st && (st.display === "none" || st.visibility === "hidden" || st.opacity === "0")) {
-      return true;
+      hidden = true;
     }
   } catch (e) {}
-  return false;
+  if (computedHiddenCache) {
+    computedHiddenCache.set(el, hidden);
+  }
+  return hidden;
 }
 
 var HIDDEN_CHECK_ROOT_TAGS = {
@@ -596,13 +607,17 @@ function hasOpenOverlayInDom(doc, win, opts) {
   }
   var w = resolveWin(win, container);
   var result = false;
+  var prevCache = computedHiddenCache;
+  if (!prevCache && typeof WeakMap === "function") computedHiddenCache = new WeakMap();
   try {
     if (typeof container.getElementsByTagName === "function") {
       result = checkOpenOverlayFast(container, w);
     } else {
       result = hasVisibleInList(queryAll("overlayAll", container), w);
     }
-  } catch (e) {}
+  } catch (e) {} finally {
+    computedHiddenCache = prevCache;
+  }
   if (canUseCache) {
     overlayCacheDoc = container;
     overlayCacheValue = result;
@@ -674,11 +689,29 @@ function getFocusedLeaf(doc, win) {
 function isPlayerControlsVisible(doc, win) {
   var d = resolveRoot(doc);
   if (!d) return false;
-  var w = resolveWin(win, d), nodes = queryAll(["ytlr-progress-bar", "ytlr-player-actions-container"], d);
-  for (var i = 0; i < nodes.length; i++) {
-    if (nodes[i] && !isNodeHiddenInTree(w, d, nodes[i]) && !hasZeroRect(nodes[i])) return true;
+  var w = resolveWin(win, d);
+  var prevCache = computedHiddenCache;
+  if (!prevCache && typeof WeakMap === "function") computedHiddenCache = new WeakMap();
+  try {
+    if (typeof d.getElementsByTagName === "function") {
+      var tags = ["ytlr-progress-bar", "ytlr-player-actions-container"];
+      for (var t = 0; t < tags.length; t++) {
+        var list = null;
+        try { list = d.getElementsByTagName(tags[t]); } catch (e) {}
+        for (var j = 0; list && j < list.length; j++) {
+          if (list[j] && !isNodeHiddenInTree(w, d, list[j]) && !hasZeroRect(list[j])) return true;
+        }
+      }
+      return false;
+    }
+    var nodes = queryAll(["ytlr-progress-bar", "ytlr-player-actions-container"], d);
+    for (var i = 0; i < nodes.length; i++) {
+      if (nodes[i] && !isNodeHiddenInTree(w, d, nodes[i]) && !hasZeroRect(nodes[i])) return true;
+    }
+    return false;
+  } finally {
+    computedHiddenCache = prevCache;
   }
-  return false;
 }
 
 function hasVisibleFocusedElement(win, doc, selector, tagFallback) {

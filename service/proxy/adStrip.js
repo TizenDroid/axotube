@@ -120,17 +120,38 @@ function isNavigationObject(node, parentKey) {
   return false;
 }
 
+var hasOwn = Object.prototype.hasOwnProperty;
+var isArray = Array.isArray;
+
 function deduplicateThumbnailsArray(arr, state) {
-  if (!Array.isArray(arr) || arr.length <= 1) return;
+  var len = isArray(arr) ? arr.length : 0;
+  if (len <= 1) return;
+  if (len === 2) {
+    var a = arr[0];
+    var b = arr[1];
+    if (
+      a && b &&
+      typeof a === "object" && typeof b === "object" &&
+      typeof a.url === "string" && a.url &&
+      a.url === b.url &&
+      (a.width || "") === (b.width || "") &&
+      (a.height || "") === (b.height || "")
+    ) {
+      arr.length = 1;
+      state.strippedCount += 1;
+      state.dedupedThumbnails += 1;
+    }
+    return;
+  }
   var seen = {};
   var writeIdx = 0;
   var removed = 0;
-  for (var i = 0; i < arr.length; i++) {
+  for (var i = 0; i < len; i++) {
     var item = arr[i];
     var url = item && typeof item === "object" && typeof item.url === "string" ? item.url : "";
     if (url) {
       var sig = url + "|" + (item.width || "") + "x" + (item.height || "");
-      if (Object.prototype.hasOwnProperty.call(seen, sig)) {
+      if (hasOwn.call(seen, sig)) {
         removed += 1;
         continue;
       }
@@ -149,7 +170,7 @@ function deduplicateThumbnailsArray(arr, state) {
 function stripNode(node, state, depth, parentKey) {
   var d = depth || 0;
   if (!node || typeof node !== "object" || d > MAX_DEPTH) return;
-  if (Array.isArray(node)) {
+  if (isArray(node)) {
     for (var i = node.length - 1; i >= 0; i--) {
       var item = node[i];
       if (isPureAdRendererObject(item)) {
@@ -164,7 +185,7 @@ function stripNode(node, state, depth, parentKey) {
 
   var isNav = -1;
   for (var key in node) {
-    if (!Object.prototype.hasOwnProperty.call(node, key)) continue;
+    if (!hasOwn.call(node, key)) continue;
     if (key === "trackingParams" || key === "attestation" || key === "frameworkUpdates") {
       continue;
     }
@@ -180,7 +201,7 @@ function stripNode(node, state, depth, parentKey) {
         delete node[key];
         state.strippedCount += 1;
       }
-    } else if (key === "thumbnails" && Array.isArray(node[key])) {
+    } else if (key === "thumbnails" && isArray(node[key])) {
       deduplicateThumbnailsArray(node[key], state);
     } else if (!SKIP_SUBTREES[key]) {
       stripNode(node[key], state, d + 1, key);

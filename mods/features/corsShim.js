@@ -389,6 +389,9 @@ export function installCorsShim(win) {
         enumerable: srcDesc.enumerable !== false,
         get: srcDesc.get,
         set: function (val) {
+          if (typeof val === "string" && val.indexOf("/api/") === -1 && val.indexOf("/ptracking") === -1) {
+            return origSrcSet.call(this, val);
+          }
           var target = val;
           try {
             var raw = String(val || "");
