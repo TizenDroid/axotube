@@ -13,7 +13,7 @@ const ORIGINAL_THUMBS = [{ url: "original.jpg", width: 480, height: 360 }];
 const DEARROW_THUMBS = [{ url: "dearrow.jpg", width: 1280, height: 640 }];
 const DATA = { titles: [{ title: "Clear title", votes: 3 }], thumbnails: [] };
 
-function run({ titles, thumbs, peek = true }) {
+function loadPeek({ titles, thumbs, peek = true, focusedVideoId = null }) {
   const source = fs
     .readFileSync(path.join(ROOT, "mods/features/deArrowPeek.js"), "utf8")
     .replace(BLANK_IMPORT, blank)
@@ -29,8 +29,16 @@ function run({ titles, thumbs, peek = true }) {
     deArrowThumbnailsFor: () => DEARROW_THUMBS,
     getDeArrowData: () => DATA,
     getOriginalTile: () => ({ title: "Original clickbait", thumbnails: ORIGINAL_THUMBS }),
+    document: {},
+    getFocusedLeaf: () => null,
+    queryOne: () => (focusedVideoId ? { getAttribute: () => focusedVideoId } : null),
   });
   vm.runInContext(source + "\n;globalThis.applyDeArrowPeek = applyDeArrowPeek;", ctx);
+  return ctx.applyDeArrowPeek;
+}
+
+function run(options) {
+  const applyDeArrowPeek = loadPeek(options);
   const cmd = {
     showMenuCommand: {
       contentId: "vid",
@@ -38,7 +46,7 @@ function run({ titles, thumbs, peek = true }) {
       thumbnail: { thumbnails: [] },
     },
   };
-  ctx.applyDeArrowPeek(cmd);
+  applyDeArrowPeek(cmd);
   return cmd.showMenuCommand;
 }
 
@@ -63,6 +71,41 @@ test("each field is swapped on its own", () => {
 test("peek off: the menu is left alone", () => {
   const m = run({ titles: true, thumbs: true, peek: false });
   assert.equal(m.title.simpleText, "shown now");
+});
+
+function overlayPanel(items) {
+  const header = { overlayPanelHeaderRenderer: { title: { simpleText: "Sidebar" } } };
+  const panel = { header, content: { overlayPanelItemListRenderer: { items } } };
+  return {
+    openPopupAction: {
+      popup: {
+        overlaySectionRenderer: {
+          overlay: { overlayTwoPanelRenderer: { actionPanel: { overlayPanelRenderer: panel } } },
+        },
+      },
+    },
+  };
+}
+
+test("a settings panel opened over a focused video tile gets no peek items", () => {
+  const applyDeArrowPeek = loadPeek({ titles: true, thumbs: true, focusedVideoId: "vid" });
+  const items = [{ compactLinkRenderer: { title: { simpleText: "Sort subscriptions" } } }];
+  applyDeArrowPeek(overlayPanel(items));
+  assert.equal(items.length, 1);
+});
+
+test("an overlay panel whose items name a video still gets the peek items", () => {
+  const applyDeArrowPeek = loadPeek({ titles: true, thumbs: true });
+  const items = [{ compactLinkRenderer: { serviceEndpoint: { watchEndpoint: { videoId: "vid" } } } }];
+  applyDeArrowPeek(overlayPanel(items));
+  assert.equal(items.length, 3);
+});
+
+test("a long-press menu without its own video id still uses the focused tile", () => {
+  const applyDeArrowPeek = loadPeek({ titles: true, thumbs: true, focusedVideoId: "vid" });
+  const items = [];
+  applyDeArrowPeek({ showMenuCommand: { menu: { menuRenderer: { items } } } });
+  assert.equal(items.length, 2);
 });
 
 test("deArrowNotFoundCache caches 404/null entries beyond the tier-0 40-entry payload cache", async () => {

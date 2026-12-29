@@ -14,7 +14,7 @@ const schema = JSON.parse(fs.readFileSync(path.join(ROOT, "config-schema.json"),
 const ui = JSON.parse(fs.readFileSync(path.join(WEB, "config-ui.json"), "utf8"));
 const pages = require(path.join(ROOT, "scripts", "build-web-pages.cjs"));
 
-const CONTROLS = ["switch", "select", "range", "segmentMode", "themeColor", "url", "text", "tags", "json", "derived", "hidden"];
+const CONTROLS = ["switch", "select", "range", "segmentMode", "themeColor", "url", "text", "tags", "choice", "json", "derived", "hidden"];
 const SEGMENT_TYPES = ["sponsor", "intro", "outro", "interaction", "selfpromo", "preview", "filler", "music_offtopic"];
 
 test("every schema key has UI metadata, and no metadata names an unknown key", () => {
@@ -101,5 +101,44 @@ test("the pinned assets in the shell match the files on disk", () => {
     const lf = fs.readFileSync(path.join(WEB, asset.file), "utf8").replace(/\r\n/g, "\n");
     const digest = crypto.createHash("sha384").update(lf, "utf8").digest("base64");
     assert.ok(page.includes("sha384-" + digest), asset.file + " hash is stale; run node scripts/build-web-pages.cjs");
+  }
+});
+
+// The TV builds its page lists in metadata.js, the phone page from the manifest.
+function tvTables(config) {
+  const { blankSyntax } = require("../support/module-source.cjs");
+  const source = blankSyntax(fs.readFileSync(path.join(ROOT, "mods/ui/settings/metadata.js"), "utf8"));
+  const ctx = require("node:vm").createContext({ configRead: (key) => config[key] });
+  require("node:vm").runInContext(
+    "var _cachedTables = null;\n" + source + "\n;globalThis.out = { tables: getSettingsTables(), startup: visibleStartupPages() };",
+    ctx,
+  );
+  return JSON.parse(JSON.stringify(ctx.out));
+}
+
+test("the phone page offers the same pages and sidebar items as the TV", () => {
+  const { tables } = tvTables({});
+  const asOptions = (list) => Object.fromEntries(list.map((x) => [x.value === null ? "" : x.value, x.name]));
+  assert.deepEqual(ui.settings.hideWatchedVideosPages.options, asOptions(tables.watchedPages));
+  assert.deepEqual(ui.settings.disabledSidebarContents.options, asOptions(tables.sidebarItems));
+  const startup = ui.settings.launchToOnStartup;
+  assert.deepEqual(startup.options, asOptions(tables.startupPages));
+  const icons = tables.startupPages.filter((x) => x.value !== null).map((x) => [x.value, x.icon]);
+  assert.deepEqual(startup.optionsHiddenBy.values, Object.fromEntries(icons));
+});
+
+test("TV startup pages leave out hidden sidebar items, but keep Home and the current page", () => {
+  const news = '{"browseEndpoint":{"browseId":"FEtopics_news"}}';
+  const names = tvTables({
+    disabledSidebarContents: ["WHAT_TO_WATCH", "TROPHY", "NEWS"],
+    launchToOnStartup: news,
+  }).startup.map((x) => x.name);
+  assert.ok(names.includes("Home") && names.includes("News") && names.includes("Music"));
+  assert.ok(!names.includes("Sports"));
+});
+
+test("every tags control has a fixed set of options", () => {
+  for (const [key, s] of Object.entries(ui.settings)) {
+    if (s.control === "tags") assert.ok(s.options && Object.keys(s.options).length, key + " has no options");
   }
 });

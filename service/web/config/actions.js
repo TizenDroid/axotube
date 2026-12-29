@@ -202,6 +202,7 @@ function clearError(key) {
 
 function formatValue(key, v) {
   var s = settingOf(key);
+  if (s && s.control === "choice") return optionLabel(key, choiceOf(s, v));
   if (v === null || v === undefined || v === "") return "empty";
   if (typeof v === "boolean") return v ? "on" : "off";
   if (Array.isArray(v)) return v.length ? v.map(function (x) { return optionLabel(key, x); }).join(", ") : "none";
