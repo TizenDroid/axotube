@@ -40,6 +40,7 @@ import {
   hasKnownTopLevelKey,
   textMayHaveAds,
   textMayHaveAdBadge,
+  clearAdTextScanCache,
   isAdItem,
   isShortsItem,
   isAdShelf,
@@ -66,6 +67,7 @@ import {
   SHOPPING_RENDERER_KEYS,
   SHOPPING_RENDERER_KEY_SET,
   textMayHaveCommerceClutter,
+  clearCommerceTextScanCache,
 } from "./ads/responseAds.js";
 import {
   stripPlayerTracking,
@@ -606,7 +608,7 @@ var DIRECT_AD_REMOVE_KEYS = {
   brandLiftSurveyRenderer: 1,
 };
 
-var ADBLOCK_VISITOR_TYPES = [
+var ADBLOCK_TYPED_VISITOR_TYPES = [
   "adSlotRenderer",
   "adPlacementRenderer",
   "adActionInterstitialRenderer",
@@ -645,7 +647,6 @@ var ADBLOCK_VISITOR_TYPES = [
   "playerOverlayEndscreenRenderer",
   "paidContentOverlay",
   "paidContentOverlayRenderer",
-  "*",
 ];
 
 // Single-pass AST visitor for ad slots, banners, QR/survey/end-screen/paid-promo,
@@ -670,21 +671,11 @@ export function initAdblock() {
     var adPassHideEndScreens = false;
     var adPassHidePaidPromo = true;
     var adPassCheckBadges = true;
-    var adPassCheckDynamicKeys = true;
     var adPassCheckBanners = true;
-    var BANNER_SHELF_TEXT_RE =
-      /tvMasthead|promo|Promo|hideLogo|adActionInterstitial|adPlacement|pageTopAd|aboveFeedAd|belowPlayerAd|playerUnderlayAd|sequenceItemInPlayerAd|playerBytesSequenceItemAd|videoInterstitial|merchandiseShelf|productListRenderer|productShelfRenderer|Survey/;
-    var EXTRA_SHOPPING_TEXT_RE =
-      /featuredProducts|productsOverlay|shoppingOverlay|featuredProductsOverlay|productList|productShelf/;
-    var SHOPPING_KEY_FAST_RE =
-      /productsInVideo|shoppingOverlay|shoppingShelf|productList|merchandiseShelf|productShelf|qrCode|adInfoRenderer|visitAdvertiserLink|brandInteractionRenderer|shoppingTimely|productOverlay|tvSurfaceQrCode|productSticker|productCard|productItem|productDetails|productOffer|shoppingCard|shoppingCarousel|shoppingPanel|merchandiseCard|featuredProduct|timelyActionRenderer|engagement-panel-shopping|PAproduct_list|SHOPPING|LOCAL_MALL|STOREFRONT|TAG|OFFER|SELL|view products|featured products|tagged products|see products|shop products|shop now|buy now|scan qr|scan to |scan with|scan code|scan the qr|visit advertiser|affiliate|sponsored product|items in this video|Shop/i;
-    var SUPER_THANKS_FAST_RE = /SUPER_THANKS|MONEY_HEART|HANDS_HEART|super thanks|thanks/i;
-    var ASK_AI_FAST_RE =
-      /TRANSPORT_CONTROLS_BUTTON_TYPE_ASK|TRANSPORT_CONTROLS_BUTTON_TYPE_YOUCHAT_BUTTON|"ASK"|"SPARK"|"SPARKLES"|"AI_CHAT"|ask about this video|ask ai|chat_ai|conversation|"Ask"/i;
-    var AI_DISCLOSED_FAST_RE =
-      /hasAlteredContent|syntheticMedia|alteredContentDisclosure|altered or synthetic content/i;
+    // Typed-only visitor (NO "*" wildcard): zero per-node dispatch overhead on
+    // thumbnails, text runs, and metadata objects.
     registerNodeVisitor(
-      ADBLOCK_VISITOR_TYPES,
+      ADBLOCK_TYPED_VISITOR_TYPES,
       function adblockNodeVisitor(node, ctx) {
         var key = ctx && ctx.key;
         if (!key) return;
@@ -697,7 +688,7 @@ export function initAdblock() {
           return REMOVE_NODE;
         }
         if (!adPassAdBlock) return;
-        if (DIRECT_AD_REMOVE_KEYS[key] || (adPassCheckDynamicKeys && isDynamicAdOrQrKey(key))) {
+        if (DIRECT_AD_REMOVE_KEYS[key]) {
           bump(
             key === "tvMastheadRenderer" || key === "tvMastheadAutoplayVideoRenderer"
               ? "bannerRemoved"
@@ -748,16 +739,40 @@ export function initAdblock() {
             var txt = meta.text;
             if (!textMayHaveAds(txt)) return false;
             adPassCheckBadges = textMayHaveAdBadge(txt);
-            adPassCheckDynamicKeys =
-              txt.indexOf("inVideoQrCode") !== -1 ||
-              txt.indexOf("promotedSparkles") !== -1 ||
-              txt.indexOf("productsInVideo") !== -1;
-            adPassCheckBanners = BANNER_SHELF_TEXT_RE.test(txt);
+            adPassCheckBanners = true;
             return true;
           }
           adPassCheckBadges = true;
-          adPassCheckDynamicKeys = true;
           adPassCheckBanners = true;
+          return true;
+        },
+      },
+    );
+
+    // Rare dynamic prefix wildcard visitor (inVideoQrCode*, promotedSparkles*, productsInVideo*).
+    // Returns false on ~99.9% of responses so responsePipeline skips wildcard dispatch entirely.
+    registerNodeVisitor(
+      "*",
+      function adblockDynamicKeyVisitor(_node, ctx) {
+        var key = ctx && ctx.key;
+        if (key && isDynamicAdOrQrKey(key)) {
+          bump("itemRemoved");
+          return REMOVE_NODE;
+        }
+      },
+      {
+        name: "adblockDynamicKeys",
+        priority: 10,
+        shouldRun: function (_root, meta) {
+          if (!configRead("enableAdBlock")) return false;
+          if (meta && typeof meta.text === "string") {
+            var txt = meta.text;
+            return (
+              txt.indexOf("inVideoQrCode") !== -1 ||
+              txt.indexOf("promotedSparkles") !== -1 ||
+              txt.indexOf("productsInVideo") !== -1
+            );
+          }
           return true;
         },
       },
@@ -765,15 +780,13 @@ export function initAdblock() {
 
     // Single-pass AST visitor for Super Thanks, "View products" / QR affiliate timelyActions,
     // shopping/QR overlays, "Ask" AI button, and AI-disclosed video pruning (priority 12).
+    // Uses ONE fast text pre-scan (textMayHaveCommerceClutter) plus cheap literal indexOf
+    // checks instead of multiple full-string /i regex scans.
     var commerceHideSuperThanks = false;
     var commerceHideShopping = false;
     var commerceHideAskAi = true;
     var commerceHideAiDisclosed = false;
     var commerceHasExtraProps = false;
-    var commerceHasShoppingKeys = false;
-    var commerceHasSuperThanks = false;
-    var commerceHasAskAi = false;
-    var commerceHasAiDisclosed = false;
     registerNodeVisitor(
       SHOPPING_RENDERER_KEYS.concat([
         "tileRenderer",
@@ -784,17 +797,11 @@ export function initAdblock() {
         "*",
       ]),
       function commerceClutterNodeVisitor(node, ctx) {
-        if (
-          !commerceHasExtraProps &&
-          !commerceHasShoppingKeys &&
-          !commerceHasSuperThanks &&
-          !commerceHasAskAi &&
-          !commerceHasAiDisclosed
-        ) {
+        if (!commerceHideSuperThanks && !commerceHideShopping && !commerceHideAskAi && !commerceHideAiDisclosed) {
           return;
         }
         var key = ctx && ctx.key;
-        if (commerceHasShoppingKeys && key && SHOPPING_RENDERER_KEY_SET[key]) {
+        if (commerceHideShopping && key && SHOPPING_RENDERER_KEY_SET[key]) {
           return REMOVE_NODE;
         }
         if (commerceHasExtraProps) {
@@ -806,7 +813,7 @@ export function initAdblock() {
           if (node.productShelf !== undefined && Object.prototype.hasOwnProperty.call(node, "productShelf")) delete node.productShelf;
         }
         if (
-          commerceHasAiDisclosed &&
+          commerceHideAiDisclosed &&
           (key === "tileRenderer" ||
             key === "lockupViewModel" ||
             key === "videoRenderer" ||
@@ -826,10 +833,10 @@ export function initAdblock() {
             node.toggleButtonRenderer !== undefined ||
             node.compactLinkRenderer !== undefined ||
             node.buttonViewModel !== undefined;
-          if (commerceHasSuperThanks && hasButtonKey && isSuperThanksItem(node)) {
+          if (commerceHideSuperThanks && hasButtonKey && isSuperThanksItem(node)) {
             return REMOVE_NODE;
           }
-          if (commerceHasShoppingKeys) {
+          if (commerceHideShopping) {
             if (
               hasButtonKey ||
               node.timelyActionRenderer !== undefined ||
@@ -853,14 +860,14 @@ export function initAdblock() {
             }
           }
           if (
-            commerceHasAskAi &&
+            commerceHideAskAi &&
             (hasButtonKey || node.chipCloudChipRenderer !== undefined) &&
             isAskAiItem(node)
           ) {
             return REMOVE_NODE;
           }
           if (
-            commerceHasAiDisclosed &&
+            commerceHideAiDisclosed &&
             (node.tileRenderer !== undefined ||
               node.lockupViewModel !== undefined ||
               node.lockupMetadataViewModel !== undefined ||
@@ -899,27 +906,30 @@ export function initAdblock() {
           if (meta && typeof meta.text === "string") {
             var txt = meta.text;
             if (!textMayHaveCommerceClutter(txt)) return false;
-            commerceHasExtraProps = hideShopping && EXTRA_SHOPPING_TEXT_RE.test(txt);
-            commerceHasShoppingKeys = hideShopping && SHOPPING_KEY_FAST_RE.test(txt);
-            commerceHasSuperThanks = hideSuperThanks && SUPER_THANKS_FAST_RE.test(txt);
-            commerceHasAskAi = hideAskAi && ASK_AI_FAST_RE.test(txt);
-            commerceHasAiDisclosed = hideAiDisclosed && AI_DISCLOSED_FAST_RE.test(txt);
-            return (
-              commerceHasExtraProps ||
-              commerceHasShoppingKeys ||
-              commerceHasSuperThanks ||
-              commerceHasAskAi ||
-              commerceHasAiDisclosed
-            );
+            commerceHasExtraProps =
+              hideShopping &&
+              (txt.indexOf("featuredProducts") !== -1 ||
+                txt.indexOf("productsOverlay") !== -1 ||
+                txt.indexOf("shoppingOverlay") !== -1 ||
+                txt.indexOf("productList") !== -1 ||
+                txt.indexOf("productShelf") !== -1);
+            return true;
           }
           commerceHasExtraProps = hideShopping;
-          commerceHasShoppingKeys = hideShopping;
-          commerceHasSuperThanks = hideSuperThanks;
-          commerceHasAskAi = hideAskAi;
-          commerceHasAiDisclosed = hideAiDisclosed;
           return true;
         },
       },
+    );
+
+    // Clear the single-parse ad text scan cache at the end of every response pass
+    // so large JSON strings are never retained in memory (zero wildcard cost).
+    registerNodeVisitor(
+      "$root",
+      function clearAdScanCacheVisitor() {
+        if (typeof clearAdTextScanCache === "function") clearAdTextScanCache();
+        if (typeof clearCommerceTextScanCache === "function") clearCommerceTextScanCache();
+      },
+      { name: "clearAdScanCache", priority: 999 },
     );
   }
 

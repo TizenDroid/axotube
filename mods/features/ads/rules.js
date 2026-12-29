@@ -176,16 +176,34 @@ var AD_TEXT_MARKERS_RE = new RegExp(
   }).join("|")
 );
 
+var lastAdsText = null;
+var lastAdsResult = false;
+var lastBadgeText = null;
+var lastBadgeResult = false;
+
+export function clearAdTextScanCache() {
+  lastAdsText = null;
+  lastBadgeText = null;
+}
+
 /** True when the raw text might hold ad structures. No text means "unknown", so scan. */
 export function textMayHaveAds(text) {
   if (typeof text !== "string") return true;
-  return AD_TEXT_MARKERS_RE.test(text);
+  if (text === lastAdsText) return lastAdsResult;
+  var res = AD_TEXT_MARKERS_RE.test(text);
+  lastAdsText = text;
+  lastAdsResult = res;
+  return res;
 }
 
 /** True when raw text might hold tile/lockup ad badges or reel ad metadata. */
 export function textMayHaveAdBadge(text) {
   if (typeof text !== "string") return true;
-  return AD_BADGE_TEXT_MARKERS_RE.test(text);
+  if (text === lastBadgeText) return lastBadgeResult;
+  var res = AD_BADGE_TEXT_MARKERS_RE.test(text);
+  lastBadgeText = text;
+  lastBadgeResult = res;
+  return res;
 }
 
 export function dropItemsWithKey(list, key) {

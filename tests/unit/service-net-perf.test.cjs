@@ -164,3 +164,60 @@ test("dnsCache deduplicates concurrent misses and isolates explicit IPv6 family 
   assert.deepEqual(r6, { a: "2001:db8::1", f: 6 });
   assert.equal(calls.length, 2, "explicit IPv6 lookup did not reuse cached IPv4 address");
 });
+
+test("yttvScanner preserves cold-boot 2s TTL and extends to 30s steady TTL after unchanged complete rescan", () => {
+  let now = 1000;
+  let getterHits = 0;
+  const fakeJson = { parse: () => ({}) };
+  const fakeResolver = { resolveCommand: () => {} };
+  const registry = {};
+  Object.defineProperty(registry, "modA", {
+    enumerable: true,
+    get() {
+      getterHits++;
+      return { JSON: fakeJson, instance: fakeResolver };
+    },
+  });
+  const scanner = loadMod("mods/shared/yttvScanner.js", ["scanYttv", "resetYttvScannerCache"], {
+    window: { _yttv: registry },
+    Date: { now: () => now },
+  });
+  scanner.resetYttvScannerCache();
+  const s1 = scanner.scanYttv(false);
+  assert.equal(getterHits, 1);
+
+  // Within 2s: cached hit
+  now = 2500;
+  assert.equal(scanner.scanYttv(false), s1);
+  assert.equal(getterHits, 1);
+
+  // Past 2s: key-count check promotes to steady state without re-reading getters
+  now = 3500;
+  assert.equal(scanner.scanYttv(false), s1);
+  assert.equal(getterHits, 1);
+
+  // Within 30s steady window: skips Object.keys/rescan completely
+  now = 25000;
+  assert.equal(scanner.scanYttv(false), s1);
+  assert.equal(getterHits, 1);
+});
+
+test("adblock drops wildcard from typed adblock visitor and isolates rare dynamic prefixes", () => {
+  const src = fs.readFileSync(path.join(ROOT, "mods", "features", "adblock.js"), "utf8");
+  assert.match(src, /var ADBLOCK_TYPED_VISITOR_TYPES = \[[\s\S]*?"paidContentOverlayRenderer",\s*\];/);
+  assert.equal(src.includes('name: "adblockDynamicKeys"'), true);
+  assert.equal(src.includes('name: "clearAdScanCache"'), true);
+});
+
+test("rules and responseAds single-parse text scan caches are cleared cleanly", () => {
+  const rules = loadMod("mods/features/ads/rules.js", ["textMayHaveAds", "textMayHaveAdBadge", "clearAdTextScanCache"]);
+  const ads = loadMod("mods/features/ads/responseAds.js", ["textMayHaveCommerceClutter", "clearCommerceTextScanCache"]);
+  assert.equal(rules.textMayHaveAds('{"contents":[]}'), false);
+  assert.equal(rules.textMayHaveAds('{"contents":[]}'), false);
+  assert.equal(rules.textMayHaveAdBadge('{"contents":[]}'), false);
+  assert.equal(ads.textMayHaveCommerceClutter('{"contents":[]}'), false);
+  rules.clearAdTextScanCache();
+  ads.clearCommerceTextScanCache();
+  assert.equal(rules.textMayHaveAds('{"adSlotRenderer":{}}'), true);
+  assert.equal(ads.textMayHaveCommerceClutter('{"productsInVideoOverlayRenderer":{}}'), true);
+});
