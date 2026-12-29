@@ -3,6 +3,9 @@ import { t } from "../../translations/t.js";
 import { configRead } from "../../config.js";
 import { generateQRCode } from "../qrCode.js";
 import { getServiceStatus } from "../../shared/serviceStatus.js";
+import { getCurrentPlayer } from "../../shared/playerLifecycle.js";
+import { isWatchPageActive } from "../../shared/ytSelectors.js";
+import { isPipPlaying } from "../../core/runtimeState.js";
 import {
   showModal,
   buttonItem,
@@ -225,7 +228,40 @@ export function panelFor(id, tree, nodesMap) {
   return { header: node.menuHeader || { title: node.name }, rows: rowsFor(node.options || [], id) };
 }
 
+function pauseBackgroundInlinePreview() {
+  try {
+    if (typeof isPipPlaying === "function" && isPipPlaying()) return;
+    var win = typeof window !== "undefined" ? window : null;
+    var doc = typeof document !== "undefined" ? document : null;
+    var hash = win && win.location && typeof win.location.hash === "string" ? win.location.hash : "";
+    if (/#\/watch/i.test(hash)) return;
+    if (typeof isWatchPageActive === "function" && isWatchPageActive(win, doc)) return;
+    if (typeof getCurrentPlayer === "function") {
+      var player = getCurrentPlayer();
+      if (player) {
+        var st = typeof player.getPlayerState === "function" ? player.getPlayerState() : null;
+        if (st === 1 || st === 3) {
+          if (typeof player.stopVideo === "function") player.stopVideo();
+          else if (typeof player.pauseVideo === "function") player.pauseVideo();
+        }
+      }
+    }
+    if (doc && typeof doc.getElementsByTagName === "function") {
+      var vids = doc.getElementsByTagName("video");
+      for (var i = 0; vids && i < vids.length; i++) {
+        var v = vids[i];
+        if (v && v.paused === false && typeof v.pause === "function") {
+          try { v.pause(); } catch (eV) {}
+        }
+      }
+    }
+  } catch (e) {}
+}
+
 export function renderPanel(id, update, selectedIndex, tree, nodesMap) {
+  if (!update || id === ROOT_ID) {
+    pauseBackgroundInlinePreview();
+  }
   const panel = panelFor(id, tree, nodesMap);
   showModal(
     panel.header,

@@ -6,6 +6,7 @@
 
 import { invalidateOverlayCache, beginOverlayCacheFlush, endOverlayCacheFlush } from "./ytSelectors.js";
 import { getDomBusCoalesceMs } from "./performanceMode.js";
+import { isNavBusy } from "./keyDispatcher.js";
 
 var ROOT_CFG = {
   childList: true,
@@ -102,7 +103,11 @@ function deliver(s, batch, pureFocus) {
   if (!s || s.off) return;
   if (pureFocus && s.ifc) return;
   if (s.deb > 0 && typeof setTimeout === "function") {
-    s.pb = s.pb ? s.pb.concat(batch) : batch.slice();
+    if (s.pb) {
+      for (var bi = 0; bi < batch.length; bi++) s.pb.push(batch[bi]);
+    } else {
+      s.pb = batch.slice();
+    }
     if (s.dt !== null) try { clearTimeout(s.dt); } catch (e) {}
     s.dt = setTimeout(function () {
       s.dt = null;
@@ -140,8 +145,10 @@ function attachObs(b, target, cfg, doc, onFlush) {
         for (var i = 0; i < muts.length; i++) b.pm.push(muts[i]);
         if (b.pf === true) b.pf = isPureFocusClassBatch(muts);
       } else {
-        b.pm = Array.prototype.slice.call(muts);
-        b.pf = isPureFocusClassBatch(b.pm);
+        var copy = [];
+        for (var mi = 0; mi < muts.length; mi++) copy.push(muts[mi]);
+        b.pm = copy;
+        b.pf = isPureFocusClassBatch(copy);
       }
       if (b.fh !== null) return;
       var done = false;
@@ -168,8 +175,9 @@ function attachObs(b, target, cfg, doc, onFlush) {
         }
       };
       var baseCoalesce = readCoalesceMs();
+      var navBusy = typeof isNavBusy === "function" && isNavBusy();
       var coalesceMs = !isWatchLocation(doc)
-        ? baseCoalesce
+        ? (b.pf === true && navBusy ? (baseCoalesce > 0 ? Math.min(baseCoalesce, 32) : 32) : baseCoalesce)
         : (b.pf === true ? (baseCoalesce > 0 ? Math.min(baseCoalesce, 32) : 32) : 0);
       if (coalesceMs > 0 && typeof setTimeout === "function") b.fh = { r: 0, id: setTimeout(run, coalesceMs) };
       else if (typeof requestAnimationFrame === "function" && !isHidden(doc)) b.fh = { r: 1, id: requestAnimationFrame(run) };
