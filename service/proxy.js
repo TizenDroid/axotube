@@ -1469,6 +1469,7 @@ app.all("*", function (req, res) {
             var stripResult = adStrip.stripInnertubeAds(text, req.url);
             if (stripResult && !stripResult.skipped && stripResult.strippedCount > 0) {
               text = stripResult.text;
+              if (!res.headersSent) res.setHeader("X-AxoTube-Trimmed", "1");
               if (isProxyDebugEnabled("ads")) {
                 console.log("[AxoTube:proxy] adStrip stripped=" + stripResult.strippedCount + " path=" + stripQueryString(req.url));
               }

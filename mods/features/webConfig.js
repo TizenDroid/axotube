@@ -632,7 +632,7 @@ export function initWebConfig() {
     window.addEventListener("axotube-poll-now", pollNowListener);
     window.addEventListener("online", onlineListener);
   }
-  webConfigPollTimer = scheduleTimeout(pollOnce, 3000);
+  webConfigPollTimer = scheduleTimeout(pollOnce, 5000);
 }
 
 export function destroyWebConfig() {
