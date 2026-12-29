@@ -143,25 +143,23 @@ function mergeInto(target, source) {
 }
 
 var EARLY_CONFIG_SCHEMA = {
-  enableAdBlock: { type: "boolean", defaultVal: true },
-  enableCleanNetworkMachine: { type: "boolean", defaultVal: false },
-  enableWhoIsWatchingMenu: { type: "boolean", defaultVal: false },
-  permanentlyEnableWhoIsWatchingMenu: { type: "boolean", defaultVal: false },
-  blockAdTelemetry: { type: "boolean", defaultVal: true },
-  blockEventLogging: { type: "boolean", defaultVal: false },
-  blockAnalytics: { type: "boolean", defaultVal: true },
-  performanceMode: { type: "enum", values: ["off", "medium", "balanced", "ultra"], defaultVal: "off" },
-  watchedVideosMode: { type: "enum", values: ["off", "dim", "hide"], defaultVal: "off" },
+  enableAdBlock: true,
+  enableCleanNetworkMachine: false,
+  enableWhoIsWatchingMenu: false,
+  permanentlyEnableWhoIsWatchingMenu: false,
+  blockAdTelemetry: true,
+  blockEventLogging: false,
+  blockAnalytics: true,
+  performanceMode: ["off", "medium", "balanced", "ultra"],
+  watchedVideosMode: ["off", "dim", "hide"],
+  enableLoungeRemoteControl: true,
 };
 
 function isValidEarlyConfigValue(key, val) {
   var spec = EARLY_CONFIG_SCHEMA[key];
-  if (!spec) return true;
-  if (spec.type === "boolean") return typeof val === "boolean";
-  if (spec.type === "enum") {
-    return typeof val === "string" && spec.values.indexOf(val) !== -1;
-  }
-  return true;
+  if (spec === undefined) return true;
+  if (typeof spec === "boolean") return typeof val === "boolean";
+  return typeof val === "string" && spec.indexOf(val) !== -1;
 }
 
 export function readEarlyConfigMap(winOverride) {
@@ -190,7 +188,8 @@ export function readEarlyConfigMap(winOverride) {
     var i;
     for (i = 0; i < schemaKeys.length; i++) {
       var sk = schemaKeys[i];
-      out[sk] = EARLY_CONFIG_SCHEMA[sk].defaultVal;
+      var sv = EARLY_CONFIG_SCHEMA[sk];
+      out[sk] = Array.isArray(sv) ? sv[0] : sv;
     }
 
     var srcKeys = Object.keys(src);
@@ -321,62 +320,78 @@ export function sanitizeSerializedExperimentFlags(str, overrides, forceAppendOne
   return result;
 }
 
-function defineLockedFlagAccessor(target, propName, overrideVal) {
-  var desc = null;
+function getConfigurableDesc(target, propName) {
   try {
-    desc = Object.getOwnPropertyDescriptor(target, propName);
+    var d = Object.getOwnPropertyDescriptor(target, propName);
+    return d && d.configurable === false ? false : d;
   } catch (e) {
     return false;
   }
-  if (desc && desc.configurable === false) return false;
+}
+
+function markNonEnum(target, key, val) {
+  try {
+    Object.defineProperty(target, key, { configurable: true, enumerable: false, writable: true, value: val });
+  } catch (e) {}
+}
+
+function defineLockedFlagAccessor(target, propName, overrideVal) {
+  var desc = getConfigurableDesc(target, propName);
+  if (desc === false) return false;
   var isArr = Array.isArray(overrideVal);
   try {
     Object.defineProperty(target, propName, {
       configurable: true,
       enumerable: desc ? !!desc.enumerable : true,
-      get: function () {
-        return isArr ? overrideVal.slice() : overrideVal;
-      },
-      set: function () {
-        // Ignore late direct mutations to overridden experiment flags.
-      },
+      get: function () { return isArr ? overrideVal.slice() : overrideVal; },
+      set: function () {},
     });
     return true;
-  } catch (e2) {
+  } catch (e) {
     return false;
   }
 }
 
-function defineStringSanitizingAccessor(target, propName, sanitizer) {
+function defineHookedAccessor(target, propName, onVal, isString, readLiveOnGet) {
   if (!target || typeof target !== "object") return;
-  var desc = null;
-  try {
-    desc = Object.getOwnPropertyDescriptor(target, propName);
-  } catch (e) {
+  var desc = getConfigurableDesc(target, propName);
+  if (desc === false) {
+    if (!isString) {
+      try { if (target[propName] && typeof target[propName] === "object") onVal(target[propName]); } catch (e0) {}
+    }
     return;
   }
-  if (desc && desc.configurable === false) return;
-  var hasAccessor = !!(desc && (typeof desc.get === "function" || typeof desc.set === "function"));
-  var currentVal = hasAccessor ? undefined : target[propName];
-  if (!hasAccessor && typeof currentVal === "string") {
-    currentVal = sanitizer(currentVal);
+  var hasAcc = !!(desc && (typeof desc.get === "function" || typeof desc.set === "function"));
+  var cur = hasAcc ? undefined : target[propName];
+  var apply = function (v) {
+    if (isString) return typeof v === "string" ? onVal(v) : v;
+    if (v && typeof v === "object") onVal(v);
+    return v;
+  };
+  if (!hasAcc) cur = apply(cur);
+  else if (!isString && typeof desc.get === "function") {
+    try { apply(desc.get.call(target)); } catch (e1) {}
   }
   try {
     Object.defineProperty(target, propName, {
       configurable: true,
       enumerable: desc ? !!desc.enumerable : true,
       get: function () {
-        if (!hasAccessor) return currentVal;
+        if (!hasAcc) return cur;
         var v = typeof desc.get === "function" ? desc.get.call(target) : undefined;
-        return typeof v === "string" ? sanitizer(v) : v;
+        return readLiveOnGet ? apply(v) : v;
       },
       set: function (val) {
-        var next = typeof val === "string" ? sanitizer(val) : val;
-        if (hasAccessor && typeof desc.set === "function") desc.set.call(target, next);
-        else currentVal = next;
+        var next = apply(val);
+        if (hasAcc && typeof desc.set === "function") desc.set.call(target, next);
+        else cur = next;
       },
     });
   } catch (e2) {}
+}
+
+function defineStringSanitizingAccessor(target, propName, sanitizer) {
+  defineHookedAccessor(target, propName, sanitizer, true, true);
 }
 
 function patchFlagsObject(target, overrides, overrideKeys) {
@@ -384,64 +399,19 @@ function patchFlagsObject(target, overrides, overrideKeys) {
   var lockedMap = target.__axoFlagLocks;
   if (!lockedMap) {
     lockedMap = {};
-    try {
-      Object.defineProperty(target, "__axoFlagLocks", {
-        configurable: true,
-        enumerable: false,
-        writable: true,
-        value: lockedMap,
-      });
-    } catch (e0) {}
+    markNonEnum(target, "__axoFlagLocks", lockedMap);
   }
   var keys = overrideKeys || Object.keys(overrides);
   for (var i = 0; i < keys.length; i++) {
     var k = keys[i];
     if (lockedMap[k]) continue;
-    if (defineLockedFlagAccessor(target, k, overrides[k])) {
-      lockedMap[k] = true;
-    } else {
-      try {
-        target[k] = cloneValue(overrides[k]);
-      } catch (e) {}
-    }
+    if (defineLockedFlagAccessor(target, k, overrides[k])) lockedMap[k] = true;
+    else try { target[k] = cloneValue(overrides[k]); } catch (e) {}
   }
 }
 
 function defineSanitizingAccessor(target, propName, sanitizer) {
-  if (!target || typeof target !== "object") return;
-  var desc = null;
-  try {
-    desc = Object.getOwnPropertyDescriptor(target, propName);
-  } catch (e) {
-    return;
-  }
-  if (desc && desc.configurable === false) return;
-  var hasAccessor = !!(desc && (typeof desc.get === "function" || typeof desc.set === "function"));
-  var currentVal = hasAccessor ? undefined : target[propName];
-  if (!hasAccessor && currentVal && typeof currentVal === "object") {
-    sanitizer(currentVal);
-  } else if (hasAccessor && typeof desc.get === "function") {
-    try {
-      var initial = desc.get.call(target);
-      if (initial && typeof initial === "object") sanitizer(initial);
-    } catch (e2) {}
-  }
-  try {
-    Object.defineProperty(target, propName, {
-      configurable: true,
-      enumerable: desc ? !!desc.enumerable : true,
-      get: function () {
-        return hasAccessor && typeof desc.get === "function" ? desc.get.call(target) : currentVal;
-      },
-      set: function (val) {
-        if (val && typeof val === "object") {
-          sanitizer(val);
-        }
-        if (hasAccessor && typeof desc.set === "function") desc.set.call(target, val);
-        else currentVal = val;
-      },
-    });
-  } catch (e3) {}
+  defineHookedAccessor(target, propName, sanitizer, false, false);
 }
 
 export function installEarlyFlags(winOverride) {
@@ -474,58 +444,24 @@ export function installEarlyFlags(winOverride) {
     }
   }
 
+  function sanitizeStrField(obj, key, force, hook) {
+    if (typeof obj[key] !== "string") return;
+    if (hook) defineStringSanitizingAccessor(obj, key, function (v) { return sanitizeSerializedExperimentFlags(v, overrides, force); });
+    else try { obj[key] = sanitizeSerializedExperimentFlags(obj[key], overrides, force); } catch (e) {}
+  }
+
+  function stripOnesieHotConfig(obj) {
+    if (!hasOwn.call(obj, "onesieHotConfig")) return;
+    try { delete obj.onesieHotConfig; } catch (e) { try { obj.onesieHotConfig = undefined; } catch (e2) {} }
+  }
+
   function sanitizeSinglePlayerContextConfig(cfg) {
     if (!cfg || typeof cfg !== "object") return;
-    if (hasOwn.call(cfg, "onesieHotConfig")) {
-      try {
-        delete cfg.onesieHotConfig;
-      } catch (e) {
-        try {
-          cfg.onesieHotConfig = undefined;
-        } catch (e2) {}
-      }
-    }
+    stripOnesieHotConfig(cfg);
     var alreadyHooked = !!cfg.__axoWpccEntryHooked;
-    if (typeof cfg.serializedExperimentFlags === "string") {
-      if (!alreadyHooked) {
-        defineStringSanitizingAccessor(cfg, "serializedExperimentFlags", function (v) {
-          return sanitizeSerializedExperimentFlags(v, overrides, true);
-        });
-      } else {
-        try {
-          cfg.serializedExperimentFlags = sanitizeSerializedExperimentFlags(
-            cfg.serializedExperimentFlags,
-            overrides,
-            true
-          );
-        } catch (e3) {}
-      }
-    }
-    if (typeof cfg.serializedClientExperimentFlags === "string") {
-      if (!alreadyHooked) {
-        defineStringSanitizingAccessor(cfg, "serializedClientExperimentFlags", function (v) {
-          return sanitizeSerializedExperimentFlags(v, overrides, false);
-        });
-      } else {
-        try {
-          cfg.serializedClientExperimentFlags = sanitizeSerializedExperimentFlags(
-            cfg.serializedClientExperimentFlags,
-            overrides,
-            false
-          );
-        } catch (e4) {}
-      }
-    }
-    if (!alreadyHooked) {
-      try {
-        Object.defineProperty(cfg, "__axoWpccEntryHooked", {
-          configurable: true,
-          enumerable: false,
-          writable: true,
-          value: true,
-        });
-      } catch (e5) {}
-    }
+    sanitizeStrField(cfg, "serializedExperimentFlags", true, !alreadyHooked);
+    sanitizeStrField(cfg, "serializedClientExperimentFlags", false, !alreadyHooked);
+    if (!alreadyHooked) markNonEnum(cfg, "__axoWpccEntryHooked", true);
   }
 
   function sanitizePlayerContextConfigs(wpcc) {
@@ -562,39 +498,11 @@ export function installEarlyFlags(winOverride) {
 
   function sanitizeConfigContainer(obj) {
     if (!obj || typeof obj !== "object") return;
-    if (hasOwn.call(obj, "onesieHotConfig")) {
-      try {
-        delete obj.onesieHotConfig;
-      } catch (e) {
-        try {
-          obj.onesieHotConfig = undefined;
-        } catch (e2) {}
-      }
-    }
-    if (obj.EXPERIMENT_FLAGS && typeof obj.EXPERIMENT_FLAGS === "object") {
-      sanitizeExperimentFlags(obj.EXPERIMENT_FLAGS);
-    }
-    if (obj.WEB_PLAYER_CONTEXT_CONFIGS && typeof obj.WEB_PLAYER_CONTEXT_CONFIGS === "object") {
-      sanitizePlayerContextConfigs(obj.WEB_PLAYER_CONTEXT_CONFIGS);
-    }
-    if (typeof obj.serializedExperimentFlags === "string") {
-      try {
-        obj.serializedExperimentFlags = sanitizeSerializedExperimentFlags(
-          obj.serializedExperimentFlags,
-          overrides,
-          true
-        );
-      } catch (e3) {}
-    }
-    if (typeof obj.serializedClientExperimentFlags === "string") {
-      try {
-        obj.serializedClientExperimentFlags = sanitizeSerializedExperimentFlags(
-          obj.serializedClientExperimentFlags,
-          overrides,
-          false
-        );
-      } catch (e4) {}
-    }
+    stripOnesieHotConfig(obj);
+    if (obj.EXPERIMENT_FLAGS && typeof obj.EXPERIMENT_FLAGS === "object") sanitizeExperimentFlags(obj.EXPERIMENT_FLAGS);
+    if (obj.WEB_PLAYER_CONTEXT_CONFIGS && typeof obj.WEB_PLAYER_CONTEXT_CONFIGS === "object") sanitizePlayerContextConfigs(obj.WEB_PLAYER_CONTEXT_CONFIGS);
+    sanitizeStrField(obj, "serializedExperimentFlags", true, false);
+    sanitizeStrField(obj, "serializedClientExperimentFlags", false, false);
   }
 
   function hookYtcfgDataStore(dataObj) {
@@ -713,19 +621,10 @@ export function installEarlyFlags(winOverride) {
   function applyToYt(yt) {
     if (!yt || typeof yt !== "object") return;
     try {
-      if (yt.config_ && typeof yt.config_ === "object") {
-        hookYtcfgDataStore(yt.config_);
-      }
+      if (yt.config_ && typeof yt.config_ === "object") hookYtcfgDataStore(yt.config_);
       if (!yt.__axoEarlyFlagsYtHooked) {
         defineSanitizingAccessor(yt, "config_", hookYtcfgDataStore);
-        try {
-          Object.defineProperty(yt, "__axoEarlyFlagsYtHooked", {
-            configurable: true,
-            enumerable: false,
-            writable: true,
-            value: true,
-          });
-        } catch (e0) {}
+        markNonEnum(yt, "__axoEarlyFlagsYtHooked", true);
       }
     } catch (e) {}
   }
@@ -733,105 +632,38 @@ export function installEarlyFlags(winOverride) {
   function applyToEnvironment(env) {
     if (!env || typeof env !== "object") return;
     try {
-      if (env.flags && typeof env.flags === "object") {
-        patchFlagsObject(env.flags, overrides, overrideKeys);
-      }
+      if (env.flags && typeof env.flags === "object") patchFlagsObject(env.flags, overrides, overrideKeys);
       if (!env.__axoEarlyFlagsEnvHooked) {
         defineSanitizingAccessor(env, "flags", sanitizeExperimentFlags);
-        try {
-          Object.defineProperty(env, "__axoEarlyFlagsEnvHooked", {
-            configurable: true,
-            enumerable: false,
-            writable: true,
-            value: true,
-          });
-        } catch (e0) {}
+        markNonEnum(env, "__axoEarlyFlagsEnvHooked", true);
       }
     } catch (e) {}
     notifyConsumers("onEnvironment", env);
   }
 
   function hookWindowProperty(propName, onValue) {
-    var desc = null;
-    try {
-      desc = Object.getOwnPropertyDescriptor(win, propName);
-    } catch (e) {}
-    if (desc && desc.configurable === false) {
-      try {
-        if (win[propName] && typeof win[propName] === "object") onValue(win[propName]);
-      } catch (e0) {}
-      return;
-    }
-    var hasAccessor = !!(desc && (typeof desc.get === "function" || typeof desc.set === "function"));
-    var currentVal = hasAccessor ? undefined : win[propName];
-    try {
-      Object.defineProperty(win, propName, {
-        configurable: true,
-        enumerable: desc ? !!desc.enumerable : true,
-        get: function () {
-          return hasAccessor && typeof desc.get === "function" ? desc.get.call(win) : currentVal;
-        },
-        set: function (val) {
-          if (hasAccessor && typeof desc.set === "function") desc.set.call(win, val);
-          else currentVal = val;
-          var actual = hasAccessor && typeof desc.get === "function" ? desc.get.call(win) : currentVal;
-          if (actual && typeof actual === "object") onValue(actual);
-        },
-      });
-    } catch (e1) {}
-    try {
-      var existing = win[propName];
-      if (existing && typeof existing === "object") onValue(existing);
-    } catch (e2) {}
+    defineHookedAccessor(win, propName, onValue, false, false);
+  }
+
+  function removeConsumer(id) {
+    for (var i = consumers.length - 1; i >= 0; i--) if (consumers[i].id === id) consumers.splice(i, 1);
   }
 
   var api = {
-    getActiveOverrides: function () {
-      var copy = {};
-      mergeInto(copy, overrides);
-      return copy;
+    getActiveOverrides: function () { var c = {}; mergeInto(c, overrides); return c; },
+    getOriginalYtcfgSet: function (y) { return y && typeof y === "object" ? (typeof y.__axoOrigSet === "function" ? y.__axoOrigSet : typeof y.set === "function" ? y.set : null) : null; },
+    applyToYtcfg: applyToYtcfg, applyToYt: applyToYt, applyToEnvironment: applyToEnvironment,
+    registerConsumer: function (id, cb) {
+      if (!id || !cb || typeof cb !== "object") return;
+      removeConsumer(id);
+      consumers.push({ id: id, callbacks: cb });
+      try { if (win.ytcfg && typeof win.ytcfg === "object" && typeof cb.onYtcfg === "function") cb.onYtcfg(win.ytcfg); } catch (e) {}
+      try { if (win.environment && typeof win.environment === "object" && typeof cb.onEnvironment === "function") cb.onEnvironment(win.environment); } catch (e2) {}
     },
-    getOriginalYtcfgSet: function (ytcfg) {
-      if (!ytcfg || typeof ytcfg !== "object") return null;
-      return typeof ytcfg.__axoOrigSet === "function" ? ytcfg.__axoOrigSet : typeof ytcfg.set === "function" ? ytcfg.set : null;
-    },
-    applyToYtcfg: applyToYtcfg,
-    applyToYt: applyToYt,
-    applyToEnvironment: applyToEnvironment,
-    registerConsumer: function (id, callbacks) {
-      if (!id || !callbacks || typeof callbacks !== "object") return;
-      for (var i = consumers.length - 1; i >= 0; i--) {
-        if (consumers[i].id === id) consumers.splice(i, 1);
-      }
-      consumers.push({ id: id, callbacks: callbacks });
-      try {
-        if (win.ytcfg && typeof win.ytcfg === "object" && typeof callbacks.onYtcfg === "function") {
-          callbacks.onYtcfg(win.ytcfg);
-        }
-      } catch (e) {}
-      try {
-        if (win.environment && typeof win.environment === "object" && typeof callbacks.onEnvironment === "function") {
-          callbacks.onEnvironment(win.environment);
-        }
-      } catch (e2) {}
-    },
-    unregisterConsumer: function (id) {
-      for (var i = consumers.length - 1; i >= 0; i--) {
-        if (consumers[i].id === id) consumers.splice(i, 1);
-      }
-    },
+    unregisterConsumer: removeConsumer,
   };
 
-  try {
-    Object.defineProperty(win, GLOBAL_HOOK_KEY, {
-      configurable: true,
-      enumerable: false,
-      writable: true,
-      value: api,
-    });
-  } catch (e) {
-    win[GLOBAL_HOOK_KEY] = api;
-  }
+  markNonEnum(win, GLOBAL_HOOK_KEY, api);
 
   hookWindowProperty("ytcfg", applyToYtcfg);
   hookWindowProperty("yt", applyToYt);
