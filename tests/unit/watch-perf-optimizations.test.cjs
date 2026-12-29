@@ -360,3 +360,76 @@ test("mostReplayedHeatmap stops calling getBoundingClientRect while controls are
 
   ctx.__hm.destroyMostReplayedHeatmap();
 });
+
+test("enableAutoSubtitles defaults to false in settings/subtitles.json and generated manifest", () => {
+  const src = JSON.parse(fs.readFileSync(path.join(ROOT, "settings/subtitles.json"), "utf8"));
+  const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, "settings-manifest.json"), "utf8"));
+  assert.equal(src.enableAutoSubtitles.default, false);
+  assert.equal(manifest.settings.enableAutoSubtitles.default, false);
+  assert.ok(manifest.settings.enableAutoSubtitles.label.length <= 24);
+});
+
+test("watchLeave teardown skips DOM scans when returnDislike, exactUploadDate, sponsorBlockBar, and sb HUD never mounted", () => {
+  let qsaCalls = 0;
+  let gidCalls = 0;
+  const doc = {
+    querySelectorAll() {
+      qsaCalls++;
+      return [];
+    },
+    getElementById() {
+      gidCalls++;
+      return null;
+    },
+    querySelector() {
+      return null;
+    },
+    body: null,
+  };
+  const makeCtx = () =>
+    chrome47.createContext({
+      document: doc,
+      window: { location: { hash: "#/" } },
+      configRead: () => false,
+      configChangeEmitter: null,
+      createBoundedCache: () => ({ get() {}, set() {}, delete() {}, clear() {} }),
+      getJSON: () => ({ promise: Promise.resolve(null), abort() {} }),
+      requestJsonWithRetry: () => ({ promise: Promise.resolve(null), abort() {} }),
+      watchVideoId: () => () => {},
+      subscribeDom: () => () => {},
+      scheduleTimeout: () => () => {},
+      registerResponseHook: () => () => {},
+      hasOpenOverlayInDom: () => false,
+      isPlayerControlsVisible: () => false,
+      isWatchPageActive: () => false,
+      PlayerController: { on: () => () => {} },
+      getCurrentPlayer: () => null,
+      getPlayerVideoId: () => null,
+      subscribeElement: () => () => {},
+      subscribeRoute: () => () => {},
+      observeDirectChildren: () => () => {},
+      queryOne: () => null,
+      YT_SELECTORS: { progressBar: ["ytlr-progress-bar"] },
+      showToast() {},
+      t: (_k, f) => f || _k,
+      console: { warn() {}, error() {}, log() {} },
+    });
+  const c1 = makeCtx();
+  loadInto(c1, "mods/features/returnDislike.js", "\nglobalThis.__clearRyd = clearDislikeDisplay;");
+  c1.__clearRyd();
+  const c2 = makeCtx();
+  loadInto(c2, "mods/features/exactUploadDate.js", "\nglobalThis.__clearDate = removeExactUploadDateFromDom;");
+  c2.__clearDate();
+  const c3 = makeCtx();
+  loadInto(c3, "mods/features/sponsorBlockBar.js", "\nglobalThis.__clearSbBar = clearSponsorBlockOverlay;");
+  c3.__clearSbBar();
+  const c4 = makeCtx();
+  loadInto(
+    c4,
+    "mods/features/sponsorblock/hud.js",
+    "\nglobalThis.__clearSbHud = function(){ hideSkipNotice(); hideMutePill(); unmountFullSponsorBadge(); };",
+  );
+  c4.__clearSbHud();
+  assert.equal(qsaCalls, 0);
+  assert.equal(gidCalls, 0);
+});

@@ -116,7 +116,7 @@
     "enableShrinkingThumbnails": false,
     "enableShowUserLanguage": true,
     "enableShowOtherLanguages": false,
-    "enableAutoSubtitles": true,
+    "enableAutoSubtitles": false,
     "autoSubtitleLanguage": "en",
     "autoSubtitleAllowAuto": true,
     "enableNoTranslationAudio": false,

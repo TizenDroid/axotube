@@ -34,6 +34,8 @@ var fallbackVirt = [];
 var fallbackHeights = [];
 var lastActiveIdx = -1;
 var lastRoot = null;
+var cachedBelowWindow = false;
+var cachedBelowWindowRoot = null;
 
 function isVirtualizerAllowed() {
   try {
@@ -362,8 +364,12 @@ export function reconcileBrowseRows(docOverride, winOverride, opts) {
     var cleared = restoreAllVirtualizedRows();
     lastRoot = root;
     lastActiveIdx = total > 0 ? 0 : -1;
+    cachedBelowWindow = true;
+    cachedBelowWindowRoot = root;
     return { activeIdx: lastActiveIdx, total: total, virtualized: 0, restored: cleared };
   }
+  cachedBelowWindow = false;
+  cachedBelowWindowRoot = null;
 
   var activeIdx = typeof o.activeIdx === "number" && o.activeIdx >= 0 && o.activeIdx < total
     ? o.activeIdx
@@ -468,6 +474,7 @@ export function initRowVirtualizer(opts) {
 
   onFocusInHandler = function (ev) {
     if (!initialized || !isVirtualizerAllowed()) return;
+    if (!virtualizedList.length && cachedBelowWindow && cachedBelowWindowRoot) return;
     if (!virtualizedList.length && !isSafeBrowseRoute(win, doc)) return;
     var target = ev && ev.target;
     if (!target) return;
@@ -506,6 +513,8 @@ export function initRowVirtualizer(opts) {
   }
   if (typeof subscribeRoute === "function") {
     unsubRoute = subscribeRoute(function () {
+      cachedBelowWindow = false;
+      cachedBelowWindowRoot = null;
       clearDeferTimer();
       restoreAllVirtualizedRows();
       clearHeightCaches();
@@ -516,6 +525,8 @@ export function initRowVirtualizer(opts) {
     unsubDom = subscribeDom(
       function () {
         if (!initialized) return;
+        cachedBelowWindow = false;
+        cachedBelowWindowRoot = null;
         if (!isSafeBrowseRoute(win, doc)) {
           if (virtualizedList.length) restoreAllVirtualizedRows();
           return;
@@ -555,6 +566,8 @@ export function destroyRowVirtualizer() {
   }
   restoreAllVirtualizedRows();
   clearHeightCaches();
+  cachedBelowWindow = false;
+  cachedBelowWindowRoot = null;
   fallbackVirt = [];
   onFocusInHandler = null;
   onKeyDownHandler = null;

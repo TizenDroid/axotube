@@ -169,8 +169,8 @@ function openTvClient(origin, initialConfig) {
   function testSetTimeout(fn, delay) {
     const id = ++timerId;
     // The poll loop reschedules itself with setTimeout; track it as the poll tick.
-    if (fn.name === "pollOnce" || (delay >= 3000 && boot)) interval = fn;
-    if (delay === 3000) boot = fn;
+    if (fn.name === "pollOnce" || (delay >= 5000 && boot)) interval = fn;
+    if (delay === 5000 && !boot) boot = fn;
     else if (delay === 250) pushTimer = fn;
     else if (delay !== 1200) timeouts.set(id, fn);
     return id;

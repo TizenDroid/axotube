@@ -36,9 +36,25 @@ function hasRewritableToken(text) {
   );
 }
 
-var HEAVY_CSS_HINT_RE = /backdrop-filter|box-shadow|blur\(/i;
+var HEAVY_CSS_HINT_RE = /backdrop-filter|box-shadow|blur\(|@media\s+print|:hover|shimmer|skeleton|pulse|glow|breathing/i;
 var FOCUS_SELECTOR_RE = /focus/i;
+var PRINT_MEDIA_RE = /^@media\s+print\b/i;
+var HOVER_ONLY_PROTECTED_RE = /focus|active|checked|disabled|selected|zylon/i;
+var HEAVY_ANIM_VALUE_RE = /\b(?:shimmer|skeleton|pulse|glow|breathing)\b/i;
 var SOLID_RING_SHADOW_RE = /^(?:inset\s+)?0(?:px)?\s+0(?:px)?\s+0(?:px)?\s+/i;
+
+function isHoverOnlySelector(trimmedSel) {
+  if (!trimmedSel || trimmedSel.indexOf(":hover") === -1) return false;
+  var parts = trimmedSel.split(",");
+  for (var i = 0; i < parts.length; i++) {
+    var p = parts[i].trim();
+    if (!p) continue;
+    if (p.indexOf(":hover") === -1 || HOVER_ONLY_PROTECTED_RE.test(p)) {
+      return false;
+    }
+  }
+  return true;
+}
 
 // Checks whether a CSS box-shadow value is a crisp solid outline/focus ring
 // (zero blur radius) so we preserve focus rings while removing blurred drop shadows.
@@ -73,6 +89,9 @@ function shouldStripCssDeclaration(prop, val, isFocusRule) {
   if (p === "box-shadow" || p === "-webkit-box-shadow") {
     if (isFocusRule) return false;
     return !isSolidRingBoxShadow(val);
+  }
+  if (p === "animation" || p === "-webkit-animation" || p === "animation-name" || p === "-webkit-animation-name") {
+    return HEAVY_ANIM_VALUE_RE.test(String(val || ""));
   }
   return false;
 }
@@ -211,8 +230,8 @@ function stripExpensiveCssDeclarations(css) {
       if (ch === '"' || ch === "'") { inStr = ch; i += 1; continue; }
       if (ch === "{") {
         var header = css.slice(bufStart, i);
+        selectorStack.push({ header: header, outStart: out.length });
         out += header + "{";
-        selectorStack.push(header);
         bufStart = i + 1;
         i += 1;
         continue;
@@ -220,14 +239,22 @@ function stripExpensiveCssDeclarations(css) {
       if (ch === "}") {
         if (selectorStack.length === 0) return css;
         var blockContent = css.slice(bufStart, i);
-        var sel = selectorStack.pop();
-        var trimmedSel = sel.trim();
+        var entry = selectorStack.pop();
+        var trimmedSel = entry.header.trim();
         var isAtRule = trimmedSel.charAt(0) === "@";
-        if (!isAtRule && blockContent.indexOf("{") === -1) {
-          var isFocus = FOCUS_SELECTOR_RE.test(trimmedSel);
-          var filtered = filterCssBlockBody(blockContent, isFocus);
-          if (filtered.changed) changed = true;
-          out += filtered.text + "}";
+        if (isAtRule && PRINT_MEDIA_RE.test(trimmedSel)) {
+          out = out.slice(0, entry.outStart);
+          changed = true;
+        } else if (!isAtRule && blockContent.indexOf("{") === -1) {
+          if (isHoverOnlySelector(trimmedSel)) {
+            out = out.slice(0, entry.outStart);
+            changed = true;
+          } else {
+            var isFocus = FOCUS_SELECTOR_RE.test(trimmedSel);
+            var filtered = filterCssBlockBody(blockContent, isFocus);
+            if (filtered.changed) changed = true;
+            out += filtered.text + "}";
+          }
         } else {
           out += blockContent + "}";
         }
@@ -257,9 +284,9 @@ function rewriteHtmlInlineStyles(html) {
 }
 
 var TELEMETRY_SINK_RE =
-  /(?:ytcsi\.(?:tick|setSpan|info|infoGel|report)|\.(?:logInteraction|logGelEvent|logKeypress|logInteractionEvent|logCsi|logClientEvent|sendLogEvent|flushLogs|scheduleLogFlush))\s*=\s*function\s*(?:[A-Za-z_$][\w$]*)?\s*\([^)]*\)\s*\{/g;
+  /(?:ytcsi\.(?:tick|setSpan|info|infoGel|report)|\.(?:logInteraction|logGelEvent|logKeypress|logInteractionEvent|logCsi|logClientEvent|logClick|logImpression|logVisibility|sendLogEvent|sendGelEvent|sendCsi|reportLatency|reportCsi|flushLogs|flushGelEvents|scheduleLogFlush|recordKeypressLatency))\s*=\s*function\s*(?:[A-Za-z_$][\w$]*)?\s*\([^)]*\)\s*\{/g;
 var TELEMETRY_HINT_RE =
-  /ytcsi\.|logInteraction|logGelEvent|logKeypress|logCsi|logClientEvent|sendLogEvent|flushLogs|scheduleLogFlush/;
+  /ytcsi\.|logInteraction|logGelEvent|logKeypress|logCsi|logClientEvent|logClick|logImpression|logVisibility|sendLogEvent|sendGelEvent|sendCsi|reportLatency|reportCsi|flushLogs|flushGelEvents|scheduleLogFlush|recordKeypressLatency/;
 
 // Regex-literal-aware balanced brace scanner. Conservatively returns -1 on
 // template literals or ambiguous division/regex boundaries so a telemetry sink

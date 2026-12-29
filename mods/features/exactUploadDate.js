@@ -55,6 +55,7 @@ var initialized = false;
 var unsubscribers = [];
 var configListener = null;
 var hashListener = null;
+var hasRenderedExactDate = false;
 var metaObserver = null;
 var observedContainer = null;
 var domWaitUnsub = null;
@@ -238,6 +239,8 @@ function findMetadataTarget(docOverride) {
 }
 
 export function removeExactUploadDateFromDom(docOverride) {
+  if (!hasRenderedExactDate && !docOverride) return 0;
+  hasRenderedExactDate = false;
   var doc = docOverride !== undefined ? docOverride : typeof document !== "undefined" ? document : null;
   if (!doc || typeof doc.querySelectorAll !== "function") return 0;
   var nodes = doc.querySelectorAll("[" + EXACT_DATE_ATTR + '="1"]');
@@ -326,6 +329,7 @@ export function renderExactUploadDate(videoIdOverride, docOverride, opts) {
   }
   span.textContent = labelText;
   target.appendChild(span);
+  hasRenderedExactDate = true;
   return true;
 }
 

@@ -43,6 +43,9 @@ var sbContainer = null;
 var sbOverlayEl = null;
 var sbObserver = null;
 var sbIntentionalClear = false;
+var lastSbTrackRoot = null;
+var lastSbTrackEl = null;
+var lastSbTrackHidden = false;
 
 function disconnectSbObserver() {
   if (sbObserver) {
@@ -147,39 +150,74 @@ export function findProgressBarContainer(docOverride) {
   // the track so SponsorBlock segments never leak vertically onto timestamps or buttons.
   var rootTag = root.tagName ? String(root.tagName).toUpperCase() : "";
   if (rootTag === "YTLR-PROGRESS-BAR" && root.children && root.children.length) {
+    if (
+      !docOverride &&
+      lastSbTrackRoot === root &&
+      lastSbTrackEl &&
+      lastSbTrackEl !== root &&
+      lastSbTrackEl.isConnected !== false &&
+      (!lastSbTrackEl.parentNode || (typeof root.contains === "function" ? root.contains(lastSbTrackEl) : true))
+    ) {
+      return lastSbTrackEl;
+    }
+    if (!docOverride && lastSbTrackRoot === root && lastSbTrackHidden && lastSbTrackEl === root) {
+      return root;
+    }
     var parentRect = null;
     if (typeof root.getBoundingClientRect === "function") {
       try {
         parentRect = root.getBoundingClientRect();
       } catch (e) {}
     }
+    var isHidden = !!(parentRect && parentRect.height === 0 && parentRect.width === 0);
+    var resolved = null;
     if (typeof root.querySelector === "function") {
       try {
         var leanbackTrack = root.querySelector("div.dySudf.MheVmd");
         if (leanbackTrack && isVisualTrackCandidate(leanbackTrack, parentRect)) {
-          return leanbackTrack;
+          resolved = leanbackTrack;
         }
       } catch (e) {}
-      try {
-        var markers = root.querySelector("ytlr-multi-markers-player-bar-renderer");
-        if (markers && isVisualTrackCandidate(markers, parentRect)) {
-          return markers;
-        }
-      } catch (e) {}
-    }
-    for (var c = 0; c < root.children.length; c++) {
-      var child = root.children[c];
-      if (isVisualTrackCandidate(child, parentRect)) {
-        return child;
-      }
-      if (child && child.children && child.children.length) {
-        for (var g = 0; g < child.children.length; g++) {
-          var grandChild = child.children[g];
-          if (isVisualTrackCandidate(grandChild, parentRect)) {
-            return grandChild;
+      if (!resolved) {
+        try {
+          var markers = root.querySelector("ytlr-multi-markers-player-bar-renderer");
+          if (markers && isVisualTrackCandidate(markers, parentRect)) {
+            resolved = markers;
           }
+        } catch (e) {}
+      }
+    }
+    if (!resolved) {
+      for (var c = 0; c < root.children.length; c++) {
+        var child = root.children[c];
+        if (isVisualTrackCandidate(child, parentRect)) {
+          resolved = child;
+          break;
+        }
+        if (child && child.children && child.children.length) {
+          for (var g = 0; g < child.children.length; g++) {
+            var grandChild = child.children[g];
+            if (isVisualTrackCandidate(grandChild, parentRect)) {
+              resolved = grandChild;
+              break;
+            }
+          }
+          if (resolved) break;
         }
       }
+    }
+    if (resolved) {
+      if (!docOverride) {
+        lastSbTrackRoot = root;
+        lastSbTrackEl = resolved;
+        lastSbTrackHidden = isHidden;
+      }
+      return resolved;
+    }
+    if (!docOverride && isHidden) {
+      lastSbTrackRoot = root;
+      lastSbTrackEl = root;
+      lastSbTrackHidden = true;
     }
   }
   return root;
@@ -386,8 +424,21 @@ export function clipSegmentToChapters(segStart, segEnd, chapterRanges) {
 export function clearSponsorBlockOverlay(docOverride) {
   sbIntentionalClear = true;
   disconnectSbObserver();
+  lastSbTrackRoot = null;
+  lastSbTrackEl = null;
+  lastSbTrackHidden = false;
+  var prevOverlay = sbOverlayEl;
   sbOverlayEl = null;
+  if (!prevOverlay && docOverride === undefined) {
+    sbIntentionalClear = false;
+    return;
+  }
   var doc = getDoc(docOverride);
+  if (prevOverlay && prevOverlay.parentNode && docOverride === undefined) {
+    prevOverlay.parentNode.removeChild(prevOverlay);
+    sbIntentionalClear = false;
+    return;
+  }
   if (!doc || typeof doc.getElementById !== "function") {
     sbIntentionalClear = false;
     return;

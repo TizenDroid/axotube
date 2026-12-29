@@ -546,9 +546,14 @@ export function installResponsePipeline(filters) {
     // trackingParams are click-tracking tokens the TV never reads. Blanking them in the text
     // (one regex) is cheaper than parsing them and walking the object to remove them.
     var inputText = text;
+    var proxyTrimmedText =
+      typeof inputText === "string" &&
+      inputText.length > 32 &&
+      inputText.indexOf('"__axotubeTrimmed":1') !== -1;
     // A player response carries playbackTracking, the URLs of the watch-history reports. Its
-    // tokens are left alone.
+    // tokens are left alone. Responses already trimmed by the local proxy skip the regex copy.
     if (
+      !proxyTrimmedText &&
       typeof inputText === "string" &&
       inputText.length > 32 &&
       configRead("stripTrackingParams") !== false &&
@@ -578,6 +583,7 @@ export function installResponsePipeline(filters) {
       return result;
     }
 
+    var proxyTrimmed = result.__axotubeTrimmed === 1;
     for (var i = 0; i < filters.length; i++) {
       try {
         // The raw text lets filters skip work when it has no ad structures.
@@ -608,8 +614,13 @@ export function installResponsePipeline(filters) {
     if (registeredVisitors.length > 0) {
       runSinglePassVisitors(result, {
         text: text,
+        proxyTrimmed: proxyTrimmed,
         acyclic: typeof text === "string" && registeredHooks.length === 0,
       });
+    }
+
+    if (proxyTrimmed) {
+      try { delete result.__axotubeTrimmed; } catch (eDel) {}
     }
 
     return result;

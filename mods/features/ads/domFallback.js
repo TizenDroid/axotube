@@ -527,12 +527,20 @@ export function installDomAdFallback() {
 
   var doc = getDoc();
   if (doc) {
-    if (doc.readyState === "loading" && typeof doc.addEventListener === "function") {
-      doc.addEventListener("DOMContentLoaded", function () {
-        syncDomAdFallback();
-      });
-    } else {
+    // Apply CSS hiding & body class immediately (zero layout cost, prevents ad flash),
+    // but defer querySelectorAll sweeps and MutationObserver setup past Home first paint.
+    var bootEnabled = !!configRead("enableAdBlock");
+    syncAdBlockBodyClass(bootEnabled, doc);
+    ensureFallbackStyle(bootEnabled, doc);
+    var startDeferredFallback = function () {
       syncDomAdFallback();
+    };
+    if (typeof scheduleTimeout === "function") {
+      scheduleTimeout(startDeferredFallback, 250);
+    } else if (doc.readyState === "loading" && typeof doc.addEventListener === "function") {
+      doc.addEventListener("DOMContentLoaded", startDeferredFallback);
+    } else {
+      startDeferredFallback();
     }
   }
 

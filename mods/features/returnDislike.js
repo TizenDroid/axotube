@@ -59,6 +59,7 @@ let configChangeListener = null;
 let unwatchVideoId = null;
 let cachedDislikeBtn = null;
 let cachedDislikeBtnVid = null;
+let appliedDomAny = false;
 
 function clearCachedDislikeBtn() {
   cachedDislikeBtn = null;
@@ -537,6 +538,7 @@ export function applyDislikeCountToDom(count, videoId, docOverride) {
   if (!button) return false;
 
   updateButtonAccessibility(button, formatted, videoId);
+  appliedDomAny = true;
   if (getAttr(button, DISLIKE_LABEL_ATTR) !== formatted) {
     setAttr(button, DISLIKE_LABEL_ATTR, formatted);
   }
@@ -565,6 +567,8 @@ export function applyDislikeCountToDom(count, videoId, docOverride) {
 }
 
 export function clearDislikeDisplay(docOverride) {
+  if (!appliedDomAny && !docOverride) return;
+  appliedDomAny = false;
   const doc = docOverride || (typeof document !== "undefined" ? document : null);
   if (!doc || typeof doc.querySelectorAll !== "function") return;
   const restore = (attr, target, isText) => {

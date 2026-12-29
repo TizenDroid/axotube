@@ -377,6 +377,8 @@ var watchActiveFlushDoc = null;
 var watchActiveFlushHash = "";
 var watchActiveFlushValue = false;
 var computedHiddenCache = null;
+var ttlHiddenCache = null;
+var ttlHiddenCacheAt = 0;
 
 function getOverlayCacheNow() {
   if (typeof performance !== "undefined" && performance && typeof performance.now === "function") {
@@ -394,6 +396,8 @@ function invalidateOverlayCache() {
   watchActiveFlushDoc = null;
   watchActiveFlushHash = "";
   computedHiddenCache = null;
+  ttlHiddenCache = null;
+  ttlHiddenCacheAt = 0;
 }
 
 function beginOverlayCacheFlush() {
@@ -440,6 +444,21 @@ function hasComputedHiddenStyle(el, win) {
   if (computedHiddenCache && computedHiddenCache.has(el)) {
     return computedHiddenCache.get(el);
   }
+  var useTtl = typeof win.__AXOTUBE_INVALIDATE_GCS_CACHE__ === "function" && typeof WeakMap === "function";
+  var now = 0;
+  if (useTtl) {
+    now = getOverlayCacheNow();
+    if (ttlHiddenCache && now - ttlHiddenCacheAt >= 0 && now - ttlHiddenCacheAt < OVERLAY_CACHE_TTL_MS) {
+      if (ttlHiddenCache.has(el)) {
+        var cachedVal = ttlHiddenCache.get(el);
+        if (computedHiddenCache) computedHiddenCache.set(el, cachedVal);
+        return cachedVal;
+      }
+    } else {
+      ttlHiddenCache = new WeakMap();
+      ttlHiddenCacheAt = now;
+    }
+  }
   var hidden = false;
   try {
     var st = win.getComputedStyle(el);
@@ -450,6 +469,9 @@ function hasComputedHiddenStyle(el, win) {
   if (computedHiddenCache) {
     computedHiddenCache.set(el, hidden);
   }
+  if (useTtl && ttlHiddenCache) {
+    ttlHiddenCache.set(el, hidden);
+  }
   return hidden;
 }
 
@@ -458,14 +480,7 @@ var HIDDEN_CHECK_ROOT_TAGS = {
   "ytlr-watch-default": 1,
   "ytlr-watch-page": 1,
   "ytlr-player-page": 1,
-  "ytlr-player": 1,
   "ytlr-browse-page": 1,
-  "ytlr-tv-browse-renderer": 1,
-  "ytlr-screen": 1,
-  "ytlr-section-list-renderer": 1,
-  "ytlr-pivot": 1,
-  "ytlr-watch-next-shelf": 1,
-  "ytlr-video-with-context-renderer": 1,
   "ytlr-search-page": 1,
   "ytlr-classic-search-page": 1,
   "ytlr-shorts-page": 1,
@@ -684,18 +699,29 @@ function getFocusedLeaf(doc, win) {
       return active;
     }
   }
-  if (typeof d.querySelectorAll === "function") {
-    try {
-      var list = d.querySelectorAll(".zylon-focus"), best = null, bestD = -1;
-      for (var i = 0; list && i < list.length; i++) {
-        var el = list[i];
-        if (!el || isNodeHiddenInTree(w, d, el) || hasFocusChild(el, w, d)) continue;
-        var depth = 0, cur = el;
-        while (cur && cur.parentNode && depth < 64) { cur = cur.parentNode; depth += 1; }
-        if (depth >= bestD) { bestD = depth; best = el; }
-      }
-      if (best) return best;
-    } catch (e) {}
+  var list = null;
+  if (typeof d.getElementsByClassName === "function") {
+    try { list = d.getElementsByClassName("zylon-focus"); } catch (e) {}
+  } else if (typeof d.querySelectorAll === "function") {
+    try { list = d.querySelectorAll(".zylon-focus"); } catch (e) {}
+  }
+  if (list && list.length) {
+    // Sort cheaply by depth descending so we never run quadratic per-node hasFocusChild() queries.
+    var cands = [];
+    for (var i = 0; i < list.length; i++) {
+      var el = list[i];
+      if (!el || isCheaplyClosingOrHidden(el)) continue;
+      var depth = 0;
+      var cur = el;
+      while (cur && cur.parentNode && depth < 64) { cur = cur.parentNode; depth += 1; }
+      cands.push({ el: el, depth: depth });
+    }
+    if (cands.length > 1) {
+      cands.sort(function (a, b) { return b.depth - a.depth; });
+    }
+    for (var c = 0; c < cands.length; c++) {
+      if (!isNodeHiddenInTree(w, d, cands[c].el)) return cands[c].el;
+    }
   }
   return active;
 }

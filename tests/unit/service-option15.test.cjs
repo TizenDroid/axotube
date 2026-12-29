@@ -231,3 +231,72 @@ test("Option 1.5 bundleCache persists immutable bundles on disk, enforces byte/e
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("Round 3 CSS surgery drops @media print, hover-only rules, and shimmer/pulse animations while keeping mixed :hover,:focus", () => {
+  const input = [
+    "@media print { .no-print { display: none; } body { color: #000; } }",
+    ".tile:hover { background: #222; }",
+    ".btn:hover, .btn:focus { background: #444; }",
+    ".skel { animation: shimmer 1.2s infinite linear; background: #181818; }",
+    ".spin { animation: spin 0.8s linear infinite; }",
+  ].join("\n");
+  const out = rewrite.stripExpensiveCssDeclarations(input);
+  assert.ok(!out.includes("@media print"), "@media print removed");
+  assert.ok(!out.includes(".no-print"), "nested print rule removed");
+  assert.ok(!out.includes(".tile:hover"), "mouse hover-only rule removed");
+  assert.ok(out.includes(".btn:hover, .btn:focus"), "mixed hover+focus rule preserved");
+  assert.ok(!out.includes("shimmer"), "shimmer animation removed");
+  assert.ok(out.includes("background: #181818"), "skeleton background preserved");
+  assert.ok(out.includes("animation: spin"), "spinner animation preserved");
+  assert.equal((out.match(/\{/g) || []).length, (out.match(/\}/g) || []).length, "braces balanced");
+});
+
+test("Round 3 JS telemetry surgery neutralizes logClick/logImpression/sendGelEvent", () => {
+  const sample = [
+    "A.prototype.logClick=function(e){send(e);};",
+    "A.prototype.logImpression=function(e){queue(e);};",
+    "A.prototype.sendGelEvent=function(e){post(e);};",
+    "A.prototype.reportCsi=function(e){csi(e);};",
+  ].join("");
+  const out = rewrite.neutralizeJsTelemetrySinks(sample);
+  acorn.parse(out, { ecmaVersion: 5, sourceType: "script" });
+  assert.ok(out.includes("logClick=function(e){}"));
+  assert.ok(out.includes("logImpression=function(e){}"));
+  assert.ok(out.includes("sendGelEvent=function(e){}"));
+  assert.ok(out.includes("reportCsi=function(e){}"));
+});
+
+test("Round 3 proxy __axotubeTrimmed marker skips redundant trackingParams regex and cleans up marker in responsePipeline", () => {
+  const trimmed = adStrip.stripInnertubeAds(
+    JSON.stringify({
+      contents: [{ tileRenderer: { trackingParams: "STRIP", navigationEndpoint: { trackingParams: "KEEP_NAV", watchEndpoint: { videoId: "v1" } } } }],
+    }),
+    "/youtubei/v1/next",
+  );
+  const parsedMarker = JSON.parse(trimmed.text);
+  assert.equal(parsedMarker.__axotubeTrimmed, 1, "adStrip stamps __axotubeTrimmed on trimmed /next");
+
+  const vm = require("node:vm");
+  const pipeSrc = fs
+    .readFileSync(path.join(ROOT, "mods", "shared", "responsePipeline.js"), "utf8")
+    .replace(/^import .*$/gm, "")
+    .replace(/^export\s+(var|function)\s+/gm, "$1 ");
+  const sandbox = {
+    module: { exports: {} },
+    console,
+    configRead: () => true,
+    setPipelineMetricsState: () => {},
+    scheduleTimeout: () => () => {},
+    scanYttv: () => null,
+  };
+  vm.runInNewContext(pipeSrc + "\nmodule.exports={installResponsePipeline,resetPipelineForTests};", sandbox);
+  sandbox.module.exports.resetPipelineForTests();
+  const patchedParse = sandbox.module.exports.installResponsePipeline([]);
+  const result = patchedParse(trimmed.text);
+  assert.equal(result.__axotubeTrimmed, undefined, "marker cleaned from parsed object");
+  assert.equal(
+    result.contents[0].tileRenderer.navigationEndpoint.trackingParams,
+    "KEEP_NAV",
+    "nav trackingParams preserved untouched (regex skipped)",
+  );
+});

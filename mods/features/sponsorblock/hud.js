@@ -89,8 +89,14 @@ function clearSkipNoticeTimer(clearFn) {
   }
 }
 
+var skipNoticeMounted = false;
+var mutePillMounted = false;
+var fullBadgeMounted = false;
+
 export function hideSkipNotice(docOverride, clearFn) {
   clearSkipNoticeTimer(clearFn);
+  if (!skipNoticeMounted && docOverride === undefined) return false;
+  skipNoticeMounted = false;
   var doc = getDoc(docOverride);
   if (!doc || typeof doc.getElementById !== "function") return false;
   var existing = doc.getElementById(SKIP_NOTICE_HUD_ID);
@@ -109,6 +115,7 @@ export function mountSkipNoticeHud(text, opts) {
   clearSkipNoticeTimer(o.clearTimeout);
 
   var el = typeof doc.getElementById === "function" ? doc.getElementById(SKIP_NOTICE_HUD_ID) : null;
+  skipNoticeMounted = true;
   if (!el) {
     el = doc.createElement("div");
     el.id = SKIP_NOTICE_HUD_ID;
@@ -276,6 +283,8 @@ export function showMutePill(categoryLabel, remainingSec, docOverride) {
 }
 
 export function hideMutePill(docOverride) {
+  if (!mutePillMounted && docOverride === undefined) return false;
+  mutePillMounted = false;
   var doc = getDoc(docOverride);
   if (!doc || typeof doc.getElementById !== "function") return false;
   var existing = doc.getElementById(MUTE_HUD_ID);
@@ -291,6 +300,8 @@ export function mountFullSponsorBadge() {
 }
 
 export function unmountFullSponsorBadge(docOverride) {
+  if (!fullBadgeMounted && docOverride === undefined) return false;
+  fullBadgeMounted = false;
   var doc = getDoc(docOverride);
   if (!doc || typeof doc.getElementById !== "function") return false;
   var existing = doc.getElementById(FULL_BADGE_ID);

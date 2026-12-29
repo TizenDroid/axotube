@@ -327,6 +327,12 @@ function stripInnertubeAds(rawText, urlPath) {
     return { text: rawText, strippedCount: 0, dedupedThumbnails: 0, skipped: false };
   }
 
+  // Stamp proxy-trimmed marker on /next, /browse, /search so the browser skips
+  // redundant trackingParams regex copies and already-stripped ad field passes.
+  if (state.trimTracking && parsed && typeof parsed === "object" && !isArray(parsed)) {
+    parsed.__axotubeTrimmed = 1;
+  }
+
   return {
     text: prefix + JSON.stringify(parsed),
     strippedCount: state.strippedCount,
