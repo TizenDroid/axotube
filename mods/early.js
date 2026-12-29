@@ -338,7 +338,7 @@ function stackMatches(re) {
   try { return re.test(String(new Error().stack || "")); } catch (e) { return false; }
 }
 
-// Coalesce same-tick tv-player 0ms setTimeout bursts into a single FIFO turn,
+// Coalesce same-tick 0ms setTimeout bursts into a single FIFO turn (no Error().stack overhead),
 // preserving order, args, and clearTimeout cancellation.
 export function installEarlyTimerAndSizeOpts(win) {
   var w = win || (typeof window !== "undefined" ? window : null);
@@ -357,8 +357,8 @@ export function installEarlyTimerAndSizeOpts(win) {
       }
     }
     w.setTimeout = function (fn, delay) {
-      if (typeof fn === "function" && (delay === 0 || delay === undefined) && stackMatches(TV_PLAYER_RE)) {
-        var id = nextToId++, it = { id: id, fn: fn, a: Array.prototype.slice.call(arguments, 2), c: false };
+      if (typeof fn === "function" && (delay === 0 || delay === undefined)) {
+        var id = nextToId++, it = { id: id, fn: fn, a: arguments.length > 2 ? Array.prototype.slice.call(arguments, 2) : undefined, c: false };
         q.push(it);
         qMap[id] = it;
         if (!scheduled) { scheduled = true; origTo.call(w, flushQ, 0); }

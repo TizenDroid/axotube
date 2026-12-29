@@ -514,22 +514,22 @@ test("early.js: installEarlyTimerAndSizeOpts batches tv-player 0ms setTimeout FI
   const order = [];
   ctx.__push = (v) => order.push(v);
 
-  // Non-tv-player and delay > 0 pass straight through
+  // All same-tick 0ms timeouts coalesce into 1 real setTimeout(0) without Error().stack overhead; delay > 0 passes through
   vm.runInContext("window.setTimeout(function(){__push('app')}, 0);", ctx, { filename: "http://127.0.0.1/axotube/app.js" });
   vm.runInContext("window.setTimeout(function(){__push('later')}, 50);", ctx, { filename: "http://127.0.0.1/s/player/tv-player-ias-tcl.js" });
   assert.equal(realTo.length, 2);
 
-  // 3 same-tick tv-player 0ms timeouts coalesce into 1 real setTimeout(0)
+  // 3 more same-tick 0ms timeouts join the same queued real setTimeout(0)
   const id1 = vm.runInContext("window.setTimeout(function(x){__push('t1:'+x)}, 0, 'a');", ctx, { filename: "http://127.0.0.1/s/player/tv-player-ias-tcl.js" });
   const id2 = vm.runInContext("window.setTimeout(function(){__push('t2')}, 0);", ctx, { filename: "http://127.0.0.1/s/player/tv-player-ias-tcl.js" });
   const id3 = vm.runInContext("window.setTimeout(function(){__push('t3')}, undefined);", ctx, { filename: "http://127.0.0.1/s/player/tv-player-ias-tcl.js" });
   assert.ok(id1 >= 800000000 && id2 > id1 && id3 > id2);
-  assert.equal(realTo.length, 3, "3 tv-player 0ms calls schedule only 1 real timer");
+  assert.equal(realTo.length, 2, "all same-tick 0ms calls share 1 real timer");
 
   // Cancel middle item before flush
   win.clearTimeout(id2);
-  realTo[2].fn();
-  assert.deepEqual(order, ["t1:a", "t3"]);
+  realTo[0].fn();
+  assert.deepEqual(order, ["app", "t1:a", "t3"]);
 });
 
 test("early.js: getComputedStyle cache hits within TTL/gen, skips pseudo, invalidates on resize/hashchange", () => {

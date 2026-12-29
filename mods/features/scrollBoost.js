@@ -6,6 +6,7 @@ import { configRead, configChangeEmitter } from "../config.js";
 import { scheduleInterval, scheduleTimeout } from "../shared/scheduler.js";
 import { getDeviceBudget } from "../core/deviceBudget.js";
 import { hasOpenOverlayInDom } from "../shared/ytSelectors.js";
+import { initRowVirtualizer, destroyRowVirtualizer } from "./rowVirtualizer.js";
 
 export var DEFAULT_DURATIONS = {
   verticalListDurationMs: 300,
@@ -387,6 +388,7 @@ export function initScrollBoost() {
   initialized = true;
   retries = 0;
   trySetup();
+  if (typeof initRowVirtualizer === "function") initRowVirtualizer();
 
   if (configChangeEmitter && typeof configChangeEmitter.addEventListener === "function") {
     configListener = function (ev) {
@@ -407,6 +409,7 @@ export function initScrollBoost() {
 
 export function destroyScrollBoost() {
   initialized = false;
+  if (typeof destroyRowVirtualizer === "function") destroyRowVirtualizer();
   clearRetry();
   if (configListener && configChangeEmitter && typeof configChangeEmitter.removeEventListener === "function") {
     try {
