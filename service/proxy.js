@@ -365,13 +365,6 @@ var BUNDLE_CACHE_DIR = (function () {
   }
 })();
 
-var ytBundleDiskCache = createBundleDiskCache({
-  cacheDir: path.join(DATA_DIR, "yt-bundle-cache"),
-  maxEntries: 24,
-  maxBytes: 16 * 1024 * 1024,
-  maxEntryBytes: 6 * 1024 * 1024
-});
-
 var BUNDLE_CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000;
 var FIRST_CHECK_WAIT_MS = 4000;
 var bundleUpdater = bundleUpdates.createBundleUpdater({
@@ -386,6 +379,13 @@ var bundleUpdater = bundleUpdates.createBundleUpdater({
     });
   },
   log: function (msg) { console.log("[AxoTube:bundles] " + msg); }
+});
+
+var ytBundleDiskCache = createBundleDiskCache({
+  cacheDir: path.join(DATA_DIR, "yt-bundle-cache"),
+  maxEntries: 24,
+  maxBytes: 16 * 1024 * 1024,
+  maxEntryBytes: 6 * 1024 * 1024
 });
 
 var authTracker = authHeaders.createAuthHeaderTracker();
