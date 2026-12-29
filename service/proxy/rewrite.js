@@ -323,7 +323,10 @@ function findMatchingBraceEnd(src, openIdx) {
     if (ch === "`") return -1;
     if (ch === '"' || ch === "'") { inStr = ch; continue; }
     if (ch === "/") {
-      var prevIsKeyword = lastIdentEnd === i - 1 || (lastNonWs && /[A-Za-z0-9_$]/.test(lastNonWs) && REGEX_KEYWORD_RE.test(src.slice(Math.max(0, i - 16), i).replace(/\s+$/, "")));
+      var prevIsKeyword =
+        lastNonWs &&
+        /[A-Za-z0-9_$]/.test(lastNonWs) &&
+        REGEX_KEYWORD_RE.test(src.slice(Math.max(0, i - 16), i).replace(/\s+$/, ""));
       if (isRegexStartPrevChar(lastNonWs) || prevIsKeyword) {
         inRegex = true;
         inRegexClass = false;

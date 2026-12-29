@@ -60,6 +60,7 @@ test("Option 1.5 JS telemetry sink surgery neutralizes unambiguous sinks, stays 
     "Proto.prototype.sendWatchReport=function(){return '/api/stats/watchtime';};",
     "Proto.prototype.flushLogs=function(){var s=\"}\";return s;};",
     "Proto.prototype.logCsi=function(s){return /[}\"'`]/.test(s);};",
+    "Proto.prototype.logInteractionEvent=function(x,y){return x/2+y/3;};",
     "Proto.prototype.logClientEvent=function(x){var t=`a}b`;return t+x;};",
   ].join("");
 
@@ -73,6 +74,7 @@ test("Option 1.5 JS telemetry sink surgery neutralizes unambiguous sinks, stays 
   assert.ok(out.includes("Proto.prototype.logKeypress=function(k){}"), "logKeypress neutralized");
   assert.ok(out.includes("Proto.prototype.flushLogs=function(){}"), "string brace handled & flushLogs neutralized");
   assert.ok(out.includes("Proto.prototype.logCsi=function(s){}"), "regex literal with braces/quotes handled safely");
+  assert.ok(out.includes("return x/2+y/3;"), "division immediately after identifier bails conservatively instead of entering regex mode");
   assert.ok(out.includes("var t=`a}b`"), "template literal body skipped conservatively without corruption");
   assert.ok(out.includes("sendPlaybackHistory('/api/stats/playback',e)"), "playback/history sink preserved");
   assert.ok(out.includes("sendWatchReport=function(){return '/api/stats/watchtime';}"), "watchtime preserved");
