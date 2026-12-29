@@ -211,7 +211,8 @@
     "enableDeviceBudget": true,
     "enableGridWatchNext": true,
     "enablePremiumHbrSupport": true,
-    "abortPendingPageRequests": true
+    "abortPendingPageRequests": true,
+    "enableLoungeRemoteControl": true
   },
   "ranges": {
     "videoSpeed": [

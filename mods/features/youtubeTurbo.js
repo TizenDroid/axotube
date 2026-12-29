@@ -94,25 +94,17 @@ function mergeFlagMaps(a, b) {
 }
 
 export var TURBO_FLAGS = mergeFlagMaps(TURBO_TIER_B_FLAGS, TURBO_TIER_A_FLAGS);
+var hasOwn = Object.prototype.hasOwnProperty;
+var isObj = function (v) { return !!v && typeof v === "object"; };
 var TIER_A_FLAG_KEYS = Object.keys(TURBO_TIER_A_FLAGS);
 var TIER_B_FLAG_KEYS = Object.keys(TURBO_TIER_B_FLAGS);
 var TURBO_FLAG_KEYS = Object.keys(TURBO_FLAGS);
 
-function isTurboMode(mode) {
-  return mode === "medium" || mode === "balanced" || mode === "ultra";
-}
-
-function getActiveFlagKeysForMode(mode) {
-  return mode === "balanced" || mode === "ultra" ? TURBO_FLAG_KEYS : mode === "medium" ? TIER_A_FLAG_KEYS : [];
-}
-
-function getActiveFlagsForMode(mode) {
-  return mode === "balanced" || mode === "ultra" ? TURBO_FLAGS : mode === "medium" ? TURBO_TIER_A_FLAGS : null;
-}
-
-function cloneFlagValue(val) {
-  return Array.isArray(val) ? val.slice() : val;
-}
+function isTurboMode(mode) { return mode === "medium" || mode === "balanced" || mode === "ultra"; }
+function getActiveFlagKeysForMode(mode) { return mode === "balanced" || mode === "ultra" ? TURBO_FLAG_KEYS : mode === "medium" ? TIER_A_FLAG_KEYS : []; }
+function getActiveFlagsForMode(mode) { return mode === "balanced" || mode === "ultra" ? TURBO_FLAGS : mode === "medium" ? TURBO_TIER_A_FLAGS : null; }
+function cloneFlagValue(val) { return Array.isArray(val) ? val.slice() : val; }
+function defHidden(o, k, v) { try { Object.defineProperty(o, k, { configurable: true, enumerable: false, writable: true, value: v }); } catch (e) { o[k] = v; } }
 
 function buildTurboFlagCopy(mode) {
   var flags = getActiveFlagsForMode(mode);
@@ -132,21 +124,11 @@ function getEarlyFlagsHook(win) {
 
 function getSharedState(win) {
   if (!win) return null;
-  if (!win[STATE_KEY] || typeof win[STATE_KEY] !== "object") {
-    var state = {
-      active: false,
-      mode: "off",
-      originals: [],
-      hookedProps: {},
-      earlyFlagsRegistered: false,
-      ytcfgRef: null,
-      ytcfgOrigSet: null,
-    };
-    try {
-      Object.defineProperty(win, STATE_KEY, { configurable: true, enumerable: false, writable: true, value: state });
-    } catch (e) {
-      win[STATE_KEY] = state;
-    }
+  if (!isObj(win[STATE_KEY])) {
+    defHidden(win, STATE_KEY, {
+      active: false, mode: "off", originals: [], hookedProps: {},
+      earlyFlagsRegistered: false, ytcfgRef: null, ytcfgOrigSet: null,
+    });
   }
   return win[STATE_KEY];
 }
@@ -161,37 +143,32 @@ function findOrCreateRecord(state, target) {
 }
 
 function patchObjectFlags(state, target, respectLowMem) {
-  if (!target || typeof target !== "object") return;
-  var flags = getActiveFlagsForMode(state.mode);
-  var keys = getActiveFlagKeysForMode(state.mode);
+  if (!isObj(target)) return;
+  var flags = getActiveFlagsForMode(state.mode), keys = getActiveFlagKeysForMode(state.mode);
   if (!flags || !keys.length) return;
   var rec = findOrCreateRecord(state, target);
   for (var i = 0; i < keys.length; i++) {
     var key = keys[i];
     if (respectLowMem && target.__axoLowMemPatched && key === "enable_memory_saving_mode") continue;
-    if (!Object.prototype.hasOwnProperty.call(rec.map, key)) {
-      var hadOwn = Object.prototype.hasOwnProperty.call(target, key);
+    if (!hasOwn.call(rec.map, key)) {
+      var hadOwn = hasOwn.call(target, key);
       rec.map[key] = { hadOwn: hadOwn, value: hadOwn ? cloneFlagValue(target[key]) : undefined };
     }
     try {
       var nextVal = cloneFlagValue(flags[key]);
-      if (Array.isArray(nextVal) || target[key] !== nextVal) {
-        target[key] = nextVal;
-      }
+      if (Array.isArray(nextVal) || target[key] !== nextVal) target[key] = nextVal;
     } catch (e) {}
   }
 }
 
 function recordIncomingOriginals(state, target, incomingObj) {
-  if (!target || typeof target !== "object" || !incomingObj || typeof incomingObj !== "object") return;
+  if (!isObj(target) || !isObj(incomingObj)) return;
   var keys = getActiveFlagKeysForMode(state.mode);
   if (!keys.length) return;
   var rec = findOrCreateRecord(state, target);
   for (var i = 0; i < keys.length; i++) {
     var key = keys[i];
-    if (Object.prototype.hasOwnProperty.call(incomingObj, key)) {
-      rec.map[key] = { hadOwn: true, value: cloneFlagValue(incomingObj[key]) };
-    }
+    if (hasOwn.call(incomingObj, key)) rec.map[key] = { hadOwn: true, value: cloneFlagValue(incomingObj[key]) };
   }
 }
 
@@ -347,55 +324,36 @@ function restoreAllFlags(state) {
 function installWindowPropHook(win, state, propName, onValue) {
   if (!win || !state) return;
   if (state.hookedProps[propName]) {
-    if (state.active && win[propName] && typeof win[propName] === "object") onValue(state, win[propName]);
+    if (state.active && isObj(win[propName])) onValue(state, win[propName]);
     return;
   }
-
   var desc = null;
-  try {
-    desc = Object.getOwnPropertyDescriptor(win, propName);
-  } catch (e) {}
-
+  try { desc = Object.getOwnPropertyDescriptor(win, propName); } catch (e) {}
   if (desc && desc.configurable === false) {
-    if (state.active && win[propName] && typeof win[propName] === "object") onValue(state, win[propName]);
+    if (state.active && isObj(win[propName])) onValue(state, win[propName]);
     return;
   }
-
-  var hasAccessor = !!(desc && (typeof desc.get === "function" || typeof desc.set === "function"));
-  var currentVal = hasAccessor ? undefined : win[propName];
-
+  var hasAcc = !!(desc && (typeof desc.get === "function" || typeof desc.set === "function")), cur = hasAcc ? undefined : win[propName];
+  var read = function () { return hasAcc && typeof desc.get === "function" ? desc.get.call(win) : cur; };
   try {
     Object.defineProperty(win, propName, {
-      configurable: true,
-      enumerable: desc ? !!desc.enumerable : true,
-      get: function () {
-        return hasAccessor && typeof desc.get === "function" ? desc.get.call(win) : currentVal;
-      },
-      set: function (val) {
-        if (hasAccessor && typeof desc.set === "function") desc.set.call(win, val);
-        else currentVal = val;
-        if (state.active) {
-          var actual = hasAccessor && typeof desc.get === "function" ? desc.get.call(win) : currentVal;
-          if (actual && typeof actual === "object") onValue(state, actual);
-        }
+      configurable: true, enumerable: desc ? !!desc.enumerable : true, get: read,
+      set: function (v) {
+        if (hasAcc && typeof desc.set === "function") desc.set.call(win, v); else cur = v;
+        var a = read();
+        if (state.active && isObj(a)) onValue(state, a);
       },
     });
     state.hookedProps[propName] = true;
   } catch (e) {}
-
-  if (state.active) {
-    try {
-      var existing = win[propName];
-      if (existing && typeof existing === "object") onValue(state, existing);
-    } catch (e2) {}
-  }
+  if (state.active) try { var ex = win[propName]; if (isObj(ex)) onValue(state, ex); } catch (e2) {}
 }
 
 function isTurboRelevantYtcfgArgs(args) {
   if (!args || !args.length) return false;
   if (args.length >= 2 && typeof args[0] === "string") {
     var k = args[0];
-    return k === "EXPERIMENT_FLAGS" || Object.prototype.hasOwnProperty.call(TURBO_FLAGS, k);
+    if (hasOwn.call(TURBO_FLAGS, k) || k === "EXPERIMENT_FLAGS") return true;
   }
   return true;
 }
@@ -433,34 +391,22 @@ function installHooks(win, state) {
 
 function applyAllRuntimeObjects(win, state) {
   if (!win || !state || !state.active) return;
-  var earlyHook = getEarlyFlagsHook(win);
-  try {
-    if (win.ytcfg && typeof win.ytcfg === "object") patchYtcfg(state, win.ytcfg, earlyHook);
-  } catch (e) {}
-  try {
-    if (win.environment && typeof win.environment === "object") patchEnvironment(state, win.environment);
-  } catch (e) {}
-  try {
-    if (win.tectonicConfig && typeof win.tectonicConfig === "object") patchTectonicConfig(state, win.tectonicConfig);
-  } catch (e) {}
+  var eh = getEarlyFlagsHook(win);
+  try { if (isObj(win.ytcfg)) patchYtcfg(state, win.ytcfg, eh); } catch (e) {}
+  try { if (isObj(win.environment)) patchEnvironment(state, win.environment); } catch (e) {}
+  try { if (isObj(win.tectonicConfig)) patchTectonicConfig(state, win.tectonicConfig); } catch (e) {}
 }
 
 export function readEarlyPerformanceMode(winOverride) {
   var win = resolveTargetWindow(winOverride);
   if (!win) return "off";
   try {
-    var storage = win.localStorage;
-    if (!storage) return "off";
-    var raw = typeof storage.getItem === "function" ? storage.getItem(CONFIG_STORAGE_KEY) : storage[CONFIG_STORAGE_KEY];
-    if (!raw || typeof raw !== "string") return "off";
-    var parsed = JSON.parse(raw);
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return "off";
-    var src = parsed.data && typeof parsed.data === "object" && !Array.isArray(parsed.data) ? parsed.data : parsed;
-    if (src.performanceMode === "ultra" || src.performanceMode === "balanced" || src.performanceMode === "medium") return src.performanceMode;
-    return src.enablePerformanceMode === true ? "balanced" : "off";
-  } catch (e) {
-    return "off";
-  }
+    var st = win.localStorage, raw = st && (typeof st.getItem === "function" ? st.getItem(CONFIG_STORAGE_KEY) : st[CONFIG_STORAGE_KEY]);
+    var p = raw && typeof raw === "string" ? JSON.parse(raw) : null;
+    if (!isObj(p) || Array.isArray(p)) return "off";
+    var s = isObj(p.data) && !Array.isArray(p.data) ? p.data : p;
+    return isTurboMode(s.performanceMode) ? s.performanceMode : s.enablePerformanceMode === true ? "balanced" : "off";
+  } catch (e) { return "off"; }
 }
 
 export function installEarlyYoutubeTurbo(winOverride) {
