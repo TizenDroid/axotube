@@ -221,3 +221,53 @@ test("rules and responseAds single-parse text scan caches are cleared cleanly", 
   assert.equal(rules.textMayHaveAds('{"adSlotRenderer":{}}'), true);
   assert.equal(ads.textMayHaveCommerceClutter('{"productsInVideoOverlayRenderer":{}}'), true);
 });
+
+test("nativeCommand caches patched instance+method and avoids rescanning _yttv on repeated dispatches", async () => {
+  const native = await import(
+    require("node:url").pathToFileURL(path.join(ROOT, "mods", "shared", "nativeCommand.js")).href
+  );
+  let patchCalls = 0;
+  let hostGetterHits = 0;
+  let extraGetterHits = 0;
+  const inst = { resolveCommand() {} };
+  const hostObj = { instance: inst };
+  const roots = {};
+  Object.defineProperty(roots, "host", {
+    enumerable: true,
+    get() {
+      hostGetterHits++;
+      return hostObj;
+    },
+  });
+  Object.defineProperty(roots, "extra", {
+    enumerable: true,
+    get() {
+      extraGetterHits++;
+      return { unused: true };
+    },
+  });
+  global.window = { _yttv: roots };
+  try {
+    native.registerNativeResolverPatcher((i) => {
+      patchCalls++;
+      if (!i.resolveCommand.__p) {
+        const orig = i.resolveCommand;
+        const w = function (c, ctx) { return orig.call(this, c, ctx); };
+        w.__p = true;
+        i.resolveCommand = w;
+      }
+    });
+    assert.equal(patchCalls, 1);
+    const extraAfterInit = extraGetterHits;
+    native.dispatchNativeCommand({ a: 1 });
+    const hostAfterFirst = hostGetterHits;
+    native.dispatchNativeCommand({ a: 2 });
+    native.hasNativeResolver();
+    assert.equal(patchCalls, 1, "patcher not re-invoked for unchanged instance+method");
+    assert.equal(extraGetterHits, extraAfterInit, "unrelated _yttv entries never re-read on cached dispatch");
+    assert.equal(hostGetterHits - hostAfterFirst, 2, "cached check reads only cachedKey directly");
+  } finally {
+    native.registerNativeResolverPatcher(null);
+    delete global.window;
+  }
+});
