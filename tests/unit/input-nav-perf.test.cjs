@@ -1,0 +1,582 @@
+"use strict";
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const vm = require("node:vm");
+const chrome47 = require("../support/chrome47.cjs");
+const { injectRuntimeBuses } = require("../support/runtime-buses.cjs");
+
+const ROOT = path.resolve(__dirname, "..", "..");
+const read = (rel) => fs.readFileSync(path.join(ROOT, rel), "utf8");
+
+function stripModuleSyntax(src) {
+  return src
+    .replace(/^\s*import\s+[\s\S]*?from\s+["'][^"']+["'];?\s*$/gm, "")
+    .replace(/^\s*import\s+["'][^"']+["'];?\s*$/gm, "")
+    .replace(/^\s*export\s+default\s+/gm, "")
+    .replace(/^\s*export\s+(?=(?:async\s+)?(?:function|const|let|var|class)\b)/gm, "")
+    .replace(/^\s*export\s*\{[\s\S]*?\};?\s*$/gm, "");
+}
+
+function makeTarget() {
+  const cap = {};
+  return {
+    addEventListener(type, fn, capture) {
+      const k = capture ? "c:" + type : "b:" + type;
+      if (!cap[k]) cap[k] = [];
+      if (cap[k].indexOf(fn) === -1) cap[k].push(fn);
+    },
+    removeEventListener(type, fn, capture) {
+      const k = capture ? "c:" + type : "b:" + type;
+      if (!cap[k]) return;
+      const i = cap[k].indexOf(fn);
+      if (i !== -1) cap[k].splice(i, 1);
+    },
+    dispatch(type, ev, capture) {
+      const k = capture ? "c:" + type : "b:" + type;
+      const list = (cap[k] || []).slice();
+      for (let i = 0; i < list.length; i++) list[i].call(this, ev);
+    },
+  };
+}
+
+test("keyDispatcher marks nav busy for vertical, horizontal, Enter/Back, and Page/Channel keys", () => {
+  let now = 1000;
+  const win = makeTarget();
+  const doc = makeTarget();
+  doc.activeElement = null;
+  const ctx = injectRuntimeBuses(chrome47.createContext({
+    window: win,
+    document: doc,
+    Date: { now: () => now },
+    console,
+  }));
+  ctx.window = win;
+  vm.runInContext(stripModuleSyntax(read("mods/shared/ytSelectors.js")), ctx);
+  vm.runInContext(stripModuleSyntax(read("mods/shared/keyDispatcher.js")), ctx);
+
+  ctx.registerKeyHandler({ id: "noop", handler: () => false });
+
+  // Horizontal Right (39) -> 250ms
+  win.dispatch("keydown", { type: "keydown", keyCode: 39, isTrusted: true }, true);
+  assert.equal(ctx.getNavBusyRemainingMs(), 250);
+
+  // Vertical Down (40) -> 360ms
+  now += 500;
+  win.dispatch("keydown", { type: "keydown", keyCode: 40, isTrusted: true }, true);
+  assert.equal(ctx.getNavBusyRemainingMs(), 360);
+
+  // Enter/OK (13) -> 450ms
+  now += 500;
+  win.dispatch("keydown", { type: "keydown", keyCode: 13, isTrusted: true }, true);
+  assert.equal(ctx.getNavBusyRemainingMs(), 450);
+
+  // Back / Tizen Return (10009) -> 450ms
+  now += 500;
+  win.dispatch("keydown", { type: "keydown", keyCode: 10009, isTrusted: true }, true);
+  assert.equal(ctx.getNavBusyRemainingMs(), 450);
+
+  // Channel Up (427) -> 320ms
+  now += 500;
+  win.dispatch("keydown", { type: "keydown", keyCode: 427, isTrusted: true }, true);
+  assert.equal(ctx.getNavBusyRemainingMs(), 320);
+
+  ctx.clearAllKeyHandlers();
+});
+
+test("scrollBoost keeps vertical Down queued tap past 350ms, drops stale horizontal tap, and short-circuits hasBlockingUi via hasOpenOverlayInDom", () => {
+  let now = 1000;
+  let moving = true;
+  let queryCalls = 0;
+  const intervals = [];
+  const fired = [];
+
+  class FakeVL {}
+  FakeVL.prototype.onKeyDown = function (ev) {
+    fired.push({ kc: ev.keyCode, at: now });
+  };
+  const vlInst = new FakeVL();
+  vlInst.j = { isActive: () => moving };
+  const vlEl = { __instance: vlInst };
+
+  const doc = {
+    activeElement: null,
+    querySelector(sel) {
+      if (sel === "yt-virtual-list") return vlEl;
+      queryCalls++;
+      return null;
+    },
+  };
+  const ctx = chrome47.createContext({
+    window: { tectonicConfig: { featureSwitches: {} } },
+    document: doc,
+    configRead: () => true,
+    configChangeEmitter: { addEventListener() {}, removeEventListener() {} },
+    hasOpenOverlayInDom: () => false,
+    getDeviceBudget: () => null,
+    scheduleTimeout: () => () => {},
+    scheduleInterval: (ms, fn) => {
+      const rec = { ms, fn, stopped: false };
+      intervals.push(rec);
+      return () => { rec.stopped = true; };
+    },
+    Date: { now: () => now },
+    console,
+  });
+  vm.runInContext(stripModuleSyntax(read("mods/features/scrollBoost.js")), ctx);
+  assert.equal(ctx.wrapVirtualListPrototype(doc, { now: () => now }), true);
+
+  // Press Down (40) while scrolling -> queued
+  vlInst.onKeyDown({ keyCode: 40, repeat: false });
+  assert.equal(ctx.getQueueForComponent(vlInst).length, 1);
+  assert.equal(queryCalls, 0, "hasBlockingUi must short-circuit via hasOpenOverlayInDom");
+  assert.equal(intervals[0].ms, 16, "drain tick must be 16ms");
+
+  // Advance 450ms (longer than old 350ms cutoff, shorter than 650ms vertical cap)
+  now += 450;
+  moving = false;
+  intervals[0].fn();
+  assert.equal(fired.length, 1, "vertical Down tap must survive a 450ms scroll");
+  assert.equal(fired[0].kc, 40);
+
+  // Horizontal Right (39) tap expires after 400ms
+  moving = true;
+  now += 200;
+  vlInst.onKeyDown({ keyCode: 39, repeat: false });
+  assert.equal(ctx.getQueueForComponent(vlInst).length, 1);
+  now += 450;
+  moving = false;
+  intervals[intervals.length - 1].fn();
+  assert.equal(fired.length, 1, "horizontal Right tap must expire past 400ms");
+});
+
+test("ytSelectors.isWatchPageActive uses getElementsByTagName fast path and caches within overlay cache flush", () => {
+  let qsaCalls = 0;
+  let tagCalls = 0;
+  const body = { className: "WEB_PAGE_TYPE_WATCH", classList: { length: 1, 0: "WEB_PAGE_TYPE_WATCH" } };
+  const doc = {
+    body,
+    getElementById: () => null,
+    getElementsByTagName: () => { tagCalls++; return []; },
+    querySelectorAll: () => { qsaCalls++; return []; },
+    querySelector: () => null,
+  };
+  const win = { location: { hash: "#/watch?v=abc123" }, document: doc };
+  const ctx = chrome47.createContext({ window: win, document: doc, console });
+  vm.runInContext(stripModuleSyntax(read("mods/shared/ytSelectors.js")), ctx);
+
+  ctx.beginOverlayCacheFlush();
+  assert.equal(ctx.isWatchPageActive(win, doc), true);
+  assert.equal(qsaCalls, 0, "must not call querySelectorAll when getElementsByTagName is available");
+  const firstTagCalls = tagCalls;
+  assert.ok(firstTagCalls > 0);
+  // Second call within same flush must hit cache
+  assert.equal(ctx.isWatchPageActive(win, doc), true);
+  assert.equal(tagCalls, firstTagCalls, "second call inside domBus flush must reuse cached result");
+  ctx.endOverlayCacheFlush();
+});
+
+test("videoPreviews skips focusin/focusout/keydown DOM walks on #/watch when no preview videos are tracked", () => {
+  let closestCalls = 0;
+  let videoQueryCalls = 0;
+  const doc = makeTarget();
+  doc.getElementsByTagName = (tag) => {
+    if (tag === "video") videoQueryCalls++;
+    return [];
+  };
+  const win = makeTarget();
+  win.location = { hash: "#/watch?v=real123" };
+  win.navigator = { userAgent: "Mozilla/5.0 (SMART-TV; LINUX; Tizen 5.0)" };
+  win.document = doc;
+
+  const ctx = injectRuntimeBuses(chrome47.createContext({
+    window: win,
+    document: doc,
+    location: win.location,
+    configRead: () => true,
+    cloneJSON: (v) => JSON.parse(JSON.stringify(v)),
+    previewsEnabled: () => true,
+    isBootHeld: () => false,
+    getLockupInlinePlayback: () => null,
+    getDeviceBudget: () => null,
+    getCurrentPlayer: () => null,
+    isWatchPageActive: () => true,
+    isPipPlaying: () => false,
+    subscribeRoute: () => () => {},
+    console,
+  }));
+  ctx.window = win;
+  vm.runInContext(stripModuleSyntax(read("mods/features/videoPreviews.js")), ctx);
+  assert.equal(ctx.initPreviewTeardown({ window: win, document: doc }), true);
+
+  const target = { tagName: "DIV", closest: () => { closestCalls++; return null; } };
+  doc.dispatch("focusin", { target }, true);
+  doc.dispatch("focusout", { target, relatedTarget: null }, true);
+  doc.dispatch("keydown", { type: "keydown", keyCode: 40 }, true);
+
+  assert.equal(closestCalls, 0, "must not call closest() on #/watch with 0 tracked previews");
+  assert.equal(videoQueryCalls, 0, "must not scan <video> tags on #/watch with 0 tracked previews");
+  ctx.destroyPreviewTeardown();
+});
+
+test("focusPrefetch skips isBlockedPage for irrelevant mutations, coalesces focus batch, and cancels on route change", () => {
+  let domCb = null;
+  let routeCb = null;
+  let blockedChecks = 0;
+  let scheduled = [];
+  const doc = makeTarget();
+  doc.body = { contains: () => true };
+  doc.getElementById = () => doc.body;
+  doc.querySelector = () => null;
+
+  const ctx = injectRuntimeBuses(chrome47.createContext({
+    window: { location: { hash: "#/" } },
+    document: doc,
+    configChangeEmitter: { addEventListener() {}, removeEventListener() {} },
+    subscribeDom: (cb) => { domCb = cb; return () => {}; },
+    subscribeRoute: (cb) => { routeCb = cb; return () => {}; },
+    shouldAllowFocusPrefetch: () => true,
+    isPerformanceMode: () => false,
+    isBotCheckCircuitOpen: () => false,
+    extractVideoIdFromThumbnailUrl: () => "dQw4w9WgXcQ",
+    prefetchSponsorBlock: () => {},
+    prefetchReturnDislike: () => {},
+    isWatchPageActive: () => { blockedChecks++; return false; },
+    hasOpenOverlayInDom: () => false,
+    isNavBusy: () => false,
+    getNavBusyRemainingMs: () => 0,
+    getDeviceBudget: () => null,
+    scheduleTimeout: (fn, ms) => {
+      const rec = { fn, ms, canceled: false };
+      scheduled.push(rec);
+      return () => { rec.canceled = true; };
+    },
+    console,
+  }));
+  vm.runInContext(stripModuleSyntax(read("mods/features/focusPrefetch.js")), ctx);
+  const fp = ctx.createFocusPrefetcher({
+    document: doc,
+    shouldAllowFocusPrefetch: () => true,
+    isWatchPageActive: () => { blockedChecks++; return false; },
+    hasOpenOverlayInDom: () => false,
+  });
+  fp.start();
+
+  // Irrelevant style/childList mutations must NOT call isBlockedPage()
+  domCb([{ type: "attributes", attributeName: "style", target: {} }, { type: "childList", target: {} }]);
+  assert.equal(blockedChecks, 0, "must skip isBlockedPage when no .zylon-focus class mutation occurred");
+
+  // Multiple .zylon-focus class mutations in one batch coalesce into ONE scheduleTimeout
+  const t1 = { classList: { contains: (c) => c === "zylon-focus" } };
+  const t2 = { classList: { contains: (c) => c === "zylon-focus" } };
+  domCb([
+    { type: "attributes", attributeName: "class", target: t1 },
+    { type: "attributes", attributeName: "class", target: t2 },
+  ]);
+  assert.equal(blockedChecks, 1, "must check isBlockedPage once per focus batch");
+  assert.equal(scheduled.length, 1, "must schedule once for the last focused tile in batch");
+
+  // Route change cancels pending timer immediately
+  routeCb();
+  assert.equal(scheduled[0].canceled, true, "route change must cancel pending focus prefetch");
+  fp.stop();
+});
+
+test("hideWatchedVideos ignores container style churn & defers scan during navBusy, and qwertyKeyboard uses getElementsByTagName", () => {
+  // 1. hideWatchedVideos
+  let hwCb = null;
+  let navBusy = false;
+  let scanCalls = 0;
+  let deferredTimers = [];
+  const hwDoc = {
+    body: { classList: { add() {}, remove() {}, contains: () => false } },
+    querySelectorAll: () => { scanCalls++; return []; },
+  };
+  const hwCtx = injectRuntimeBuses(chrome47.createContext({
+    window: { location: { hash: "#/" } },
+    location: { hash: "#/" },
+    document: hwDoc,
+    configRead: (k) => (k === "watchedVideosMode" ? "dim" : k === "hideWatchedVideosPages" ? [] : 80),
+    configWrite: () => {},
+    configChangeEmitter: { addEventListener() {}, removeEventListener() {} },
+    subscribeDom: (cb) => { hwCb = cb; return () => {}; },
+    subscribeBodyClass: () => () => {},
+    registerNodeVisitor: () => {},
+    isUltraPerformance: () => false,
+    isWatchPageActive: () => false,
+    isNavBusy: () => navBusy,
+    getNavBusyRemainingMs: () => 180,
+    ShelfRenderer: () => ({}),
+    isAdItem: () => false,
+    unwrapCard: () => null,
+    getLockupVideoId: () => null,
+    getLockupWatchedPercent: () => 0,
+    subscribeRoute: () => () => {},
+    scheduleTimeout: (fn, ms) => { deferredTimers.push({ fn, ms }); return () => {}; },
+    console,
+  }));
+  vm.runInContext(stripModuleSyntax(read("mods/features/hideWatchedVideos.js")), hwCtx);
+  hwCtx.syncWatchedDimMode();
+  scanCalls = 0;
+
+  // Container transform style churn + empty childList removal must do 0 scans
+  hwCb([
+    { type: "attributes", attributeName: "style", target: { nodeType: 1, tagName: "DIV", style: { transform: "translateY(-100px)" } } },
+    { type: "childList", target: { nodeType: 1, tagName: "DIV" }, addedNodes: [] },
+  ]);
+  assert.equal(scanCalls, 0, "must ignore container transform style churn and empty removals");
+
+  // Added tile node during navBusy defers scan until nav settles
+  navBusy = true;
+  const newNode = { nodeType: 1, querySelectorAll: () => { scanCalls++; return []; } };
+  hwCb([{ type: "childList", target: hwDoc.body, addedNodes: [newNode] }]);
+  assert.equal(scanCalls, 0, "must defer added-node scan while nav is busy");
+  assert.equal(deferredTimers.length, 1);
+  navBusy = false;
+  deferredTimers[0].fn();
+  assert.equal(scanCalls, 1, "must flush deferred scan once nav settles");
+
+  // 2. qwertyKeyboard
+  let qCalls = 0;
+  let tagCalls = 0;
+  const qDoc = {
+    getElementsByTagName: () => { tagCalls++; return []; },
+    querySelector: () => { qCalls++; return null; },
+  };
+  const qCtx = injectRuntimeBuses(chrome47.createContext({
+    window: { location: { hash: "#/" } },
+    document: qDoc,
+    configRead: () => false,
+    configChangeEmitter: { addEventListener() {}, removeEventListener() {} },
+    subscribeRoute: () => () => {},
+    registerKeyHandler: () => () => {},
+    setStyle: () => {},
+    removeStyle: () => {},
+    tryDispatchNativeCommand: () => false,
+    console,
+  }));
+  vm.runInContext(stripModuleSyntax(read("mods/features/qwertyKeyboard.js")), qCtx);
+  assert.equal(qCtx.isSearchScreenActive({ location: { hash: "#/" } }, qDoc), false);
+  assert.equal(qCalls, 0, "qwertyKeyboard must not call querySelector when getElementsByTagName is available");
+  assert.ok(tagCalls > 0);
+});
+
+test("ytSelectors skips getComputedStyle on plain layout ancestors with transform cssText", () => {
+  let gcsCalls = 0;
+  const win = {
+    location: { hash: "#/watch?v=abc123" },
+    getComputedStyle: () => {
+      gcsCalls++;
+      return { display: "block", visibility: "visible", opacity: "1" };
+    },
+  };
+  const doc = { body: { className: "" }, getElementById: () => null, getElementsByTagName: () => [], querySelectorAll: () => [], querySelector: () => null };
+  const wrapper = {
+    nodeType: 1,
+    tagName: "DIV",
+    className: "row-container",
+    style: { cssText: "transform: translateY(-200px);" },
+    parentNode: doc.body,
+    getAttribute: () => null,
+  };
+  const overlay = {
+    nodeType: 1,
+    tagName: "YTLR-DIALOG-RENDERER",
+    className: "",
+    style: {},
+    parentNode: wrapper,
+    getAttribute: () => null,
+    getElementsByTagName: () => [],
+    getClientRects: () => [{ width: 100, height: 100 }],
+    getBoundingClientRect: () => ({ width: 100, height: 100 }),
+  };
+  overlay.ownerDocument = doc;
+  doc.defaultView = win;
+  const ctx = chrome47.createContext({ window: win, document: doc, console });
+  vm.runInContext(stripModuleSyntax(read("mods/shared/ytSelectors.js")), ctx);
+
+  assert.equal(ctx.isElementClosingOrHidden(overlay, win), false);
+  // Only the overlay itself should trigger getComputedStyle (NOT wrapper with transform cssText)
+  assert.equal(gcsCalls, 1, "ancestor with transform cssText must not trigger getComputedStyle");
+});
+
+test("domBus accumulates debounced batches without concat()", () => {
+  const src = read("mods/shared/domBus.js");
+  assert.ok(!src.includes("s.pb.concat("), "domBus deliver must push in place instead of .concat()");
+  let obsCb = null;
+  const timeouts = [];
+  class FakeMO {
+    constructor(cb) { obsCb = cb; }
+    observe() {}
+    disconnect() {}
+  }
+  const doc = { hidden: false, body: { className: "" } };
+  const win = { location: { hash: "#/" }, document: doc };
+  doc.defaultView = win;
+  const ctx = chrome47.createContext({
+    window: win,
+    document: doc,
+    location: win.location,
+    MutationObserver: FakeMO,
+    getDomBusCoalesceMs: () => 0,
+    beginOverlayCacheFlush: () => {},
+    invalidateOverlayCache: () => {},
+    endOverlayCacheFlush: () => {},
+    requestAnimationFrame: (fn) => { fn(); return 1; },
+    cancelAnimationFrame: () => {},
+    setTimeout: (fn, ms) => { timeouts.push({ fn, ms }); return timeouts.length; },
+    clearTimeout: () => {},
+    console,
+  });
+  vm.runInContext(stripModuleSyntax(src), ctx);
+  let received = null;
+  ctx.subscribeDom((batch) => { received = batch; }, { doc, debounceMs: 50 });
+  const m1 = { type: "childList", target: doc.body, addedNodes: [] };
+  const m2 = { type: "childList", target: doc.body, addedNodes: [] };
+  obsCb([m1]);
+  obsCb([m2]);
+  timeouts[timeouts.length - 1].fn();
+  assert.equal(received.length, 2);
+  assert.equal(received[0], m1);
+  assert.equal(received[1], m2);
+});
+
+test("focusPrefetch cancels on navigation keydown and dedupes recently prefetched IDs across bounces", () => {
+  let now = 5000;
+  let routeCb = null;
+  const scheduled = [];
+  const sbCalls = [];
+  const rydCalls = [];
+  const win = makeTarget();
+  win.location = { hash: "#/" };
+  const doc = makeTarget();
+  doc.hidden = false;
+  doc.defaultView = win;
+  doc.body = { contains: () => true };
+  doc.getElementById = () => doc.body;
+  doc.querySelector = () => null;
+
+  const ctx = injectRuntimeBuses(chrome47.createContext({
+    window: win,
+    document: doc,
+    Date: { now: () => now },
+    configChangeEmitter: { addEventListener() {}, removeEventListener() {} },
+    subscribeDom: () => () => {},
+    subscribeRoute: (cb) => { routeCb = cb; return () => {}; },
+    shouldAllowFocusPrefetch: () => true,
+    isPerformanceMode: () => false,
+    isBotCheckCircuitOpen: () => false,
+    extractVideoIdFromThumbnailUrl: (u) => u,
+    prefetchSponsorBlock: (id) => sbCalls.push(id),
+    prefetchReturnDislike: (id) => rydCalls.push(id),
+    isWatchPageActive: () => false,
+    hasOpenOverlayInDom: () => false,
+    getDeviceBudget: () => null,
+    scheduleTimeout: (fn, ms) => {
+      const rec = { fn, ms, canceled: false };
+      scheduled.push(rec);
+      return () => { rec.canceled = true; };
+    },
+    console,
+  }));
+  ctx.window = win;
+  vm.runInContext(stripModuleSyntax(read("mods/shared/ytSelectors.js")), ctx);
+  vm.runInContext(stripModuleSyntax(read("mods/shared/keyDispatcher.js")), ctx);
+  vm.runInContext(stripModuleSyntax(read("mods/features/focusPrefetch.js")), ctx);
+
+  const fp = ctx.createFocusPrefetcher({ window: win, document: doc, dwellMs: 400 });
+  fp.start();
+
+  const tileA = { isConnected: true, getAttribute: (k) => (k === "data-video-id" ? "vidAAAAAAAA" : null) };
+  const tileB = { isConnected: true, getAttribute: (k) => (k === "data-video-id" ? "vidBBBBBBBB" : null) };
+
+  fp.scheduleForTarget(tileA);
+  // Pressing Down immediately cancels pending dwell timer
+  win.dispatch("keydown", { type: "keydown", keyCode: 40, isTrusted: true }, true);
+  assert.equal(scheduled[0].canceled, true, "Down key must immediately cancel pending prefetch timer");
+
+  // While navBusy (360ms for Down), timer reschedules for remainder instead of firing mid-scroll
+  fp.scheduleForTarget(tileA);
+  scheduled[scheduled.length - 1].fn();
+  assert.equal(sbCalls.length, 0, "must defer while navBusy is active after Down");
+
+  // Once navBusy settles, dwell completes for A, then B, then bouncing back to A must NOT re-fire
+  now += 500;
+  scheduled[scheduled.length - 1].fn();
+  fp.scheduleForTarget(tileB);
+  scheduled[scheduled.length - 1].fn();
+  fp.scheduleForTarget(tileA);
+  scheduled[scheduled.length - 1].fn();
+  assert.deepEqual(sbCalls, ["vidAAAAAAAA", "vidBBBBBBBB"]);
+  assert.deepEqual(rydCalls, ["vidAAAAAAAA", "vidBBBBBBBB"]);
+
+  fp.stop();
+  ctx.clearAllKeyHandlers();
+});
+
+test("settings renderPanel pauses confirmed inline preview on Home while preserving MDX/Cast, PiP, and /watch", () => {
+  let stopCalls = 0;
+  let pauseCalls = 0;
+  let onWatch = false;
+  let pipActive = false;
+  let hasPreviewContainer = false;
+  const previewContainer = { tagName: "YTLR-INLINE-PREVIEW-PLAYER", id: "inline-preview-player", style: {}, getAttribute: () => null };
+  const fakeVideo = { paused: false, parentNode: null, pause() { pauseCalls++; } };
+  const doc = {
+    body: { classList: { contains: () => false } },
+    getElementById: (id) => (id === "inline-preview-player" && hasPreviewContainer ? previewContainer : null),
+    getElementsByTagName: (tag) => {
+      if (tag === "video") return [fakeVideo];
+      if (tag === "ytlr-inline-preview-player" && hasPreviewContainer) return [previewContainer];
+      return [];
+    },
+  };
+  const win = { location: { hash: "#/" } };
+  const ctx = chrome47.createContext({
+    window: win,
+    document: doc,
+    t: (k) => k,
+    configRead: () => false,
+    generateQRCode: () => null,
+    getServiceStatus: () => ({}),
+    getCurrentPlayer: () => ({ getPlayerState: () => 1, stopVideo: () => { stopCalls++; } }),
+    isWatchPageActive: () => onWatch,
+    isPipPlaying: () => pipActive,
+    showModal: () => {},
+    buttonItem: (a, b, c) => ({ a, b, c }),
+    overlayPanelItemListRenderer: (rows, idx) => ({ rows, idx }),
+    overlayMessageRenderer: (t) => ({ t }),
+    QrCodeRenderer: (q) => ({ q }),
+    segmentMode: () => "auto",
+    secondsLabel: (s) => String(s),
+    console,
+  });
+  vm.runInContext(stripModuleSyntax(read("mods/ui/settings/renderers.js")), ctx);
+
+  // 1. On Home with NO inline preview container (e.g. Cast/MDX or pre-hash watch) -> MUST NOT stop or pause
+  ctx.renderPanel("root", false, 0, [], new Map());
+  assert.equal(stopCalls, 0);
+  assert.equal(pauseCalls, 0);
+
+  // 2. On Home with confirmed visible inline preview container & video -> stops player and pauses preview video
+  hasPreviewContainer = true;
+  fakeVideo.parentNode = previewContainer;
+  ctx.renderPanel("root", false, 0, [], new Map());
+  assert.equal(stopCalls, 1);
+  assert.equal(pauseCalls, 1);
+
+  // 3. With PiP active -> MUST NOT stop or pause
+  pipActive = true;
+  ctx.renderPanel("root", false, 0, [], new Map());
+  assert.equal(stopCalls, 1);
+  assert.equal(pauseCalls, 1);
+
+  // 4. On /watch -> MUST NOT stop or pause
+  pipActive = false;
+  onWatch = true;
+  win.location.hash = "#/watch?v=abc";
+  ctx.renderPanel("root", false, 0, [], new Map());
+  assert.equal(stopCalls, 1);
+  assert.equal(pauseCalls, 1);
+});

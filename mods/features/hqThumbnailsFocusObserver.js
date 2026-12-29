@@ -253,9 +253,18 @@ function initFocusObserver() {
   };
 
   let processMutations = function (mutations) {
-    if (getHqMode() === "off") return;
-    const onWatchPage = typeof isWatchPageActive === "function" && isWatchPageActive();
-    if (typeof hasOpenOverlayInDom === "function" && hasOpenOverlayInDom(typeof document !== "undefined" ? document : null)) return;
+    if (getHqMode() === "off" || !mutations || !mutations.length) return;
+    var guardChecked = false;
+    var onWatchPage = false;
+    var overlayOpen = false;
+    var ensureGuards = function () {
+      if (guardChecked) return !overlayOpen;
+      guardChecked = true;
+      onWatchPage = typeof isWatchPageActive === "function" && isWatchPageActive();
+      overlayOpen = typeof hasOpenOverlayInDom === "function" && hasOpenOverlayInDom(typeof document !== "undefined" ? document : null);
+      return !overlayOpen;
+    };
+    var navBusyNow = typeof isNavBusy === "function" && isNavBusy();
     try {
       let focusedEl = null;
       let focusedLookupDone = false;
@@ -267,6 +276,7 @@ function initFocusObserver() {
 
         if (mutation.type === "attributes" && mutation.attributeName === "class") {
           if (element && element.classList && element.classList.contains("zylon-focus")) {
+            if (!ensureGuards()) return;
             if (isInsideOverlayStage(element)) continue;
             if (onWatchPage && !isInsideWatchNextShelf(element)) continue;
             scheduleUpgrade(element);
@@ -279,6 +289,7 @@ function initFocusObserver() {
           let bgStyle = element && element.style ? element.style.backgroundImage : "";
           if (!bgStyle || !isYtimgThumbnailUrl(bgStyle)) continue;
           if (tag !== "ytlr-thumbnail-details" && bgStyle.indexOf("ytimg.com") === -1) continue;
+          if (!ensureGuards()) return;
           if (isInsideOverlayStage(element)) continue;
           if (onWatchPage && !isInsideWatchNextShelf(element)) continue;
           let focusedBgParent = closestFocused(element);
@@ -288,7 +299,8 @@ function initFocusObserver() {
             let lockedBg = element.getAttribute ? element.getAttribute("data-hq-upgraded") : null;
             if (lockedBg && liveBgId && lockedBg === lockFor(preferred, liveBgId)) continue;
             if (element.removeAttribute) element.removeAttribute("data-hq-upgraded");
-            upgradeThumbnailQuality(element);
+            if (navBusyNow) scheduleUpgrade(focusedBgParent);
+            else upgradeThumbnailQuality(element);
           }
           continue;
         }
@@ -301,6 +313,7 @@ function initFocusObserver() {
               ? element.getAttribute("src")
               : element.getAttribute("srcset");
           if (!isYtimgThumbnailUrl(attr)) continue;
+          if (!ensureGuards()) return;
           if (isInsideOverlayStage(element)) continue;
           if (onWatchPage && !isInsideWatchNextShelf(element)) continue;
 
@@ -312,13 +325,15 @@ function initFocusObserver() {
             let liveVideoId = extractVideoIdFromUrl(element.src || "");
             if (lockedValue && lockedValue === lockFor(preferred, liveVideoId)) continue;
             element.removeAttribute("data-hq-upgraded");
-            upgradeThumbnailQuality(element);
+            if (navBusyNow) scheduleUpgrade(focusedParent);
+            else upgradeThumbnailQuality(element);
           }
           continue;
         }
 
         if (mutation.type === "childList") {
           if (!mutation.addedNodes || mutation.addedNodes.length === 0) continue;
+          if (!ensureGuards()) return;
           if (isInsideOverlayStage(element)) continue;
           if (onWatchPage && !isInsideWatchNextShelf(element)) continue;
           if (!focusedLookupDone) {
@@ -338,6 +353,7 @@ function initFocusObserver() {
               if (!upgradedOnce) {
                 scheduleUpgrade(focusedEl);
                 upgradedOnce = true;
+                break;
               }
             } else if (!focusedEl && node.querySelectorAll) {
               let focusedChildren = node.querySelectorAll(".zylon-focus");

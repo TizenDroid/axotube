@@ -167,16 +167,43 @@ export function hasKnownTopLevelKey(r) {
   return false;
 }
 
+var AD_BADGE_TEXT_MARKERS_RE =
+  /adBadge|adInfo|adDetails|adDisclosureBannerViewModel|BADGE_STYLE_TYPE_AD|TILE_CONTENT_TYPE_VIDEO_AD|REEL_VIDEO_TYPE_AD|adClientParams|adSlotRenderer|adLayoutLoggingData/;
+
 var AD_TEXT_MARKERS_RE = new RegExp(
   AD_TEXT_MARKERS.map(function (m) {
     return m.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   }).join("|")
 );
 
+var lastAdsText = null;
+var lastAdsResult = false;
+var lastBadgeText = null;
+var lastBadgeResult = false;
+
+export function clearAdTextScanCache() {
+  lastAdsText = null;
+  lastBadgeText = null;
+}
+
 /** True when the raw text might hold ad structures. No text means "unknown", so scan. */
 export function textMayHaveAds(text) {
   if (typeof text !== "string") return true;
-  return AD_TEXT_MARKERS_RE.test(text);
+  if (text === lastAdsText) return lastAdsResult;
+  var res = AD_TEXT_MARKERS_RE.test(text);
+  lastAdsText = text;
+  lastAdsResult = res;
+  return res;
+}
+
+/** True when raw text might hold tile/lockup ad badges or reel ad metadata. */
+export function textMayHaveAdBadge(text) {
+  if (typeof text !== "string") return true;
+  if (text === lastBadgeText) return lastBadgeResult;
+  var res = AD_BADGE_TEXT_MARKERS_RE.test(text);
+  lastBadgeText = text;
+  lastBadgeResult = res;
+  return res;
 }
 
 export function dropItemsWithKey(list, key) {
@@ -275,7 +302,7 @@ function isReelAdEndpoint(ep) {
   return false;
 }
 
-export function isAdItem(item) {
+export function isAdItem(item, skipBadgeWalk) {
   if (!item || typeof item !== "object") return false;
   for (var i = 0; i < AD_ITEM_KEYS.length; i++) {
     if (item[AD_ITEM_KEYS[i]]) return true;
@@ -291,11 +318,11 @@ export function isAdItem(item) {
     ) {
       return true;
     }
-    if (hasAdBadgeOrMeta(item.tileRenderer, 0)) return true;
+    if (!skipBadgeWalk && hasAdBadgeOrMeta(item.tileRenderer, 0)) return true;
   }
   if (item.lockupViewModel) {
     if (item.lockupViewModel.contentType === "TILE_CONTENT_TYPE_VIDEO_AD") return true;
-    if (hasAdBadgeOrMeta(item.lockupViewModel, 0)) return true;
+    if (!skipBadgeWalk && hasAdBadgeOrMeta(item.lockupViewModel, 0)) return true;
   }
   if (item.reelWatchEndpoint && isReelAdEndpoint(item.reelWatchEndpoint)) {
     return true;

@@ -1,0 +1,359 @@
+const { blank, BLANK_IMPORT, BLANK_EXPORT, BLANK_EXPORT_LIST } = require("../support/module-source.cjs");
+const { injectRuntimeBuses } = require("../support/runtime-buses.cjs");
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const vm = require("node:vm");
+const chrome47 = require("../support/chrome47.cjs");
+
+const ROOT = path.resolve(__dirname, "..", "..");
+
+function loadInto(context, filename, trailing) {
+  const code = fs
+    .readFileSync(path.join(ROOT, filename), "utf8")
+    .replace(BLANK_IMPORT, blank)
+    .replace(BLANK_EXPORT_LIST, blank)
+    .replace(BLANK_EXPORT, blank);
+  vm.runInContext(code + (trailing || ""), context, { filename });
+}
+
+test("playerLifecycle ignores pure playback noise mutations and includes player on timeTick", () => {
+  let domCb = null;
+  let queryPlayerCalls = 0;
+  let queryVideoCalls = 0;
+  let overlayChecks = 0;
+  const videoListeners = {};
+  const video = {
+    isConnected: true,
+    paused: false,
+    ended: false,
+    currentTime: 12,
+    duration: 120,
+    playbackRate: 1,
+    addEventListener(type, fn) {
+      videoListeners[type] = fn;
+    },
+    removeEventListener(type) {
+      delete videoListeners[type];
+    },
+  };
+  const player = {
+    isConnected: true,
+    seekTo() {},
+    getVideoData: () => ({ video_id: "vid12345678" }),
+    getCurrentTime: () => video.currentTime,
+    getDuration: () => video.duration,
+    getPlaybackRate: () => video.playbackRate,
+  };
+  const doc = {
+    body: {},
+    documentElement: {},
+    readyState: "complete",
+    addEventListener() {},
+    removeEventListener() {},
+    getElementById(id) {
+      if (id === "movie_player") {
+        queryPlayerCalls++;
+        return player;
+      }
+      return null;
+    },
+    querySelectorAll(sel) {
+      if (sel === "video") {
+        queryVideoCalls++;
+        return [video];
+      }
+      return [];
+    },
+    querySelector() {
+      return null;
+    },
+  };
+  const win = {
+    location: { hash: "#/watch?v=vid12345678", href: "https://youtube.com/tv#/watch?v=vid12345678" },
+    addEventListener() {},
+    removeEventListener() {},
+  };
+  const ctx = injectRuntimeBuses(
+    chrome47.createContext({
+      document: doc,
+      window: win,
+      location: win.location,
+      console: { warn() {}, error() {}, log() {} },
+      setTimeout: () => 1,
+      clearTimeout() {},
+      setInterval: () => 1,
+      clearInterval() {},
+      subscribeDom(cb) {
+        domCb = cb;
+        return () => {
+          domCb = null;
+        };
+      },
+      hasOpenOverlayInDom() {
+        overlayChecks++;
+        return false;
+      },
+      isWatchPageActive: () => true,
+      isInlinePreviewVideo: () => false,
+    }),
+  );
+
+  loadInto(ctx, "mods/shared/scheduler.js");
+  loadInto(ctx, "mods/shared/player/discovery.js");
+  loadInto(ctx, "mods/shared/player/eventBus.js");
+  loadInto(ctx, "mods/shared/player/controller.js");
+  loadInto(
+    ctx,
+    "mods/shared/playerLifecycle.js",
+    "\nglobalThis.__pc = PlayerController;",
+  );
+
+  const ticks = [];
+  const unsub = vm.runInContext(
+    "globalThis.__pc.on('timeTick', function (e) { globalThis.__ticks.push(e); })",
+    Object.assign(ctx, { __ticks: ticks }),
+  );
+
+  assert.equal(typeof domCb, "function");
+  const basePlayerCalls = queryPlayerCalls;
+  const baseVideoCalls = queryVideoCalls;
+  const baseOverlayChecks = overlayChecks;
+
+  // Subtitle characterData + progress bar style noise must not re-query DOM or overlays.
+  domCb([
+    { type: "characterData", target: { tagName: "SPAN" } },
+    { type: "attributes", attributeName: "style", target: { tagName: "YTLR-PROGRESS-BAR" } },
+    { type: "attributes", attributeName: "aria-valuenow", target: { tagName: "DIV" } },
+  ]);
+  assert.equal(queryPlayerCalls, basePlayerCalls);
+  assert.equal(queryVideoCalls, baseVideoCalls);
+  assert.equal(overlayChecks, baseOverlayChecks);
+
+  // Structural childList mutations must still trigger overlay detection.
+  domCb([{ type: "childList", target: { tagName: "YTLR-OVERLAY-STAGE" } }]);
+  assert.ok(overlayChecks > baseOverlayChecks);
+
+  // timeTick event carries cached player reference.
+  assert.equal(typeof videoListeners.timeupdate, "function");
+  video.currentTime = 15;
+  videoListeners.timeupdate();
+  assert.equal(ticks.length, 1);
+  assert.equal(ticks[0].player, player);
+
+  unsub();
+});
+
+test("preferredVideoQuality seedYtPlayerQuality skips duplicate default localStorage writes", () => {
+  let writes = 0;
+  const store = {};
+  const ctx = chrome47.createContext({
+    configRead: (key) => (key === "preferredVideoQuality" ? "1080p" : null),
+    localStorage: {
+      setItem(k, v) {
+        writes++;
+        store[k] = v;
+      },
+      getItem: (k) => store[k] || null,
+    },
+    console: { warn() {}, error() {}, log() {} },
+  });
+  loadInto(
+    ctx,
+    "mods/features/preferredVideoQuality.js",
+    "\nglobalThis.__seed = seedYtPlayerQuality;",
+  );
+  assert.equal(ctx.__seed(), true);
+  assert.equal(writes, 1);
+  assert.equal(ctx.__seed(), true);
+  assert.equal(writes, 1, "duplicate default seed call must skip localStorage.setItem");
+
+  // External overwrite (e.g., manual quality change in YT UI) or storage clear must re-seed.
+  store["yt-player-quality"] = JSON.stringify({ data: "{\"quality\":360}" });
+  assert.equal(ctx.__seed(), true);
+  assert.equal(writes, 2);
+  delete store["yt-player-quality"];
+  assert.equal(ctx.__seed(), true);
+  assert.equal(writes, 3);
+});
+
+test("cdnResilience playbackGuard skips querying video on non-watch routes", () => {
+  let queries = 0;
+  const ctx = chrome47.createContext({
+    configRead: () => true,
+    debugLog() {},
+    location: { hash: "#/browse" },
+    document: {
+      querySelector() {
+        queries++;
+        return null;
+      },
+    },
+    console: { warn() {}, error() {}, log() {} },
+  });
+  loadInto(
+    ctx,
+    "mods/features/cdnResilience.js",
+    "\nglobalThis.__guard = playbackGuard;",
+  );
+  assert.equal(ctx.__guard(1000), "idle");
+  assert.equal(queries, 0);
+});
+
+test("chapters overlay skips getElementById when pill/hint are unmounted and no doc override is passed", () => {
+  let lookups = 0;
+  const ctx = chrome47.createContext({
+    configRead: () => true,
+    showToast() {},
+    t: (_k, f) => f || _k,
+    document: {
+      getElementById() {
+        lookups++;
+        return null;
+      },
+    },
+    window: { location: { hash: "#/watch?v=abc" } },
+    console: { warn() {}, error() {}, log() {} },
+  });
+  loadInto(
+    ctx,
+    "mods/features/chapters/overlay.js",
+    "\nglobalThis.__ov = { evaluateChapterPill, syncChapterChannelHint };",
+  );
+  assert.equal(ctx.__ov.evaluateChapterPill({ currentTime: 5 }), false);
+  assert.equal(ctx.__ov.syncChapterChannelHint(), false);
+  assert.equal(lookups, 0);
+});
+
+test("cdnResilience fetch wrapper bypasses promise wrapping for non-videoplayback URLs", () => {
+  const sentinel = { thenCalls: 0, then() { this.thenCalls++; return this; } };
+  const calls = [];
+  const win = {
+    fetch() {
+      calls.push(arguments.length);
+      return sentinel;
+    },
+  };
+  const ctx = chrome47.createContext({
+    window: win,
+    configRead: () => true,
+    debugLog() {},
+    scheduleInterval: () => () => {},
+    console: { warn() {}, error() {}, log() {} },
+  });
+  loadInto(
+    ctx,
+    "mods/features/cdnResilience.js",
+    "\ninitCdnResilience(); globalThis.__destroyCdn = destroyCdnResilience;",
+  );
+  const res1 = win.fetch("https://www.youtube.com/youtubei/v1/browse");
+  const res2 = win.fetch({ url: "https://i.ytimg.com/vi/abc/hqdefault.jpg" }, { method: "GET" });
+  assert.equal(res1, sentinel);
+  assert.equal(res2, sentinel);
+  assert.equal(sentinel.thenCalls, 0);
+  assert.deepEqual(calls, [1, 2]);
+  ctx.__destroyCdn();
+});
+
+test("mostReplayedHeatmap stops calling getBoundingClientRect while controls are hidden", () => {
+  let rectCalls = 0;
+  let listenerMap = {};
+  const track = {
+    tagName: "DIV",
+    id: "",
+    children: [],
+    style: {},
+    querySelector: () => null,
+    getBoundingClientRect() {
+      rectCalls++;
+      return { top: 0, bottom: 0, left: 0, right: 0, width: 0, height: 0 };
+    },
+  };
+  const overlayEl = {
+    id: "axotube-most-replayed-heatmap",
+    style: { bottom: "29px" },
+    parentNode: null,
+    firstChild: { nodeType: 1 },
+    getAttribute: () => "2|10000|50|",
+    setAttribute() {},
+  };
+  const anchor = {
+    tagName: "YTLR-PROGRESS-BAR",
+    isConnected: true,
+    children: [track],
+    style: { position: "relative" },
+    appendChild(el) {
+      el.parentNode = anchor;
+    },
+    getBoundingClientRect() {
+      rectCalls++;
+      return { top: 0, bottom: 0, left: 0, right: 0, width: 0, height: 0 };
+    },
+  };
+  overlayEl.parentNode = anchor;
+  const doc = {
+    body: { classList: { contains: () => false } },
+    getElementById: (id) => (id === "axotube-most-replayed-heatmap" ? overlayEl : null),
+    querySelector: (sel) => (sel === "ytlr-progress-bar" ? anchor : null),
+    createElement: () => ({ style: {}, setAttribute() {}, appendChild() {} }),
+  };
+  const win = {
+    innerWidth: 1280,
+    innerHeight: 720,
+    addEventListener() {},
+    removeEventListener() {},
+  };
+  let nowVal = 1000;
+  const fakeDate = function () { return new Date(nowVal); };
+  fakeDate.now = () => nowVal;
+
+  const ctx = chrome47.createContext({
+    Date: fakeDate,
+    window: win,
+    document: doc,
+    configRead: () => true,
+    configChangeEmitter: null,
+    registerResponseHook: () => () => {},
+    getCurrentVideoId: () => "vid12345678",
+    getCurrentTime: () => 10,
+    getDuration: () => 100,
+    seekTo() {},
+    setStyle() {},
+    removeStyle() {},
+    showToast() {},
+    getSponsorBlock: () => null,
+    getProxyUrl: () => "",
+    scheduleTimeout: () => () => {},
+    observeDirectChildren: () => () => {},
+    hasOpenOverlayInDom: () => false,
+    PlayerController: {
+      on(ev, fn) {
+        listenerMap[ev] = fn;
+        return () => { delete listenerMap[ev]; };
+      },
+    },
+    console: { warn() {}, error() {}, log() {} },
+  });
+  loadInto(ctx, "mods/features/mostReplayedHeatmap/parser.js");
+  loadInto(
+    ctx,
+    "mods/features/mostReplayedHeatmap.js",
+    "\nglobalThis.__hm = { initMostReplayedHeatmap, destroyMostReplayedHeatmap, syncHeatmapPosition };",
+  );
+  ctx.__hm.initMostReplayedHeatmap();
+
+  // First call with 0x0 rect records hidden key; subsequent calls must skip getBoundingClientRect.
+  ctx.__hm.syncHeatmapPosition(overlayEl, anchor);
+  assert.equal(rectCalls, 2);
+  ctx.__hm.syncHeatmapPosition(overlayEl, anchor);
+  ctx.__hm.syncHeatmapPosition(overlayEl, anchor);
+  assert.equal(rectCalls, 2);
+
+  // timeTick after 5s must also skip measuring while hidden.
+  nowVal = 6000;
+  listenerMap.timeTick();
+  assert.equal(rectCalls, 2);
+
+  ctx.__hm.destroyMostReplayedHeatmap();
+});

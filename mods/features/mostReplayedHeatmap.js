@@ -56,6 +56,22 @@ var unsubResponseHook = null;
 var playerUnsubs = [];
 var configListener = null;
 var refreshTimerCancel = null;
+var heatmapOverlayTimers = [];
+var lastTimeTickMountCheckAt = 0;
+
+function clearHeatmapOverlayTimers() {
+  for (var i = 0; i < heatmapOverlayTimers.length; i++) {
+    try {
+      if (typeof heatmapOverlayTimers[i] === "function") heatmapOverlayTimers[i]();
+    } catch (e) {}
+  }
+  heatmapOverlayTimers = [];
+}
+
+function resetHeatmapRuntimeTimers() {
+  clearHeatmapOverlayTimers();
+  lastTimeTickMountCheckAt = 0;
+}
 var inFlightHeatmapFetches = {};
 var emptyHeatmapVideos = {};
 var emptyHeatmapOrder = [];
@@ -67,12 +83,31 @@ var anchorObserver = null;
 var intentionalClear = false;
 var heatmapPosCache = null;
 var gapsPosCache = null;
+var heatmapHiddenKey = null;
+var gapsHiddenKey = null;
+var deferredFetchTimer = null;
+var deferredFetchVideoId = null;
 var resizeListener = null;
 var resizeWin = null;
 
 function clearPosCaches() {
   heatmapPosCache = null;
   gapsPosCache = null;
+  heatmapHiddenKey = null;
+  gapsHiddenKey = null;
+}
+
+function clearDeferredHeatmapFetch() {
+  if (deferredFetchTimer) {
+    try { deferredFetchTimer(); } catch (e) {}
+    deferredFetchTimer = null;
+  }
+  deferredFetchVideoId = null;
+}
+
+function clearHiddenMeasureFlags() {
+  heatmapHiddenKey = null;
+  gapsHiddenKey = null;
 }
 
 function posCacheKey() {
@@ -400,6 +435,9 @@ function syncHeatmapPosition(overlay, anchor) {
     if (isOverlayBlockingMeasure(overlay) && overlay.style.bottom && overlay.style.bottom !== "100%") {
       return;
     }
+    if (heatmapHiddenKey === key) {
+      return;
+    }
     var track = findVisualTrackElement(anchor);
     var bottomVal = "29px";
     var leftVal = "0px";
@@ -444,8 +482,9 @@ function syncHeatmapPosition(overlay, anchor) {
             heightVal = Math.max(12, Math.min(24, clearance)) + "px";
           }
           measured = true;
-        } else if (overlay.style.bottom && overlay.style.bottom !== "100%") {
-          // Keep last valid measured position while controls are hidden (0x0 rect)
+        } else {
+          // Controls are hidden (0x0 rect): stop re-measuring until overlayOpen/resize.
+          heatmapHiddenKey = key;
           return;
         }
       } catch (e) {}
@@ -500,6 +539,9 @@ function syncChapterGapsPosition(gapsEl, anchor) {
     if (isOverlayBlockingMeasure(gapsEl) && gapsEl.style.bottom) {
       return;
     }
+    if (gapsHiddenKey === key) {
+      return;
+    }
     var track = findVisualTrackElement(anchor);
     var bottomVal = "19px";
     var heightVal = "8px";
@@ -520,7 +562,8 @@ function syncChapterGapsPosition(gapsEl, anchor) {
           leftVal = Math.max(0, Math.round(trRect.left - pbRect.left)) + "px";
           rightVal = Math.max(0, Math.round(pbRect.right - trRect.right)) + "px";
           measured = true;
-        } else if (gapsEl.style.bottom) {
+        } else {
+          gapsHiddenKey = key;
           return;
         }
       } catch (e) {}
@@ -1170,9 +1213,37 @@ export function fetchHeatmapFromService(videoId, opts) {
   }
 }
 
-export function refreshHeatmapForCurrentVideo(docOverride, winOverride) {
+function shouldDeferHeatmapFetch() {
+  var doc = getDoc();
+  if (!doc || typeof doc.querySelector !== "function") return false;
+  try {
+    var video = doc.querySelector("video");
+    if (!video) return true;
+    return typeof video.readyState === "number" && video.readyState < 2;
+  } catch (e) {
+    return false;
+  }
+}
+
+function scheduleDeferredHeatmapFetch(videoId, doc, win) {
+  if (!videoId || emptyHeatmapVideos[videoId] || inFlightHeatmapFetches[videoId]) return;
+  if (deferredFetchVideoId === videoId && deferredFetchTimer) return;
+  clearDeferredHeatmapFetch();
+  deferredFetchVideoId = videoId;
+  deferredFetchTimer = scheduleTimeout(function () {
+    deferredFetchTimer = null;
+    var activeId = typeof getCurrentVideoId === "function" ? getCurrentVideoId() : null;
+    if (initialized && activeId === videoId) {
+      fetchHeatmapFromService(videoId, { document: doc, window: win });
+    }
+    deferredFetchVideoId = null;
+  }, 1500);
+}
+
+export function refreshHeatmapForCurrentVideo(docOverride, winOverride, opts) {
   var doc = getDoc(docOverride);
   var win = getWin(winOverride);
+  var o = opts || {};
   hidePremiumJumpAheadElements(doc);
   if (!readBoolConfig("enableMostReplayedHeatmap", true)) {
     clearHeatmapOverlay(doc);
@@ -1186,9 +1257,15 @@ export function refreshHeatmapForCurrentVideo(docOverride, winOverride) {
   var cached = getCachedHeatMarkers(videoId, win);
   if (!cached || !cached.markers || cached.markers.length === 0) {
     clearHeatmapOverlay(doc);
-    fetchHeatmapFromService(videoId, { document: doc, window: win });
+    if (!o.immediate && !docOverride && shouldDeferHeatmapFetch()) {
+      scheduleDeferredHeatmapFetch(videoId, doc, win);
+    } else {
+      clearDeferredHeatmapFetch();
+      fetchHeatmapFromService(videoId, { document: doc, window: win });
+    }
     return null;
   }
+  clearDeferredHeatmapFetch();
   var dur = getDuration() || cached.duration || 0;
   var chapters = resolveChaptersForVideo(videoId, cached, null, win);
   return renderHeatmapOverlay(cached.markers, dur, doc, { window: win, chapters: chapters });
@@ -1237,8 +1314,11 @@ export function initMostReplayedHeatmap() {
 
   if (PlayerController && typeof PlayerController.on === "function") {
     var ensureHeatmapMounted = function () {
+      if (!readBoolConfig("enableMostReplayedHeatmap", true)) return;
       var d = getDoc();
       if (!d || typeof d.getElementById !== "function") return;
+      var currentId = typeof getCurrentVideoId === "function" ? getCurrentVideoId() : null;
+      if (!currentId || emptyHeatmapVideos[currentId]) return;
       var anchor = findHeatmapAnchor(d);
       if (!anchor) return;
       var existing = d.getElementById(HEATMAP_OVERLAY_ID);
@@ -1254,29 +1334,52 @@ export function initMostReplayedHeatmap() {
     };
     playerUnsubs.push(
       PlayerController.on("videoChange", function () {
+        clearDeferredHeatmapFetch();
+        resetHeatmapRuntimeTimers();
         clearPosCaches();
         refreshHeatmapForCurrentVideo();
       })
     );
     playerUnsubs.push(
       PlayerController.on("overlayOpen", function () {
-        refreshHeatmapForCurrentVideo();
-        scheduleTimeout(ensureHeatmapMounted, 150);
-        scheduleTimeout(ensureHeatmapMounted, 600);
+        clearHiddenMeasureFlags();
+        clearHeatmapOverlayTimers();
+        refreshHeatmapForCurrentVideo(undefined, undefined, { immediate: true });
+        heatmapOverlayTimers.push(scheduleTimeout(ensureHeatmapMounted, 150));
+        heatmapOverlayTimers.push(scheduleTimeout(ensureHeatmapMounted, 600));
       })
     );
     playerUnsubs.push(
       PlayerController.on("play", function () {
+        lastTimeTickMountCheckAt = Date.now();
+        if (deferredFetchVideoId) {
+          var playVid = typeof getCurrentVideoId === "function" ? getCurrentVideoId() : null;
+          if (playVid && playVid === deferredFetchVideoId) {
+            clearDeferredHeatmapFetch();
+            fetchHeatmapFromService(playVid, { document: getDoc(), window: getWin() });
+          }
+        }
         ensureHeatmapMounted();
       })
     );
     playerUnsubs.push(
       PlayerController.on("timeTick", function () {
+        var now = Date.now();
+        if (lastTimeTickMountCheckAt > 0 && now - lastTimeTickMountCheckAt < 2000) return;
+        lastTimeTickMountCheckAt = now;
+        if (!readBoolConfig("enableMostReplayedHeatmap", true)) return;
+        var key = posCacheKey();
+        if (heatmapHiddenKey === key) return;
+        if (heatmapPosCache && heatmapPosCache.anchor && heatmapPosCache.anchor.isConnected !== false) {
+          if (heatmapPosCache.key === key) return;
+        }
         ensureHeatmapMounted();
       })
     );
     playerUnsubs.push(
       PlayerController.on("watchLeave", function () {
+        clearDeferredHeatmapFetch();
+        resetHeatmapRuntimeTimers();
         clearPosCaches();
         clearHeatmapOverlay();
       })
@@ -1306,6 +1409,8 @@ export function destroyMostReplayedHeatmap() {
   initialized = false;
   inFlightHeatmapFetches = {};
   emptyHeatmapVideos = {};
+  clearDeferredHeatmapFetch();
+  resetHeatmapRuntimeTimers();
   if (refreshTimerCancel) {
     refreshTimerCancel();
     refreshTimerCancel = null;

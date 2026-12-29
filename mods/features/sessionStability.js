@@ -8,7 +8,7 @@
 // Strictly ES5 / Chromium 38-47 safe.
 
 import { configRead, configChangeEmitter } from "../config.js";
-import { scheduleInterval } from "../shared/scheduler.js";
+import { scheduleInterval, scheduleTimeout } from "../shared/scheduler.js";
 import { subscribeRoute, subscribeVisibility } from "../shared/eventBus.js";
 import { onVideoChange, onWatchLeave, getCurrentPlayer, getCurrentVideo, getPlayerVideoId } from "../shared/playerLifecycle.js";
 import { isWatchPageActive } from "../shared/ytSelectors.js";
@@ -72,6 +72,7 @@ var STALE_OVERLAY_SELECTORS = [
 var initialized = false;
 var unsubscribers = [];
 var stopIdleInterval = null;
+var cancelDeferredMaintenance = null;
 var configListener = null;
 
 var totalShelvesTrimmed = 0;
@@ -124,7 +125,10 @@ function elementContains(parent, child) {
   return false;
 }
 
-function isProtectedNode(el, activeEl) {
+var PROTECTED_DESCENDANT_SELECTOR =
+  ".zylon-focus, [focused], .is-focused, video, #movie_player, .html5-video-player, ytlr-watch-default";
+
+function isProtectedNode(el, activeEl, protectedDescendants) {
   if (!el) return true;
   if (activeEl && elementContains(el, activeEl)) return true;
 
@@ -149,11 +153,18 @@ function isProtectedNode(el, activeEl) {
     }
   }
 
+  if (protectedDescendants !== undefined) {
+    if (protectedDescendants) {
+      for (var p = 0; p < protectedDescendants.length; p++) {
+        if (elementContains(el, protectedDescendants[p])) return true;
+      }
+    }
+    return false;
+  }
+
   if (typeof el.querySelector === "function") {
     try {
-      if (
-        el.querySelector(".zylon-focus, [focused], .is-focused, video, #movie_player, .html5-video-player, ytlr-watch-default")
-      ) {
+      if (el.querySelector(PROTECTED_DESCENDANT_SELECTOR)) {
         return true;
       }
     } catch (e) {}
@@ -279,10 +290,20 @@ export function trimOffscreenShelves(opts) {
   }
 
   var activeEl = doc.activeElement || null;
+  var protectedDescendants = null;
+  if (typeof doc.querySelectorAll === "function") {
+    try {
+      protectedDescendants = doc.querySelectorAll(PROTECTED_DESCENDANT_SELECTOR);
+    } catch (e) {
+      protectedDescendants = undefined;
+    }
+  } else {
+    protectedDescendants = undefined;
+  }
   var protectedFlags = [];
   var anchorIdx = -1;
   for (var i = 0; i < shelves.length; i++) {
-    var isProt = isProtectedNode(shelves[i], activeEl);
+    var isProt = isProtectedNode(shelves[i], activeEl, protectedDescendants);
     protectedFlags.push(isProt);
     if (isProt && anchorIdx === -1) {
       anchorIdx = i;
@@ -914,9 +935,33 @@ export function initSessionStability(opts) {
       ? options.intervalMs
       : DEFAULT_IDLE_TRIM_INTERVAL_MS;
 
+  function scheduleDeferredMaintenance(reason, delayMs) {
+    if (typeof cancelDeferredMaintenance === "function") {
+      try { cancelDeferredMaintenance(); } catch (e) {}
+      cancelDeferredMaintenance = null;
+    }
+    if (typeof scheduleTimeout !== "function") {
+      runMaintenancePass({ reason: reason, maxRetainedShelves: options.maxRetainedShelves });
+      return;
+    }
+    cancelDeferredMaintenance = scheduleTimeout(function () {
+      cancelDeferredMaintenance = null;
+      if (!initialized) return;
+      if (typeof isNavBusy === "function" && isNavBusy()) {
+        scheduleDeferredMaintenance(reason, 250);
+        return;
+      }
+      runMaintenancePass({ reason: reason, maxRetainedShelves: options.maxRetainedShelves });
+    }, delayMs);
+  }
+
   if (typeof scheduleInterval === "function") {
     stopIdleInterval = scheduleInterval(intervalMs, function () {
       if (!initialized) return;
+      if (typeof isNavBusy === "function" && isNavBusy()) {
+        scheduleDeferredMaintenance("idle", 300);
+        return;
+      }
       runMaintenancePass({ reason: "idle", maxRetainedShelves: options.maxRetainedShelves });
     });
   }
@@ -925,7 +970,7 @@ export function initSessionStability(opts) {
     unsubscribers.push(
       subscribeRoute(function () {
         if (!initialized) return;
-        runMaintenancePass({ reason: "routeChange", maxRetainedShelves: options.maxRetainedShelves });
+        scheduleDeferredMaintenance("routeChange", 350);
       })
     );
   }
@@ -947,7 +992,7 @@ export function initSessionStability(opts) {
     unsubscribers.push(
       onWatchLeave(function () {
         if (!initialized) return;
-        runMaintenancePass({ reason: "watchLeave", maxRetainedShelves: options.maxRetainedShelves });
+        scheduleDeferredMaintenance("watchLeave", 450);
       })
     );
   }
@@ -990,6 +1035,11 @@ export function destroySessionStability() {
   if (!initialized) return;
   initialized = false;
   stopStandbyHeartbeat();
+
+  if (typeof cancelDeferredMaintenance === "function") {
+    try { cancelDeferredMaintenance(); } catch (e) {}
+    cancelDeferredMaintenance = null;
+  }
 
   if (typeof stopIdleInterval === "function") {
     try { stopIdleInterval(); } catch (e) {}

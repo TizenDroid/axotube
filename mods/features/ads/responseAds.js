@@ -239,13 +239,28 @@ var SINGLE_PASS_EXTRA_SHOPPING_PROPS = [
   "productShelf",
 ];
 
-var COMMERCE_TEXT_RE =
-  /SUPER_THANKS|MONEY_HEART|HANDS_HEART|SHOPPING|LOCAL_MALL|STOREFRONT|QR_CODE|productsInVideo|shoppingOverlayRenderer|shoppingShelfRenderer|featuredProducts|productListRenderer|merchandiseShelfRenderer|productShelfRenderer|qrCodeOverlayRenderer|qrCodeRenderer|inVideoQrCode|qrCodeImage|qrCodeUrl|adInfoRenderer|adActionInterstitial|visitAdvertiserLink|brandInteractionRenderer|shoppingTimelyAction|shoppingTimelyShelf|productOverlayRenderer|productStickerRenderer|productCardRenderer|productItemRenderer|productDetailsRenderer|productOfferRenderer|shoppingCardRenderer|shoppingCarouselRenderer|shoppingPanelRenderer|merchandiseCardRenderer|featuredProduct|inVideoProductOverlay|tvSurfaceQrCodeRenderer|timelyActionRenderer|engagement-panel-shopping|PAproduct_list|singleQuestionSurvey|multiQuestionSurvey|inlineSurveyRenderer|surveyTriggerRenderer|checkboxSurveyRenderer|brandLiftSurveyRenderer|super thanks|view products|featured products|tagged products|see products|shop products|scan with|scan code|scan the qr|TRANSPORT_CONTROLS_BUTTON_TYPE_ASK|TRANSPORT_CONTROLS_BUTTON_TYPE_YOUCHAT_BUTTON|"ASK"|"SPARK"|"SPARKLES"|"AI_CHAT"|ask about this video|chat_ai|conversation|hasAlteredContent|syntheticMedia|alteredContentDisclosure|altered or synthetic content|"THANKS"|"TAG"|"OFFER"|"SELL"|"Thanks"|"Shop"|"Ask"/i;
+// Split into fast structural markers + rare prose fallback so non-matching
+// responses stay fast on V8/Chromium 47 without /i Unicode folding overhead.
+var COMMERCE_STRUCT_RE =
+  /SUPER_THANKS|MONEY_HEART|HANDS_HEART|SHOPPING|LOCAL_MALL|STOREFRONT|QR_CODE|productsInVideo|shoppingOverlay|shoppingShelf|featuredProduct|productListRenderer|merchandiseShelf|productShelf|qrCodeOverlay|qrCodeRenderer|inVideoQrCode|qrCodeImage|qrCodeUrl|adInfoRenderer|adActionInterstitial|visitAdvertiserLink|brandInteractionRenderer|shoppingTimely|productOverlay|productSticker|productCard|productItem|productDetails|productOffer|shoppingCard|shoppingCarousel|shoppingPanel|merchandiseCard|inVideoProductOverlay|tvSurfaceQrCode|timelyActionRenderer|engagement-panel-shopping|PAproduct_list|singleQuestionSurvey|multiQuestionSurvey|inlineSurveyRenderer|surveyTriggerRenderer|checkboxSurveyRenderer|brandLiftSurveyRenderer|TRANSPORT_CONTROLS_BUTTON_TYPE_ASK|TRANSPORT_CONTROLS_BUTTON_TYPE_YOUCHAT_BUTTON|"ASK"|"SPARK"|"SPARKLES"|"AI_CHAT"|chat_ai|conversation|hasAlteredContent|syntheticMedia|alteredContentDisclosure|"THANKS"|"TAG"|"OFFER"|"SELL"|"Thanks"|"Shop"|"Ask"/;
+var COMMERCE_PROSE_RE =
+  /super thanks|view products|featured products|tagged products|see products|shop products|scan with|scan code|scan the qr|ask about this video|altered or synthetic content/i;
+
+var lastCommerceText = null;
+var lastCommerceResult = false;
+
+export function clearCommerceTextScanCache() {
+  lastCommerceText = null;
+}
 
 export function textMayHaveCommerceClutter(text) {
   if (typeof text !== "string") return true;
   if (text.length < 16) return false;
-  return COMMERCE_TEXT_RE.test(text);
+  if (text === lastCommerceText) return lastCommerceResult;
+  var res = COMMERCE_STRUCT_RE.test(text) || COMMERCE_PROSE_RE.test(text);
+  lastCommerceText = text;
+  lastCommerceResult = res;
+  return res;
 }
 
 function _extractText(node) {

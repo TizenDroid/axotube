@@ -3,6 +3,9 @@ import { t } from "../../translations/t.js";
 import { configRead } from "../../config.js";
 import { generateQRCode } from "../qrCode.js";
 import { getServiceStatus } from "../../shared/serviceStatus.js";
+import { getCurrentPlayer } from "../../shared/playerLifecycle.js";
+import { isWatchPageActive } from "../../shared/ytSelectors.js";
+import { isPipPlaying } from "../../core/runtimeState.js";
 import {
   showModal,
   buttonItem,
@@ -225,7 +228,111 @@ export function panelFor(id, tree, nodesMap) {
   return { header: node.menuHeader || { title: node.name }, rows: rowsFor(node.options || [], id) };
 }
 
+function isHiddenPreviewContainer(el) {
+  if (!el) return true;
+  if (el.hidden === true) return true;
+  if (el.style && (el.style.display === "none" || el.style.visibility === "hidden" || el.style.opacity === "0")) {
+    return true;
+  }
+  if (typeof el.getAttribute === "function") {
+    try {
+      if (el.getAttribute("aria-hidden") === "true") return true;
+    } catch (e) {}
+  }
+  if (el.classList && typeof el.classList.contains === "function") {
+    try {
+      if (el.classList.contains("zylon-hidden")) return true;
+    } catch (e) {}
+  }
+  return false;
+}
+
+function isInsideConfirmedPreview(node) {
+  var cur = node;
+  var depth = 0;
+  while (cur && depth < 16) {
+    var tag = cur.tagName ? String(cur.tagName).toUpperCase() : "";
+    var id = cur.id ? String(cur.id) : "";
+    var cls = typeof cur.className === "string" ? cur.className : "";
+    if (
+      id === "inline-preview-player" ||
+      tag === "YTLR-PLAYBACK-PREVIEW" ||
+      tag === "YTLR-INLINE-PREVIEW-PLAYER" ||
+      tag === "YTLR-INLINE-PLAYBACK-RENDERER" ||
+      tag === "YTLR-TILE-RENDERER" ||
+      tag === "YTLR-LOCKUP-VIEW-MODEL" ||
+      cls.indexOf("inline-preview") !== -1 ||
+      cls.indexOf("hover-preview") !== -1 ||
+      (typeof cur.getAttribute === "function" && cur.getAttribute("data-axo-preview") !== null)
+    ) {
+      return !isHiddenPreviewContainer(cur);
+    }
+    cur = cur.parentNode || cur.parentElement || null;
+    depth += 1;
+  }
+  return false;
+}
+
+function findVisibleInlinePreview(doc) {
+  if (!doc) return null;
+  if (typeof doc.getElementsByTagName === "function") {
+    var tags = ["ytlr-playback-preview", "ytlr-inline-preview-player", "ytlr-inline-playback-renderer"];
+    for (var i = 0; i < tags.length; i++) {
+      var list = null;
+      try { list = doc.getElementsByTagName(tags[i]); } catch (e) {}
+      for (var j = 0; list && j < list.length; j++) {
+        if (list[j] && !isHiddenPreviewContainer(list[j])) return list[j];
+      }
+    }
+  }
+  if (typeof doc.getElementById === "function") {
+    try {
+      var byId = doc.getElementById("inline-preview-player");
+      if (byId && !isHiddenPreviewContainer(byId)) return byId;
+    } catch (e) {}
+  }
+  return null;
+}
+
+function pauseBackgroundInlinePreview() {
+  try {
+    if (typeof isPipPlaying === "function" && isPipPlaying()) return;
+    var win = typeof window !== "undefined" ? window : null;
+    var doc = typeof document !== "undefined" ? document : null;
+    var hash = win && win.location && typeof win.location.hash === "string" ? win.location.hash : "";
+    if (/#\/watch/i.test(hash)) return;
+    if (doc && doc.body && doc.body.classList && typeof doc.body.classList.contains === "function") {
+      if (doc.body.classList.contains("WEB_PAGE_TYPE_WATCH")) return;
+    }
+    if (typeof isWatchPageActive === "function" && isWatchPageActive(win, doc)) return;
+    // Guard strictly on a confirmed visible inline preview so MDX/Cast or pre-hash watch playback is untouched.
+    var previewContainer = findVisibleInlinePreview(doc);
+    if (previewContainer && typeof getCurrentPlayer === "function") {
+      var player = getCurrentPlayer();
+      if (player) {
+        var st = typeof player.getPlayerState === "function" ? player.getPlayerState() : null;
+        if (st === 1 || st === 3) {
+          if (typeof player.stopVideo === "function") player.stopVideo();
+          else if (typeof player.pauseVideo === "function") player.pauseVideo();
+        }
+      }
+    }
+    if (doc && typeof doc.getElementsByTagName === "function") {
+      var vids = doc.getElementsByTagName("video");
+      for (var i = 0; vids && i < vids.length; i++) {
+        var v = vids[i];
+        if (v && v.paused === false && typeof v.pause === "function" && isInsideConfirmedPreview(v)) {
+          try { v.pause(); } catch (eV) {}
+        }
+      }
+    }
+  } catch (e) {}
+}
+
 export function renderPanel(id, update, selectedIndex, tree, nodesMap) {
+  if (!update || id === ROOT_ID) {
+    pauseBackgroundInlinePreview();
+  }
   const panel = panelFor(id, tree, nodesMap);
   showModal(
     panel.header,

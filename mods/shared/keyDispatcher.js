@@ -142,8 +142,18 @@ function dispatchForTarget(target, eventType, event) {
 
   if (eventType === "keydown" && event) {
     var navCode = eventCode(event);
-    if (navCode >= 37 && navCode <= 40) {
+    if (navCode === 38 || navCode === 40) {
+      // Up/Down scroll vertical virtual lists (300ms default animation + settle margin).
+      markNavBusy(360);
+    } else if (navCode === 37 || navCode === 39) {
+      // Left/Right scroll horizontal rows (200ms default animation + settle margin).
       markNavBusy(250);
+    } else if (navCode === 13 || navCode === 27 || navCode === 8 || navCode === 461 || navCode === 10009) {
+      // Enter/OK and Back/Return trigger video start, exit, or overlay transitions.
+      markNavBusy(450);
+    } else if (navCode === 33 || navCode === 34 || navCode === 427 || navCode === 428) {
+      // PageUp/PageDown and ChannelUp/ChannelDown jump lists or switch channels/chapters.
+      markNavBusy(320);
     }
   }
 

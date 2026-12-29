@@ -65,12 +65,8 @@ function mergeSortedVisitors(a, b) {
   return out;
 }
 
-function mkArrFrame(node, key, parent, pObj, pArr, path, depth, entered) {
-  return { kind: 1, node: node, key: key, parent: parent, parentObjFrame: pObj, parentArrayFrame: pArr, idx: 0, path: path, depth: depth, entered: !!entered };
-}
-
-function mkObjFrame(node, key, parent, pObj, pArr, inArr, path, depth) {
-  return { kind: 0, node: node, key: key, parent: parent, parentArrayFrame: pArr, parentObjFrame: pObj, inArray: !!inArr, path: path, depth: depth, entered: false, keys: null, kIdx: 0, initialKeyCount: 0, deletedAny: false };
+function makeDict() {
+  return typeof Object.create === "function" ? Object.create(null) : {};
 }
 
 export function registerResponseHook(fn, options) {
@@ -224,7 +220,7 @@ function runIterativeWalk(root, visitorList, meta) {
   var endpoint = inferEndpoint(root, m);
   var rawText = typeof m.text === "string" ? m.text : null;
 
-  var byType = {};
+  var byType = makeDict();
   var rootVisitors = [];
   var wildcardVisitors = [];
   var activeCount = 0;
@@ -253,7 +249,7 @@ function runIterativeWalk(root, visitorList, meta) {
     if (hasWildcard) {
       wildcardVisitors.push(vis);
     } else {
-      var seenTypes = {};
+      var seenTypes = makeDict();
       for (var t2 = 0; t2 < vis.types.length; t2++) {
         var typeKey = vis.types[t2];
         if (seenTypes[typeKey]) continue;
@@ -272,256 +268,209 @@ function runIterativeWalk(root, visitorList, meta) {
 
   var hasWildcards = wildcardVisitors.length > 0;
   var mergedRoot = hasWildcards ? mergeSortedVisitors(rootVisitors, wildcardVisitors) : rootVisitors;
-  var mergedByType = {};
+  var mergedByType = makeDict();
 
   stats.ran = true;
   var startTime = nowMs();
   var nodesVisited = 0;
   var removedCount = 0;
-  var ancSet = typeof WeakSet === "function" ? new WeakSet() : null;
-  var ancList = ancSet ? null : [];
-  function isAncestor(o) { return ancSet ? ancSet.has(o) : ancList.indexOf(o) !== -1; }
-  function enterAncestor(o) { if (ancSet) ancSet.add(o); else ancList.push(o); }
+  var trackCycles = m.acyclic !== true;
+  var ancSet = trackCycles && typeof WeakSet === "function" ? new WeakSet() : null;
+  var ancList = trackCycles && !ancSet ? [] : null;
+  function isAncestor(o) { return !trackCycles ? false : (ancSet ? ancSet.has(o) : ancList.indexOf(o) !== -1); }
+  function enterAncestor(o) { if (!trackCycles) return; if (ancSet) ancSet.add(o); else ancList.push(o); }
   function leaveAncestor(o) {
+    if (!trackCycles) return;
     if (ancSet) ancSet.delete(o);
     else { var ai = ancList.lastIndexOf(o); if (ai !== -1) ancList.splice(ai, 1); }
   }
   var maxDepth = typeof m.maxDepth === "number" && m.maxDepth > 0 ? m.maxDepth : MAX_TRAVERSAL_DEPTH;
 
-  var stack = [];
-  stack.push(
-    Array.isArray(root)
-      ? mkArrFrame(root, "", null, null, null, "", 0, false)
-      : mkObjFrame(root, "", null, null, null, false, "", 0)
-  );
+  var hasOwn = Object.prototype.hasOwnProperty;
+  var isArr = Array.isArray;
 
-  while (stack.length > 0) {
-    var frame = stack[stack.length - 1];
+  // Bounded-depth (maxDepth defaults to 60) recursive walk: zero frame objects and
+  // zero Object.keys() arrays allocated per node.
+  function visitArray(arr, key, parent, isObjProp, path, depth) {
+    if (trackCycles) {
+      if (isAncestor(arr)) return false;
+      enterAncestor(arr);
+    }
+    nodesVisited++;
 
-    if (frame.kind === 1) {
-      // Array frame
-      var arr = frame.node;
-      if (!frame.entered) {
-        frame.entered = true;
-        if (isAncestor(arr)) {
-          stack.pop();
-          if (
-            frame.parentArrayFrame &&
-            frame.parentArrayFrame.node[frame.parentArrayFrame.idx] === arr
-          ) {
-            frame.parentArrayFrame.idx++;
+    // Support typed visitors registered on array-valued properties (e.g. adPlacements, items)
+    if (typeof key === "string" && byType[key]) {
+      var arrCtx = {
+        key: key,
+        parent: parent,
+        path: needsPath ? path : "",
+        endpoint: endpoint,
+        root: root,
+        text: rawText,
+      };
+      if (invokeVisitorList(byType[key], arr, arrCtx) === REMOVE_NODE) {
+        if (trackCycles) leaveAncestor(arr);
+        if (isObjProp && parent) {
+          if (hasOwn.call(parent, key)) {
+            delete parent[key];
           }
-          continue;
+          removedCount++;
+          return true;
         }
-        enterAncestor(arr);
-        nodesVisited++;
-
-        // Support typed visitors registered on array-valued properties (e.g. adPlacements, items)
-        if (typeof frame.key === "string" && byType[frame.key]) {
-          var arrCtx = {
-            key: frame.key,
-            parent: frame.parent,
-            path: needsPath ? frame.path : "",
-            endpoint: endpoint,
-            root: root,
-            text: rawText,
-          };
-          if (invokeVisitorList(byType[frame.key], arr, arrCtx) === REMOVE_NODE) {
-            stack.pop();
-            leaveAncestor(arr);
-            if (frame.parentObjFrame) {
-              if (Object.prototype.hasOwnProperty.call(frame.parentObjFrame.node, frame.key)) {
-                delete frame.parentObjFrame.node[frame.key];
-                frame.parentObjFrame.deletedAny = true;
-              }
-              removedCount++;
-            }
-            continue;
-          }
-          if (frame.parentObjFrame) {
-            if (!Object.prototype.hasOwnProperty.call(frame.parentObjFrame.node, frame.key)) {
-              frame.parentObjFrame.deletedAny = true;
-              stack.pop();
-              leaveAncestor(arr);
-              continue;
-            }
-            if (frame.parentObjFrame.node[frame.key] !== arr) {
-              stack.pop();
-              leaveAncestor(arr);
-              continue;
-            }
-          }
+        return false;
+      }
+      if (isObjProp && parent) {
+        if (!hasOwn.call(parent, key)) {
+          if (trackCycles) leaveAncestor(arr);
+          return true;
+        }
+        if (parent[key] !== arr) {
+          if (trackCycles) leaveAncestor(arr);
+          return false;
         }
       }
-
-      if (frame.idx >= arr.length) {
-        stack.pop();
-        leaveAncestor(arr);
-        if (
-          frame.parentArrayFrame &&
-          frame.parentArrayFrame.node[frame.parentArrayFrame.idx] === arr
-        ) {
-          frame.parentArrayFrame.idx++;
-        }
-        continue;
-      }
-      var elem = arr[frame.idx];
-      if (!elem || typeof elem !== "object") {
-        frame.idx++;
-        continue;
-      }
-      var nextDepth = frame.depth + 1;
-      if (nextDepth > maxDepth || isAncestor(elem)) {
-        frame.idx++;
-        continue;
-      }
-      var elemPath = needsPath ? frame.path + "[" + frame.idx + "]" : "";
-      stack.push(
-        Array.isArray(elem)
-          ? mkArrFrame(elem, frame.idx, arr, null, frame, elemPath, nextDepth, false)
-          : mkObjFrame(elem, frame.idx, arr, null, frame, true, elemPath, nextDepth)
-      );
-      continue;
     }
 
-    // Object frame
-    var node = frame.node;
-    if (!frame.entered) {
-      frame.entered = true;
-      if (isAncestor(node)) {
-        stack.pop();
-        if (
-          frame.inArray &&
-          frame.parentArrayFrame &&
-          frame.parentArrayFrame.node[frame.parentArrayFrame.idx] === node
-        ) {
-          frame.parentArrayFrame.idx++;
+    var nextDepth = depth + 1;
+    if (nextDepth <= maxDepth) {
+      var idx = 0;
+      while (idx < arr.length) {
+        var elem = arr[idx];
+        if (!elem || typeof elem !== "object") {
+          idx++;
+          continue;
         }
-        continue;
-      }
-      enterAncestor(node);
-      nodesVisited++;
-
-      // Unified priority-ordered execution of typed, root, and wildcard visitors.
-      // Skips wildcard dispatch altogether when no active "*" visitors exist.
-      var matchingVisitors = null;
-      if (frame.parent === null) {
-        if (mergedRoot.length) matchingVisitors = mergedRoot;
-      } else if (typeof frame.key === "string" && byType[frame.key]) {
-        if (!hasWildcards) {
-          matchingVisitors = byType[frame.key];
+        var elemPath = needsPath ? path + "[" + idx + "]" : "";
+        if (isArr(elem)) {
+          visitArray(elem, idx, arr, false, elemPath, nextDepth);
+          if (arr[idx] === elem) idx++;
         } else {
-          if (!mergedByType[frame.key]) {
-            mergedByType[frame.key] = mergeSortedVisitors(byType[frame.key], wildcardVisitors);
+          var objRes = visitObject(elem, idx, arr, false, true, elemPath, nextDepth);
+          if (objRes === 1) {
+            // spliced by REMOVE_NODE
+          } else if (arr[idx] === elem) {
+            idx++;
           }
-          matchingVisitors = mergedByType[frame.key];
         }
-      } else if (hasWildcards) {
-        matchingVisitors = wildcardVisitors;
       }
+    }
 
-      if (matchingVisitors && matchingVisitors.length) {
-        var ctx = {
-          key: frame.key,
-          parent: frame.parent,
-          path: needsPath ? frame.path : "",
-          endpoint: endpoint,
-          root: root,
-          text: rawText,
-        };
-        if (invokeVisitorList(matchingVisitors, node, ctx) === REMOVE_NODE) {
-          stack.pop();
-          leaveAncestor(node);
-          if (frame.inArray && frame.parentArrayFrame) {
-            if (frame.parentArrayFrame.node[frame.parentArrayFrame.idx] === node) {
-              frame.parentArrayFrame.node.splice(frame.parentArrayFrame.idx, 1);
-            }
-            removedCount++;
-          } else if (frame.parentObjFrame) {
-            if (Object.prototype.hasOwnProperty.call(frame.parentObjFrame.node, frame.key)) {
-              delete frame.parentObjFrame.node[frame.key];
-              frame.parentObjFrame.deletedAny = true;
-            }
-            removedCount++;
-          }
-          continue;
+    if (trackCycles) leaveAncestor(arr);
+    return false;
+  }
+
+  function visitObject(node, key, parent, isObjProp, inArr, path, depth) {
+    if (trackCycles) {
+      if (isAncestor(node)) return 0;
+      enterAncestor(node);
+    }
+    nodesVisited++;
+
+    // Unified priority-ordered execution of typed, root, and wildcard visitors.
+    // Skips wildcard dispatch altogether when no active "*" visitors exist.
+    var matchingVisitors = null;
+    if (parent === null) {
+      if (mergedRoot.length) matchingVisitors = mergedRoot;
+    } else if (typeof key === "string" && byType[key]) {
+      if (!hasWildcards) {
+        matchingVisitors = byType[key];
+      } else {
+        if (!mergedByType[key]) {
+          mergedByType[key] = mergeSortedVisitors(byType[key], wildcardVisitors);
         }
-        // Handle in-place splice/replace/delete by visitor without skipping siblings
-        if (
-          frame.inArray &&
-          frame.parentArrayFrame &&
-          frame.parentArrayFrame.node[frame.parentArrayFrame.idx] !== node
-        ) {
-          stack.pop();
-          leaveAncestor(node);
-          continue;
-        }
-        if (frame.parentObjFrame) {
-          if (!Object.prototype.hasOwnProperty.call(frame.parentObjFrame.node, frame.key)) {
-            frame.parentObjFrame.deletedAny = true;
-            stack.pop();
-            leaveAncestor(node);
-            continue;
+        matchingVisitors = mergedByType[key];
+      }
+    } else if (hasWildcards) {
+      matchingVisitors = wildcardVisitors;
+    }
+
+    if (matchingVisitors && matchingVisitors.length) {
+      var ctx = {
+        key: key,
+        parent: parent,
+        path: needsPath ? path : "",
+        endpoint: endpoint,
+        root: root,
+        text: rawText,
+      };
+      if (invokeVisitorList(matchingVisitors, node, ctx) === REMOVE_NODE) {
+        if (trackCycles) leaveAncestor(node);
+        if (inArr && parent) {
+          var curIdx = key;
+          if (parent[curIdx] === node) {
+            parent.splice(curIdx, 1);
           }
-          if (frame.parentObjFrame.node[frame.key] !== node) {
-            var nextObj = frame.parentObjFrame.node[frame.key];
-            leaveAncestor(node);
-            if (nextObj && typeof nextObj === "object" && !isAncestor(nextObj)) {
-              if (Array.isArray(nextObj)) {
-                stack.pop();
-                enterAncestor(nextObj);
-                stack.push(mkArrFrame(nextObj, frame.key, frame.parent, frame.parentObjFrame, null, needsPath ? frame.path : "", frame.depth, true));
-                continue;
-              }
-              node = nextObj;
-              frame.node = nextObj;
+          removedCount++;
+          return 1;
+        }
+        if (isObjProp && parent) {
+          if (hasOwn.call(parent, key)) {
+            delete parent[key];
+          }
+          removedCount++;
+          return 2;
+        }
+        return 0;
+      }
+      // Handle in-place splice/replace/delete by visitor without skipping siblings
+      if (inArr && parent && parent[key] !== node) {
+        if (trackCycles) leaveAncestor(node);
+        return 1;
+      }
+      if (isObjProp && parent) {
+        if (!hasOwn.call(parent, key)) {
+          if (trackCycles) leaveAncestor(node);
+          return 2;
+        }
+        if (parent[key] !== node) {
+          var nextObj = parent[key];
+          if (trackCycles) leaveAncestor(node);
+          if (nextObj && typeof nextObj === "object") {
+            if (isArr(nextObj)) {
+              return visitArray(nextObj, key, parent, true, path, depth) ? 2 : 0;
+            }
+            if (trackCycles) {
+              if (isAncestor(nextObj)) return 0;
               enterAncestor(nextObj);
-            } else {
-              stack.pop();
-              continue;
             }
+            node = nextObj;
+          } else {
+            return 0;
           }
         }
       }
-
-      var nodeKeys = Object.keys(node);
-      frame.keys = nodeKeys;
-      frame.initialKeyCount = frame.inArray ? nodeKeys.length : 0;
-      frame.kIdx = 0;
     }
 
-    var pushedChild = false;
-    while (frame.kIdx < frame.keys.length) {
-      var prop = frame.keys[frame.kIdx++];
-      if (!Object.prototype.hasOwnProperty.call(node, prop)) continue;
-      var child = node[prop];
-      if (!child || typeof child !== "object") continue;
-
-      var childDepth = frame.depth + 1;
-      if (childDepth > maxDepth || isAncestor(child)) {
-        continue;
+    var deletedAny = false;
+    var nextDepth = depth + 1;
+    if (nextDepth <= maxDepth) {
+      for (var prop in node) {
+        if (!hasOwn.call(node, prop)) continue;
+        var child = node[prop];
+        if (!child || typeof child !== "object") continue;
+        var childPath = needsPath ? (path ? path + "." + prop : prop) : "";
+        if (isArr(child)) {
+          if (visitArray(child, prop, node, true, childPath, nextDepth)) {
+            deletedAny = true;
+          }
+        } else if (visitObject(child, prop, node, true, false, childPath, nextDepth) === 2) {
+          deletedAny = true;
+        }
       }
-
-      var childPath = needsPath ? (frame.path ? frame.path + "." + prop : prop) : "";
-
-      stack.push(
-        Array.isArray(child)
-          ? mkArrFrame(child, prop, node, frame, null, childPath, childDepth, false)
-          : mkObjFrame(child, prop, node, frame, null, false, childPath, childDepth)
-      );
-      pushedChild = true;
-      break;
     }
 
-    if (pushedChild) continue;
-
-    // Done with object frame
-    stack.pop();
-    leaveAncestor(node);
-    if (frame.inArray && frame.parentArrayFrame && frame.parentArrayFrame.node[frame.parentArrayFrame.idx] === node) {
-      if (frame.deletedAny && isMetadataOnlyObject(node)) frame.parentArrayFrame.node.splice(frame.parentArrayFrame.idx, 1);
-      else frame.parentArrayFrame.idx++;
+    if (trackCycles) leaveAncestor(node);
+    if (inArr && parent && parent[key] === node && deletedAny && isMetadataOnlyObject(node)) {
+      parent.splice(key, 1);
+      return 1;
     }
+    return 0;
+  }
+
+  if (isArr(root)) {
+    visitArray(root, "", null, false, "", 0);
+  } else {
+    visitObject(root, "", null, false, false, "", 0);
   }
 
   stats.nodesVisited = nodesVisited;
@@ -656,7 +605,10 @@ export function installResponsePipeline(filters) {
     }
 
     if (registeredVisitors.length > 0) {
-      runSinglePassVisitors(result, { text: text });
+      runSinglePassVisitors(result, {
+        text: text,
+        acyclic: typeof text === "string" && registeredHooks.length === 0,
+      });
     }
 
     return result;
