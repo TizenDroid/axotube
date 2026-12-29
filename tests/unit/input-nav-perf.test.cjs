@@ -759,3 +759,140 @@ test("Round 2: hideWatchedVideos skips non-tile leaf addedNodes and continueWatc
   assert.equal(l2.length, 1);
   assert.equal(parseCalls, 0, "repeated reads with unchanged raw string must reuse cached list");
 });
+
+test("Round 3: customUI skips _yttv scan on Home DOMContentLoaded and defers watch entry until ready/timeout", () => {
+  let yttvReads = 0;
+  let enterCb = null;
+  let leaveCb = null;
+  const timers = [];
+  const winListeners = {};
+  const win = {
+    location: { hash: "#/" },
+    get _yttv() { yttvReads++; return {}; },
+    addEventListener: (t, fn) => { winListeners[t] = fn; },
+    removeEventListener: (t) => { delete winListeners[t]; },
+  };
+  const doc = {
+    readyState: "loading",
+    getElementsByTagName: () => [],
+  };
+  const ctx = chrome47.createContext({
+    window: win,
+    document: doc,
+    location: win.location,
+    configRead: (k) => k === "enablePatchingVideoPlayer",
+    configChangeEmitter: { addEventListener() {}, removeEventListener() {} },
+    extractAssignedFunctions: () => [],
+    ButtonRenderer: () => ({}),
+    isSpeedControlAllowed: () => true,
+    getLoopButtonLabel: () => "Loop",
+    hasChaptersForVideo: () => false,
+    t: (k) => k,
+    onWatchEnter: (cb) => { enterCb = cb; return () => {}; },
+    onWatchLeave: (cb) => { leaveCb = cb; return () => {}; },
+    subscribeRoute: () => () => {},
+    scheduleTimeout: (fn, ms) => {
+      const rec = { fn, ms, canceled: false };
+      timers.push(rec);
+      return () => { rec.canceled = true; };
+    },
+    console,
+  });
+  vm.runInContext(stripModuleSyntax(read("mods/ui/customUI.js")), ctx);
+  ctx.initCustomUI();
+
+  // DOMContentLoaded on Home MUST NOT read/scan window._yttv
+  if (winListeners.DOMContentLoaded) winListeners.DOMContentLoaded();
+  assert.equal(yttvReads, 0, "Home DOMContentLoaded must do 0 _yttv scans");
+
+  // Entering /watch defers scan instead of blocking watch-enter synchronously
+  win.location.hash = "#/watch?v=abc123";
+  enterCb();
+  assert.equal(yttvReads, 0, "onWatchEnter must defer _yttv scan off the critical watch-enter frame");
+  assert.equal(timers.length, 1);
+  assert.equal(timers[0].ms, 800);
+
+  // Leaving /watch cancels pending scan timer cleanly
+  leaveCb();
+  assert.equal(timers[0].canceled, true, "onWatchLeave must cancel deferred customUI patch timer");
+  ctx.destroyCustomUI();
+});
+
+test("Round 3: ytSelectors getFocusedLeaf uses O(1) getElementsByClassName + depth sort and TTL gCS cache", () => {
+  let qsaCalls = 0;
+  let gcsCalls = 0;
+  const win = {
+    location: { hash: "#/watch?v=abc123" },
+    __AXOTUBE_INVALIDATE_GCS_CACHE__: () => {},
+    getComputedStyle: () => {
+      gcsCalls++;
+      return { display: "block", visibility: "visible", opacity: "1" };
+    },
+  };
+  const doc = {
+    activeElement: { tagName: "BODY" },
+    body: { tagName: "BODY", className: "", parentNode: null },
+    getElementById: () => null,
+    getElementsByTagName: () => [],
+    querySelectorAll: () => { qsaCalls++; return []; },
+    querySelector: () => null,
+  };
+  const parentFocus = {
+    nodeType: 1, tagName: "YTLR-WATCH-DEFAULT", className: "zylon-focus", style: {}, parentNode: doc.body,
+    getAttribute: () => null,
+  };
+  const deepFocus = {
+    nodeType: 1, tagName: "YTLR-BUTTON-RENDERER", className: "zylon-focus", style: {}, parentNode: parentFocus,
+    getAttribute: () => null,
+  };
+  doc.getElementsByClassName = (c) => (c === "zylon-focus" ? [parentFocus, deepFocus] : []);
+
+  const ctx = chrome47.createContext({ window: win, document: doc, console });
+  vm.runInContext(stripModuleSyntax(read("mods/shared/ytSelectors.js")), ctx);
+
+  // First lookup picks deepest visible .zylon-focus without any querySelectorAll
+  assert.equal(ctx.getFocusedLeaf(doc, win), deepFocus);
+  assert.equal(qsaCalls, 0, "getFocusedLeaf must not call querySelectorAll");
+  const firstGcs = gcsCalls;
+  // Second lookup inside 150ms TTL reuses ttlHiddenCache
+  assert.equal(ctx.getFocusedLeaf(doc, win), deepFocus);
+  assert.equal(gcsCalls, firstGcs, "repeated getFocusedLeaf inside 150ms TTL must hit cached gCS results");
+  // Invalidate clears TTL cache cleanly
+  ctx.invalidateOverlayCache();
+  assert.equal(ctx.getFocusedLeaf(doc, win), deepFocus);
+  assert.ok(gcsCalls > firstGcs, "invalidateOverlayCache must clear TTL gCS cache");
+});
+
+test("Round 3: domBus coalesces pure non-overlay style batches to 48ms on Browse during navBusy", () => {
+  let obsCb = null;
+  const timeouts = [];
+  class FakeMO {
+    constructor(cb) { obsCb = cb; }
+    observe() {}
+    disconnect() {}
+  }
+  const doc = { hidden: false, body: { className: "" } };
+  const win = { location: { hash: "#/" }, document: doc };
+  doc.defaultView = win;
+  const ctx = chrome47.createContext({
+    window: win,
+    document: doc,
+    location: win.location,
+    MutationObserver: FakeMO,
+    getDomBusCoalesceMs: () => 0,
+    isNavBusy: () => true,
+    beginOverlayCacheFlush: () => {},
+    invalidateOverlayCache: () => {},
+    endOverlayCacheFlush: () => {},
+    requestAnimationFrame: () => 1,
+    cancelAnimationFrame: () => {},
+    setTimeout: (fn, ms) => { timeouts.push({ fn, ms }); return timeouts.length; },
+    clearTimeout: () => {},
+    console,
+  });
+  vm.runInContext(stripModuleSyntax(read("mods/shared/domBus.js")), ctx);
+  ctx.subscribeDom(() => {}, { doc });
+  obsCb([{ type: "attributes", attributeName: "style", target: { tagName: "DIV" } }]);
+  assert.equal(timeouts.length, 1);
+  assert.equal(timeouts[0].ms, 48, "pure non-overlay style batch must coalesce to 48ms during navBusy on Browse");
+});

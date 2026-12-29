@@ -6,7 +6,7 @@ import { ButtonRenderer } from "./ytUI.js";
 import { isSpeedControlAllowed } from "./speedUI.js";
 import { getLoopButtonLabel, hasChaptersForVideo } from "../chunks/watchLazy.js";
 import { scheduleTimeout } from "../shared/scheduler.js";
-import { onWatchEnter } from "../shared/playerLifecycle.js";
+import { onWatchEnter, onWatchLeave } from "../shared/playerLifecycle.js";
 import { subscribeRoute } from "../shared/eventBus.js";
 
 const FEATURED_ACTION = "TRANSPORT_CONTROLS_BUTTON_TYPE_FEATURED_ACTION";
@@ -718,20 +718,87 @@ let customUIBooted = false;
 let customUIDomListener = null;
 let customUIConfigListener = null;
 let customUIRouteUnsub = null;
+let customUILeaveUnsub = null;
+let deferPatchTimer = null;
+let deferVideoEl = null;
+let deferVideoHandler = null;
+let cachedContainerRef = null;
+let cachedYttvRoot = null;
+var WATCH_DEFER_MS = 800;
+
+function cancelDeferredWatchPatch() {
+  if (deferPatchTimer) {
+    if (typeof deferPatchTimer === "function") deferPatchTimer();
+    else clearTimeout(deferPatchTimer);
+    deferPatchTimer = null;
+  }
+  if (deferVideoEl && deferVideoHandler && typeof deferVideoEl.removeEventListener === "function") {
+    try {
+      deferVideoEl.removeEventListener("loadeddata", deferVideoHandler);
+      deferVideoEl.removeEventListener("canplay", deferVideoHandler);
+    } catch (e) {}
+  }
+  deferVideoEl = null;
+  deferVideoHandler = null;
+}
+
+function scheduleDeferredWatchPatch() {
+  if (customUIInitialized || !configRead("enablePatchingVideoPlayer")) return;
+  if (!isOnWatchRoute()) return;
+  // Repeat video or already-cached constructor: reuse cached ref with 0ms _yttv scan.
+  if (cachedContainerRef && typeof window !== "undefined" && window._yttv === cachedYttvRoot) {
+    containerRef = cachedContainerRef;
+    startPatching();
+    return;
+  }
+  if (deferPatchTimer) return;
+  var run = function () {
+    cancelDeferredWatchPatch();
+    if (customUIInitialized || !configRead("enablePatchingVideoPlayer") || !isOnWatchRoute()) return;
+    startPatching();
+    if (containerRef && typeof window !== "undefined") {
+      cachedContainerRef = containerRef;
+      cachedYttvRoot = window._yttv;
+    }
+  };
+  var video = null;
+  try {
+    if (typeof document !== "undefined" && typeof document.getElementsByTagName === "function") {
+      var vids = document.getElementsByTagName("video");
+      if (vids && vids.length) video = vids[0];
+    }
+  } catch (e) {}
+  if (video && typeof video.readyState === "number" && video.readyState >= 2) {
+    // Video already playable: run on a short idle turn instead of blocking the watch-enter frame.
+    deferPatchTimer = typeof scheduleTimeout === "function" ? scheduleTimeout(run, 16) : setTimeout(run, 16);
+    return;
+  }
+  if (video && typeof video.addEventListener === "function") {
+    deferVideoEl = video;
+    deferVideoHandler = run;
+    try {
+      video.addEventListener("loadeddata", run);
+      video.addEventListener("canplay", run);
+    } catch (e2) {}
+  }
+  deferPatchTimer =
+    typeof scheduleTimeout === "function" ? scheduleTimeout(run, WATCH_DEFER_MS) : setTimeout(run, WATCH_DEFER_MS);
+}
 
 function retryOnWatchRoute() {
   if (customUIInitialized || !configRead("enablePatchingVideoPlayer")) return;
-  var hash = typeof location !== "undefined" && location ? String(location.hash || "") : "";
-  if (/#\/watch/i.test(hash)) {
-    startPatching();
+  if (isOnWatchRoute()) {
+    scheduleDeferredWatchPatch();
+  } else {
+    cancelDeferredWatchPatch();
   }
 }
 
 export function initCustomUI() {
   if (customUIBooted) return;
   customUIBooted = true;
-  if (isOnWatchRoute()) {
-    startPatching();
+  if (isOnWatchRoute() && configRead("enablePatchingVideoPlayer")) {
+    scheduleDeferredWatchPatch();
   }
   if (
     !customUIInitialized &&
@@ -740,15 +807,27 @@ export function initCustomUI() {
     typeof window !== "undefined" &&
     typeof window.addEventListener === "function"
   ) {
-    customUIDomListener = startPatching;
+    customUIDomListener = function () {
+      if (isOnWatchRoute() && configRead("enablePatchingVideoPlayer")) {
+        scheduleDeferredWatchPatch();
+      }
+    };
     window.addEventListener("DOMContentLoaded", customUIDomListener);
   }
   if (typeof onWatchEnter === "function") {
     customUIRouteUnsub = onWatchEnter(function () {
-      if (!customUIInitialized) startPatching();
+      if (!customUIInitialized && configRead("enablePatchingVideoPlayer")) {
+        scheduleDeferredWatchPatch();
+      }
     });
   } else if (typeof subscribeRoute === "function") {
     customUIRouteUnsub = subscribeRoute(retryOnWatchRoute);
+  }
+  if (typeof onWatchLeave === "function") {
+    customUILeaveUnsub = onWatchLeave(function () {
+      cancelDeferredWatchPatch();
+      cancelRetryTimer();
+    });
   }
   if (configChangeEmitter && typeof configChangeEmitter.addEventListener === "function") {
     customUIConfigListener = function (event) {
@@ -756,16 +835,17 @@ export function initCustomUI() {
       if (!key || DYNAMIC_BAR_CONFIG_KEYS.indexOf(key) === -1) return;
       if (key === "enablePatchingVideoPlayer") {
         if (event.detail.value) {
-          containerRef = null;
-          startPatching();
+          containerRef = cachedContainerRef && typeof window !== "undefined" && window._yttv === cachedYttvRoot ? cachedContainerRef : null;
+          if (isOnWatchRoute()) scheduleDeferredWatchPatch();
         } else {
+          cancelDeferredWatchPatch();
           restoreOriginalContainer();
         }
         return;
       }
-      if (configRead("enablePatchingVideoPlayer") && !customUIInitialized) {
+      if (configRead("enablePatchingVideoPlayer") && !customUIInitialized && isOnWatchRoute()) {
         containerRef = null;
-        schedulePatchRetry(true);
+        scheduleDeferredWatchPatch();
       }
     };
     configChangeEmitter.addEventListener("configChange", customUIConfigListener);
@@ -774,12 +854,19 @@ export function initCustomUI() {
 
 export function destroyCustomUI() {
   customUIBooted = false;
+  cancelDeferredWatchPatch();
   restoreOriginalContainer();
   if (typeof customUIRouteUnsub === "function") {
     try {
       customUIRouteUnsub();
     } catch (e) {}
     customUIRouteUnsub = null;
+  }
+  if (typeof customUILeaveUnsub === "function") {
+    try {
+      customUILeaveUnsub();
+    } catch (e2) {}
+    customUILeaveUnsub = null;
   }
   if (customUIDomListener && typeof window !== "undefined" && typeof window.removeEventListener === "function") {
     window.removeEventListener("DOMContentLoaded", customUIDomListener);

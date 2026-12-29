@@ -176,8 +176,28 @@ function attachObs(b, target, cfg, doc, onFlush) {
       };
       var baseCoalesce = readCoalesceMs();
       var navBusy = typeof isNavBusy === "function" && isNavBusy();
+      var pureStyle = false;
+      if (!b.pf && navBusy && b.pm && b.pm.length) {
+        pureStyle = true;
+        for (var ps = 0; ps < b.pm.length; ps++) {
+          var pm = b.pm[ps];
+          if (!pm || pm.type !== "attributes" || pm.attributeName !== "style") {
+            pureStyle = false;
+            break;
+          }
+          var pTag = pm.target && pm.target.tagName ? String(pm.target.tagName).toLowerCase() : "";
+          if (OVERLAY_ROOT_TAGS[pTag]) {
+            pureStyle = false;
+            break;
+          }
+        }
+      }
       var coalesceMs = !isWatchLocation(doc)
-        ? (b.pf === true && navBusy ? (baseCoalesce > 0 ? Math.min(baseCoalesce, 32) : 32) : baseCoalesce)
+        ? (navBusy
+            ? (b.pf === true
+                ? (baseCoalesce > 0 ? Math.min(baseCoalesce, 32) : 32)
+                : (pureStyle ? (baseCoalesce > 0 ? Math.min(baseCoalesce, 48) : 48) : baseCoalesce))
+            : baseCoalesce)
         : (b.pf === true ? (baseCoalesce > 0 ? Math.min(baseCoalesce, 32) : 32) : 0);
       if (coalesceMs > 0 && typeof setTimeout === "function") b.fh = { r: 0, id: setTimeout(run, coalesceMs) };
       else if (typeof requestAnimationFrame === "function" && !isHidden(doc)) b.fh = { r: 1, id: requestAnimationFrame(run) };
