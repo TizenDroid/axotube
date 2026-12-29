@@ -515,13 +515,23 @@ test("focusPrefetch cancels on navigation keydown and dedupes recently prefetche
   ctx.clearAllKeyHandlers();
 });
 
-test("settings renderPanel pauses background inline preview on Home but preserves PiP and /watch", () => {
+test("settings renderPanel pauses confirmed inline preview on Home while preserving MDX/Cast, PiP, and /watch", () => {
   let stopCalls = 0;
   let pauseCalls = 0;
   let onWatch = false;
   let pipActive = false;
-  const fakeVideo = { paused: false, pause() { pauseCalls++; } };
-  const doc = { getElementsByTagName: (tag) => (tag === "video" ? [fakeVideo] : []) };
+  let hasPreviewContainer = false;
+  const previewContainer = { tagName: "YTLR-INLINE-PREVIEW-PLAYER", id: "inline-preview-player", style: {}, getAttribute: () => null };
+  const fakeVideo = { paused: false, parentNode: null, pause() { pauseCalls++; } };
+  const doc = {
+    body: { classList: { contains: () => false } },
+    getElementById: (id) => (id === "inline-preview-player" && hasPreviewContainer ? previewContainer : null),
+    getElementsByTagName: (tag) => {
+      if (tag === "video") return [fakeVideo];
+      if (tag === "ytlr-inline-preview-player" && hasPreviewContainer) return [previewContainer];
+      return [];
+    },
+  };
   const win = { location: { hash: "#/" } };
   const ctx = chrome47.createContext({
     window: win,
@@ -544,18 +554,25 @@ test("settings renderPanel pauses background inline preview on Home but preserve
   });
   vm.runInContext(stripModuleSyntax(read("mods/ui/settings/renderers.js")), ctx);
 
-  // 1. On Home with no PiP -> stops player and pauses inline video
+  // 1. On Home with NO inline preview container (e.g. Cast/MDX or pre-hash watch) -> MUST NOT stop or pause
+  ctx.renderPanel("root", false, 0, [], new Map());
+  assert.equal(stopCalls, 0);
+  assert.equal(pauseCalls, 0);
+
+  // 2. On Home with confirmed visible inline preview container & video -> stops player and pauses preview video
+  hasPreviewContainer = true;
+  fakeVideo.parentNode = previewContainer;
   ctx.renderPanel("root", false, 0, [], new Map());
   assert.equal(stopCalls, 1);
   assert.equal(pauseCalls, 1);
 
-  // 2. With PiP active -> MUST NOT stop or pause
+  // 3. With PiP active -> MUST NOT stop or pause
   pipActive = true;
   ctx.renderPanel("root", false, 0, [], new Map());
   assert.equal(stopCalls, 1);
   assert.equal(pauseCalls, 1);
 
-  // 3. On /watch -> MUST NOT stop or pause
+  // 4. On /watch -> MUST NOT stop or pause
   pipActive = false;
   onWatch = true;
   win.location.hash = "#/watch?v=abc";

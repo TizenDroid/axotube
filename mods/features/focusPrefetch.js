@@ -78,20 +78,19 @@ export function extractVideoIdFromTile(container) {
         if (fromThumbBg) return fromThumbBg;
       }
     }
-  } else {
-    var bgNodes = root.querySelectorAll
-      ? root.querySelectorAll('[style*="background-image"]')
-      : container.querySelectorAll
-        ? container.querySelectorAll('[style*="background-image"]')
-        : [];
-    for (var i = 0; i < bgNodes.length; i++) {
-      var style = bgNodes[i] && bgNodes[i].style;
-      if (!style || !style.backgroundImage) continue;
-      var m = style.backgroundImage.match(/url\(['"]?(.*?)['"]?\)/);
-      if (m && m[1]) {
-        var fromBg = extractVideoIdFromThumbnailUrl(m[1]);
-        if (fromBg) return fromBg;
-      }
+  }
+  var bgNodes = root.querySelectorAll
+    ? root.querySelectorAll('[style*="background-image"]')
+    : container.querySelectorAll
+      ? container.querySelectorAll('[style*="background-image"]')
+      : [];
+  for (var i = 0; i < bgNodes.length; i++) {
+    var style = bgNodes[i] && bgNodes[i].style;
+    if (!style || !style.backgroundImage) continue;
+    var m = style.backgroundImage.match(/url\(['"]?(.*?)['"]?\)/);
+    if (m && m[1]) {
+      var fromBg = extractVideoIdFromThumbnailUrl(m[1]);
+      if (fromBg) return fromBg;
     }
   }
 
