@@ -613,21 +613,18 @@ export function installEarlyFlags(winOverride) {
     } catch (e) {}
   }
 
+  function hookAllYtcfgStores(ytcfg) {
+    var d = null;
+    try { if (typeof ytcfg.d === "function") d = ytcfg.d(); } catch (e) {}
+    if (d && typeof d === "object") hookYtcfgDataStore(d);
+    if (ytcfg.data_ && typeof ytcfg.data_ === "object" && ytcfg.data_ !== d) hookYtcfgDataStore(ytcfg.data_);
+    var yc = win.yt && win.yt.config_;
+    if (yc && typeof yc === "object" && yc !== d && yc !== ytcfg.data_) hookYtcfgDataStore(yc);
+  }
+
   function applyToYtcfg(ytcfg) {
     if (!ytcfg || typeof ytcfg !== "object") return;
-    var dataObj = null;
-    try {
-      if (typeof ytcfg.d === "function") dataObj = ytcfg.d();
-    } catch (e) {}
-    if (dataObj && typeof dataObj === "object") {
-      hookYtcfgDataStore(dataObj);
-    }
-    if (ytcfg.data_ && typeof ytcfg.data_ === "object" && ytcfg.data_ !== dataObj) {
-      hookYtcfgDataStore(ytcfg.data_);
-    }
-    if (win.yt && typeof win.yt === "object" && win.yt.config_ && typeof win.yt.config_ === "object" && win.yt.config_ !== dataObj && win.yt.config_ !== ytcfg.data_) {
-      hookYtcfgDataStore(win.yt.config_);
-    }
+    hookAllYtcfgStores(ytcfg);
 
     if (typeof ytcfg.set === "function" && !ytcfg.__axoEarlyFlagsSetWrapped) {
       var origSet = ytcfg.set;
@@ -688,19 +685,7 @@ export function installEarlyFlags(winOverride) {
         }
 
         if (needsContainerCheck) {
-          var dAfter = null;
-          try {
-            if (typeof ytcfg.d === "function") dAfter = ytcfg.d();
-          } catch (e2) {}
-          if (dAfter && typeof dAfter === "object") {
-            hookYtcfgDataStore(dAfter);
-          }
-          if (ytcfg.data_ && typeof ytcfg.data_ === "object" && ytcfg.data_ !== dAfter) {
-            hookYtcfgDataStore(ytcfg.data_);
-          }
-          if (win.yt && typeof win.yt === "object" && win.yt.config_ && typeof win.yt.config_ === "object" && win.yt.config_ !== dAfter && win.yt.config_ !== ytcfg.data_) {
-            hookYtcfgDataStore(win.yt.config_);
-          }
+          hookAllYtcfgStores(ytcfg);
         } else if (ytcfg.data_ && typeof ytcfg.data_ === "object" && !ytcfg.data_.__axoEarlyFlagsStoreHooked) {
           hookYtcfgDataStore(ytcfg.data_);
         }

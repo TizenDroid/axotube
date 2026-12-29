@@ -404,3 +404,81 @@ test("early.js: installMouseShakeTimerGate defers 25ms kabuki/tv-player interval
   win.clearInterval(h2);
   assert.ok(clearedIds.includes(realIntervals[2].id));
 });
+
+test("early.js: adaptive 100ms tv-player throttle cuts idle ticks while keeping end/seek crisp", () => {
+  const realIntervals = [];
+  let fakeNow = 1000;
+  const video = { parentNode: {}, paused: false, seeking: false, duration: 100, currentTime: 20 };
+  const doc = {
+    hidden: false,
+    addEventListener() {},
+    removeEventListener() {},
+    getElementsByTagName: (tag) => (tag === "video" ? [video] : []),
+  };
+  const win = {
+    document: doc,
+    location: { search: "", hash: "" },
+    navigator: { userAgent: "SmartTV" },
+    setInterval(fn, delay) {
+      const id = realIntervals.length + 1;
+      realIntervals.push({ id, fn, delay });
+      return id;
+    },
+    clearInterval() {},
+    addEventListener() {},
+    removeEventListener() {},
+  };
+  const ctx = chrome47.createContext({
+    window: win,
+    document: doc,
+    console,
+    Date: { now: () => fakeNow },
+    initExperimentalResolution: () => {},
+    initCodecPreference: () => {},
+    installCorsShim: () => {},
+    installEarlyFlags: () => {},
+    installEarlyYoutubeTurbo: () => {},
+  });
+  vm.runInContext(blankSyntax(read("mods/early.js")), ctx, { filename: "early.js" });
+
+  let ticks = 0;
+  vm.runInContext(
+    "window.setInterval(function () { __tick(); }, 100);",
+    Object.assign(ctx, { __tick: () => { ticks += 1; } }),
+    { filename: "http://127.0.0.1/s/player/tv-player-ias-tcl.js" },
+  );
+  assert.equal(realIntervals.length, 1);
+  const cb = realIntervals[0].fn;
+
+  // Playing mid-video: throttled to 250ms (4 Hz)
+  cb(); // t=1000 -> runs (1)
+  fakeNow = 1100; cb(); // skipped
+  fakeNow = 1200; cb(); // skipped
+  fakeNow = 1250; cb(); // runs (2)
+  assert.equal(ticks, 2);
+
+  // Last 3s of video: runs every tick (100ms) for accurate ended detection
+  video.currentTime = 98;
+  fakeNow = 1350; cb(); // runs (3)
+  fakeNow = 1450; cb(); // runs (4)
+  assert.equal(ticks, 4);
+
+  // Seeking: runs every tick (100ms)
+  video.currentTime = 20;
+  video.seeking = true;
+  fakeNow = 1550; cb(); // runs (5)
+  assert.equal(ticks, 5);
+
+  // Paused: throttled to 500ms (2 Hz)
+  video.seeking = false;
+  video.paused = true;
+  fakeNow = 1750; cb(); // skipped (<500ms)
+  fakeNow = 2050; cb(); // runs (6)
+  assert.equal(ticks, 6);
+
+  // Hidden: throttled to 1000ms (1 Hz)
+  doc.hidden = true;
+  fakeNow = 2550; cb(); // skipped (<1000ms)
+  fakeNow = 3050; cb(); // runs (7)
+  assert.equal(ticks, 7);
+});
