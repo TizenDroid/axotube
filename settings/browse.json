@@ -286,13 +286,17 @@
     "label": "Pages",
     "description": "Choose which pages hide or dim watched videos. Leave empty for all pages.",
     "control": "tags",
-    "suggestions": [
-      "home",
-      "search",
-      "subscriptions",
-      "channels",
-      "history"
-    ],
+    "options": {
+      "home": "Home",
+      "subscriptions": "Subscriptions",
+      "channels": "Channels",
+      "search": "Search Results",
+      "history": "History",
+      "music": "Music",
+      "gaming": "Gaming",
+      "library": "Library",
+      "more": "More"
+    },
     "dependencies": [
       {
         "key": "watchedVideosMode",
@@ -318,14 +322,47 @@
     "group": "Home Feed",
     "order": 50,
     "label": "Startup page",
-    "description": "Choose which page opens when AxoTube starts. Leave empty for Home.",
-    "control": "json",
+    "description": "Choose which page opens when AxoTube starts. Leave on Home for the normal start. Only shows pages that are not hidden in the sidebar.",
+    "control": "choice",
+    "options": {
+      "": "Home",
+      "{\"searchEndpoint\":{\"query\":\"\"}}": "Search",
+      "{\"browseEndpoint\":{\"browseId\":\"FEtopics_sports\"}}": "Sports",
+      "{\"browseEndpoint\":{\"browseId\":\"FEtopics_news\"}}": "News",
+      "{\"browseEndpoint\":{\"browseId\":\"FEtopics_music\"}}": "Music",
+      "{\"browseEndpoint\":{\"browseId\":\"FEtopics_podcasts\"}}": "Podcasts",
+      "{\"browseEndpoint\":{\"browseId\":\"FEtopics_movies\"}}": "Movies & TV",
+      "{\"browseEndpoint\":{\"browseId\":\"FEtopics_live\"}}": "Live",
+      "{\"browseEndpoint\":{\"browseId\":\"FEtopics_gaming\"}}": "Gaming",
+      "{\"browseEndpoint\":{\"browseId\":\"FEsubscriptions\"}}": "Subscriptions",
+      "{\"browseEndpoint\":{\"browseId\":\"FElibrary\"}}": "Library",
+      "{\"browseEndpoint\":{\"browseId\":\"FEtopics_more\"}}": "More"
+    },
+    "optionAliases": {
+      "{\"browseEndpoint\":{\"browseId\":\"FEtopics\"}}": ""
+    },
+    "optionsHiddenBy": {
+      "key": "disabledSidebarContents",
+      "values": {
+        "{\"searchEndpoint\":{\"query\":\"\"}}": "SEARCH",
+        "{\"browseEndpoint\":{\"browseId\":\"FEtopics_sports\"}}": "TROPHY",
+        "{\"browseEndpoint\":{\"browseId\":\"FEtopics_news\"}}": "NEWS",
+        "{\"browseEndpoint\":{\"browseId\":\"FEtopics_music\"}}": "YOUTUBE_MUSIC",
+        "{\"browseEndpoint\":{\"browseId\":\"FEtopics_podcasts\"}}": "BROADCAST",
+        "{\"browseEndpoint\":{\"browseId\":\"FEtopics_movies\"}}": "CLAPPERBOARD",
+        "{\"browseEndpoint\":{\"browseId\":\"FEtopics_live\"}}": "LIVE",
+        "{\"browseEndpoint\":{\"browseId\":\"FEtopics_gaming\"}}": "GAMING",
+        "{\"browseEndpoint\":{\"browseId\":\"FEsubscriptions\"}}": "SUBSCRIPTIONS",
+        "{\"browseEndpoint\":{\"browseId\":\"FElibrary\"}}": "TAB_LIBRARY",
+        "{\"browseEndpoint\":{\"browseId\":\"FEtopics_more\"}}": "TAB_MORE"
+      }
+    },
     "advanced": true,
     "searchAliases": [
       "launch",
-      "json",
       "command",
-      "startup"
+      "startup",
+      "start page"
     ]
   },
   "reloadHomeOnStartup": {
@@ -352,7 +389,20 @@
     "label": "Hidden sidebar items",
     "description": "Choose which menu items to hide from the left sidebar.",
     "control": "tags",
-    "suggestions": [],
+    "options": {
+      "SEARCH": "Search",
+      "WHAT_TO_WATCH": "Home",
+      "TROPHY": "Sports",
+      "NEWS": "News",
+      "YOUTUBE_MUSIC": "Music",
+      "BROADCAST": "Podcasts",
+      "CLAPPERBOARD": "Movies & TV",
+      "LIVE": "Live",
+      "GAMING": "Gaming",
+      "SUBSCRIPTIONS": "Subscriptions",
+      "TAB_LIBRARY": "Library",
+      "TAB_MORE": "More"
+    },
     "searchAliases": [
       "sidebar",
       "hide menu",

@@ -140,16 +140,9 @@ input[type="color"] { width: var(--target); height: var(--target); padding: 3px;
 .preview { width: 96px; height: 54px; object-fit: cover; border-radius: 6px; border: 1px solid #3a3a3f; background: var(--bg); }
 
 /* Tags */
-.tags { display: flex; flex-direction: column; gap: 8px; align-items: flex-end; width: min(420px, 100%); }
-.tag-list { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
-.tag-chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 6px 4px 10px; border-radius: 999px; background: var(--surface-2); border: 1px solid #3a3a3f; font-size: 13px; }
-.tag-chip button { min-width: 28px; min-height: 28px; border: 0; background: transparent; color: var(--muted); cursor: pointer; border-radius: 999px; }
-.tag-chip button:hover { color: var(--err); }
-.suggest-row { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; width: 100%; }
+.suggest-row { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; width: min(420px, 100%); }
 .suggest { min-height: 36px; padding: 6px 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--bg); color: var(--muted); cursor: pointer; font-size: 14px; }
 .suggest[aria-pressed="true"] { border-color: var(--accent); background: rgba(62, 166, 255, 0.14); color: var(--text); }
-.tag-entry { display: flex; gap: 8px; width: 100%; }
-.tag-entry input { flex: 1; min-width: 0; }
 
 /* JSON */
 .json-wrap { display: flex; flex-direction: column; gap: 8px; width: min(420px, 100%); align-items: flex-end; }
@@ -223,8 +216,7 @@ dialog.confirm .confirm-actions { display: flex; justify-content: flex-end; gap:
   .main { padding: 20px 14px 40px; }
   .setting { grid-template-columns: minmax(0, 1fr); }
   .setting-control { justify-content: flex-start; }
-  .tags { align-items: stretch; width: 100%; }
-  .tag-list { justify-content: flex-start; }
+  .suggest-row { justify-content: flex-start; width: 100%; }
   .json-wrap { align-items: stretch; width: 100%; }
   .json-actions { justify-content: flex-start; }
   .url-wrap { justify-content: flex-start; }

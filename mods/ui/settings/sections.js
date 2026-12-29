@@ -10,7 +10,7 @@ import { getPairingInfo } from "../../shared/pairingInfo.js";
 import { getServiceStatus, refreshStatus } from "../../shared/serviceStatus.js";
 import { getSleepTimerLabel } from "../../chunks/audioModeLazy.js";
 import { getResolutionClampInfo } from "../../features/preferredVideoQuality.js";
-import { GITHUB_URL, DISCORD_URL, DIAGNOSTICS_URL, manifestList, manifestSectionList, manifestOptionKeys, manifestSetting, manifestEnum, manifestThemeColors, getSettingsTables, getSegmentTypes, segmentMode, toggle, radio, submenu, heading, livePanel, withHint, launchChoice, platformCaps, getActivePlatformCached, isSettingAllowed, isDependencyMet, rangeValuesFor, formatRangeVal, SECTION_ICON, SETTING_ICON, CUSTOM_CONTROLS, SPECIAL_RENDER, SIMPLE_MODE_ITEMS } from "./metadata.js";
+import { GITHUB_URL, DISCORD_URL, DIAGNOSTICS_URL, manifestList, manifestSectionList, manifestOptionKeys, manifestSetting, manifestEnum, manifestThemeColors, getSettingsTables, visibleStartupPages, getSegmentTypes, segmentMode, toggle, radio, submenu, heading, livePanel, withHint, launchChoice, platformCaps, getActivePlatformCached, isSettingAllowed, isDependencyMet, rangeValuesFor, formatRangeVal, SECTION_ICON, SETTING_ICON, CUSTOM_CONTROLS, SPECIAL_RENDER, SIMPLE_MODE_ITEMS } from "./metadata.js";
 function resolveManifestText(key, fallback) {
   if (!key) return fallback;
   var translated = t(key);
@@ -304,7 +304,7 @@ export function buildSettingsTree() {
   var deArrowSub = sec("settings.submenus.deArrow", "SPARKLE", picks(["enableDeArrowTitles", "enableDeArrowThumbnails", "enableDeArrowPeek"]));
   var hoverPreviewsSub = sec("settings.submenus.hoverPreviews", "MULTIVIEW", picks(["enablePreviews", "previewLengthSeconds", "previewMaxQuality", "previewSound"]));
   var thumbnailsSub = sec("settings.submenus.thumbnails", "VIDEO_QUALITY", picks(["enableHqThumbnails", "hqThumbnailQuality", "disableEnlargingThumbnails", "enableShrinkingThumbnails"]));
-  var homeFeedSub = sec("settings.submenus.homeFeed", "HOME", [sec("settings.home.startup", "HOME", tables.startupPages), {
+  var homeFeedSub = sec("settings.submenus.homeFeed", "HOME", [sec("settings.home.startup", "HOME", visibleStartupPages()), {
     name: t("settings.home.refreshFeed"),
     icon: "REPLAY", action: "AXO_REFRESH_FEED"
   }].concat(picks(["reloadHomeOnStartup", "removeLiveVideos", "removeTopLiveGames", "removeMostRelevant", "hideUpdateReminder", "enableContinueWatchingShelf", "scrollSpeed", "enableCreatorHearts"])));

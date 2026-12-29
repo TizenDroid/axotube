@@ -341,3 +341,55 @@ test("log categories are buttons with labels, and nothing else can be typed", { 
     await server.close();
   }
 });
+
+test("sidebar items and pages are single buttons, and the startup page is a filtered list", { skip: SKIP, timeout: 60000 }, async () => {
+  const tv = makeTv({
+    revision: 3,
+    config: Object.assign({}, DEFAULT_CONFIG, {
+      watchedVideosMode: "hide",
+      hideWatchedVideosPages: ["home", "old-page"],
+      launchToOnStartup: '{"browseEndpoint":{"browseId":"FEtopics"}}',
+    }),
+  });
+  const server = await startServer(tv);
+  try {
+    await withBrowser(async (browser) => {
+      const { page, errors, context } = await openPaired(browser, server, { viewport: { width: 390, height: 800 } });
+      await waitForSettings(page);
+      await page.evaluate(() => document.querySelector('[data-section="browse"]').click());
+      const startup = '[data-key="launchToOnStartup"] select';
+      const labels = () => page.$$eval(startup + " option", (all) => all.map((o) => o.textContent));
+      // Startup page sits under Advanced, which is folded again after each save.
+      const openAdvanced = () => page.click("details.advanced:not([open]) > summary");
+      await openAdvanced();
+      await page.waitForSelector(startup);
+
+      assert.equal(await page.$eval(startup, (x) => x.selectedOptions[0].textContent), "Home");
+      assert.ok((await labels()).includes("Sports"));
+
+      const pages = '[data-key="hideWatchedVideosPages"]';
+      assert.equal(await page.locator(pages + " input").count(), 0);
+      assert.equal(await page.locator(pages + " button.suggest", { hasText: "Home" }).count(), 1);
+      await page.click(pages + ' button.suggest:has-text("old-page")');
+      await page.click('[data-key="disabledSidebarContents"] button.suggest:has-text("Sports")');
+      assert.ok(!(await labels()).includes("Sports"), "a hidden item leaves the startup list at once");
+
+      await page.selectOption(startup, { label: "Music" });
+      await page.click("#saveBtn");
+      await page.waitForFunction(() => document.getElementById("conn").textContent.indexOf("revision 4") !== -1);
+      assert.deepEqual(tv.config.hideWatchedVideosPages, ["home"]);
+      assert.deepEqual(tv.config.disabledSidebarContents, ["TROPHY"]);
+      assert.equal(tv.config.launchToOnStartup, '{"browseEndpoint":{"browseId":"FEtopics_music"}}');
+
+      await openAdvanced();
+      await page.selectOption(startup, { label: "Home" });
+      await page.click("#saveBtn");
+      await page.waitForFunction(() => document.getElementById("conn").textContent.indexOf("revision 5") !== -1);
+      assert.equal(tv.config.launchToOnStartup, null);
+      assert.deepEqual(errors, []);
+      await context.close();
+    });
+  } finally {
+    await server.close();
+  }
+});

@@ -71,7 +71,7 @@
     "home": {
       "startup": {
         "title": "Startup page",
-        "subtitle": "The page AxoTube opens at launch."
+        "subtitle": "The page AxoTube opens at launch. Only shows pages that are not hidden in the sidebar."
       },
       "sidebarItems": {
         "title": "Hidden sidebar items",
