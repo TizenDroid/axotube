@@ -44,6 +44,7 @@ var hasSeenThemeConfig = false;
 var lastSeenPreset = undefined;
 var lastSeenRouteColor = undefined;
 var lastAppliedCss = null;
+var lastBodyClassName = null;
 
 function safeColor(value) {
   return /^#[0-9a-f]{6}$/i.test(String(value || "")) ? String(value) : "#0f0f0f";
@@ -287,11 +288,19 @@ export function syncHtmlStateClasses(docOverride) {
   }
 
   if (bodyCls && typeof doc.body.className === "string" && doc.body.className) {
-    var tokens = doc.body.className.split(/\s+/);
-    for (var t = 0; t < tokens.length; t++) {
-      var tok = tokens[t];
-      if (isMirroredStateClass(tok) && typeof htmlCls.add === "function") {
-        htmlCls.add(tok);
+    var curClassName = doc.body.className;
+    if (docOverride || curClassName !== lastBodyClassName) {
+      if (!docOverride) lastBodyClassName = curClassName;
+      var tokens = curClassName.split(/\s+/);
+      for (var t = 0; t < tokens.length; t++) {
+        var tok = tokens[t];
+        if (
+          isMirroredStateClass(tok) &&
+          typeof htmlCls.add === "function" &&
+          (!htmlHasContains || !htmlCls.contains(tok))
+        ) {
+          htmlCls.add(tok);
+        }
       }
     }
   }
@@ -366,6 +375,7 @@ export function destroyTheme() {
   lastSeenPreset = undefined;
   lastSeenRouteColor = undefined;
   lastAppliedCss = null;
+  lastBodyClassName = null;
   if (initialTimer) {
     if (typeof initialTimer === "function") initialTimer();
     initialTimer = null;

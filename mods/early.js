@@ -283,6 +283,122 @@ export function installTizenVisibilityShield(win, doc, opts) {
   return true;
 }
 
+// Defer YouTube's 25ms (40 Hz) mouse-shake detector interval (kabuki / tv-player)
+// until the first real mousemove event fires. On D-pad TV remotes without a mouse,
+// YouTube otherwise wakes 40x/sec forever just to check if mouse position changed.
+// Resilience: matches only 25ms intervals originating from kabuki or tv-player (no
+// minified names) and immediately promotes deferred handles on first mousemove.
+var MOUSE_GATE_KEY = "__AXOTUBE_MOUSE_TIMER_GATE__";
+var YT_TIMER_STACK_RE = /(?:kabuki|tv-player)/i;
+
+export function installMouseShakeTimerGate(win) {
+  var w = win || (typeof window !== "undefined" ? window : null);
+  if (!w || w[MOUSE_GATE_KEY]) return false;
+  if (typeof w.setInterval !== "function" || typeof w.clearInterval !== "function") return false;
+  if (typeof w.addEventListener !== "function") return false;
+
+  var origSetInterval = w.setInterval;
+  var origClearInterval = w.clearInterval;
+  var hasMouseMoved = false;
+  var nextHandle = 900000000;
+  var deferred = {};
+  var promoted = {};
+  var deferredCount = 0;
+
+  function onFirstMouseMove() {
+    if (hasMouseMoved) return;
+    hasMouseMoved = true;
+    try {
+      if (typeof w.removeEventListener === "function") {
+        w.removeEventListener("mousemove", onFirstMouseMove, true);
+      }
+    } catch (e) {}
+    var keys = Object.keys(deferred);
+    for (var i = 0; i < keys.length; i++) {
+      var id = keys[i];
+      var entry = deferred[id];
+      delete deferred[id];
+      if (!entry) continue;
+      try {
+        promoted[id] = origSetInterval.apply(w, entry);
+      } catch (e2) {}
+    }
+    deferredCount = 0;
+  }
+
+  try {
+    var listenerOpts = true;
+    try {
+      var probe = Object.defineProperty({}, "passive", {
+        get: function () {
+          listenerOpts = { capture: true, passive: true };
+          return true;
+        },
+      });
+      w.addEventListener("__axo_passive_probe__", function () {}, probe);
+      if (typeof w.removeEventListener === "function") {
+        w.removeEventListener("__axo_passive_probe__", function () {}, probe);
+      }
+    } catch (ep) {
+      listenerOpts = true;
+    }
+    w.addEventListener("mousemove", onFirstMouseMove, listenerOpts);
+  } catch (e) {
+    return false;
+  }
+
+  w.setInterval = function (fn, delay) {
+    if (!hasMouseMoved && delay === 25 && typeof fn === "function") {
+      var stack = "";
+      try {
+        stack = String(new Error().stack || "");
+      } catch (es) {}
+      if (YT_TIMER_STACK_RE.test(stack)) {
+        var handle = nextHandle++;
+        var argLen = arguments.length;
+        var args = new Array(argLen);
+        for (var i = 0; i < argLen; i++) args[i] = arguments[i];
+        deferred[handle] = args;
+        deferredCount += 1;
+        return handle;
+      }
+    }
+    return origSetInterval.apply(w, arguments);
+  };
+
+  w.clearInterval = function (id) {
+    if (id !== undefined && id !== null && id >= 900000000) {
+      if (Object.prototype.hasOwnProperty.call(deferred, id)) {
+        delete deferred[id];
+        if (deferredCount > 0) deferredCount -= 1;
+        return;
+      }
+      if (Object.prototype.hasOwnProperty.call(promoted, id)) {
+        var realId = promoted[id];
+        delete promoted[id];
+        return origClearInterval.call(w, realId);
+      }
+    }
+    return origClearInterval.call(w, id);
+  };
+
+  try {
+    Object.defineProperty(w, MOUSE_GATE_KEY, {
+      configurable: true,
+      enumerable: false,
+      writable: true,
+      value: {
+        active: true,
+        isMouseMoved: function () { return hasMouseMoved; },
+        getDeferredCount: function () { return deferredCount; },
+      },
+    });
+  } catch (e) {
+    w[MOUSE_GATE_KEY] = { active: true };
+  }
+  return true;
+}
+
 // Route runtime fetch/XHR to allowlisted hosts through the proxy (see corsShim.js).
 // Keep polyfills and corsShim active even in Safe Mode so YouTube can still boot on the proxy.
 installCorsShim(window);
@@ -305,8 +421,17 @@ if (!isSafeModeActive()) {
   } catch (e) {}
 
   // Install centralized early YouTube TV experiment flag hooks (ytcfg + environment).
-  installEarlyFlags(window);
+  try {
+    installEarlyFlags(window);
+  } catch (e) {}
 
   // Pre-boot YouTube TV turbo hooks when performanceMode is medium, balanced, or ultra.
-  installEarlyYoutubeTurbo(window);
+  try {
+    installEarlyYoutubeTurbo(window);
+  } catch (e) {}
+
+  // Defer YouTube's 40 Hz (25ms) mouse-shake poller until first mousemove on TV remotes.
+  try {
+    installMouseShakeTimerGate(window);
+  } catch (e) {}
 }
