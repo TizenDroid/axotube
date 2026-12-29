@@ -58,18 +58,22 @@ test("Option 1.5 JS telemetry sink surgery neutralizes unambiguous sinks, stays 
     "Proto.prototype.logKeypress=function(k){report(k);};",
     "Proto.prototype.logClientEvent=function(e){sendPlaybackHistory('/api/stats/playback',e);};",
     "Proto.prototype.sendWatchReport=function(){return '/api/stats/watchtime';};",
-    'Proto.prototype.flushLogs=function(){var s="}";return s;};',
+    "Proto.prototype.flushLogs=function(){var s=\"}\";return s;};",
+    "Proto.prototype.logCsi=function(s){return /[}\"'`]/.test(s);};",
+    "Proto.prototype.logClientEvent=function(x){var t=`a}b`;return t+x;};",
   ].join("");
 
   const out = rewrite.neutralizeJsTelemetrySinks(sample);
   // Must remain strictly valid JavaScript!
-  acorn.parse(out, { ecmaVersion: 5, sourceType: "script" });
+  acorn.parse(out, { ecmaVersion: 2015, sourceType: "script" });
   assert.ok(out.includes("ytcsi.tick=function(a,b){}"), "ytcsi.tick neutralized");
   assert.ok(out.includes("ytcsi.now=function(){return Date.now();}"), "ytcsi.now preserved");
   assert.ok(out.includes("Proto.prototype.logInteraction=function(ev){}"), "logInteraction neutralized");
   assert.ok(out.includes("Proto.prototype.logGelEvent=function(ev){}"), "logGelEvent neutralized");
   assert.ok(out.includes("Proto.prototype.logKeypress=function(k){}"), "logKeypress neutralized");
   assert.ok(out.includes("Proto.prototype.flushLogs=function(){}"), "string brace handled & flushLogs neutralized");
+  assert.ok(out.includes("Proto.prototype.logCsi=function(s){}"), "regex literal with braces/quotes handled safely");
+  assert.ok(out.includes("var t=`a}b`"), "template literal body skipped conservatively without corruption");
   assert.ok(out.includes("sendPlaybackHistory('/api/stats/playback',e)"), "playback/history sink preserved");
   assert.ok(out.includes("sendWatchReport=function(){return '/api/stats/watchtime';}"), "watchtime preserved");
 
@@ -77,8 +81,9 @@ test("Option 1.5 JS telemetry sink surgery neutralizes unambiguous sinks, stays 
   const commented = "// Proto.prototype.logKeypress=function(k){report(k);}\nvar ok=1;";
   assert.equal(rewrite.neutralizeJsTelemetrySinks(commented), commented);
 
-  // URL guard skips /axotube/ bundles
+  // URL guard skips /axotube/ bundles and covers /s/_/kabuki/
   assert.equal(rewrite.isYoutubeJsBundleUrl("http://localhost:8081/axotube/userScript.legacy.js"), false);
+  assert.equal(rewrite.isYoutubeJsBundleUrl("https://www.youtube.com/s/_/kabuki/_/js/k=kabuki.base.en_US/m=base"), true);
   assert.equal(rewrite.isYoutubeJsBundleUrl("https://www.youtube.com/s/tv/html5/abcdef12/m=base"), true);
   assert.equal(rewrite.isYoutubeJsBundleUrl("https://www.youtube.com/s/player/1234abcd/tv-player-ias.js"), true);
 });
@@ -108,6 +113,16 @@ test("Option 1.5 aggressive adStrip trims non-nav trackingParams, dead telemetry
           thumbnail: { thumbnails: makeMultiThumb("vid1") },
         },
       },
+      {
+        continuationItemRenderer: {
+          continuationEndpoint: {
+            continuationCommand: {
+              token: "CONT_TOK",
+              trackingParams: "KEEP_CONT_TRACKING",
+            },
+          },
+        },
+      },
     ],
   };
   const raw = JSON.stringify(payload);
@@ -121,6 +136,11 @@ test("Option 1.5 aggressive adStrip trims non-nav trackingParams, dead telemetry
   assert.equal(tile.clientEventData, undefined, "clientEventData stripped");
   assert.equal(tile.navigationEndpoint.trackingParams, "KEEP_NAV_TRACKING", "nav trackingParams kept");
   assert.equal(tile.navigationEndpoint.clickTrackingParams, "KEEP_NAV_CLICK", "nav clickTrackingParams kept");
+  assert.equal(
+    out.contents[1].continuationItemRenderer.continuationEndpoint.continuationCommand.trackingParams,
+    "KEEP_CONT_TRACKING",
+    "continuation trackingParams kept",
+  );
   assert.equal(tile.thumbnail.thumbnails.length, 3, "7 thumbnail sizes trimmed to smallest + mid + largest");
   assert.equal(tile.thumbnail.thumbnails[0].width, 120, "smallest fallback kept");
   assert.equal(tile.thumbnail.thumbnails[1].width, 480, "mid option kept");

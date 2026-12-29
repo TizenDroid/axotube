@@ -210,6 +210,9 @@ function isLoopbackClient(req) {
 function isImmutableBundleUrl(urlStr) {
   var raw = String(urlStr || "");
   var pathname = stripQueryString(raw).toLowerCase();
+  if (/\/s\/_\/kabuki\/_\/(?:js|ss)\//i.test(pathname)) {
+    return true;
+  }
   if (!/\/s\/(?:tv|player)\/(?:html5\/)?[0-9a-f]{6,}\//i.test(pathname)) {
     return false;
   }

@@ -261,12 +261,31 @@ var TELEMETRY_SINK_RE =
 var TELEMETRY_HINT_RE =
   /ytcsi\.|logInteraction|logGelEvent|logKeypress|logCsi|logClientEvent|sendLogEvent|flushLogs|scheduleLogFlush/;
 
+// Regex-literal-aware balanced brace scanner. Conservatively returns -1 on
+// template literals or ambiguous division/regex boundaries so a telemetry sink
+// replacement can never corrupt a surrounding JS bundle.
+function isRegexStartPrevChar(ch) {
+  return (
+    !ch ||
+    ch === "(" || ch === "[" || ch === "{" || ch === "," || ch === ";" ||
+    ch === "=" || ch === ":" || ch === "?" || ch === "!" || ch === "&" ||
+    ch === "|" || ch === "^" || ch === "~" || ch === "+" || ch === "-" ||
+    ch === "*" || ch === "%" || ch === "<" || ch === ">"
+  );
+}
+
+var REGEX_KEYWORD_RE = /(?:^|[^A-Za-z0-9_$])(?:return|throw|case|in|instanceof|typeof|void|delete|new|do|else|yield)$/;
+
 function findMatchingBraceEnd(src, openIdx) {
   var len = src.length;
   var depth = 0;
   var inStr = "";
   var inLineComment = false;
   var inBlockComment = false;
+  var inRegex = false;
+  var inRegexClass = false;
+  var lastNonWs = "";
+  var lastIdentEnd = -1;
   for (var i = openIdx; i < len; i++) {
     var ch = src.charAt(i);
     var next = i + 1 < len ? src.charAt(i + 1) : "";
@@ -278,18 +297,49 @@ function findMatchingBraceEnd(src, openIdx) {
       if (ch === "*" && next === "/") { inBlockComment = false; i += 1; }
       continue;
     }
+    if (inRegex) {
+      if (ch === "\\") { i += 1; continue; }
+      if (ch === "[") { inRegexClass = true; continue; }
+      if (ch === "]") { inRegexClass = false; continue; }
+      if (ch === "\n" || ch === "\r") return -1;
+      if (ch === "/" && !inRegexClass) {
+        inRegex = false;
+        lastNonWs = "/";
+        lastIdentEnd = -1;
+      }
+      continue;
+    }
     if (inStr) {
       if (ch === "\\") { i += 1; continue; }
-      if (ch === inStr) inStr = "";
+      if (ch === inStr) {
+        inStr = "";
+        lastNonWs = ch;
+        lastIdentEnd = -1;
+      }
       continue;
     }
     if (ch === "/" && next === "/") { inLineComment = true; i += 1; continue; }
     if (ch === "/" && next === "*") { inBlockComment = true; i += 1; continue; }
-    if (ch === '"' || ch === "'" || ch === "`") { inStr = ch; continue; }
+    if (ch === "`") return -1;
+    if (ch === '"' || ch === "'") { inStr = ch; continue; }
+    if (ch === "/") {
+      var prevIsKeyword = lastIdentEnd === i - 1 || (lastNonWs && /[A-Za-z0-9_$]/.test(lastNonWs) && REGEX_KEYWORD_RE.test(src.slice(Math.max(0, i - 16), i).replace(/\s+$/, "")));
+      if (isRegexStartPrevChar(lastNonWs) || prevIsKeyword) {
+        inRegex = true;
+        inRegexClass = false;
+        continue;
+      }
+      // Ambiguous "/" (division vs regex): bail safely instead of risking corruption.
+      return -1;
+    }
     if (ch === "{") depth += 1;
     else if (ch === "}") {
       depth -= 1;
       if (depth === 0) return i + 1;
+    }
+    if (ch !== " " && ch !== "\t" && ch !== "\n" && ch !== "\r") {
+      lastNonWs = ch;
+      lastIdentEnd = /[A-Za-z0-9_$]/.test(ch) ? i : -1;
     }
   }
   return -1;
@@ -300,6 +350,7 @@ function isYoutubeJsBundleUrl(urlStr) {
   if (!s) return false;
   if (s.indexOf("/axotube/") !== -1) return false;
   return (
+    s.indexOf("/s/_/kabuki/") !== -1 ||
     s.indexOf("/s/tv/") !== -1 ||
     s.indexOf("/s/player/") !== -1 ||
     s.indexOf("/yts/jsbin/") !== -1 ||
@@ -331,7 +382,7 @@ function neutralizeJsTelemetrySinks(jsText) {
         if (/(?:^|\s)\/\//.test(prefix)) continue;
       }
       var closeEnd = findMatchingBraceEnd(jsText, openBraceIdx);
-      if (closeEnd <= openBraceIdx) return jsText;
+      if (closeEnd <= openBraceIdx) continue;
       var inner = jsText.slice(openBraceIdx + 1, closeEnd - 1);
       // Safety guard: never strip a method that touches playback/watch-history/attestation/lounge.
       if (/playback|watchtime|ptracking|generate_it|attestation|api\/lounge|\/stats\/atr/i.test(inner)) {
