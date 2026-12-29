@@ -892,5 +892,25 @@
       "requests",
       "speed"
     ]
+  },
+  "enableLoungeRemoteControl": {
+    "type": "boolean",
+    "default": true,
+    "section": "system",
+    "group": "Network",
+    "order": 43,
+    "tier": "advanced",
+    "label": "Phone remote & Cast",
+    "description": "Allow phone-to-TV remote control and casting via YouTube Lounge. Turn off to stop background lounge polling. Applies after reload.",
+    "control": "switch",
+    "searchAliases": [
+      "lounge",
+      "cast",
+      "remote",
+      "phone",
+      "pairing",
+      "mdx",
+      "bind"
+    ]
   }
 }

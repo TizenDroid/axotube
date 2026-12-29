@@ -16,10 +16,12 @@ import { isWatchPageActive, hasOpenOverlayInDom } from "../shared/ytSelectors.js
 import { prefetchSponsorBlock, prefetchReturnDislike } from "../chunks/watchLazy.js";
 
 import { scheduleTimeout } from "../shared/scheduler.js";
-import { isNavBusy, getNavBusyRemainingMs } from "../shared/keyDispatcher.js";
+import { isNavBusy, getNavBusyRemainingMs, registerKeyHandler } from "../shared/keyDispatcher.js";
+import { subscribeRoute } from "../shared/eventBus.js";
 import { getDeviceBudget } from "../core/deviceBudget.js";
 import { isBotCheckCircuitOpen } from "./continuationPrefetch.js";
 export var FOCUS_DWELL_MS = 400;
+var MAX_RECENT_PREFETCHED_IDS = 32;
 
 var VIDEO_ID_RE = /^[a-zA-Z0-9_-]{11}$/;
 
@@ -64,18 +66,31 @@ export function extractVideoIdFromTile(container) {
     }
   }
 
-  var bgNodes = root.querySelectorAll
-    ? root.querySelectorAll('[style*="background-image"]')
-    : container.querySelectorAll
-      ? container.querySelectorAll('[style*="background-image"]')
-      : [];
-  for (var i = 0; i < bgNodes.length; i++) {
-    var style = bgNodes[i] && bgNodes[i].style;
-    if (!style || !style.backgroundImage) continue;
-    var m = style.backgroundImage.match(/url\(['"]?(.*?)['"]?\)/);
-    if (m && m[1]) {
-      var fromBg = extractVideoIdFromThumbnailUrl(m[1]);
-      if (fromBg) return fromBg;
+  var scopeList = root !== container ? [root, container] : [root];
+  for (var si = 0; si < scopeList.length; si++) {
+    var scope = scopeList[si];
+    if (scope.getElementsByTagName) {
+      var thumbDetails = null;
+      try { thumbDetails = scope.getElementsByTagName("ytlr-thumbnail-details"); } catch (e) {}
+      for (var ti = 0; thumbDetails && ti < thumbDetails.length; ti++) {
+        var tStyle = thumbDetails[ti] && thumbDetails[ti].style;
+        if (!tStyle || !tStyle.backgroundImage) continue;
+        var tm = tStyle.backgroundImage.match(/url\(['"]?(.*?)['"]?\)/);
+        if (tm && tm[1]) {
+          var fromThumbBg = extractVideoIdFromThumbnailUrl(tm[1]);
+          if (fromThumbBg) return fromThumbBg;
+        }
+      }
+    }
+    var bgNodes = scope.querySelectorAll ? scope.querySelectorAll('[style*="background-image"]') : [];
+    for (var i = 0; i < bgNodes.length; i++) {
+      var style = bgNodes[i] && bgNodes[i].style;
+      if (!style || !style.backgroundImage) continue;
+      var m = style.backgroundImage.match(/url\(['"]?(.*?)['"]?\)/);
+      if (m && m[1]) {
+        var fromBg = extractVideoIdFromThumbnailUrl(m[1]);
+        if (fromBg) return fromBg;
+      }
     }
   }
 
@@ -113,8 +128,15 @@ export function createFocusPrefetcher(deps) {
     }
     return false;
   };
+  var isNonPrefetchBrowsePage = function (win) {
+    if (!win || !win.location || typeof win.location.hash !== "string") return false;
+    var hash = win.location.hash;
+    // Skip automatic browse-tile prefetch on Channel and History feeds where users scan rapidly.
+    return /(?:[?&](?:c|browseId)=(?:UC|FEhistory)|#\/(?:channel|history)|#\/browse\/(?:UC|FEhistory))/i.test(hash);
+  };
   var isBlockedPage = function () {
     var win = d.window !== undefined ? d.window : (doc && doc.defaultView ? doc.defaultView : (typeof window !== "undefined" ? window : null));
+    if (isNonPrefetchBrowsePage(win)) return true;
     var watchFn = typeof d.isWatchPageActive === "function" ? d.isWatchPageActive : (typeof isWatchPageActive === "function" ? isWatchPageActive : null);
     var overlayFn = typeof d.hasOpenOverlayInDom === "function" ? d.hasOpenOverlayInDom : (typeof hasOpenOverlayInDom === "function" ? hasOpenOverlayInDom : null);
     try { if (watchFn && watchFn(win, doc)) return true; } catch (e) {}
@@ -135,8 +157,25 @@ export function createFocusPrefetcher(deps) {
   var dwellTimer = null;
   var pendingTarget = null;
   var lastPrefetchedId = null;
+  var recentPrefetchedIds = [];
   var observer = null;
+  var unsubRoute = null;
+  var unsubKey = null;
   var active = false;
+
+  function wasRecentlyPrefetched(videoId) {
+    return videoId === lastPrefetchedId || recentPrefetchedIds.indexOf(videoId) !== -1;
+  }
+
+  function rememberPrefetched(videoId) {
+    lastPrefetchedId = videoId;
+    var idx = recentPrefetchedIds.indexOf(videoId);
+    if (idx !== -1) recentPrefetchedIds.splice(idx, 1);
+    recentPrefetchedIds.push(videoId);
+    while (recentPrefetchedIds.length > MAX_RECENT_PREFETCHED_IDS) {
+      recentPrefetchedIds.shift();
+    }
+  }
 
   function cancelPending() {
     if (dwellTimer !== null) {
@@ -170,31 +209,34 @@ export function createFocusPrefetcher(deps) {
     return true;
   }
 
-  function scheduleForTarget(target) {
+  function scheduleForTarget(target, delayOverride) {
     cancelPending();
     if (!active || isPrefetchBlocked()) return;
     if (!target) return;
     pendingTarget = target;
+    var delay = typeof delayOverride === "number" && delayOverride >= 0 ? delayOverride : dwellMs;
     dwellTimer = scheduleTimeout(function () {
       dwellTimer = null;
       var el = pendingTarget;
       pendingTarget = null;
-      if (!active || isPrefetchBlocked()) return;
+      if (!active || isPrefetchBlocked() || isBlockedPage()) return;
+      if (doc && doc.hidden === true) return;
       if (typeof isNavBusy === "function" && isNavBusy()) {
-        scheduleForTarget(el);
+        var rem = typeof getNavBusyRemainingMs === "function" ? getNavBusyRemainingMs() : 250;
+        scheduleForTarget(el, Math.max(60, rem + 40));
         return;
       }
       if (!isStillFocused(el)) return;
       var videoId = extractVideoIdFromTile(el);
-      if (!videoId || videoId === lastPrefetchedId) return;
-      lastPrefetchedId = videoId;
+      if (!videoId || wasRecentlyPrefetched(videoId)) return;
+      rememberPrefetched(videoId);
       try {
         doSponsorBlock(videoId);
       } catch (e) {}
       try {
         doReturnDislike(videoId);
       } catch (e) {}
-    }, dwellMs);
+    }, delay);
   }
 
   function onFocusIn(event) {
@@ -228,16 +270,23 @@ export function createFocusPrefetcher(deps) {
   }
 
   function processMutations(mutations) {
-    if (!active || isPrefetchBlocked() || isBlockedPage()) return;
+    if (!active || isPrefetchBlocked()) return;
+    var lastFocusedTarget = null;
     for (var i = 0; i < mutations.length; i++) {
       var m = mutations[i];
-      if (m.type === "attributes" && m.attributeName === "class") {
+      if (m && m.type === "attributes" && m.attributeName === "class") {
         var el = m.target;
         if (el && el.classList && el.classList.contains("zylon-focus")) {
-          scheduleForTarget(el);
+          lastFocusedTarget = el;
         }
       }
     }
+    if (!lastFocusedTarget) return;
+    if (isBlockedPage()) {
+      cancelPending();
+      return;
+    }
+    scheduleForTarget(lastFocusedTarget);
   }
 
   function start() {
@@ -245,6 +294,31 @@ export function createFocusPrefetcher(deps) {
     active = true;
     if (typeof doc.addEventListener === "function") {
       doc.addEventListener("focusin", onFocusIn, true);
+    }
+    if (typeof subscribeRoute === "function") {
+      unsubRoute = subscribeRoute(function () {
+        cancelPending();
+      });
+    }
+    var keyWin = d.window !== undefined ? d.window : (doc && doc.defaultView ? doc.defaultView : null);
+    if (keyWin && typeof registerKeyHandler === "function") {
+      unsubKey = registerKeyHandler({
+        id: "focusPrefetch:cancel",
+        priority: 95,
+        passive: true,
+        events: ["keydown"],
+        window: keyWin,
+        document: doc,
+        allowUntrusted: true,
+        allowInTextInput: true,
+        handler: function (ev) {
+          var kc = ev ? (ev.keyCode || ev.which || 0) : 0;
+          if ((kc >= 37 && kc <= 40) || kc === 13 || kc === 27 || kc === 8 || kc === 461 || kc === 10009) {
+            cancelPending();
+          }
+          return false;
+        },
+      });
     }
     if (typeof subscribeDom === "function") {
       var container = (doc.getElementById && doc.getElementById("container")) || doc.body;
@@ -264,6 +338,18 @@ export function createFocusPrefetcher(deps) {
     cancelPending();
     if (doc && typeof doc.removeEventListener === "function") {
       doc.removeEventListener("focusin", onFocusIn, true);
+    }
+    if (typeof unsubRoute === "function") {
+      try {
+        unsubRoute();
+      } catch (e) {}
+      unsubRoute = null;
+    }
+    if (typeof unsubKey === "function") {
+      try {
+        unsubKey();
+      } catch (e) {}
+      unsubKey = null;
     }
     if (typeof observer === "function") {
       try {

@@ -832,7 +832,7 @@ function hasErrorOverlayRelevantMutation(mutations) {
     var m = mutations[i];
     if (!m) continue;
     if (m.type === "childList") return true;
-    if (m.type === "attributes" && (m.attributeName === "class" || m.attributeName === "hidden" || m.attributeName === "aria-hidden")) {
+    if (m.type === "attributes" && (m.attributeName === "class" || m.attributeName === "hidden" || m.attributeName === "aria-hidden" || m.attributeName === "style")) {
       return true;
     }
   }

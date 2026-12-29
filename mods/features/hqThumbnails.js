@@ -116,9 +116,9 @@ export function hqifyTileRenderer(tileRenderer, preferredOverride, warmOut) {
     if (hasSkippableThumbnails(primaryThumbnails)) return;
 
     const cacheKey = preferred + ":" + videoID;
-    if (primaryThumbnails === hqThumbnailsCache.get(cacheKey)) return;
-
     let thumbnails = hqThumbnailsCache.get(cacheKey);
+    if (primaryThumbnails === thumbnails) return;
+
     if (!thumbnails) {
       thumbnails = hqThumbnailsCache.set(cacheKey, buildHqThumbnails(videoID, preferred));
       if (thumbnails && thumbnails.length > 0) {
@@ -170,9 +170,9 @@ export function hqifyLockupViewModel(lockupViewModel, preferredOverride, warmOut
     const imageObj = lockupViewModel.contentImage?.thumbnailViewModel?.image;
     if (imageObj && hasSkippableThumbnails(imageObj.sources)) return;
     const cacheKey = preferred + ":" + videoID;
-    if (imageObj && imageObj.sources === hqThumbnailsCache.get(cacheKey)) return;
-
     let thumbnails = hqThumbnailsCache.get(cacheKey);
+    if (imageObj && imageObj.sources === thumbnails) return;
+
     if (!thumbnails) {
       thumbnails = hqThumbnailsCache.set(cacheKey, buildHqThumbnails(videoID, preferred));
       if (thumbnails && thumbnails.length > 0) {

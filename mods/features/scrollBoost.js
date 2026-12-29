@@ -5,6 +5,8 @@
 import { configRead, configChangeEmitter } from "../config.js";
 import { scheduleInterval, scheduleTimeout } from "../shared/scheduler.js";
 import { getDeviceBudget } from "../core/deviceBudget.js";
+import { hasOpenOverlayInDom } from "../shared/ytSelectors.js";
+import { initRowVirtualizer, destroyRowVirtualizer } from "./rowVirtualizer.js";
 
 export var DEFAULT_DURATIONS = {
   verticalListDurationMs: 300,
@@ -21,12 +23,17 @@ export var SCROLL_PRESETS = {
 };
 
 var MAX_QUEUE_LEN = 2;
-var MAX_QUEUE_AGE_MS = 350;
+var MAX_QUEUE_AGE_HORIZONTAL_MS = 400;
+var MAX_QUEUE_AGE_VERTICAL_MS = 650;
 var FRESH_TAP_GAP_MS = 90;
-var DRAIN_TICK_MS = 24;
-var MAX_DRAIN_TICKS = 18;
+var DRAIN_TICK_MS = 16;
+var MAX_DRAIN_TICKS = 45;
 var RETRY_MS = 250;
 var MAX_RETRIES = 40;
+
+function maxQueueAgeForKey(kc) {
+  return (kc === 38 || kc === 40) ? MAX_QUEUE_AGE_VERTICAL_MS : MAX_QUEUE_AGE_HORIZONTAL_MS;
+}
 
 var initialized = false;
 var configListener = null;
@@ -131,6 +138,16 @@ function hasBlockingUi(docOverride, clockFn) {
     return blockingUiCacheVal;
   }
   var blocked = false;
+  // Fast path: reuse domBus-invalidated O(1) overlay cache directly (never cache false for 250ms).
+  if (typeof hasOpenOverlayInDom === "function") {
+    try {
+      if (!hasOpenOverlayInDom(doc)) {
+        blockingUiCacheAt = -1;
+        blockingUiCacheDoc = null;
+        return false;
+      }
+    } catch (e) {}
+  }
   if (typeof doc.querySelector === "function") {
     try {
       var axoOverlay =
@@ -170,7 +187,8 @@ function clearComponentQueue(component) {
 
 function dropStaleQueuedEvents(state, now) {
   if (!state || !state.queue.length || !state.queueTs) return;
-  while (state.queue.length && state.queueTs.length && now - state.queueTs[0] > MAX_QUEUE_AGE_MS) {
+  var maxAge = maxQueueAgeForKey(state.lastKeyCode);
+  while (state.queue.length && state.queueTs.length && now - state.queueTs[0] > maxAge) {
     state.queue.shift();
     state.queueTs.shift();
   }
@@ -370,6 +388,7 @@ export function initScrollBoost() {
   initialized = true;
   retries = 0;
   trySetup();
+  if (typeof initRowVirtualizer === "function") initRowVirtualizer();
 
   if (configChangeEmitter && typeof configChangeEmitter.addEventListener === "function") {
     configListener = function (ev) {
@@ -390,6 +409,7 @@ export function initScrollBoost() {
 
 export function destroyScrollBoost() {
   initialized = false;
+  if (typeof destroyRowVirtualizer === "function") destroyRowVirtualizer();
   clearRetry();
   if (configListener && configChangeEmitter && typeof configChangeEmitter.removeEventListener === "function") {
     try {

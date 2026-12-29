@@ -12,6 +12,7 @@ import { unwrapCard, getLockupVideoId, getLockupWatchedPercent } from "../shared
 
 import { subscribeRoute } from "../shared/eventBus.js";
 import { scheduleTimeout } from "../shared/scheduler.js";
+import { isNavBusy, getNavBusyRemainingMs } from "../shared/keyDispatcher.js";
 import { debugLog } from "../shared/debugLog.js";
 
 var MAX_REWATCH_ITEMS = 20;
@@ -28,6 +29,68 @@ var bodyReadyListener = null;
 var bodyRetryTimer = null;
 var bodyRetryCount = 0;
 var MAX_BODY_RETRIES = 20;
+var pendingScanRoots = [];
+var deferredScanTimer = null;
+
+function clearDeferredDimScan() {
+  if (typeof deferredScanTimer === "function") {
+    try { deferredScanTimer(); } catch (e) {}
+  }
+  deferredScanTimer = null;
+  pendingScanRoots.length = 0;
+}
+
+var NON_TILE_LEAF_TAGS = {
+  SPAN: 1,
+  IMG: 1,
+  SVG: 1,
+  PATH: 1,
+  "YT-ICON": 1,
+  "YT-FORMATTED-STRING": 1,
+  "YT-CORE-ATTRIBUTED-STRING": 1,
+  BUTTON: 1,
+  A: 1,
+  P: 1,
+  H1: 1,
+  H2: 1,
+  H3: 1,
+  H4: 1,
+  H5: 1,
+  H6: 1,
+};
+
+function isRelevantWatchedStyleTarget(el) {
+  if (!el || el.nodeType !== 1) return false;
+  var tag = el.tagName ? String(el.tagName).toUpperCase() : "";
+  if (
+    tag === "YTLR-THUMBNAIL-OVERLAY-RESUME-PLAYBACK-RENDERER" ||
+    tag === "YT-THUMBNAIL-OVERLAY-PROGRESS-BAR-VIEW-MODEL" ||
+    el.id === "progress"
+  ) {
+    return true;
+  }
+  if (el.style && el.style.width) return true;
+  return false;
+}
+
+function flushDeferredDimScan() {
+  deferredScanTimer = null;
+  if (!pendingScanRoots.length) return;
+  if (typeof isWatchPageActive === "function" && isWatchPageActive()) {
+    pendingScanRoots.length = 0;
+    return;
+  }
+  if (typeof isNavBusy === "function" && isNavBusy()) {
+    var rem = typeof getNavBusyRemainingMs === "function" ? getNavBusyRemainingMs() : 250;
+    deferredScanTimer = scheduleTimeout(flushDeferredDimScan, Math.max(60, rem + 40));
+    return;
+  }
+  var roots = pendingScanRoots.slice();
+  pendingScanRoots.length = 0;
+  for (var i = 0; i < roots.length; i++) {
+    scanWatchedTiles(roots[i]);
+  }
+}
 
 function isUltraMode() {
   return typeof isUltraPerformance === "function" ? !!isUltraPerformance() : false;
@@ -384,18 +447,21 @@ function getDomTileWatchedPercent(tileEl) {
   return 0;
 }
 
-function isInsideRewatchShelf(tile) {
+function isInsideRewatchShelf(tile, shelfCache) {
   var cur = tile ? tile.parentNode : null;
   var depth = 0;
   while (cur && depth < 12) {
     var tag = cur.tagName ? String(cur.tagName).toUpperCase() : "";
     if (tag === "YTLR-SHELF-RENDERER") {
+      if (shelfCache && shelfCache.has(cur)) return shelfCache.get(cur);
+      var isRewatch = false;
       if (typeof cur.querySelector === "function") {
         var header = cur.querySelector("ytlr-shelf-header-renderer, yt-formatted-string, yt-core-attributed-string");
         var txt = header && header.textContent ? String(header.textContent).trim() : "";
-        if (txt && REWATCH_TITLE_RE.test(txt)) return true;
+        if (txt && REWATCH_TITLE_RE.test(txt)) isRewatch = true;
       }
-      return false;
+      if (shelfCache) shelfCache.set(cur, isRewatch);
+      return isRewatch;
     }
     cur = cur.parentNode;
     depth++;
@@ -411,6 +477,7 @@ export function scanWatchedTiles(rootEl) {
   if (!root || typeof root.querySelectorAll !== "function") return 0;
 
   var tiles = root.querySelectorAll("ytlr-tile-renderer, yt-lockup-view-model");
+  var shelfCache = isDim && typeof WeakMap === "function" ? new WeakMap() : null;
   var marked = 0;
   for (var i = 0; i < tiles.length; i++) {
     var tile = tiles[i];
@@ -425,7 +492,7 @@ export function scanWatchedTiles(rootEl) {
       }
       continue;
     }
-    if (isInsideRewatchShelf(tile)) {
+    if (isInsideRewatchShelf(tile, shelfCache)) {
       if (!canCheck || hasClass) tile.classList.remove("axo-watched-tile");
       continue;
     }
@@ -495,25 +562,66 @@ export function syncWatchedDimMode() {
       dimmerObserver = subscribeDom(
         function (mutations) {
           if (typeof isWatchPageActive === "function" && isWatchPageActive()) return;
+          var dimCtx = getHideContext();
+          if (!dimCtx || dimCtx.mode !== "dim") return;
           if (!mutations || !mutations.length) {
+            if (typeof isNavBusy === "function" && isNavBusy() && typeof scheduleTimeout === "function") {
+              if (pendingScanRoots.indexOf(null) === -1) pendingScanRoots.push(null);
+              if (!deferredScanTimer) {
+                var remEmpty = typeof getNavBusyRemainingMs === "function" ? getNavBusyRemainingMs() : 250;
+                deferredScanTimer = scheduleTimeout(flushDeferredDimScan, Math.max(60, remEmpty + 40));
+              }
+              return;
+            }
             scanWatchedTiles();
             return;
           }
+          var seenSet = typeof Set === "function" ? new Set() : null;
           var scanned = [];
           for (var mi = 0; mi < mutations.length; mi++) {
             var mut = mutations[mi];
             if (!mut) continue;
-            if (mut.type === "childList" && mut.addedNodes && mut.addedNodes.length) {
+            if (mut.type === "childList") {
+              if (!mut.addedNodes || !mut.addedNodes.length) continue;
               for (var ni = 0; ni < mut.addedNodes.length; ni++) {
                 var added = mut.addedNodes[ni];
-                if (!added || added.nodeType !== 1 || scanned.indexOf(added) !== -1) continue;
+                if (!added || added.nodeType !== 1) continue;
+                var addedTag = added.tagName ? String(added.tagName).toUpperCase() : "";
+                if (NON_TILE_LEAF_TAGS[addedTag]) continue;
+                if (seenSet) {
+                  if (seenSet.has(added)) continue;
+                  seenSet.add(added);
+                } else {
+                  if (scanned.indexOf(added) !== -1) continue;
+                }
                 scanned.push(added);
-                scanWatchedTiles(added);
               }
-            } else if (mut.target && mut.target.nodeType === 1 && scanned.indexOf(mut.target) === -1) {
+            } else if (mut.type === "attributes" && mut.target && mut.target.nodeType === 1) {
+              // Ignore container transform/visibility style churn during scrolling.
+              if (mut.attributeName === "style" && !isRelevantWatchedStyleTarget(mut.target)) continue;
+              if (mut.attributeName === "class" || mut.attributeName === "aria-hidden" || mut.attributeName === "src" || mut.attributeName === "srcset") continue;
+              if (seenSet) {
+                if (seenSet.has(mut.target)) continue;
+                seenSet.add(mut.target);
+              } else {
+                if (scanned.indexOf(mut.target) !== -1) continue;
+              }
               scanned.push(mut.target);
-              scanWatchedTiles(mut.target);
             }
+          }
+          if (!scanned.length) return;
+          if (typeof isNavBusy === "function" && isNavBusy() && typeof scheduleTimeout === "function") {
+            for (var pi = 0; pi < scanned.length; pi++) {
+              if (pendingScanRoots.indexOf(scanned[pi]) === -1) pendingScanRoots.push(scanned[pi]);
+            }
+            if (!deferredScanTimer) {
+              var rem = typeof getNavBusyRemainingMs === "function" ? getNavBusyRemainingMs() : 250;
+              deferredScanTimer = scheduleTimeout(flushDeferredDimScan, Math.max(60, rem + 40));
+            }
+            return;
+          }
+          for (var si = 0; si < scanned.length; si++) {
+            scanWatchedTiles(scanned[si]);
           }
         },
         { debounceMs: 150, ignoreFocusClass: true },
@@ -540,6 +648,7 @@ export function syncWatchedDimMode() {
     }
     dimmerActive = true;
   } else {
+    clearDeferredDimScan();
     document.body.classList.remove("axo-dim-watched");
     document.body.classList.remove("axo-dim-watched-ultra");
     if (typeof dimmerBodyClassUnsub === "function") {
@@ -596,6 +705,7 @@ export function initWatchedVideosDimmer() {
 
 export function destroyWatchedVideosDimmer() {
   clearBodyReadyWait();
+  clearDeferredDimScan();
   if (dimmerListenersBound) {
     dimmerListenersBound = false;
     if (configChangeEmitter && typeof configChangeEmitter.removeEventListener === "function") {

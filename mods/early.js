@@ -189,33 +189,11 @@ export function installTizenVisibilityShield(win, doc, opts) {
   }
 
   try {
-    Object.defineProperty(d, "hidden", {
-      configurable: true,
-      enumerable: true,
-      get: function () { return false; },
+    var vals = { hidden: false, visibilityState: "visible", webkitHidden: false, webkitVisibilityState: "visible" };
+    Object.keys(vals).forEach(function (k) {
+      try { Object.defineProperty(d, k, { configurable: true, enumerable: true, get: function () { return vals[k]; } }); } catch (e) {}
     });
   } catch (e1) {}
-  try {
-    Object.defineProperty(d, "visibilityState", {
-      configurable: true,
-      enumerable: true,
-      get: function () { return "visible"; },
-    });
-  } catch (e2) {}
-  try {
-    Object.defineProperty(d, "webkitHidden", {
-      configurable: true,
-      enumerable: true,
-      get: function () { return false; },
-    });
-  } catch (e3) {}
-  try {
-    Object.defineProperty(d, "webkitVisibilityState", {
-      configurable: true,
-      enumerable: true,
-      get: function () { return "visible"; },
-    });
-  } catch (e4) {}
 
   try {
     Object.defineProperty(w, "__AXOTUBE_REAL_HIDDEN__", {
@@ -266,20 +244,201 @@ export function installTizenVisibilityShield(win, doc, opts) {
     } catch (e) {}
   }
 
-  if (typeof d.addEventListener === "function") {
-    d.addEventListener("visibilitychange", interceptVisibilityEvent, true);
-    d.addEventListener("webkitvisibilitychange", interceptVisibilityEvent, true);
+  function attachVis(t) {
+    if (t && typeof t.addEventListener === "function") {
+      t.addEventListener("visibilitychange", interceptVisibilityEvent, true);
+      t.addEventListener("webkitvisibilitychange", interceptVisibilityEvent, true);
+    }
   }
-  if (typeof w.addEventListener === "function") {
-    w.addEventListener("visibilitychange", interceptVisibilityEvent, true);
-    w.addEventListener("webkitvisibilitychange", interceptVisibilityEvent, true);
-  }
+  attachVis(d);
+  attachVis(w);
 
   w.__AXOTUBE_TIZEN_VISIBILITY_SHIELD__ = {
     active: true,
     eventName: REAL_VISIBILITY_EVENT,
     getRealHidden: readRealHidden,
   };
+  return true;
+}
+
+// Defer YouTube's 25ms (40 Hz) mouse-shake detector (kabuki/tv-player) until
+// first mousemove so D-pad TV remotes avoid 40 timer wakeups/sec forever.
+var MOUSE_GATE_KEY = "__AXOTUBE_MOUSE_TIMER_GATE__";
+var YT_TIMER_STACK_RE = /(?:kabuki|tv-player)/i;
+
+export function installMouseShakeTimerGate(win) {
+  var w = win || (typeof window !== "undefined" ? window : null);
+  if (!w || w[MOUSE_GATE_KEY] || typeof w.setInterval !== "function" || typeof w.clearInterval !== "function" || typeof w.addEventListener !== "function") return false;
+  var origSet = w.setInterval, origClear = w.clearInterval, moved = false, nextId = 900000000, deferred = {}, promoted = {}, count = 0;
+
+  function onMove() {
+    if (moved) return;
+    moved = true;
+    try { w.removeEventListener && w.removeEventListener("mousemove", onMove, true); } catch (e) {}
+    var k = Object.keys(deferred), i;
+    for (i = 0; i < k.length; i++) {
+      var id = k[i], args = deferred[id];
+      delete deferred[id];
+      if (args) try { promoted[id] = origSet.apply(w, args); } catch (e2) {}
+    }
+    count = 0;
+  }
+
+  try { w.addEventListener("mousemove", onMove, true); } catch (e) { return false; }
+
+  w.setInterval = function (fn, delay) {
+    if (typeof fn === "function" && ((delay === 25 && !moved) || delay === 100)) {
+      if (delay === 25 && stackMatches(YT_TIMER_STACK_RE)) {
+        var h = nextId++;
+        deferred[h] = Array.prototype.slice.call(arguments);
+        count++;
+        return h;
+      }
+      if (delay === 100 && stackMatches(TV_PLAYER_RE)) {
+        var last = 0, v = null, d = w.document, args = Array.prototype.slice.call(arguments);
+        args[0] = function () {
+          var now = Date.now(), gap = 0;
+          try {
+            if (w.__AXOTUBE_REAL_HIDDEN__ === true || (d && d.hidden)) gap = 1000;
+            else {
+              if (!v || !v.parentNode) v = d && d.getElementsByTagName ? d.getElementsByTagName("video")[0] : null;
+              if (v && v.paused && !v.seeking) gap = 500;
+            }
+          } catch (e3) {}
+          if (gap && now - last < gap) return;
+          last = now;
+          return fn.apply(this, arguments);
+        };
+        return origSet.apply(w, args);
+      }
+    }
+    return origSet.apply(w, arguments);
+  };
+
+  w.clearInterval = function (id) {
+    if (id >= 900000000) {
+      if (deferred[id]) { delete deferred[id]; if (count > 0) count--; return; }
+      if (promoted[id] !== undefined) { var r = promoted[id]; delete promoted[id]; return origClear.call(w, r); }
+    }
+    return origClear.call(w, id);
+  };
+
+  w[MOUSE_GATE_KEY] = {
+    active: true,
+    isMouseMoved: function () { return moved; },
+    getDeferredCount: function () { return count; },
+  };
+  return true;
+}
+
+var TV_PLAYER_RE = /tv-player/i;
+var LOUNGE_RE = /\/api\/lounge\/bc\/(?:bind|test)(?:[?#]|$)/i;
+
+function stackMatches(re) {
+  try { return re.test(String(new Error().stack || "")); } catch (e) { return false; }
+}
+
+// Coalesce same-tick 0ms setTimeout bursts into a single FIFO turn (no Error().stack overhead),
+// preserving order, args, and clearTimeout cancellation.
+export function installEarlyTimerAndSizeOpts(win) {
+  var w = win || (typeof window !== "undefined" ? window : null);
+  if (!w || w.__AXOTUBE_EARLY_OPTS__) return false;
+  var origTo = w.setTimeout, origClearTo = w.clearTimeout;
+  if (typeof origTo === "function" && typeof origClearTo === "function") {
+    var q = [], qMap = {}, nextToId = 800000000, scheduled = false;
+    function flushQ() {
+      var batch = q, i, it;
+      q = [];
+      scheduled = false;
+      for (i = 0; i < batch.length; i++) {
+        it = batch[i];
+        delete qMap[it.id];
+        if (!it.c) try { it.fn.apply(w, it.a); } catch (e) {}
+      }
+    }
+    w.setTimeout = function (fn, delay) {
+      if (typeof fn === "function" && (delay === 0 || delay === undefined)) {
+        var id = nextToId++, it = { id: id, fn: fn, a: arguments.length > 2 ? Array.prototype.slice.call(arguments, 2) : undefined, c: false };
+        q.push(it);
+        qMap[id] = it;
+        if (!scheduled) { scheduled = true; origTo.call(w, flushQ, 0); }
+        return id;
+      }
+      return origTo.apply(w, arguments);
+    };
+    w.clearTimeout = function (id) {
+      if (id >= 800000000 && qMap[id]) { qMap[id].c = true; delete qMap[id]; return; }
+      return origClearTo.call(w, id);
+    };
+  }
+
+  var origGcs = w.getComputedStyle;
+  if (typeof origGcs === "function") {
+    var gen = 0, cache = [];
+    function bump() { gen++; cache.length = 0; }
+    if (typeof w.addEventListener === "function") {
+      ["resize", "orientationchange", "fullscreenchange", "webkitfullscreenchange", "hashchange", "popstate"].forEach(function (ev) {
+        try { w.addEventListener(ev, bump, true); } catch (e) {}
+      });
+    }
+    w.getComputedStyle = function (el, pseudo) {
+      if (pseudo || !el || el.nodeType !== 1) return origGcs.apply(w, arguments);
+      var d = w.document, isRoot = d && (el === d.documentElement || el === d.body), now = isRoot ? 0 : Date.now(), i, c;
+      for (i = 0; i < cache.length; i++) {
+        c = cache[i];
+        if (c.el === el && c.g === gen && (isRoot || now - c.t < 100)) return c.s;
+      }
+      var res = origGcs.call(w, el, pseudo);
+      if (cache.length >= 8) cache.shift();
+      cache.push({ el: el, g: gen, t: now, s: res });
+      return res;
+    };
+    w.__AXOTUBE_INVALIDATE_GCS_CACHE__ = bump;
+  }
+
+  w.__AXOTUBE_EARLY_OPTS__ = true;
+  return true;
+}
+
+// Opt-in Lounge remote/Cast poll blocker: zero overhead unless enableLoungeRemoteControl === false.
+export function installLoungeGate(win, forceDisable) {
+  var w = win || (typeof window !== "undefined" ? window : null);
+  if (!w || w.__AXOTUBE_LOUNGE_GATE__) return false;
+  var disabled = forceDisable === true;
+  if (!disabled) {
+    try {
+      var p = JSON.parse((w.localStorage && w.localStorage.getItem("axotube:config:v2")) || "null");
+      disabled = ((p && p.data) || p || {}).enableLoungeRemoteControl === false;
+    } catch (e) {}
+  }
+  if (!disabled) return false;
+  if (typeof w.fetch === "function") {
+    var origFetch = w.fetch;
+    w.fetch = function (input) {
+      if (LOUNGE_RE.test(typeof input === "string" ? input : (input && input.url) || "") && typeof w.Promise === "function") {
+        return w.Promise.resolve(typeof w.Response === "function" ? new w.Response("", { status: 200 }) : { ok: true, status: 200, text: function () { return w.Promise.resolve(""); }, json: function () { return w.Promise.resolve({}); } });
+      }
+      return origFetch.apply(this, arguments);
+    };
+  }
+  var xp = w.XMLHttpRequest && w.XMLHttpRequest.prototype;
+  if (xp && typeof xp.open === "function" && typeof xp.send === "function") {
+    var origOpen = xp.open, origSend = xp.send, setTo = w.setTimeout;
+    xp.open = function (m, url) { this.__axoDropLounge = LOUNGE_RE.test(String(url || "")); return origOpen.apply(this, arguments); };
+    xp.send = function () {
+      if (!this.__axoDropLounge) return origSend.apply(this, arguments);
+      var xhr = this, props = { readyState: 4, status: 200, responseText: "" };
+      Object.keys(props).forEach(function (k) {
+        try { Object.defineProperty(xhr, k, { configurable: true, get: function () { return props[k]; } }); } catch (e) {}
+      });
+      if (typeof setTo === "function") setTo.call(w, function () {
+        ["onreadystatechange", "onload", "onloadend"].forEach(function (h) {
+          try { if (typeof xhr[h] === "function") xhr[h](); } catch (e) {}
+        });
+      }, 0);
+    };
+  }
+  w.__AXOTUBE_LOUNGE_GATE__ = true;
   return true;
 }
 
@@ -305,8 +464,27 @@ if (!isSafeModeActive()) {
   } catch (e) {}
 
   // Install centralized early YouTube TV experiment flag hooks (ytcfg + environment).
-  installEarlyFlags(window);
+  try {
+    installEarlyFlags(window);
+  } catch (e) {}
 
   // Pre-boot YouTube TV turbo hooks when performanceMode is medium, balanced, or ultra.
-  installEarlyYoutubeTurbo(window);
+  try {
+    installEarlyYoutubeTurbo(window);
+  } catch (e) {}
+
+  // Defer YouTube's 40 Hz (25ms) mouse-shake poller until first mousemove on TV remotes.
+  try {
+    installMouseShakeTimerGate(window);
+  } catch (e) {}
+
+  // Batch tv-player 0ms setTimeout bursts & cache live getComputedStyle lookups.
+  try {
+    installEarlyTimerAndSizeOpts(window);
+  } catch (e) {}
+
+  // Opt-in Lounge remote/Cast blocker (zero overhead when enableLoungeRemoteControl !== false).
+  try {
+    installLoungeGate(window);
+  } catch (e) {}
 }

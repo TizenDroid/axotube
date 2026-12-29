@@ -343,17 +343,20 @@ test("mostReplayedHeatmap stops calling getBoundingClientRect while controls are
   );
   ctx.__hm.initMostReplayedHeatmap();
 
-  // First call with 0x0 rect records hidden key; subsequent calls must skip getBoundingClientRect.
+  // First call with 0x0 rect records hidden throttle (1.5s); immediate repeats skip getBoundingClientRect.
   ctx.__hm.syncHeatmapPosition(overlayEl, anchor);
   assert.equal(rectCalls, 2);
   ctx.__hm.syncHeatmapPosition(overlayEl, anchor);
   ctx.__hm.syncHeatmapPosition(overlayEl, anchor);
   assert.equal(rectCalls, 2);
 
-  // timeTick after 5s must also skip measuring while hidden.
-  nowVal = 6000;
+  // timeTick within the 1.5s throttle skips measuring; after 5s it retries so returning controls recover.
+  nowVal = 2000;
   listenerMap.timeTick();
   assert.equal(rectCalls, 2);
+  nowVal = 6000;
+  listenerMap.timeTick();
+  assert.equal(rectCalls, 4);
 
   ctx.__hm.destroyMostReplayedHeatmap();
 });

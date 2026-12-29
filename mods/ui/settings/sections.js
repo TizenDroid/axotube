@@ -10,14 +10,14 @@ import { getPairingInfo } from "../../shared/pairingInfo.js";
 import { getServiceStatus, refreshStatus } from "../../shared/serviceStatus.js";
 import { getSleepTimerLabel } from "../../chunks/audioModeLazy.js";
 import { getResolutionClampInfo } from "../../features/preferredVideoQuality.js";
-import { GITHUB_URL, DISCORD_URL, DIAGNOSTICS_URL, manifestList, manifestSetting, manifestEnum, manifestThemeColors, getSettingsTables, getSegmentTypes, segmentMode, toggle, radio, submenu, heading, livePanel, withHint, launchChoice, platformCaps, isSettingAllowed, isDependencyMet, rangeValuesFor, formatRangeVal, SECTION_ICON, SETTING_ICON, CUSTOM_CONTROLS, SPECIAL_RENDER, SIMPLE_MODE_ITEMS } from "./metadata.js";
+import { GITHUB_URL, DISCORD_URL, DIAGNOSTICS_URL, manifestList, manifestSectionList, manifestOptionKeys, manifestSetting, manifestEnum, manifestThemeColors, getSettingsTables, getSegmentTypes, segmentMode, toggle, radio, submenu, heading, livePanel, withHint, launchChoice, platformCaps, getActivePlatformCached, isSettingAllowed, isDependencyMet, rangeValuesFor, formatRangeVal, SECTION_ICON, SETTING_ICON, CUSTOM_CONTROLS, SPECIAL_RENDER, SIMPLE_MODE_ITEMS } from "./metadata.js";
 function resolveManifestText(key, fallback) {
   if (!key) return fallback;
   var translated = t(key);
   return translated && translated !== key ? translated : fallback;
 }
-export function renderManifestSetting(entry, caps, labelOverride) {
-  if (!entry || !isSettingAllowed(entry, caps) || !isDependencyMet(entry) || CUSTOM_CONTROLS[entry.control]) return null;
+export function renderManifestSetting(entry, caps, labelOverride, activePlatformOverride, clampInfoOverride) {
+  if (!entry || !isSettingAllowed(entry, caps, activePlatformOverride) || !isDependencyMet(entry) || CUSTOM_CONTROLS[entry.control]) return null;
   var sp = SPECIAL_RENDER[entry.key];
   var label = labelOverride || (sp && sp[0] ? t(sp[0]) : resolveManifestText(entry.labelKey, entry.label));
   var icon = sp && sp[1] || SETTING_ICON[entry.key] || entry.icon || SECTION_ICON[entry.section] || "SETTINGS";
@@ -29,11 +29,15 @@ export function renderManifestSetting(entry, caps, labelOverride) {
     var f = fmt || function (v) {
       return entry.options && entry.options[v] || String(v);
     };
-    var enumNode = submenu(label, icon, Object.keys(entry.options || {}).map(function (v) {
-      return radio(f(v), entry.key, v);
-    }), heading(label, sub));
-    if (entry.key === "preferredVideoQuality" && typeof getResolutionClampInfo === "function") {
-      var clampInfo = getResolutionClampInfo();
+    var optKeys = manifestOptionKeys(entry);
+    var opts = new Array(optKeys.length);
+    for (var oi = 0; oi < optKeys.length; oi++) {
+      var v = optKeys[oi];
+      opts[oi] = radio(f(v), entry.key, v);
+    }
+    var enumNode = submenu(label, icon, opts, heading(label, sub));
+    if (entry.key === "preferredVideoQuality") {
+      var clampInfo = clampInfoOverride !== undefined ? clampInfoOverride : (typeof getResolutionClampInfo === "function" ? getResolutionClampInfo() : null);
       if (clampInfo && clampInfo.clamped && clampInfo.hint) {
         withHint(enumNode, clampInfo.hint);
       }
@@ -51,9 +55,11 @@ export function renderManifestSetting(entry, caps, labelOverride) {
     var _f = fmt || function (v) {
       return formatRangeVal(v, entry);
     };
-    return submenu(label, icon, vals.map(function (v) {
-      return radio(_f(v), entry.key, v);
-    }), heading(label, sub));
+    var rOpts = new Array(vals.length);
+    for (var ri = 0; ri < vals.length; ri++) {
+      rOpts[ri] = radio(_f(vals[ri]), entry.key, vals[ri]);
+    }
+    return submenu(label, icon, rOpts, heading(label, sub));
   }
   return null;
 }
@@ -190,6 +196,8 @@ function resetSectionRow(sectionId) {
 }
 export function buildSettingsTree() {
   var caps = platformCaps();
+  var activePlatform = getActivePlatformCached();
+  var clampInfo = typeof getResolutionClampInfo === "function" ? getResolutionClampInfo() : null;
   var list = manifestList();
   if (configRead("settingsMode") === "simple") {
     var rows = [settingsModeRow(true), phoneSyncRow(caps)];
@@ -202,13 +210,13 @@ export function buildSettingsTree() {
       var entry = manifestSetting(key);
       if (entry && entry.tier === "simple") {
         shownKeys[key] = 1;
-        var r = renderManifestSetting(entry, caps, simpleLabel);
+        var r = renderManifestSetting(entry, caps, simpleLabel, activePlatform, clampInfo);
         if (r) rows.push(r);
       }
     }
     for (var _i = 0; _i < list.length; _i++) {
       if (list[_i].tier === "simple" && !shownKeys[list[_i].key]) {
-        var _r = renderManifestSetting(list[_i], caps);
+        var _r = renderManifestSetting(list[_i], caps, undefined, activePlatform, clampInfo);
         if (_r) rows.push(_r);
       }
     }
@@ -230,33 +238,34 @@ export function buildSettingsTree() {
   for (var _i2 = 0; _i2 < segs.length; _i2++) placed[segs[_i2].key] = 1;
   var pick = function pick(k) {
     placed[k] = 1;
-    return renderManifestSetting(manifestSetting(k), caps);
+    return renderManifestSetting(manifestSetting(k), caps, undefined, activePlatform, clampInfo);
   };
   var picks = function picks(ks) {
     return ks.map(pick);
   };
   var sec = function sec(p, icon, ch) {
-    var title = t("".concat(p, ".title"));
-    return submenu(title, icon, ch, heading(title, t("".concat(p, ".subtitle"))));
+    var title = t(p + ".title");
+    return submenu(title, icon, ch, heading(title, t(p + ".subtitle")));
   };
   var arrSub = function arrSub(p, key, opts, icon) {
-    var title = t("".concat(p, ".title"));
+    var title = t(p + ".title");
     return {
       name: title,
       icon: icon || "TAB_MORE",
       value: null,
       arrayToEdit: key,
-      menuHeader: heading(title, t("".concat(p, ".subtitle"))),
+      menuHeader: heading(title, t(p + ".subtitle")),
       options: opts
     };
   };
   var renderSection = function renderSection(secId) {
+    var secEntries = manifestSectionList(secId);
     var out = [];
-    for (var _i3 = 0; _i3 < list.length; _i3++) {
-      var e = list[_i3];
-      if (e.section === secId && !placed[e.key]) {
+    for (var _i3 = 0; _i3 < secEntries.length; _i3++) {
+      var e = secEntries[_i3];
+      if (!placed[e.key]) {
         placed[e.key] = 1;
-        var _r2 = renderManifestSetting(e, caps);
+        var _r2 = renderManifestSetting(e, caps, undefined, activePlatform, clampInfo);
         if (_r2) out.push(_r2);
       }
     }
@@ -267,11 +276,8 @@ export function buildSettingsTree() {
 
   // 1. Playback
   var qualityFormatSub = sec("settings.submenus.qualityFormat", "VIDEO_QUALITY_4K", picks(["preferredVideoQuality", "videoPreferredCodec", "codecPriority", "cap30fps", "blockAiSuperResolution", "preferDolby51Passthrough", "blockVoiceBoostAudio", "cinemaZoomMode"]));
-  if (typeof getResolutionClampInfo === "function") {
-    var qfClamp = getResolutionClampInfo();
-    if (qfClamp && qfClamp.clamped && qfClamp.hint) {
-      withHint(qualityFormatSub, qfClamp.hint);
-    }
+  if (clampInfo && clampInfo.clamped && clampInfo.hint) {
+    withHint(qualityFormatSub, clampInfo.hint);
   }
   var speedSub = sec("settings.submenus.speed", "SPEED_RUN", picks(["videoSpeed", "speedSettingsIncrement", "enableSpeedPerChannel"]));
   var videoBehaviorSub = sec("settings.submenus.videoBehavior", "REPLAY", picks(["enableStartFromZero", "enableGoHomeOnVideoEnd", "enableReturnDislike", "enableExactUploadDate", "enableChapterStrip", "enablePauseOnBlur", "enableAutoResumeOnMenuClose", "enableAutoUnstall", "sabrFallbackMode", "enableLongSessionRefresh", "enableMostReplayedHeatmap", "enableJumpToPeak", "preferSponsorBlockHighlight", "hidePremiumJumpAheadPrompt", "enableGifComments", "enableCdnResilience", "preferRedirectEnd"]));
@@ -339,7 +345,7 @@ export function buildSettingsTree() {
     version: AXOTUBE_VERSION
   })));
   var userAgentEntry = manifestSetting("userAgentProfile");
-  var userAgentSub = isSettingAllowed(userAgentEntry, caps) ? sec("settings.advanced.userAgent", "LANGUAGE", [radio(t("settings.advanced.userAgent.samsung"), "userAgentProfile", "samsung", ["auto"]), radio(t("settings.advanced.userAgent.android"), "userAgentProfile", "android"), radio(t("settings.advanced.userAgent.ps4"), "userAgentProfile", "ps4"), radio(t("settings.advanced.userAgent.rotate"), "userAgentProfile", "rotate")]) : null;
+  var userAgentSub = isSettingAllowed(userAgentEntry, caps, activePlatform) ? sec("settings.advanced.userAgent", "LANGUAGE", [radio(t("settings.advanced.userAgent.samsung"), "userAgentProfile", "samsung", ["auto"]), radio(t("settings.advanced.userAgent.android"), "userAgentProfile", "android"), radio(t("settings.advanced.userAgent.ps4"), "userAgentProfile", "ps4"), radio(t("settings.advanced.userAgent.rotate"), "userAgentProfile", "rotate")]) : null;
   var isWebosRuntime = typeof isWebOS === "function" && isWebOS();
   var launchSub = caps.supportsUserAgentOverride === false || isWebosRuntime ? null : !caps.hasControlServer ? null : submenu(t("settings.advanced.launch.title"), "CAST_MOBILE", [launchChoice(t("settings.advanced.launch.auto"), "AUTO_AWESOME", "auto"), launchChoice(t("settings.advanced.launch.proxy"), "TV", "proxy"), launchChoice(t("settings.advanced.launch.debugger"), "SETTINGS_REMOTE", "debugger")], heading(t("settings.advanced.launch.title"), t("settings.advanced.launch.subtitle")), refreshStatus);
   var tvExtrasItems = [pick("enableTizenSmartHubPreview"), pick("enableTizenScreenWake"), userAgentSub, launchSub, pick("enableWebosNativeToasts"), pick("enableWebosHardwareScreenOff"), pick("enableWebosNoReloadSpeed"), pick("enableAndroidHomeChannel"), pick("enableAndroidSystemPip"), pick("enableAndroidBackgroundAudio"), pick("enableAndroidVp9RedTintFix"), pick("enableAndroidAmbilight"), pick("autoFrameRate"), pick("autoFrameRatePauseVideoFor")];
