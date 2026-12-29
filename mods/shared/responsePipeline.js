@@ -5,8 +5,8 @@ import { scanYttv } from "./yttvScanner.js";
 
 // Unified JSON.parse response pipeline + iterative single-pass AST visitor (ES5-safe).
 var installedParse = null;
-// Matches "trackingParams" only; "clickTrackingParams" keeps its value.
-var TRACKING_PARAMS_RE = /"trackingParams":"[^"]*"/g;
+// Matches non-empty "trackingParams" only; "clickTrackingParams" keeps its value.
+var TRACKING_PARAMS_RE = /"trackingParams":"[^"]+"/g;
 // Total rescans of YouTube's module registry: 20 quick ones plus about a minute
 // of slower ones.
 var PARSER_RESCAN_LIMIT = 32;
@@ -550,9 +550,10 @@ export function installResponsePipeline(filters) {
     // tokens are left alone.
     if (
       typeof inputText === "string" &&
+      inputText.length > 32 &&
+      configRead("stripTrackingParams") !== false &&
       inputText.indexOf('"trackingParams"') !== -1 &&
-      inputText.indexOf('"playbackTracking"') === -1 &&
-      configRead("stripTrackingParams") !== false
+      inputText.indexOf('"playbackTracking"') === -1
     ) {
       inputText = inputText.replace(TRACKING_PARAMS_RE, '"trackingParams":""');
     }
