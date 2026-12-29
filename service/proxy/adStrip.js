@@ -27,6 +27,24 @@ var NAV_OBJ_KEYS = [
   "signalServiceEndpoint"
 ];
 
+var DEAD_TELEMETRY_KEYS = {
+  visibilityLoggingDirectives: true,
+  adLoggingData: true,
+  adLayoutLoggingData: true,
+  loggingExpectations: true,
+  clientEventData: true,
+  logVisibilityUpdates: true,
+  engagementPanelLoggingDirectives: true,
+  interactionLoggingContext: true,
+  csiAction: true
+};
+
+var TRACKING_PARAMS_TRIM_PATHS = {
+  "/youtubei/v1/next": true,
+  "/youtubei/v1/browse": true,
+  "/youtubei/v1/search": true
+};
+
 var STRIP_KEYS = {
   adPlacements: true,
   adSlots: true,
@@ -123,6 +141,16 @@ function isNavigationObject(node, parentKey) {
 var hasOwn = Object.prototype.hasOwnProperty;
 var isArray = Array.isArray;
 
+function shouldTrimTrackingParams(urlPath) {
+  if (!urlPath) return false;
+  var pathname = stripQuery(urlPath);
+  if (TRACKING_PARAMS_TRIM_PATHS[pathname]) return true;
+  if (pathname.indexOf("/youtubei/v1/next/") === 0) return true;
+  if (pathname.indexOf("/youtubei/v1/browse/") === 0) return true;
+  if (pathname.indexOf("/youtubei/v1/search/") === 0) return true;
+  return false;
+}
+
 function deduplicateThumbnailsArray(arr, state) {
   var len = isArray(arr) ? arr.length : 0;
   if (len <= 1) return;
@@ -160,6 +188,54 @@ function deduplicateThumbnailsArray(arr, state) {
     arr[writeIdx] = item;
     writeIdx += 1;
   }
+  // When YouTube sends 4+ sizes per tile, keep crisp largest (HD/720p),
+  // one mid (~480w) option, and smallest fallback to shrink /next & /browse JSON.
+  if (writeIdx >= 4) {
+    var maxIdx = -1;
+    var maxArea = -1;
+    var minIdx = -1;
+    var minArea = Infinity;
+    var midIdx = -1;
+    var midDist = Infinity;
+    var keep = [];
+    for (var j = 0; j < writeIdx; j++) {
+      var t = arr[j];
+      var w = t && typeof t.width === "number" && t.width > 0 ? t.width : 0;
+      var h = t && typeof t.height === "number" && t.height > 0 ? t.height : 0;
+      if (!w || !h) {
+        keep.push(j);
+        continue;
+      }
+      var area = w * h;
+      if (area > maxArea) { maxArea = area; maxIdx = j; }
+      if (area < minArea) { minArea = area; minIdx = j; }
+      var dist = Math.abs(w - 480);
+      if (dist < midDist) { midDist = dist; midIdx = j; }
+    }
+    if (maxIdx !== -1 && minIdx !== -1 && keep.length === 0) {
+      var keptMap = {};
+      var keptList = [];
+      keptMap[minIdx] = true;
+      keptList.push(minIdx);
+      if (midIdx !== -1 && !keptMap[midIdx]) {
+        keptMap[midIdx] = true;
+        keptList.push(midIdx);
+      }
+      if (!keptMap[maxIdx]) {
+        keptMap[maxIdx] = true;
+        keptList.push(maxIdx);
+      }
+      keptList.sort(function (x, y) { return x - y; });
+      if (keptList.length < writeIdx) {
+        var trimmedCount = writeIdx - keptList.length;
+        for (var m = 0; m < keptList.length; m++) {
+          arr[m] = arr[keptList[m]];
+        }
+        writeIdx = keptList.length;
+        removed += trimmedCount;
+      }
+    }
+  }
   if (removed > 0) {
     arr.length = writeIdx;
     state.strippedCount += removed;
@@ -186,16 +262,16 @@ function stripNode(node, state, depth, parentKey) {
   var isNav = -1;
   for (var key in node) {
     if (!hasOwn.call(node, key)) continue;
-    if (key === "trackingParams" || key === "attestation" || key === "frameworkUpdates") {
+    if (key === "attestation" || key === "frameworkUpdates") {
       continue;
     }
-    if (STRIP_KEYS[key] || AD_RENDERER_KEYS[key]) {
+    if (STRIP_KEYS[key] || AD_RENDERER_KEYS[key] || DEAD_TELEMETRY_KEYS[key]) {
       delete node[key];
       state.strippedCount += 1;
     } else if (key === "masthead" && isMastheadAdObject(node[key])) {
       delete node[key];
       state.strippedCount += 1;
-    } else if (key === "clickTrackingParams") {
+    } else if (key === "clickTrackingParams" || (state.trimTracking && key === "trackingParams")) {
       if (isNav === -1) isNav = isNavigationObject(node, parentKey) ? 1 : 0;
       if (!isNav) {
         delete node[key];
@@ -240,7 +316,11 @@ function stripInnertubeAds(rawText, urlPath) {
     return { text: rawText, strippedCount: 0, dedupedThumbnails: 0, skipped: true };
   }
 
-  var state = { strippedCount: 0, dedupedThumbnails: 0 };
+  var state = {
+    strippedCount: 0,
+    dedupedThumbnails: 0,
+    trimTracking: shouldTrimTrackingParams(urlPath)
+  };
   stripNode(parsed, state, 0, "");
 
   if (state.strippedCount === 0) {

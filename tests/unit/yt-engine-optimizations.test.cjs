@@ -482,3 +482,194 @@ test("early.js: adaptive 100ms tv-player throttle cuts idle ticks while keeping 
   fakeNow = 3050; cb(); // runs (9)
   assert.equal(ticks, 9);
 });
+
+test("early.js: installEarlyTimerAndSizeOpts batches tv-player 0ms setTimeout FIFO and honors clearTimeout", () => {
+  const realTo = [];
+  let nextId = 1;
+  const win = {
+    location: { search: "", hash: "" },
+    navigator: { userAgent: "SmartTV" },
+    setTimeout(fn, delay) {
+      const id = nextId++;
+      realTo.push({ id, fn, delay });
+      return id;
+    },
+    clearTimeout() {},
+    addEventListener() {},
+    removeEventListener() {},
+  };
+  const ctx = chrome47.createContext({
+    window: win,
+    document: { addEventListener() {}, removeEventListener() {} },
+    console,
+    initExperimentalResolution: () => {},
+    initCodecPreference: () => {},
+    installCorsShim: () => {},
+    installEarlyFlags: () => {},
+    installEarlyYoutubeTurbo: () => {},
+  });
+  vm.runInContext(blankSyntax(read("mods/early.js")), ctx, { filename: "early.js" });
+  assert.equal(win.__AXOTUBE_EARLY_OPTS__, true);
+
+  const order = [];
+  ctx.__push = (v) => order.push(v);
+
+  // Non-tv-player and delay > 0 pass straight through
+  vm.runInContext("window.setTimeout(function(){__push('app')}, 0);", ctx, { filename: "http://127.0.0.1/axotube/app.js" });
+  vm.runInContext("window.setTimeout(function(){__push('later')}, 50);", ctx, { filename: "http://127.0.0.1/s/player/tv-player-ias-tcl.js" });
+  assert.equal(realTo.length, 2);
+
+  // 3 same-tick tv-player 0ms timeouts coalesce into 1 real setTimeout(0)
+  const id1 = vm.runInContext("window.setTimeout(function(x){__push('t1:'+x)}, 0, 'a');", ctx, { filename: "http://127.0.0.1/s/player/tv-player-ias-tcl.js" });
+  const id2 = vm.runInContext("window.setTimeout(function(){__push('t2')}, 0);", ctx, { filename: "http://127.0.0.1/s/player/tv-player-ias-tcl.js" });
+  const id3 = vm.runInContext("window.setTimeout(function(){__push('t3')}, undefined);", ctx, { filename: "http://127.0.0.1/s/player/tv-player-ias-tcl.js" });
+  assert.ok(id1 >= 800000000 && id2 > id1 && id3 > id2);
+  assert.equal(realTo.length, 3, "3 tv-player 0ms calls schedule only 1 real timer");
+
+  // Cancel middle item before flush
+  win.clearTimeout(id2);
+  realTo[2].fn();
+  assert.deepEqual(order, ["t1:a", "t3"]);
+});
+
+test("early.js: getComputedStyle cache hits within TTL/gen, skips pseudo, invalidates on resize/hashchange", () => {
+  let gcsCalls = 0;
+  let fakeNow = 1000;
+  const listeners = {};
+  const rootEl = { nodeType: 1 };
+  const playerEl = { nodeType: 1 };
+  const doc = { documentElement: rootEl, body: { nodeType: 1 }, addEventListener() {}, removeEventListener() {} };
+  const win = {
+    document: doc,
+    location: { search: "", hash: "" },
+    navigator: { userAgent: "SmartTV" },
+    getComputedStyle(el, pseudo) {
+      gcsCalls += 1;
+      return { tag: el === rootEl ? "root" : "player", pseudo: pseudo || null, call: gcsCalls };
+    },
+    addEventListener(type, fn) {
+      if (!listeners[type]) listeners[type] = [];
+      listeners[type].push(fn);
+    },
+    removeEventListener() {},
+  };
+  const ctx = chrome47.createContext({
+    window: win,
+    document: doc,
+    console,
+    Date: { now: () => fakeNow },
+    initExperimentalResolution: () => {},
+    initCodecPreference: () => {},
+    installCorsShim: () => {},
+    installEarlyFlags: () => {},
+    installEarlyYoutubeTurbo: () => {},
+  });
+  vm.runInContext(blankSyntax(read("mods/early.js")), ctx, { filename: "early.js" });
+
+  // Non-root cached within 100ms
+  const p1 = win.getComputedStyle(playerEl);
+  const p2 = win.getComputedStyle(playerEl);
+  assert.equal(p1, p2);
+  assert.equal(gcsCalls, 1);
+
+  // Pseudo bypasses cache
+  win.getComputedStyle(playerEl, "::before");
+  assert.equal(gcsCalls, 2);
+
+  // TTL expiration re-reads non-root
+  fakeNow = 1200;
+  win.getComputedStyle(playerEl);
+  assert.equal(gcsCalls, 3);
+
+  // Root stays cached across time until resize/hashchange
+  const r1 = win.getComputedStyle(rootEl);
+  fakeNow = 9000;
+  assert.equal(win.getComputedStyle(rootEl), r1);
+  assert.equal(gcsCalls, 4);
+
+  // resize invalidates cache
+  listeners.resize[0]();
+  win.getComputedStyle(rootEl);
+  assert.equal(gcsCalls, 5);
+});
+
+test("early.js: installLoungeGate is zero-overhead when default/true and blocks bind/test when false", async () => {
+  // Default ON -> does NOT install Lounge gate or intercept /api/lounge/bc/bind
+  let onFetchCalled = false;
+  const origFetch = () => { onFetchCalled = true; return Promise.resolve({ ok: true, status: 200, fromReal: true }); };
+  function FakeXHR() {}
+  FakeXHR.prototype.open = function (m, url) { this._opened = url; };
+  FakeXHR.prototype.send = function () { this._sentReal = true; };
+
+  const winOn = {
+    location: { search: "", hash: "" },
+    navigator: { userAgent: "SmartTV" },
+    localStorage: { getItem: () => JSON.stringify({ data: { enableLoungeRemoteControl: true } }) },
+    fetch: origFetch,
+    XMLHttpRequest: FakeXHR,
+    Promise,
+  };
+  const ctxOn = chrome47.createContext({
+    window: winOn,
+    document: { addEventListener() {}, removeEventListener() {} },
+    console,
+    initExperimentalResolution: () => {},
+    initCodecPreference: () => {},
+    installCorsShim: () => {},
+    installEarlyFlags: () => {},
+    installEarlyYoutubeTurbo: () => {},
+  });
+  vm.runInContext(blankSyntax(read("mods/early.js")), ctxOn, { filename: "early.js" });
+  assert.equal(winOn.__AXOTUBE_LOUNGE_GATE__, undefined);
+  await winOn.fetch("https://www.youtube.com/api/lounge/bc/bind?VER=8");
+  assert.equal(onFetchCalled, true);
+
+  // Explicitly false -> blocks /api/lounge/bc/bind & /test, leaves /youtubei/v1/player untouched
+  const realFetchCalls = [];
+  function FakeXHR2() {}
+  FakeXHR2.prototype.open = function (m, url) { this._opened = url; };
+  FakeXHR2.prototype.send = function () { this._sentReal = true; };
+  const winOff = {
+    location: { search: "", hash: "" },
+    navigator: { userAgent: "SmartTV" },
+    localStorage: { getItem: () => JSON.stringify({ data: { enableLoungeRemoteControl: false } }) },
+    fetch: (url) => { realFetchCalls.push(url); return Promise.resolve({ ok: true, status: 200, fromReal: true }); },
+    XMLHttpRequest: FakeXHR2,
+    Promise,
+    setTimeout: (fn) => { fn(); return 1; },
+  };
+  const ctxOff = chrome47.createContext({
+    window: winOff,
+    document: { addEventListener() {}, removeEventListener() {} },
+    console,
+    initExperimentalResolution: () => {},
+    initCodecPreference: () => {},
+    installCorsShim: () => {},
+    installEarlyFlags: () => {},
+    installEarlyYoutubeTurbo: () => {},
+  });
+  vm.runInContext(blankSyntax(read("mods/early.js")), ctxOff, { filename: "early.js" });
+  assert.equal(winOff.__AXOTUBE_LOUNGE_GATE__, true);
+
+  const rBind = await winOff.fetch("https://www.youtube.com/api/lounge/bc/bind?VER=8");
+  assert.equal(rBind.status, 200);
+  assert.equal(realFetchCalls.length, 0);
+
+  await winOff.fetch("https://www.youtube.com/youtubei/v1/player");
+  assert.equal(realFetchCalls.length, 1);
+
+  const xBind = new winOff.XMLHttpRequest();
+  let loaded = false;
+  xBind.onload = () => { loaded = true; };
+  xBind.open("POST", "https://www.youtube.com/api/lounge/bc/test?VER=8");
+  xBind.send();
+  assert.equal(xBind._sentReal, undefined);
+  assert.equal(xBind.readyState, 4);
+  assert.equal(xBind.status, 200);
+  assert.equal(loaded, true);
+
+  const xPlayer = new winOff.XMLHttpRequest();
+  xPlayer.open("POST", "https://www.youtube.com/youtubei/v1/next");
+  xPlayer.send();
+  assert.equal(xPlayer._sentReal, true);
+});
