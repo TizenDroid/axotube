@@ -168,6 +168,14 @@ test("preferredVideoQuality seedYtPlayerQuality skips duplicate default localSto
   assert.equal(writes, 1);
   assert.equal(ctx.__seed(), true);
   assert.equal(writes, 1, "duplicate default seed call must skip localStorage.setItem");
+
+  // External overwrite (e.g., manual quality change in YT UI) or storage clear must re-seed.
+  store["yt-player-quality"] = JSON.stringify({ data: "{\"quality\":360}" });
+  assert.equal(ctx.__seed(), true);
+  assert.equal(writes, 2);
+  delete store["yt-player-quality"];
+  assert.equal(ctx.__seed(), true);
+  assert.equal(writes, 3);
 });
 
 test("cdnResilience playbackGuard skips querying video on non-watch routes", () => {
