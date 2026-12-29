@@ -3,10 +3,12 @@
 // and pictureInPicture.js into one cached pass. Strictly ES5 / Chromium 38+ safe.
 
 var CACHE_TTL_MS = 2000;
+var STEADY_CACHE_TTL_MS = 30000;
 var cachedRegistry = null;
 var cachedAt = 0;
 var cachedKeyCount = -1;
 var cachedResult = null;
+var cachedSteady = false;
 
 function nowMs() {
   return Date.now ? Date.now() : new Date().getTime();
@@ -25,6 +27,7 @@ export function resetYttvScannerCache() {
   cachedAt = 0;
   cachedKeyCount = -1;
   cachedResult = null;
+  cachedSteady = false;
 }
 
 export function scanYttv(force) {
@@ -35,6 +38,7 @@ export function scanYttv(force) {
   }
 
   var now = nowMs();
+  var effectiveTtl = cachedSteady ? STEADY_CACHE_TTL_MS : CACHE_TTL_MS;
   if (
     !force &&
     cachedResult &&
@@ -42,7 +46,7 @@ export function scanYttv(force) {
     cachedResult.jsonModules &&
     cachedResult.jsonModules.length > 0 &&
     cachedResult.resolverEntry &&
-    now - cachedAt < CACHE_TTL_MS
+    now - cachedAt < effectiveTtl
   ) {
     return cachedResult;
   }
@@ -64,6 +68,9 @@ export function scanYttv(force) {
     cachedKeyCount === keys.length
   ) {
     cachedAt = now;
+    if (cachedResult.jsonModules && cachedResult.jsonModules.length > 0 && cachedResult.resolverEntry) {
+      cachedSteady = true;
+    }
     return cachedResult;
   }
 
@@ -114,6 +121,7 @@ export function scanYttv(force) {
   cachedRegistry = roots;
   cachedAt = now;
   cachedKeyCount = keys.length;
+  cachedSteady = false;
   cachedResult = {
     root: roots,
     keys: keys,

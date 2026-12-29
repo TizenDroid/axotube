@@ -43,6 +43,9 @@ function safeReadOwn(node, key) {
   if (!node || (typeof node !== "object" && typeof node !== "function")) {
     return { ok: false, value: undefined };
   }
+  if (!Object.prototype.hasOwnProperty.call(node, key)) {
+    return { ok: false, value: undefined };
+  }
   var desc = null;
   try {
     desc = Object.getOwnPropertyDescriptor(node, key);

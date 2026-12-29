@@ -1156,7 +1156,8 @@ function isOnlyNonPanelFocusMutation(mutations) {
   for (var i = 0; i < mutations.length; i++) {
     var m = mutations[i];
     if (!m) continue;
-    if (m.type !== "attributes" || m.attributeName !== "class") {
+    if (m.type === "characterData") continue;
+    if (m.type !== "attributes" || (m.attributeName !== "class" && m.attributeName !== "style")) {
       return false;
     }
     var target = m.target;

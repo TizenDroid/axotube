@@ -24,6 +24,8 @@ var BACK_KEY_CODES = [27, 8, 461, 10009];
 var lastPillVideoId = "";
 var lastPillChapterIdx = -1;
 var pillHideTimer = null;
+var pillMaybeMounted = false;
+var hintMaybeMounted = false;
 
 var stripOpen = false;
 var stripChapters = [];
@@ -109,6 +111,7 @@ export function hideChapterPill(docOverride) {
     }
     pillHideTimer = null;
   }
+  if (!pillMaybeMounted && docOverride === undefined) return;
   var doc = docOverride !== undefined ? docOverride : typeof document !== "undefined" ? document : null;
   if (doc && typeof doc.getElementById === "function") {
     var existing = doc.getElementById(CHAPTER_PILL_ID);
@@ -116,9 +119,11 @@ export function hideChapterPill(docOverride) {
       existing.parentNode.removeChild(existing);
     }
   }
+  pillMaybeMounted = false;
 }
 
 export function hideChapterChannelHint(docOverride) {
+  if (!hintMaybeMounted && docOverride === undefined) return;
   var doc = docOverride !== undefined ? docOverride : typeof document !== "undefined" ? document : null;
   if (doc && typeof doc.getElementById === "function") {
     var existing = doc.getElementById(CHAPTER_CH_HINT_ID);
@@ -126,27 +131,20 @@ export function hideChapterChannelHint(docOverride) {
       existing.parentNode.removeChild(existing);
     }
   }
+  hintMaybeMounted = false;
 }
 
 export function syncChapterChannelHint(opts) {
   var o = opts || {};
-  var win = o.window !== undefined ? o.window : typeof window !== "undefined" ? window : null;
-  var doc =
-    o.document !== undefined
-      ? o.document
-      : win && win.document
-        ? win.document
-        : typeof document !== "undefined"
-          ? document
-          : null;
-  hideChapterChannelHint(doc);
+  var docArg = o.document !== undefined ? o.document : o.doc;
+  hideChapterChannelHint(docArg);
   return false;
 }
 
 export function evaluateChapterPill(video, opts) {
   var o = opts || {};
-  var doc = o.document !== undefined ? o.document : typeof document !== "undefined" ? document : null;
-  hideChapterPill(doc);
+  var docArg = o.document !== undefined ? o.document : o.doc;
+  hideChapterPill(docArg);
   return false;
 }
 

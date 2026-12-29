@@ -11,6 +11,7 @@ import { setStyle, removeStyle } from "../../shared/styleManager.js";
 
 import { subscribeRoute } from "../../shared/eventBus.js";
 import { scheduleTimeout } from "../../shared/scheduler.js";
+import { isNavBusy, getNavBusyRemainingMs } from "../../shared/keyDispatcher.js";
 export const DOM_FALLBACK_STYLE_ID = "axotube-adblock-dom-fallback";
 export const HIDDEN_TILE_ATTR = "data-axotube-ad-hidden";
 
@@ -116,7 +117,11 @@ export function isInsideMultiview(el) {
 
 function cancelPendingFrame() {
   if (pendingFrame !== null) {
-    if (typeof cancelAnimationFrame === "function") {
+    if (typeof pendingFrame === "function") {
+      try {
+        pendingFrame();
+      } catch (e) {}
+    } else if (typeof cancelAnimationFrame === "function") {
       try {
         cancelAnimationFrame(pendingFrame);
       } catch (e) {}
@@ -129,7 +134,7 @@ function cancelPendingFrame() {
 }
 
 function clearTimers() {
-  pendingNodes = [];
+  cancelPendingFrame();
   for (var i = 0; i < pendingTimers.length; i++) {
     if (typeof pendingTimers[i] === "function") pendingTimers[i]();
   }
@@ -265,11 +270,38 @@ export function sweepAdTiles(docOverride) {
   return hiddenCount;
 }
 
+function scheduleObservedFlush() {
+  if (pendingFrame !== null) return;
+  var delay = 16;
+  if (typeof isNavBusy === "function" && isNavBusy()) {
+    var rem = typeof getNavBusyRemainingMs === "function" ? getNavBusyRemainingMs() : 200;
+    delay = Math.max(80, rem + 32);
+  }
+  if (typeof scheduleTimeout === "function") {
+    pendingFrame = scheduleTimeout(flushObservedNodes, delay);
+  } else if (typeof setTimeout === "function") {
+    var tid = setTimeout(flushObservedNodes, delay);
+    pendingFrame = function () {
+      clearTimeout(tid);
+    };
+  } else {
+    flushObservedNodes();
+  }
+}
+
 function flushObservedNodes() {
   pendingFrame = null;
+  if (pendingNodes.length === 0) return;
+  if (!configRead("enableAdBlock")) {
+    pendingNodes = [];
+    return;
+  }
+  if (typeof isNavBusy === "function" && isNavBusy()) {
+    scheduleObservedFlush();
+    return;
+  }
   var nodes = pendingNodes;
   pendingNodes = [];
-  if (!configRead("enableAdBlock") || nodes.length === 0) return;
   var scanned = 0;
   for (var i = 0; i < nodes.length && scanned < MAX_TILES_PER_SWEEP; i++) {
     var node = nodes[i];
@@ -306,7 +338,7 @@ function startDomSubscription(docOverride) {
         }
       }
       if (pendingNodes.length === 0) return;
-      flushObservedNodes();
+      scheduleObservedFlush();
     },
     { doc: doc, ignoreFocusClass: true },
   );
@@ -319,7 +351,7 @@ function stopDomSubscription() {
     } catch (e) {}
     observer = null;
   }
-  pendingNodes = [];
+  cancelPendingFrame();
 }
 
 function startBodyClassSubscription(docOverride) {
@@ -358,11 +390,22 @@ function scheduleBoundedSweeps(docOverride) {
   for (var i = 0; i < SWEEP_DELAYS_MS.length; i++) {
     var delay = SWEEP_DELAYS_MS[i];
     if (delay === 0) {
-      sweepAdTiles(docOverride);
+      if (docOverride || typeof isNavBusy !== "function" || !isNavBusy()) {
+        sweepAdTiles(docOverride);
+      } else {
+        var rem = typeof getNavBusyRemainingMs === "function" ? getNavBusyRemainingMs() : 150;
+        pendingTimers.push(
+          scheduleTimeout(function () {
+            if (configRead("enableAdBlock")) sweepAdTiles(docOverride);
+          }, Math.max(60, rem + 32)),
+        );
+      }
     } else {
       pendingTimers.push(
         scheduleTimeout(function () {
-          if (configRead("enableAdBlock")) sweepAdTiles(docOverride);
+          if (!configRead("enableAdBlock")) return;
+          if (!docOverride && typeof isNavBusy === "function" && isNavBusy()) return;
+          sweepAdTiles(docOverride);
         }, delay),
       );
     }

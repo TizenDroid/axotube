@@ -174,7 +174,10 @@ function patchObjectFlags(state, target, respectLowMem) {
       rec.map[key] = { hadOwn: hadOwn, value: hadOwn ? cloneFlagValue(target[key]) : undefined };
     }
     try {
-      target[key] = cloneFlagValue(flags[key]);
+      var nextVal = cloneFlagValue(flags[key]);
+      if (Array.isArray(nextVal) || target[key] !== nextVal) {
+        target[key] = nextVal;
+      }
     } catch (e) {}
   }
 }
@@ -388,6 +391,15 @@ function installWindowPropHook(win, state, propName, onValue) {
   }
 }
 
+function isTurboRelevantYtcfgArgs(args) {
+  if (!args || !args.length) return false;
+  if (args.length >= 2 && typeof args[0] === "string") {
+    var k = args[0];
+    return k === "EXPERIMENT_FLAGS" || Object.prototype.hasOwnProperty.call(TURBO_FLAGS, k);
+  }
+  return true;
+}
+
 function installHooks(win, state) {
   var earlyHook = getEarlyFlagsHook(win);
   if (earlyHook) {
@@ -398,10 +410,14 @@ function installHooks(win, state) {
           if (state.active) patchYtcfg(state, ytcfg, earlyHook);
         },
         onBeforeYtcfgSet: function (ytcfg, args) {
-          recordBeforeYtcfgSet(state, ytcfg, args);
+          if (state.active && isTurboRelevantYtcfgArgs(args)) {
+            recordBeforeYtcfgSet(state, ytcfg, args);
+          }
         },
-        onAfterYtcfgSet: function (ytcfg) {
-          patchYtcfgDataOnly(state, ytcfg);
+        onAfterYtcfgSet: function (ytcfg, args) {
+          if (state.active && isTurboRelevantYtcfgArgs(args)) {
+            patchYtcfgDataOnly(state, ytcfg);
+          }
         },
         onEnvironment: function (env) {
           if (state.active) patchEnvironment(state, env);
@@ -489,18 +505,20 @@ function ensureTurboBodyObserver(doc) {
 export function applyTurboBodyClasses(mode, docOverride) {
   var doc = docOverride !== undefined ? docOverride : typeof document !== "undefined" ? document : null;
   if (!doc || !doc.body || !doc.body.classList) return false;
-  var pairs = [
-    ["axotube-perf-medium", mode === "medium"],
-    ["axotube-perf-balanced", mode === "balanced" || mode === "ultra"],
-    ["axotube-perf-ultra", mode === "ultra"],
-  ];
+  var wantMedium = mode === "medium";
+  var wantBalanced = mode === "balanced" || mode === "ultra";
+  var wantUltra = mode === "ultra";
   try {
     var cl = doc.body.classList;
     var hasContains = typeof cl.contains === "function";
-    for (var i = 0; i < pairs.length; i++) {
-      if (!hasContains || cl.contains(pairs[i][0]) !== pairs[i][1]) {
-        cl.toggle(pairs[i][0], pairs[i][1]);
-      }
+    if (!hasContains || cl.contains("axotube-perf-medium") !== wantMedium) {
+      cl.toggle("axotube-perf-medium", wantMedium);
+    }
+    if (!hasContains || cl.contains("axotube-perf-balanced") !== wantBalanced) {
+      cl.toggle("axotube-perf-balanced", wantBalanced);
+    }
+    if (!hasContains || cl.contains("axotube-perf-ultra") !== wantUltra) {
+      cl.toggle("axotube-perf-ultra", wantUltra);
     }
     return true;
   } catch (e) {
@@ -555,7 +573,6 @@ export function initYoutubeTurbo(winOverride, docOverride) {
   }
   turboInitialized = true;
 
-  if (activeWin) installHooks(activeWin, getSharedState(activeWin));
   applyYoutubeTurbo(activeWin, activeDoc);
 
   if (activeDoc && !activeDoc.body && typeof activeDoc.addEventListener === "function" && !turboDomListener) {

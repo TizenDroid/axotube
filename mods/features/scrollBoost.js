@@ -137,13 +137,12 @@ function hasBlockingUi(docOverride, clockFn) {
     return blockingUiCacheVal;
   }
   var blocked = false;
-  // Fast path: reuse domBus-invalidated O(1) overlay cache to skip full-DOM [role="dialog"] scans.
+  // Fast path: reuse domBus-invalidated O(1) overlay cache directly (never cache false for 250ms).
   if (typeof hasOpenOverlayInDom === "function") {
     try {
       if (!hasOpenOverlayInDom(doc)) {
-        blockingUiCacheDoc = doc;
-        blockingUiCacheVal = false;
-        blockingUiCacheAt = now;
+        blockingUiCacheAt = -1;
+        blockingUiCacheDoc = null;
         return false;
       }
     } catch (e) {}

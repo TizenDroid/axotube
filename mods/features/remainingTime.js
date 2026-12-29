@@ -3,7 +3,7 @@
 // it is turned off or the video is live. Ported from VacuumTube's remaining-time.
 // Subscribes to PlayerController instead of attaching redundant <video> listeners.
 import { configRead, configChangeEmitter } from "../config.js";
-import { getCurrentPlayer, PlayerController } from "../shared/playerLifecycle.js";
+import { getCurrentPlayer, PlayerController, onWatchLeave } from "../shared/playerLifecycle.js";
 import {
   getCurrentTime,
   getDuration,
@@ -21,6 +21,10 @@ let showing = false;
 let initialized = false;
 let unsubscribers = [];
 let configListener = null;
+let lastRenderKey = "";
+let lastRenderedText = "";
+let lastFindLabelAt = 0;
+let writingOwnText = false;
 
 function pad(n) {
   return n < 10 ? "0" + n : String(n);
@@ -110,7 +114,14 @@ function writeTimeText(node, valueText) {
   const current = typeof node.data === "string" ? node.data : "";
   const slashIdx = current.indexOf(" / ");
   const next = slashIdx !== -1 ? valueText + current.slice(slashIdx) : valueText;
-  if (node.data !== next) node.data = next;
+  if (node.data !== next) {
+    writingOwnText = true;
+    try {
+      node.data = next;
+    } finally {
+      writingOwnText = false;
+    }
+  }
 }
 
 function disconnectDomObserver() {
@@ -177,10 +188,13 @@ function setLabel(next) {
   labelObserver = null;
   label = next;
   showing = false;
+  lastRenderKey = "";
+  lastRenderedText = "";
   if (label && typeof subscribeElement === "function") {
     labelObserver = subscribeElement(
       label,
       function () {
+        if (writingOwnText) return;
         render();
       },
       { characterData: true, childList: true, subtree: true },
@@ -199,19 +213,27 @@ export function formatEndingTime(remainingSeconds, nowMsOverride) {
   return h12 + ":" + pad(m) + " " + suffix;
 }
 
-function render() {
+function render(evt, isTimeTick) {
   const enabled = !!configRead("enableRemainingTime");
   if (!enabled && !showing) {
     disconnectDomObserver();
     return;
   }
 
-  if (!label || !label.parentNode || !hasVisibleText(label)) setLabel(findLabel());
+  const hasLabel = !!(label && label.parentNode && hasVisibleText(label));
+  if (!hasLabel) {
+    const now = Date.now();
+    if (isTimeTick && lastFindLabelAt > 0 && now - lastFindLabelAt < 1000) {
+      return;
+    }
+    lastFindLabelAt = now;
+    setLabel(findLabel());
+  }
   syncDomObserver();
   const node = getElapsedTextNode();
   if (!node) return;
 
-  const player = getCurrentPlayer();
+  const player = (evt && typeof evt === "object" && evt.player) || getCurrentPlayer();
   const duration = Math.floor(getDuration({ player: player }));
   const active =
     enabled &&
@@ -228,18 +250,31 @@ function render() {
       writeTimeText(node, secondsToTime(elapsed));
     }
     showing = false;
+    lastRenderKey = "";
+    lastRenderedText = "";
     return;
   }
 
   const elapsed = Math.floor(getCurrentTime({ player: player }));
   const rate = getPlaybackRate({ player: player }) || 1;
+  const showEnding = configRead("showEndingTime") === true;
+  const minuteKey = showEnding ? "|" + Math.floor(Date.now() / 60000) : "";
+  const key = elapsed + "|" + duration + "|" + rate + "|" + (showEnding ? "1" : "0") + minuteKey;
+  if (showing && key === lastRenderKey && lastRenderedText) {
+    const curData = typeof node.data === "string" ? node.data : "";
+    if (curData === lastRenderedText || curData.indexOf(lastRenderedText + " / ") === 0) {
+      return;
+    }
+  }
   const remaining = Math.round(Math.max(0, (duration - elapsed) / rate)); // speed-adjusted
   var text = "-" + secondsToTime(remaining);
-  if (configRead("showEndingTime") === true) {
+  if (showEnding) {
     text = text + " \u00b7 ends " + formatEndingTime(remaining);
   }
 
   showing = true;
+  lastRenderKey = key;
+  lastRenderedText = text;
   writeTimeText(node, text);
 }
 
@@ -248,12 +283,28 @@ export function initRemainingTime() {
   initialized = true;
 
   if (typeof PlayerController !== "undefined" && PlayerController && typeof PlayerController.on === "function") {
-    unsubscribers.push(PlayerController.on("timeTick", render));
+    unsubscribers.push(PlayerController.on("timeTick", function (evt) {
+      render(evt, true);
+    }));
     unsubscribers.push(PlayerController.on("play", render));
     unsubscribers.push(PlayerController.on("pause", render));
     unsubscribers.push(PlayerController.on("seek", render));
     unsubscribers.push(PlayerController.on("rateChange", render));
-    unsubscribers.push(PlayerController.on("videoChange", render));
+    unsubscribers.push(PlayerController.on("videoChange", function (evt) {
+      lastRenderKey = "";
+      lastRenderedText = "";
+      lastFindLabelAt = 0;
+      render(evt);
+    }));
+  }
+  if (typeof onWatchLeave === "function") {
+    unsubscribers.push(onWatchLeave(function () {
+      disconnectDomObserver();
+      setLabel(null);
+      lastRenderKey = "";
+      lastRenderedText = "";
+      lastFindLabelAt = 0;
+    }));
   }
 
   if (
@@ -288,6 +339,10 @@ export function destroyRemainingTime() {
   }
   label = null;
   showing = false;
+  lastRenderKey = "";
+  lastRenderedText = "";
+  lastFindLabelAt = 0;
+  writingOwnText = false;
   if (
     configListener &&
     typeof configChangeEmitter !== "undefined" &&

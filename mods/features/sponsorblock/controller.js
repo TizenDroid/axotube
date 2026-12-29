@@ -554,14 +554,16 @@ export class SponsorBlockHandler {
     var rate = video && typeof video.playbackRate === "number" && isFinite(video.playbackRate) ? video.playbackRate : 1;
     var minDur = typeof getMinSegmentDurationSec === "function" ? getMinSegmentDurationSec(configRead) : 0;
     var index = findDueSegmentIndex(this.active, this.done, this.exemptUuids, time, rate, minDur);
-    if (index !== -1) this.skipAt(index, time);
+    if (index !== -1) {
+      this.skipAt(index, time);
+      time = getCurrentTime({ video: this.video });
+    }
 
-    var curTime = getCurrentTime({ video: this.video });
     if (
       this.video &&
       this.frameId === null &&
-      (isNearNextSegment(this.active, this.done, this.exemptUuids, curTime, rate) ||
-        (typeof isNearMuteBoundary === "function" && isNearMuteBoundary(this.muteSegments, curTime, rate)))
+      (isNearNextSegment(this.active, this.done, this.exemptUuids, time, rate) ||
+        (typeof isNearMuteBoundary === "function" && isNearMuteBoundary(this.muteSegments, time, rate)))
     ) {
       this.frameId = requestAnimationFrame(this.frame);
     }
@@ -749,6 +751,7 @@ export class SponsorBlockHandler {
   }
 
   refreshBar() {
+    if (this.drawn.length === 0 && this.barKey === "") return;
     var now = Date.now();
     if (now - this.barAt < BAR_REFRESH_MS) return;
     this.barAt = now;
@@ -764,6 +767,15 @@ export class SponsorBlockHandler {
       if (typeof clearSponsorBlockOverlay === "function") clearSponsorBlockOverlay();
       return;
     }
+    if (this.drawn.length === 0) {
+      if (this.barKey !== "") {
+        this.barKey = "";
+        this.barCss = "";
+        setSegmentStyle("");
+        if (typeof clearSponsorBlockOverlay === "function") clearSponsorBlockOverlay();
+      }
+      return;
+    }
     var video = this.video || getCurrentVideo();
     var duration = getDuration({ video: video });
     var chapters = getChapters(duration);
@@ -776,21 +788,32 @@ export class SponsorBlockHandler {
       }
       this.barKey = key;
       this.barCss = buildSegmentCss(items, duration, chapters);
+      setSegmentStyle(this.barCss);
       if (typeof renderSponsorBlockOverlay === "function") {
         renderSponsorBlockOverlay(this.drawn, duration);
       }
-    } else if (
-      typeof renderSponsorBlockOverlay === "function" &&
-      this.drawn.length > 0 &&
-      isFinite(duration) &&
-      duration > 0 &&
-      typeof document !== "undefined" &&
-      typeof document.getElementById === "function" &&
-      !document.getElementById(OVERLAY_ID)
-    ) {
-      renderSponsorBlockOverlay(this.drawn, duration);
+    } else {
+      if (this.barCss) {
+        var existingStyleEl =
+          typeof document !== "undefined" && typeof document.getElementById === "function"
+            ? document.getElementById(STYLE_ID)
+            : null;
+        if (!existingStyleEl || existingStyleEl.textContent !== this.barCss) {
+          setSegmentStyle(this.barCss);
+        }
+      }
+      if (
+        typeof renderSponsorBlockOverlay === "function" &&
+        this.drawn.length > 0 &&
+        isFinite(duration) &&
+        duration > 0 &&
+        typeof document !== "undefined" &&
+        typeof document.getElementById === "function" &&
+        !document.getElementById(OVERLAY_ID)
+      ) {
+        renderSponsorBlockOverlay(this.drawn, duration);
+      }
     }
-    setSegmentStyle(this.barCss);
   }
 
   destroy() {
