@@ -297,6 +297,16 @@ test("the log categories can be picked on the TV while detailed logs are on", ()
   assert.equal(node.options[0].name, "Navigation");
 });
 
+test("the player buttons to hide are one list under Player Buttons", () => {
+  const h = loadTreeBuilderWithGenerated(read("mods/ui/settings/manifestSettings.generated.js"), {}, { hasControlServer: true });
+  const playback = h.api.buildSettingsTree().find((n) => n && n.name === "settings.sections.playback.title");
+  const menu = playback.options.find((n) => n && n.name === "settings.submenus.playerButtons.title");
+  const nodes = Array.from(menu.options).filter((n) => n && n.arrayToEdit === "hiddenPlayerButtons");
+  assert.equal(nodes.length, 1);
+  assert.deepEqual(Array.from(nodes[0].options, (o) => o.value), Object.keys(MANIFEST.settings.hiddenPlayerButtons.options));
+  assert.equal(playback.options.some((n) => n && n.arrayToEdit === "hiddenPlayerButtons"), false);
+});
+
 test("the Library tabs to hide can be picked in Hide Elements > Library, once", () => {
   const genSrc = read("mods/ui/settings/manifestSettings.generated.js");
   const h = loadTreeBuilderWithGenerated(genSrc, {}, { hasControlServer: true });

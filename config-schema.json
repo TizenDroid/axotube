@@ -2,12 +2,12 @@
   "defaults": {
     "videoSpeed": 1,
     "preferredVideoQuality": "auto",
-    "enablePreviousNextButtons": true,
     "enableSuperThanksButton": false,
     "enableSpeedControlsButton": true,
     "enablePatchingVideoPlayer": true,
     "enableMPButton": true,
     "enableSwapMPWithPIP": false,
+    "hiddenPlayerButtons": [],
     "enableRemainingTime": false,
     "enablePauseOnBlur": false,
     "enableAutoResumeOnMenuClose": false,

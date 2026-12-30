@@ -44,6 +44,7 @@ Features built into AxoTube that you won't find in any other YouTube TV client:
 - **Original language & captions** — Always play a video's original audio track and keep untranslated titles (keyless or via YouTube Data API), auto-enable subtitles in your preferred language, pin your language in the translate menu, and fall back through the proxy on HTTP 429 for 65+ auto-translated caption languages.
 - **Player controls & recovery** — Cinema Zoom (zoom/stretch for ultrawide movies), chapter strip and chapter jump, Video Loop (1× or ∞), Start From 0:00, Go Home on video end, fine-grained speed steps, frame-rate matching, remaining-time display, Return YouTube Dislike, exact upload dates, 6-hour long-session stream refresh, and silent SABR freeze recovery.
 - **Live streams & smart pause** — Live-edge indicator with one-click jump back to live, compact live chat, options to hide SuperChats or polls, auto-pause on switch, auto-resume on menu close, and Picture-in-Picture / Previous & Next buttons.
+- **Hide player buttons** — Pick which of YouTube's buttons under the player to hide: Join, Subscribe, Like & Dislike, Save, Comments, Description, Previous, Next.
 
 ### Browsing & Discovery
 - **Continue Watching & Watched Videos** — Dedicated Continue Watching shelf on Home, plus leave, dim, or hide watched videos past your chosen percentage—with an optional separate **Watched / Rewatch** row.

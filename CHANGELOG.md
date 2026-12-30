@@ -11,6 +11,9 @@ Each release tag (`vX.Y.Z`) automatically pulls its matching `## vX.Y.Z` section
 - **Hidden channels**: the list in Settings → Home & Browsing → Hide Elements (and in Simple mode) shows them; selecting one shows its videos again. The phone page can edit the list too.
 - Channels are matched by name, because tiles carry no channel id. In a shared video ("X and 2 more") the first channel counts. A renamed channel shows up again, channels with the same name are hidden together, and tiles without a channel name (Shorts) stay.
 
+### Player
+- **Hide Player Buttons (`playerButtonHider.js`, `settings/playback.json`):** New list **Hide player buttons** under Playback > Player Buttons hides Join, Subscribe, Like & Dislike, Save, Comments, Description, Previous or Next in the row under the player. Nothing is hidden by default. It replaces the **Prev & Next buttons** switch, which left YouTube's own two buttons in place when off. Like and Dislike are one button on the TV, so they share one entry.
+
 ### Browsing
 - **Hide Paid Videos and Free Films (`badgedVideoHider.js`, `videoBadges.js`, `settings/browse.json`):** Two new switches (both off by default) in the **Hide Elements** menu: **Paid videos** removes videos that must be rented or bought, **Free films with ads** removes free films. Both apply to rows, grids and the list beside the player. They go by the words on the badge, in English, German, Spanish, French, Italian, Dutch and Portuguese.
 - **Hide the Music Row (`musicShelfHider.js`, `settings/browse.json`):** New **Music row** switch (off by default) in the **Hide Elements** menu removes the YouTube Music row ("Listen again" with a "More music" link) from Home. The row is recognised by its link to the music section, so it works in every language. The Music page is left alone.

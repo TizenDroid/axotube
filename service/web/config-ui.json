@@ -85,22 +85,6 @@
         "qhd"
       ]
     },
-    "enablePreviousNextButtons": {
-      "label": "Prev & Next buttons",
-      "description": "Add Previous and Next buttons to the video player.",
-      "section": "playback",
-      "group": "Player Buttons",
-      "order": 22,
-      "control": "switch",
-      "dependencies": [
-        "enablePatchingVideoPlayer"
-      ],
-      "searchAliases": [
-        "skip track",
-        "previous",
-        "next"
-      ]
-    },
     "enableSuperThanksButton": {
       "label": "Super Thanks button",
       "description": "Show the Super Thanks button under videos.",
@@ -171,6 +155,37 @@
       "searchAliases": [
         "pip",
         "picture in picture"
+      ]
+    },
+    "hiddenPlayerButtons": {
+      "label": "Hide player buttons",
+      "description": "Choose which buttons under the player to hide. Applies from the next video.",
+      "section": "playback",
+      "group": "Player Buttons",
+      "order": 25.5,
+      "control": "tags",
+      "options": {
+        "join": "Join",
+        "subscribe": "Subscribe",
+        "thumbs": "Like & Dislike",
+        "save": "Save",
+        "comments": "Comments",
+        "description": "Description",
+        "previous": "Previous",
+        "next": "Next"
+      },
+      "searchAliases": [
+        "hide buttons",
+        "join",
+        "subscribe",
+        "like",
+        "dislike",
+        "thumbs",
+        "save",
+        "comments",
+        "description",
+        "previous",
+        "next"
       ]
     },
     "enableRemainingTime": {
