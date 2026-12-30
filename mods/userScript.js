@@ -42,6 +42,8 @@ import {
   destroyWatchedVideosDimmerLazy as destroyWatchedVideosDimmer,
   initContinueWatchingShelfLazy as initContinueWatchingShelf,
   destroyContinueWatchingShelfLazy as destroyContinueWatchingShelf,
+  initLongPressPanelLazy as initLongPressPanel,
+  destroyLongPressPanelLazy as destroyLongPressPanel,
 } from "./chunks/browseFeedsLazy.js";
 import { scheduleIdlePrewarm } from "./core/chunkLoader.js";
 
@@ -346,6 +348,13 @@ registerFeature({
   stage: "boot",
   init: initPreviewTeardown,
   destroy: destroyPreviewTeardown,
+});
+registerFeature({
+  id: "longPressPanel",
+  stage: "boot",
+  enabledWhen: "enableLongPress",
+  init: initLongPressPanel,
+  destroy: destroyLongPressPanel,
 });
 registerFeature({
   id: "exitLifecycle",

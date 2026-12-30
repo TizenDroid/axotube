@@ -135,6 +135,11 @@ service keeps it in memory only.
   entry "Hide This Channel" fills the list. It matches names with
   `isCardOfChannels` from `subscriptionFilter.js`, but looks up no uploaders
   itself. While the list is empty its `shouldRun` returns false.
+- `mods/features/longPressMenu.js` adds AxoTube's long-press entries in two ways.
+  Tiles that carry their menu get them while the page is parsed (`addLongPress`).
+  Home tiles only point to the `PAcontext_menu` panel, which YouTube loads through
+  `get_panel` on long press; a visitor on `engagementPanelSectionListRenderer`
+  adds the entries to that answer.
 
 The original parser retains its native argument forwarding, reviver, receiver,
 thrown syntax errors, and primitive results. Filters only operate on parsed

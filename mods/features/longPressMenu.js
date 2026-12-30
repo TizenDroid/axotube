@@ -12,6 +12,7 @@ import {
   getLockupMetadataLines,
   getCardChannelName,
 } from "../shared/lockupHelper.js";
+import { registerNodeVisitor } from "../shared/responsePipeline.js";
 import {
   longPressData,
   queueMenuItem,
@@ -849,11 +850,9 @@ function appendAxoActionsToMenu(existingItems, item, batchFlags) {
   appendWave2Actions(existingItems, batchFlags, flags);
 }
 
-export function addLongPress(items) {
-  if (!configRead("enableLongPress")) return;
-  if (!Array.isArray(items)) return;
-
-  var batchFlags = {
+// The settings every menu depends on, read once per batch of tiles.
+function menuBatchFlags() {
+  return {
     onWatch: isWatchContext(),
     playFromStartOn: configRead("enableLongPressPlayFromStart") === true,
     feedbackFallbackOn: configRead("enableLongPressFeedbackFallback") === true,
@@ -861,6 +860,112 @@ export function addLongPress(items) {
     sbOn: configRead("enableSponsorBlock") !== false,
     sbHighlightOn: configRead("enableSponsorBlockHighlight") !== false,
   };
+}
+
+// Home tiles carry no menu, only a pointer to the "PAcontext_menu" panel that YouTube loads on
+// long press. AxoTube's entries are added to that answer, built from the panel itself: it names
+// the video in its commands and shows the title and "Channel (dot) @handle" in its header. The dot is not written out
+// in the pattern: it breaks when the bundle is served without a charset.
+function panelCommands(entry) {
+  var context = entry && entry.listItemViewModel && entry.listItemViewModel.rendererContext;
+  var tap = context && context.commandContext && context.commandContext.onTap;
+  var command = tap && tap.innertubeCommand;
+  if (!command) return [];
+  var executor = command.commandExecutorCommand;
+  return executor && Array.isArray(executor.commands) ? executor.commands : [command];
+}
+
+function panelMenuEntry(menuItem) {
+  var r = menuItem.menuServiceItemRenderer || menuItem.menuNavigationItemRenderer;
+  var command = r && (r.serviceEndpoint || r.navigationEndpoint);
+  if (!command) return null;
+  return {
+    listItemViewModel: {
+      title: { content: readTextNode(r.text) },
+      rendererContext: {
+        commandContext: {
+          onTap: {
+            innertubeCommand: {
+              commandExecutorCommand: {
+                commands: [
+                  { signalServiceEndpoint: { signal: "CLIENT_SIGNAL", actions: [{ signalAction: { signal: "CLOSE_POPUP" } }] } },
+                  command,
+                ],
+              },
+            },
+          },
+        },
+      },
+    },
+  };
+}
+
+function menuPanelVisitor(panel) {
+  var header = panel.header && panel.header.overlayPanelHeaderRenderer;
+  var list = panel.content && panel.content.listViewModel;
+  if (!header || !list || !Array.isArray(list.listItems)) return;
+
+  var watchEndpoint = null;
+  var hasFeedback = false;
+  for (var i = 0; i < list.listItems.length; i++) {
+    var commands = panelCommands(list.listItems[i]);
+    for (var j = 0; j < commands.length; j++) {
+      var command = commands[j] || {};
+      if (command.playlistEditEndpoint && command.playlistEditEndpoint.customAction) return; // already added
+      if (command.feedbackEndpoint) hasFeedback = true;
+      if (!watchEndpoint && command.watchEndpoint && command.watchEndpoint.videoId) watchEndpoint = command.watchEndpoint;
+    }
+  }
+  if (!watchEndpoint) return; // not the menu of a video
+
+  var channel = readTextNode(header.subtitle).replace(/\s+\S\s+@\S+\s*$/, "").trim();
+  var item = {
+    tileRenderer: {
+      contentType: "TILE_CONTENT_TYPE_VIDEO",
+      style: "TILE_STYLE_YTLR_DEFAULT",
+      contentId: watchEndpoint.videoId,
+      onSelectCommand: { watchEndpoint: copyPrimitiveFields(watchEndpoint) },
+      header: { tileHeaderRenderer: { thumbnail: { thumbnails: copyThumbnails((header.image && header.image.thumbnails) || []) } } },
+      metadata: {
+        tileMetadataRenderer: {
+          title: { simpleText: readTextNode(header.title) },
+          lines: channel ? [{ lineRenderer: { items: [{ lineItemRenderer: { text: { simpleText: channel } } }] } }] : [],
+        },
+      },
+    },
+  };
+  var flags = menuBatchFlags();
+  if (hasFeedback) flags.feedbackFallbackOn = false;
+  var added = [];
+  appendAxoActionsToMenu(added, item, flags);
+  for (var k = 0; k < added.length; k++) {
+    var entry = panelMenuEntry(added[k]);
+    if (entry) list.listItems.push(entry);
+  }
+}
+
+var unregisterMenuPanel = null;
+
+export function initLongPressPanel() {
+  if (unregisterMenuPanel) return;
+  unregisterMenuPanel = registerNodeVisitor("engagementPanelSectionListRenderer", menuPanelVisitor, {
+    name: "longPressPanel",
+    shouldRun: function () {
+      return !!configRead("enableLongPress");
+    },
+  });
+}
+
+export function destroyLongPressPanel() {
+  if (unregisterMenuPanel) unregisterMenuPanel();
+  unregisterMenuPanel = null;
+}
+
+export function addLongPress(items) {
+  if (!configRead("enableLongPress")) return;
+  if (!Array.isArray(items)) return;
+
+  var batchFlags = menuBatchFlags();
 
   for (var i = 0; i < items.length; i++) {
     var item = items[i];
