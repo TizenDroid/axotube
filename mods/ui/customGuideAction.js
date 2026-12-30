@@ -85,6 +85,7 @@ var GUIDE_RELOAD_KEYS = [
   "disabledSidebarContents",
   "disableChannelsOnSidebar",
   "sidebarContentsOrder",
+  "hideAccountOnSidebar",
 ];
 
 var guideConfigListener = null;

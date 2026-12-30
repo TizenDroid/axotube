@@ -377,7 +377,7 @@ export function buildSettingsTree() {
     name: t("settings.home.refreshFeed"),
     icon: "REPLAY", action: "AXO_REFRESH_FEED"
   }].concat(picks(["reloadHomeOnStartup", "removeLiveVideos", "removeTopLiveGames", "removeMostRelevant", "hideUpdateReminder", "enableContinueWatchingShelf", "scrollSpeed", "enableCreatorHearts"])));
-  var sidebarSub = sec("settings.submenus.sidebar", "TAB_LIBRARY", [].concat(picks(["sortSubscriptionsByAlphabet", "disableChannelsOnSidebar"]), [arrSub("settings.home.sidebarItems", "disabledSidebarContents", tables.sidebarItems, "TAB_MORE"), sidebarOrderNode()]));
+  var sidebarSub = sec("settings.submenus.sidebar", "TAB_LIBRARY", [].concat(picks(["sortSubscriptionsByAlphabet", "disableChannelsOnSidebar", "hideAccountOnSidebar"]), [arrSub("settings.home.sidebarItems", "disabledSidebarContents", tables.sidebarItems, "TAB_MORE"), sidebarOrderNode()]));
   var browseSection = sec("settings.sections.browse", "EXPLORE", [pick("enableShorts"), watchedSub, hideElementsSub, deArrowSub, hoverPreviewsSub, thumbnailsSub, homeFeedSub, sidebarSub].concat(renderSection("browse"), [resetSectionRow("browse")]));
 
   // 4. Subtitles & Language

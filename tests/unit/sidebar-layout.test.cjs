@@ -1,5 +1,5 @@
 // Runs the real guide filter, pipeline hook and settings screen together: the order of the
-// entries, its icons and the list for the phone page.
+// entries, the account row, its icons and the list for the phone page.
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
@@ -149,6 +149,11 @@ test("a hidden entry keeps its place in the order and comes back there", () => {
   assert.deepEqual(titles(h.run(guide())), ["Subs", "Search", "Shorts", "Alpha"], "unnamed entries stay, at the end");
   h.config.disabledSidebarContents = [];
   assert.deepEqual(titles(h.run(guide())), ["Subs", "Home", "Search", "Shorts", "Alpha"]);
+});
+
+test("only the account row is taken out of the top bar", () => {
+  const h = runtime({ hideAccountOnSidebar: true });
+  assert.deepEqual(JSON.parse(JSON.stringify(h.run(guide()).topbar.guideSectionRenderer.items)), [{ other: 1 }]);
 });
 
 test("destroy removes the hook; other responses are ignored", () => {

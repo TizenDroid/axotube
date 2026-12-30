@@ -2380,6 +2380,21 @@
         "sidebar"
       ]
     },
+    "hideAccountOnSidebar": {
+      "type": "boolean",
+      "default": false,
+      "section": "browse",
+      "group": "Sidebar",
+      "order": 58,
+      "label": "Hide account entry",
+      "description": "Remove the account row above Home in the left sidebar.",
+      "control": "switch",
+      "searchAliases": [
+        "account",
+        "profile",
+        "sidebar"
+      ]
+    },
     "sidebarContentsOrder": {
       "type": "array",
       "default": [],
