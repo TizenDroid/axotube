@@ -6,6 +6,9 @@ Each release tag (`vX.Y.Z`) automatically pulls its matching `## vX.Y.Z` section
 
 ## Unreleased
 
+### Playback
+- **Stop at playlist end (`playlistEndStopper.js`, `settings/playback.json`):** New switch under Playback → Video Behavior, off by default. After the last video of a playlist, playback stops and YouTube's own Replay card is shown, instead of a countdown to an unrelated recommendation. Repeat, shuffle, the video queue, video loop and the sleep timer keep working. In a playlist it takes precedence over **Go Home on video end**, which skips playlists.
+
 ### Browsing
 - **Translated channel names**: YouTube can show a channel as "Cloud Kid" in the list but "CloudKid" on its videos. Spaces no longer count when channel names are compared, in **Subscription channels** and **Hidden channels**, so such a channel is left out as chosen.
 

@@ -53,6 +53,7 @@ import { initLibraryTabHider, destroyLibraryTabHider } from "./features/libraryT
 import { initBadgedVideoHider, destroyBadgedVideoHider } from "./features/badgedVideoHider.js";
 import { initChannelShelfHider, destroyChannelShelfHider } from "./features/channelShelfHider.js";
 import { initMusicShelfHider, destroyMusicShelfHider } from "./features/musicShelfHider.js";
+import { initPlaylistEndStopper, destroyPlaylistEndStopper } from "./features/playlistEndStopper.js";
 import { initQualityBadgeHider, destroyQualityBadgeHider } from "./features/qualityBadgeHider.js";
 import { initSpecialPlaylistHider, destroySpecialPlaylistHider } from "./features/specialPlaylistHider.js";
 import { initChannelHider, destroyChannelHider } from "./features/channelHider.js";
@@ -238,6 +239,13 @@ registerFeature({ id: "musicShelfHider", stage: "boot", init: initMusicShelfHide
 registerFeature({ id: "qualityBadgeHider", stage: "boot", init: initQualityBadgeHider, destroy: destroyQualityBadgeHider });
 registerFeature({ id: "specialPlaylistHider", stage: "boot", init: initSpecialPlaylistHider, destroy: destroySpecialPlaylistHider });
 registerFeature({ id: "channelHider", stage: "boot", init: initChannelHider, destroy: destroyChannelHider });
+registerFeature({
+  id: "playlistEndStopper",
+  stage: "boot",
+  enabledWhen: "enableStopAtPlaylistEnd",
+  init: initPlaylistEndStopper,
+  destroy: destroyPlaylistEndStopper,
+});
 registerFeature({ id: "subscriptionFilter", stage: "boot", init: initSubscriptionFilter, destroy: destroySubscriptionFilter });
 registerFeature({ id: "featureTweaks", stage: "boot", init: initFeatureTweaks });
 registerFeature({ id: "ui", stage: "boot", init: initUI, destroy: destroyUI });

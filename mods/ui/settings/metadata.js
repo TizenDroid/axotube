@@ -335,6 +335,7 @@ var SETTING_ICON = {
   speedSettingsIncrement: "SPEED_RUN",
   enableStartFromZero: "SKIP_PREVIOUS",
   enableGoHomeOnVideoEnd: "HOME",
+  enableStopAtPlaylistEnd: "PLAYLISTS",
   enableReturnDislike: "DISLIKE",
   enableExactUploadDate: "SCHEDULE",
   enableChapterStrip: "PLAYLISTS",

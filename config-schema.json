@@ -26,6 +26,7 @@
     "cinemaZoomMode": "default",
     "enableStartFromZero": false,
     "enableGoHomeOnVideoEnd": false,
+    "enableStopAtPlaylistEnd": false,
     "enableExactUploadDate": false,
     "sleepTimerExitApp": false,
     "enableAutoUnstall": true,

@@ -534,6 +534,23 @@
       "autoplay"
     ]
   },
+  "enableStopAtPlaylistEnd": {
+    "type": "boolean",
+    "default": false,
+    "section": "playback",
+    "group": "Video Behavior",
+    "order": 7.5,
+    "label": "Stop at playlist end",
+    "description": "After the last video of a playlist, stop and offer a replay instead of playing a recommended video. Repeat, shuffle and your video queue keep working.",
+    "control": "switch",
+    "searchAliases": [
+      "playlist end",
+      "stop",
+      "autoplay",
+      "recommendations",
+      "replay"
+    ]
+  },
   "enableExactUploadDate": {
     "type": "boolean",
     "default": false,
