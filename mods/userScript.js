@@ -47,6 +47,7 @@ import { scheduleIdlePrewarm } from "./core/chunkLoader.js";
 
 // Boot-stage modules
 import { initAdblock } from "./features/adblock.js";
+import { initLibraryTabHider, destroyLibraryTabHider } from "./features/libraryTabHider.js";
 import { initBadgedVideoHider, destroyBadgedVideoHider } from "./features/badgedVideoHider.js";
 import {
   initCustomUILazy as initCustomUI,
@@ -230,6 +231,7 @@ registerFeature({
   init: initPerformanceMode
 });
 registerFeature({ id: "adblock", stage: "boot", init: initAdblock });
+registerFeature({ id: "libraryTabHider", stage: "boot", init: initLibraryTabHider, destroy: destroyLibraryTabHider });
 registerFeature({ id: "badgedVideoHider", stage: "boot", init: initBadgedVideoHider, destroy: destroyBadgedVideoHider });
 registerFeature({ id: "watchedVideosDimmer", stage: "boot", init: initWatchedVideosDimmer, destroy: destroyWatchedVideosDimmer });
 registerFeature({ id: "featureTweaks", stage: "boot", init: initFeatureTweaks });
