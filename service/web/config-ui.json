@@ -1611,6 +1611,21 @@
         "shelves"
       ]
     },
+    "hideMusicShelf": {
+      "label": "Music row",
+      "description": "Hide the YouTube Music row on Home, such as Listen again.",
+      "section": "browse",
+      "group": "Hide Elements",
+      "order": 15.5,
+      "control": "switch",
+      "searchAliases": [
+        "hide",
+        "music",
+        "youtube music",
+        "listen again",
+        "shelves"
+      ]
+    },
     "hideQualityBadges": {
       "label": "4K & dubbed badges",
       "description": "Remove the 4K, 8K, HDR and auto-dubbed badges from video tiles.",

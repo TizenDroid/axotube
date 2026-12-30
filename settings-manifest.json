@@ -1980,6 +1980,23 @@
         "shelves"
       ]
     },
+    "hideMusicShelf": {
+      "type": "boolean",
+      "default": false,
+      "section": "browse",
+      "group": "Hide Elements",
+      "order": 15.5,
+      "label": "Music row",
+      "description": "Hide the YouTube Music row on Home, such as Listen again.",
+      "control": "switch",
+      "searchAliases": [
+        "hide",
+        "music",
+        "youtube music",
+        "listen again",
+        "shelves"
+      ]
+    },
     "hideQualityBadges": {
       "type": "boolean",
       "default": false,

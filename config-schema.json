@@ -101,6 +101,7 @@
     "hidePaidVideos": false,
     "hideFreeWithAdsVideos": false,
     "hideChannelShelves": false,
+    "hideMusicShelf": false,
     "hideQualityBadges": false,
     "hiddenSpecialPlaylistShelves": [],
     "hiddenSpecialPlaylistTiles": [],

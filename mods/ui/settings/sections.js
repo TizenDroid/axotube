@@ -326,6 +326,7 @@ export function buildSettingsTree() {
     pick("hidePaidVideos"),
     pick("hideFreeWithAdsVideos"),
     pick("hideChannelShelves"),
+    pick("hideMusicShelf"),
     pick("hideQualityBadges"),
     // Settings for one part of YouTube only get a menu of their own.
     sec("settings.submenus.hideLibrary", "TAB_LIBRARY", [

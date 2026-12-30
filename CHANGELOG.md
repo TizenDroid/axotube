@@ -8,6 +8,7 @@ Each release tag (`vX.Y.Z`) automatically pulls its matching `## vX.Y.Z` section
 
 ### Browsing
 - **Hide Paid Videos and Free Films (`badgedVideoHider.js`, `videoBadges.js`, `settings/browse.json`):** Two new switches (both off by default) in the **Hide Elements** menu: **Paid videos** removes videos that must be rented or bought, **Free films with ads** removes free films. Both apply to rows, grids and the list beside the player. They go by the words on the badge, in English, German, Spanish, French, Italian, Dutch and Portuguese.
+- **Hide the Music Row (`musicShelfHider.js`, `settings/browse.json`):** New **Music row** switch (off by default) in the **Hide Elements** menu removes the YouTube Music row ("Listen again" with a "More music" link) from Home. The row is recognised by its link to the music section, so it works in every language. The Music page is left alone.
 
 ## v1.94.0
 
