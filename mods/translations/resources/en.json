@@ -279,6 +279,10 @@
         "title": "Hide Elements",
         "subtitle": "Turn on what you don't want to see."
       },
+      "hideLibrary": {
+        "title": "Library",
+        "subtitle": "Hide parts of your Library, such as Watch Later and Liked Videos."
+      },
       "deArrow": {
         "title": "DeArrow",
         "subtitle": "Replace clickbait titles and thumbnails with community picks."

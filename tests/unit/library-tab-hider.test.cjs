@@ -137,3 +137,25 @@ test("switching applies without a restart, bad values are ignored, destroy stops
   h.run("destroyLibraryTabHider()");
   assert.deepEqual(h.parse(input), input);
 });
+
+test("the tab row goes when Library tabs and Playlist tiles together hide all of it", () => {
+  const settings = { hiddenLibraryTabs: ALL.filter((id) => id !== "FEmy_youtube"), hiddenSpecialPlaylistTiles: ["WL"] };
+  const ctx = chrome47.createContext({
+    window: {},
+    setTimeout() {},
+    scheduleTimeout() {},
+    setPipelineMetricsState() {},
+    debugLog() {},
+    configRead: (key) => settings[key],
+    location: { hash: "" },
+  });
+  loadLockupHelper(ctx);
+  // Own scopes: both features have private helpers of the same name.
+  const load = (file, tail) => vm.runInContext(`(function () {\n${blankSyntax(fs.readFileSync(path.join(ROOT, file), "utf8"))}\n${tail}\n})();`, ctx);
+  load("mods/shared/responsePipeline.js", `Object.assign(globalThis, { registerNodeVisitor, REMOVE_NODE,
+    parse: function (value) { return installResponsePipeline([])(JSON.stringify(value)); } });`);
+  load("mods/features/libraryTabHider.js", "initLibraryTabHider();");
+  load("mods/features/specialPlaylistHider.js", "initSpecialPlaylistHider();");
+  const out = JSON.parse(JSON.stringify(ctx.parse(page([shelf(ALL.map(tile)), VIDEOS]))));
+  assert.deepEqual(out, page([VIDEOS]));
+});

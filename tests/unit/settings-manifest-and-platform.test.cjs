@@ -245,31 +245,39 @@ test("syslog sits in the Experimental menu, with its server shown while it is on
   assert.deepEqual(experimental({ syslogEnabled: true, syslogHost: "" }).texts, ["settings.syslog.noServer"]);
 });
 
-test("Hide Elements holds the same settings on the TV and on the phone page", () => {
+test("Watch Later and Liked Videos can be hidden as rows and as tiles on the TV", () => {
+  const h = loadTreeBuilderWithGenerated(read("mods/ui/settings/manifestSettings.generated.js"), {}, {});
+  const browse = h.api.buildSettingsTree().find((n) => n && n.name === "settings.sections.browse.title");
+  const menu = browse.options.find((n) => n && n.name === "settings.submenus.hideElements.title");
+  const library = Array.from(menu.options).find((n) => n && n.name === "settings.submenus.hideLibrary.title");
+  assert.deepEqual(
+    Array.from(library.options).filter((n) => /^hiddenSpecialPlaylist/.test(n.arrayToEdit)).map((n) => [n.arrayToEdit, Array.from(n.options, (o) => `${o.value}: ${o.name}`).join(", ")]),
+    [
+      ["hiddenSpecialPlaylistShelves", "WL: Watch Later, LL: Liked Videos"],
+      ["hiddenSpecialPlaylistTiles", "WL: Watch Later, LL: Liked Videos"],
+    ],
+  );
+});
+
+test("Hide Elements and its submenus hold the same settings on the TV and on the phone page", () => {
   const h = loadTreeBuilderWithGenerated(read("mods/ui/settings/manifestSettings.generated.js"), {}, { hasControlServer: true });
   const browse = h.api.buildSettingsTree().find((n) => n && n.name === "settings.sections.browse.title");
   const menu = browse.options.find((n) => n && n.name === "settings.submenus.hideElements.title");
-  const phone = Object.values(JSON.parse(read("service/web/config-ui.json")).settings)
-    .filter((s) => s.group === "Hide Elements")
+  const text = (key) => key.split(".").reduce((node, part) => node[part], JSON.parse(read("mods/translations/resources/en.json")));
+  const groups = {};
+  const labels = (nodes) => Array.from(nodes, (n) => (n.arrayToEdit ? MANIFEST.settings[n.arrayToEdit].label : n.name));
+  const isSubmenu = (n) => !!n.options && !n.arrayToEdit;
+  groups["Hide Elements"] = labels(menu.options.filter((n) => !isSubmenu(n)));
+  for (const sub of menu.options.filter(isSubmenu)) groups[`Hide Elements: ${text(sub.name)}`] = labels(sub.options);
+  const phone = {};
+  Object.values(JSON.parse(read("service/web/config-ui.json")).settings)
+    .filter((s) => /^Hide Elements/.test(s.group))
     .sort((a, b) => a.order - b.order)
-    .map((s) => s.label);
-  assert.ok(phone.includes("Members-only videos"));
-  assert.ok(phone.includes("Channel rows"));
-  assert.ok(phone.includes("4K & dubbed badges"));
-  assert.ok(phone.includes("Library tabs"));
-  assert.deepEqual(Array.from(menu.options, (n) => n.name), phone);
-  assert.equal(browse.options.some((n) => n && phone.includes(n.name)), false, "not listed a second time outside the menu");
-});
-
-test("the Library tabs to hide can be picked in Hide Elements, once", () => {
-  const genSrc = read("mods/ui/settings/manifestSettings.generated.js");
-  const h = loadTreeBuilderWithGenerated(genSrc, {}, { hasControlServer: true });
-  const browse = h.api.buildSettingsTree().find((n) => n && n.name === "settings.sections.browse.title");
-  const menu = browse.options.find((n) => n && n.name === "settings.submenus.hideElements.title");
-  const nodes = Array.from(menu.options).filter((n) => n && n.arrayToEdit === "hiddenLibraryTabs");
-  assert.equal(nodes.length, 1);
-  assert.deepEqual(Array.from(nodes[0].options, (o) => o.name), Object.values(MANIFEST.settings.hiddenLibraryTabs.options));
-  assert.equal(browse.options.some((n) => n && n.arrayToEdit === "hiddenLibraryTabs"), false);
+    .forEach((s) => { (phone[s.group] = phone[s.group] || []).push(s.label); });
+  assert.deepEqual(Object.keys(phone), ["Hide Elements", "Hide Elements: Library"]);
+  assert.deepEqual(groups, phone);
+  const all = Object.values(phone).flat();
+  assert.equal(browse.options.some((n) => n && all.includes(n.name)), false, "not listed a second time outside the menu");
 });
 
 test("the log categories can be picked on the TV while detailed logs are on", () => {
@@ -284,6 +292,18 @@ test("the log categories can be picked on the TV while detailed logs are on", ()
   const node = categories(true);
   assert.deepEqual(Array.from(node.options, (o) => o.value), Object.keys(MANIFEST.settings.logCategories.options));
   assert.equal(node.options[0].name, "Navigation");
+});
+
+test("the Library tabs to hide can be picked in Hide Elements > Library, once", () => {
+  const genSrc = read("mods/ui/settings/manifestSettings.generated.js");
+  const h = loadTreeBuilderWithGenerated(genSrc, {}, { hasControlServer: true });
+  const browse = h.api.buildSettingsTree().find((n) => n && n.name === "settings.sections.browse.title");
+  const menu = browse.options.find((n) => n && n.name === "settings.submenus.hideElements.title");
+  const library = Array.from(menu.options).find((n) => n && n.name === "settings.submenus.hideLibrary.title");
+  const nodes = Array.from(library.options).filter((n) => n && n.arrayToEdit === "hiddenLibraryTabs");
+  assert.equal(nodes.length, 1);
+  assert.deepEqual(Array.from(nodes[0].options, (o) => o.name), Object.values(MANIFEST.settings.hiddenLibraryTabs.options));
+  assert.equal(browse.options.some((n) => n && n.arrayToEdit === "hiddenLibraryTabs"), false);
 });
 }
 

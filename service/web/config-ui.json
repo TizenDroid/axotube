@@ -1600,11 +1600,49 @@
         "auto-dubbed"
       ]
     },
+    "hiddenSpecialPlaylistShelves": {
+      "label": "Playlist rows",
+      "description": "Choose which playlists are not shown as a row of videos.",
+      "section": "browse",
+      "group": "Hide Elements: Library",
+      "order": 17,
+      "control": "tags",
+      "options": {
+        "WL": "Watch Later",
+        "LL": "Liked Videos"
+      },
+      "searchAliases": [
+        "hide",
+        "watch later",
+        "liked videos",
+        "playlists",
+        "library"
+      ]
+    },
+    "hiddenSpecialPlaylistTiles": {
+      "label": "Playlist tiles",
+      "description": "Choose which playlists are not shown as a tile, for example on the Library and Playlists pages.",
+      "section": "browse",
+      "group": "Hide Elements: Library",
+      "order": 18,
+      "control": "tags",
+      "options": {
+        "WL": "Watch Later",
+        "LL": "Liked Videos"
+      },
+      "searchAliases": [
+        "hide",
+        "watch later",
+        "liked videos",
+        "playlists",
+        "library"
+      ]
+    },
     "hiddenLibraryTabs": {
       "label": "Library tabs",
       "description": "Choose which tabs to hide on the Library page.",
       "section": "browse",
-      "group": "Hide Elements",
+      "group": "Hide Elements: Library",
       "order": 19,
       "control": "tags",
       "options": {
