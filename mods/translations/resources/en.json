@@ -481,7 +481,7 @@
     "unavailable": "Developer access is not available: the AxoTube service did not answer."
   },
   "toasts": {
-    "channelHidden": "“{{name}}” is hidden from the next page on. Undo: Settings, Hidden channels.",
+    "channelHidden": "“{{name}}” is hidden. Undo: Settings, Hidden channels.",
     "channelHideFailed": "Could not save the hidden channel.",
     "queueAdded": "Video added to queue.",
     "queueAddFailed": "Nothing to add to the queue.",
