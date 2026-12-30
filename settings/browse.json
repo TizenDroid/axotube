@@ -209,6 +209,25 @@
     ],
     "tier": "simple"
   },
+  "hideMembersOnlyVideos": {
+    "type": "boolean",
+    "default": false,
+    "section": "browse",
+    "group": "Hide Elements",
+    "order": 14,
+    "label": "Members-only videos",
+    "description": "Hide videos that only paying channel members can watch, on every page.",
+    "control": "switch",
+    "searchAliases": [
+      "hide",
+      "members only",
+      "membership",
+      "channel member",
+      "join",
+      "sponsors"
+    ],
+    "tier": "advanced"
+  },
   "hideChannelShelves": {
     "type": "boolean",
     "default": false,

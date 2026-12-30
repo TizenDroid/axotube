@@ -1551,6 +1551,23 @@
         "short videos"
       ]
     },
+    "hideMembersOnlyVideos": {
+      "label": "Members-only videos",
+      "description": "Hide videos that only paying channel members can watch, on every page.",
+      "section": "browse",
+      "group": "Hide Elements",
+      "order": 14,
+      "control": "switch",
+      "tier": "advanced",
+      "searchAliases": [
+        "hide",
+        "members only",
+        "membership",
+        "channel member",
+        "join",
+        "sponsors"
+      ]
+    },
     "hideChannelShelves": {
       "label": "Channel rows",
       "description": "Hide rows made of channels, such as Your top channels. Search results keep them.",

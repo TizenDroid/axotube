@@ -1,0 +1,103 @@
+// Reads the badges of a video card (tileRenderer, lockupViewModel, ...), wherever
+// YouTube put them. ES5-safe and stateless, so any chunk can import it.
+//
+//   readBadges(node)      -> [{ style, label }], every badge on the card
+//   badgeCategories(node) -> ["members"], the known kinds among them
+//
+// Badges sit in different places per card type: a tile has them in its metadata
+// lines, its header or a badges list, a lockup in its thumbnail overlays or its
+// metadata rows. So this looks for keys that name a badge instead of fixed paths.
+// Only text inside a badge counts: a video title can say "members only" too.
+
+var MAX_FIND_DEPTH = 12; // card -> badge
+var MAX_READ_DEPTH = 6; // badge -> its text
+var MAX_BADGES = 12;
+
+var BADGE_KEY = /badge/i;
+// Menus and actions are large, and AxoTube's own long-press entries hold copies
+// of other cards there.
+var SKIP_KEY = /(command|endpoint|parameters|menu|menurenderer|renderercontext)$/i;
+
+// style: not translated, so the best signal. label: the words on the badge, for
+// badges without a telling style. Both are tested against one badge at a time.
+var CATEGORIES = [
+  {
+    // Memberships were launched as "sponsorships"; the old name is still in use.
+    id: "members",
+    style: /MEMBERS_ONLY|SPONSORS_ONLY/i,
+    label: /members[ -]only|nur für (kanal)?mitglieder|para miembros|membres uniquement|réservée? aux membres|para membros|solo per gli (iscritti|abbonati)|voor (kanaal)?leden/i,
+  },
+];
+
+function textOf(value) {
+  if (!value) return "";
+  if (typeof value === "string") return value;
+  if (typeof value !== "object") return "";
+  if (typeof value.simpleText === "string") return value.simpleText;
+  if (typeof value.content === "string") return value.content;
+  var out = "";
+  if (Array.isArray(value.runs)) {
+    for (var i = 0; i < value.runs.length; i++) {
+      if (value.runs[i] && typeof value.runs[i].text === "string") out += value.runs[i].text;
+    }
+  }
+  return out;
+}
+
+function addBadge(out, style, label) {
+  if ((!style && !label) || out.length >= MAX_BADGES) return;
+  for (var i = 0; i < out.length; i++) {
+    if (out[i].style === style && out[i].label === label) return;
+  }
+  out.push({ style: style, label: label });
+}
+
+// Everything below a badge key belongs to the badge.
+function readInside(node, depth, out) {
+  if (!node || typeof node !== "object" || depth > MAX_READ_DEPTH) return;
+  if (!Array.isArray(node)) {
+    addBadge(
+      out,
+      textOf(node.style) || textOf(node.badgeStyle),
+      textOf(node.label) || textOf(node.text) || textOf(node.badgeText),
+    );
+  }
+  var keys = Object.keys(node);
+  for (var i = 0; i < keys.length && out.length < MAX_BADGES; i++) {
+    if (!SKIP_KEY.test(keys[i])) readInside(node[keys[i]], depth + 1, out);
+  }
+}
+
+function findBadges(node, depth, out) {
+  if (!node || typeof node !== "object" || depth > MAX_FIND_DEPTH) return;
+  var isArray = Array.isArray(node);
+  var keys = Object.keys(node);
+  for (var i = 0; i < keys.length && out.length < MAX_BADGES; i++) {
+    var value = node[keys[i]];
+    if (!value || typeof value !== "object") continue;
+    if (isArray) findBadges(value, depth + 1, out);
+    else if (SKIP_KEY.test(keys[i])) continue;
+    else if (BADGE_KEY.test(keys[i])) readInside(value, 0, out);
+    else findBadges(value, depth + 1, out);
+  }
+}
+
+export function readBadges(node) {
+  var out = [];
+  findBadges(node, 0, out);
+  return out;
+}
+
+export function badgeCategories(node) {
+  var badges = readBadges(node);
+  var found = [];
+  for (var c = 0; c < CATEGORIES.length; c++) {
+    for (var b = 0; b < badges.length; b++) {
+      if (CATEGORIES[c].style.test(badges[b].style) || CATEGORIES[c].label.test(badges[b].label)) {
+        found.push(CATEGORIES[c].id);
+        break;
+      }
+    }
+  }
+  return found;
+}

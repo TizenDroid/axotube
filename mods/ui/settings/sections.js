@@ -303,6 +303,7 @@ export function buildSettingsTree() {
   var watchedSub = sec("settings.browsing.hideWatched", "WATCH_HISTORY", [].concat(picks(["watchedVideosMode", "hideWatchedVideosThreshold", "separateWatchedShelf"]), [watchedPagesNode]));
   // Everything that takes something off the pages. The menu says "hide", so the labels do not.
   var hideElementsSub = sec("settings.submenus.hideElements", "VISIBILITY_OFF", [
+    pick("hideMembersOnlyVideos"),
     pick("hideChannelShelves"),
   ]);
   var deArrowSub = sec("settings.submenus.deArrow", "SPARKLE", picks(["enableDeArrowTitles", "enableDeArrowThumbnails", "enableDeArrowPeek"]));
