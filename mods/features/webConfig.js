@@ -103,6 +103,8 @@ function showPairingCode() {
   if (pairingCodeShown || !hasResolver()) return;
   fetchPairingInfo().then((data) => {
       if (!data || !data.code || pairingCodeShown) return;
+      // The code itself is still read above: the settings panel shows it.
+      if (configRead("showPairingToast") === false) return;
       pairingCodeShown = true;
       try {
         const url = Array.isArray(data.urls) && data.urls.length ? data.urls[0] : null;

@@ -22,6 +22,9 @@ Each release tag (`vX.Y.Z`) automatically pulls its matching `## vX.Y.Z` section
 - **Hide Library Tabs (`libraryTabHider.js`, `settings/browse.json`):** New **Library tabs** list in the **Hide Elements → Library** menu hides Music, Movies & Shows, Podcasts, My Videos, History, Watch Later or Playlists on the Library page. Nothing is hidden by default.
 - **Hide Watch Later & Liked Videos (`specialPlaylistHider.js`, `settings/browse.json`):** New **Playlist rows** and **Playlist tiles** lists (both empty by default) in the **Hide Elements → Library** menu hide the Watch Later and/or Liked Videos playlists as a row of videos, as a playlist tile, or both. They are recognised by playlist id, so it works in every language.
 
+### System
+- **Phone Page Message (`webConfig.js`, `settings/system.json`):** New **Phone page message** switch (on by default) in **TV & System → General**, below Welcome message. Turn it off to hide the message with the phone page address and pairing code when AxoTube starts. Both stay available in the settings under Phone sync.
+
 ## v1.93.6
 
 ### Bug Fixes & Stability (Post-v1.93.5 Review)

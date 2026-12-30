@@ -151,6 +151,9 @@ async function waitUntil(check, message) {
 function openTvClient(origin, initialConfig, channelLists = []) {
   const state = clone(initialConfig);
   const logs = [];
+  const toasts = [];
+  const pairings = [];
+  let pairingTick;
   const listeners = new Map();
   const emitter = {
     addEventListener(name, listener) {
@@ -172,7 +175,8 @@ function openTvClient(origin, initialConfig, channelLists = []) {
     if (fn.name === "pollOnce" || (delay >= 3000 && boot)) interval = fn;
     if (delay === 3000) boot = fn;
     else if (delay === 250) pushTimer = fn;
-    else if (delay !== 1200) timeouts.set(id, fn);
+    else if (delay === 1200) pairingTick = fn;
+    else timeouts.set(id, fn);
     return id;
   }
   function configWrite(key, value) {
@@ -197,7 +201,7 @@ function openTvClient(origin, initialConfig, channelLists = []) {
     },
     nativeJSONStringify: JSON.stringify.bind(JSON),
     configChangeEmitter: emitter,
-    setPairingInfo() {},
+    setPairingInfo: (info) => pairings.push(info),
     handleDevAccessStatus() {},
     listSubscriptionChannels: () => channelLists.shift() || Promise.reject(new Error("no list prepared")),
     pairingInfoAge() {
@@ -210,7 +214,8 @@ function openTvClient(origin, initialConfig, channelLists = []) {
       return Promise.resolve(true);
     },
     fetchWithTimeout: (url, opts) => fetch(url, opts),
-    showToast() {},
+    t: (key) => key,
+    showToast: (_title, text) => toasts.push(text),
     debugLog: (...line) => logs.push(line.join(" ")),
     window: { h5vcc: { tizentube: {} }, _yttv: {} },
     document: {
@@ -241,6 +246,13 @@ function openTvClient(origin, initialConfig, channelLists = []) {
   return {
     state,
     logs,
+    toasts,
+    pairings,
+    firePairing() {
+      if (!pairingTick) return false;
+      pairingTick();
+      return true;
+    },
     write: configWrite,
     start() {
       boot();
@@ -261,6 +273,21 @@ function openTvClient(origin, initialConfig, channelLists = []) {
     },
   };
 }
+
+test("the start message with the phone address shows by default and showPairingToast turns it off", async (t) => {
+  assert.equal(DEFAULTS.showPairingToast, true);
+  for (const enabled of [true, false]) {
+    const config = { ...DEFAULTS, showPairingToast: enabled };
+    const host = await openService({ config, revision: 1 });
+    t.after(() => host.close());
+    const tv = openTvClient(host.origin, config);
+    tv.start();
+    await waitUntil(() => tv.firePairing(), "the pairing message was never scheduled");
+    await waitUntil(() => tv.pairings.some((info) => info && info.code), "the pairing code was not read");
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    assert.equal(tv.toasts.filter((text) => /^toasts\.pairing/.test(text)).length, enabled ? 1 : 0);
+  }
+});
 
 test("TV CAS increments only for changed snapshots, and stale pushes never overwrite", async (t) => {
   const host = await openService();

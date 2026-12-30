@@ -407,7 +407,7 @@ export function buildSettingsTree() {
   }, !caps.hasControlServer ? null : {
     name: t("settings.devAccess.title"),
     icon: "BUG_REPORT", action: "AXO_DEV_ACCESS_SHOW"
-  }, pick("showWelcomeToast")].concat(renderSection("system"), [resetSectionRow("system"), resetAllSub]));
+  }, pick("showWelcomeToast"), pick("showPairingToast")].concat(renderSection("system"), [resetSectionRow("system"), resetAllSub]));
   return [settingsModeRow(false), phoneSyncRow(caps), playbackSection, adsSection, browseSection, subtitlesSection, remoteSection, appearanceSection, accountSection, systemSection, livePanel(t("settings.about.title"), "INFO", t("settings.about.title"), t("settings.about.subtitle"), aboutLines, refreshStatus, [socialsPanel()]), !caps.hasControlServer ? null : {
     text: t("settings.moreOnWeb.text")
   }];

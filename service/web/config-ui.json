@@ -3239,6 +3239,21 @@
         "greeting"
       ]
     },
+    "showPairingToast": {
+      "label": "Phone page message",
+      "description": "Show the phone page address and pairing code when AxoTube starts.",
+      "section": "system",
+      "group": "General",
+      "order": 2,
+      "control": "switch",
+      "searchAliases": [
+        "pairing",
+        "code",
+        "url",
+        "toast",
+        "phone"
+      ]
+    },
     "enableLowMemoryMode": {
       "label": "Low-Memory Mode",
       "description": "Turn off heavy extras to save TV memory.",

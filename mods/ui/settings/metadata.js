@@ -474,6 +474,7 @@ var SETTING_ICON = {
   enableDebugLogs: "BUG_REPORT",
   syslogEnabled: "BUG_REPORT",
   showWelcomeToast: "NOTIFICATIONS",
+  showPairingToast: "NOTIFICATIONS",
   // Batch 3A, 3B, 4A, 4B
   enableMostReplayedHeatmap: "EQUALIZER",
   enableJumpToPeak: "REPLAY",
