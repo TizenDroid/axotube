@@ -118,6 +118,7 @@
     "hiddenChannels": [],
     "disabledSidebarContents": [],
     "disableChannelsOnSidebar": false,
+    "hideAccountOnSidebar": false,
     "sidebarContentsOrder": [],
     "sortSubscriptionsByAlphabet": false,
     "enableDeArrowPeek": true,

@@ -1,5 +1,6 @@
-// Sidebar order. Hiding entries is mods/ui/customGuideAction.js; it runs before this (response
-// hooks follow the response filters), so hidden entries are never listed for sorting.
+// Sidebar order and the account row above Home. Hiding entries is mods/ui/customGuideAction.js;
+// it runs before this (response hooks follow the response filters), so hidden entries are never
+// listed for sorting.
 // Strictly ES5 / Chromium 38-47 safe.
 import { configRead, configWrite } from "../config.js";
 import { resolveGuideItemKey } from "../ui/customGuideAction.js";
@@ -45,10 +46,21 @@ function sortByOrder(list, keyOf) {
   });
 }
 
+function hideAccountRow(guide) {
+  var section = guide.topbar && guide.topbar.guideSectionRenderer;
+  if (!section || !Array.isArray(section.items) || !configRead("hideAccountOnSidebar")) return;
+  // Only the account row: YouTube may put something else up there later.
+  section.items = section.items.filter(function (item) {
+    return !(item && item.guideAccountEntryRenderer);
+  });
+}
+
 export function applySidebarLayout(r) {
   if (!r || !Array.isArray(r.items)) return;
   var section = r.items[0] && r.items[0].guideSectionRenderer;
   if (!section || !Array.isArray(section.items)) return;
+
+  hideAccountRow(r);
 
   var known = {};
   seenEntries = [];
