@@ -403,6 +403,7 @@ var SETTING_ICON = {
   removeTopLiveGames: "GAMEPAD",
   removeMostRelevant: "FILTER",
   hideChannelShelves: "ACCOUNT_CIRCLE",
+  hideMusicShelf: "YOUTUBE_MUSIC",
   hideUpdateReminder: "VISIBILITY_OFF",
   sortSubscriptionsByAlphabet: "SORT",
   disableChannelsOnSidebar: "SUBSCRIPTIONS",
