@@ -136,10 +136,15 @@ service keeps it in memory only.
   `hiddenChannels` from every page, and any shelf that this empties. The long-press
   entry "Hide This Channel" fills the list. It matches names with
   `isCardOfChannels` from `subscriptionFilter.js`, but looks up no uploaders
-  itself. While the list is empty its `shouldRun` returns false. YouTube shows a
-  loaded Home again without a request, so a changed list triggers its
-  `SOFT_RELOAD_PAGE` signal: at once after hiding on a browse page, otherwise when
-  Home opens next.
+  itself. While the list is empty its `shouldRun` returns false.
+- `mods/features/homeReload.js` reloads Home with YouTube's `SOFT_RELOAD_PAGE`
+  signal, because YouTube shows a loaded Home again without a request. After "Hide
+  This Channel" the open browse page reloads at once; after a change to a setting in
+  `HOME_FILTER_KEYS`, Home reloads when it opens next. A new setting that takes
+  something off Home belongs in that list.
+- `mods/features/viewCountHider.js` (`hideViewCounts`, off by default) removes the
+  view count from tiles. It finds the count by the play icon, the spoken label or
+  the field name, never by a translated word. Live viewer numbers stay.
 - `mods/features/longPressMenu.js` adds AxoTube's long-press entries in two ways.
   Tiles that carry their menu get them while the page is parsed (`addLongPress`).
   Home tiles only point to the `PAcontext_menu` panel, which YouTube loads through
@@ -269,7 +274,7 @@ All non-vendor `service/**/*.js` files are strictly **Node 4 ES5** (verified by
 
 ## Settings Manifest, Config Policy & Host Protocol
 
-- `settings/*.json` (assembled into `settings-manifest.json` by `scripts/assemble-settings.cjs`) is the single source of truth for all **218 settings**
+- `settings/*.json` (assembled into `settings-manifest.json` by `scripts/assemble-settings.cjs`) is the single source of truth for all **219 settings**
   (defaults, types, enums, ranges, UI sections/groups, capability gates, and
   migrations). `scripts/build-web-pages.cjs` generates `config-schema.json`
   and `service/web/config-ui.json` from it, and `scripts/build-web-pages.cjs`
@@ -305,7 +310,7 @@ The control server treats config revisions as compare-and-swap tokens:
 
 | Store | Key / File | Purpose |
 | --- | --- | --- |
-| `localStorage` | `axotube:config:v2` | Revisioned user settings envelope (218 settings, migrated by `shared/configPolicy.js`). |
+| `localStorage` | `axotube:config:v2` | Revisioned user settings envelope (219 settings, migrated by `shared/configPolicy.js`). |
 | `localStorage` / `sessionStorage` | `axotube:boot:watchdog` | Consecutive boot-failure counter used by `mods/ui/bootLoader.js` to trigger Crash-Loop Safe Mode. |
 | `localStorage` | `axotube:video-uploaders:v1` | Channel names of up to 800 videos, looked up for the Subscriptions filter (`subscriptionFilter.js`). |
 | `localStorage` | `yt-player-quality` | Pre-stream preferred resolution seed read by YouTube's player at boot (`preferredVideoQuality.js`). |

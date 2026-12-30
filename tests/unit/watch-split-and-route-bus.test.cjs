@@ -374,6 +374,23 @@ test("chunks/watch.js and chunks/no-translation.js exist, parse as strict ES5, r
   }
 });
 
+test("chunkLoader: the main bundle and a chunk load other chunks from the same folder", async () => {
+  // The phone page code runs in idle-services, which carries its own copy of the loader.
+  for (const from of ["http://127.0.0.1:8081/axotube/userScript.legacy.js", "http://127.0.0.1:8081/axotube/chunks/idle-services.js?v=1"]) {
+    const { doc, head } = makeFakeDom();
+    doc.currentScript = { src: from };
+    const api = loadChunkLoaderHarness({ document: doc, window: { document: doc } });
+    let requested = "";
+    head.onAppend = (el) => {
+      requested = el.src;
+      setImmediate(() => el.onerror());
+    };
+    doc.currentScript = null;
+    await assert.rejects(api.loadChunk("settings"));
+    assert.equal(requested, "http://127.0.0.1:8081/axotube/chunks/settings.js", from);
+  }
+});
+
 test("chunkLoader: scheduleIdlePrewarm fires after delay, skips already-loaded chunks, swallows errors, and cancelIdlePrewarm cancels cleanly", async () => {
   const { doc, head, appended } = makeFakeDom();
   const win = {

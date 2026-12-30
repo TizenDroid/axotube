@@ -387,6 +387,7 @@ var SETTING_ICON = {
   hidePaidVideos: "VISIBILITY_OFF",
   hideFreeWithAdsVideos: "VISIBILITY_OFF",
   hideQualityBadges: "VISIBILITY_OFF",
+  hideViewCounts: "VISIBILITY_OFF",
   watchedVideosMode: "EYE_OFF",
   hideWatchedVideosThreshold: "TIMER",
   separateWatchedShelf: "WATCH_HISTORY",

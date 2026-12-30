@@ -57,6 +57,8 @@ import { initPlaylistEndStopper, destroyPlaylistEndStopper } from "./features/pl
 import { initQualityBadgeHider, destroyQualityBadgeHider } from "./features/qualityBadgeHider.js";
 import { initSpecialPlaylistHider, destroySpecialPlaylistHider } from "./features/specialPlaylistHider.js";
 import { initChannelHider, destroyChannelHider } from "./features/channelHider.js";
+import { initViewCountHider, destroyViewCountHider } from "./features/viewCountHider.js";
+import { initHomeReload, destroyHomeReload } from "./features/homeReload.js";
 import {
   initCustomUILazy as initCustomUI,
   initHqThumbnailsFocusObserverLazy as initHqThumbnailsFocusObserver,
@@ -239,6 +241,8 @@ registerFeature({ id: "musicShelfHider", stage: "boot", init: initMusicShelfHide
 registerFeature({ id: "qualityBadgeHider", stage: "boot", init: initQualityBadgeHider, destroy: destroyQualityBadgeHider });
 registerFeature({ id: "specialPlaylistHider", stage: "boot", init: initSpecialPlaylistHider, destroy: destroySpecialPlaylistHider });
 registerFeature({ id: "channelHider", stage: "boot", init: initChannelHider, destroy: destroyChannelHider });
+registerFeature({ id: "viewCountHider", stage: "boot", init: initViewCountHider, destroy: destroyViewCountHider });
+registerFeature({ id: "homeReload", stage: "boot", init: initHomeReload, destroy: destroyHomeReload });
 registerFeature({
   id: "playlistEndStopper",
   stage: "boot",

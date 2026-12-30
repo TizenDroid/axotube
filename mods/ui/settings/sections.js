@@ -357,6 +357,7 @@ export function buildSettingsTree() {
     pick("hideMusicShelf"),
     pick("hideQualityBadges"),
     hiddenChannelsNode(),
+    pick("hideViewCounts"),
     // Settings for one part of YouTube only get a menu of their own.
     sec("settings.submenus.hideLibrary", "TAB_LIBRARY", [
       tagsNode("hiddenSpecialPlaylistShelves", "TAB_LIBRARY"),

@@ -10,7 +10,10 @@ Each release tag (`vX.Y.Z`) automatically pulls its matching `## vX.Y.Z` section
 - **Stop at playlist end (`playlistEndStopper.js`, `settings/playback.json`):** New switch under Playback → Video Behavior, off by default. After the last video of a playlist, playback stops and YouTube's own Replay card is shown, instead of a countdown to an unrelated recommendation. Repeat, shuffle, the video queue, video loop and the sleep timer keep working. In a playlist it takes precedence over **Go Home on video end**, which skips playlists.
 
 ### Browsing
+- **View counts**: new switch under Home & Browsing > Hide Elements, off by default. Removes the view count from every tile, in every language. Live viewer numbers and the count on the video's own page stay.
+- **Hide Elements on Home**: hidden things stayed on Home until the next start, because YouTube shows the loaded Home again without a request. Home now reloads when it opens after such a setting has changed.
 - **Translated channel names**: YouTube can show a channel as "Cloud Kid" in the list but "CloudKid" on its videos. Spaces no longer count when channel names are compared, in **Subscription channels** and **Hidden channels**, so such a channel is left out as chosen.
+- **Channel list on the phone page:** the TV could only send its channel list after the settings had been opened on the TV once. A chunk that needed another chunk looked for it in `chunks/chunks/`.
 
 ### Long-Press Menu on Home
 - AxoTube's entries (Add to Queue, Video Details, Hide This Channel and others) were missing from the long-press menu on Home. YouTube now loads that menu only when OK is held, so the entries are added to it at that moment.

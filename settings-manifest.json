@@ -2034,6 +2034,24 @@
       ],
       "tier": "advanced"
     },
+    "hideViewCounts": {
+      "type": "boolean",
+      "default": false,
+      "section": "browse",
+      "group": "Hide Elements",
+      "order": 17,
+      "label": "View counts",
+      "description": "Hide how often a video was watched on every tile. Live viewer numbers stay.",
+      "control": "switch",
+      "searchAliases": [
+        "hide",
+        "views",
+        "view count",
+        "clicks",
+        "watched times"
+      ],
+      "tier": "advanced"
+    },
     "hiddenSpecialPlaylistShelves": {
       "type": "array",
       "default": [],
