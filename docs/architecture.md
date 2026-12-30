@@ -110,6 +110,10 @@ payloads repeatedly:
 - `mods/features/channelShelfHider.js` removes rows made mostly of channel tiles
   (`hideChannelShelves`, off by default). It checks where the tiles lead, not the
   translated title, and skips search results and channel grids.
+- `mods/features/specialPlaylistHider.js` removes the Watch Later and Liked Videos
+  playlists as rows (`hiddenSpecialPlaylistShelves`) and as tiles
+  (`hiddenSpecialPlaylistTiles`). Both lists are empty by default, and its visitors
+  are skipped while they are.
 
 The original parser retains its native argument forwarding, reviver, receiver,
 thrown syntax errors, and primitive results. Filters only operate on parsed
@@ -228,7 +232,7 @@ All non-vendor `service/**/*.js` files are strictly **Node 4 ES5** (verified by
 
 ## Settings Manifest, Config Policy & Host Protocol
 
-- `settings/*.json` (assembled into `settings-manifest.json` by `scripts/assemble-settings.cjs`) is the single source of truth for all **208 settings**
+- `settings/*.json` (assembled into `settings-manifest.json` by `scripts/assemble-settings.cjs`) is the single source of truth for all **210 settings**
   (defaults, types, enums, ranges, UI sections/groups, capability gates, and
   migrations). `scripts/build-web-pages.cjs` generates `config-schema.json`
   and `service/web/config-ui.json` from it, and `scripts/build-web-pages.cjs`
@@ -264,7 +268,7 @@ The control server treats config revisions as compare-and-swap tokens:
 
 | Store | Key / File | Purpose |
 | --- | --- | --- |
-| `localStorage` | `axotube:config:v2` | Revisioned user settings envelope (208 settings, migrated by `shared/configPolicy.js`). |
+| `localStorage` | `axotube:config:v2` | Revisioned user settings envelope (210 settings, migrated by `shared/configPolicy.js`). |
 | `localStorage` / `sessionStorage` | `axotube:boot:watchdog` | Consecutive boot-failure counter used by `mods/ui/bootLoader.js` to trigger Crash-Loop Safe Mode. |
 | `localStorage` | `yt-player-quality` | Pre-stream preferred resolution seed read by YouTube's player at boot (`preferredVideoQuality.js`). |
 | `localStorage` | `tt-problem-cdns-v1` | Persistent journal of failing `*.googlevideo.com` CDN hosts (`cdnResilience.js`). |

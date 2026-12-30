@@ -323,7 +323,12 @@ export function buildSettingsTree() {
     pick("hideMembersOnlyVideos"),
     pick("hideChannelShelves"),
     pick("hideQualityBadges"),
-    tagsNode("hiddenLibraryTabs", "TAB_LIBRARY"),
+    // Settings for one part of YouTube only get a menu of their own.
+    sec("settings.submenus.hideLibrary", "TAB_LIBRARY", [
+      tagsNode("hiddenSpecialPlaylistShelves", "TAB_LIBRARY"),
+      tagsNode("hiddenSpecialPlaylistTiles", "PLAY_CIRCLE"),
+      tagsNode("hiddenLibraryTabs", "TAB_LIBRARY"),
+    ]),
   ]);
   var deArrowSub = sec("settings.submenus.deArrow", "SPARKLE", picks(["enableDeArrowTitles", "enableDeArrowThumbnails", "enableDeArrowPeek"]));
   var hoverPreviewsSub = sec("settings.submenus.hoverPreviews", "MULTIVIEW", picks(["enablePreviews", "previewLengthSeconds", "previewMaxQuality", "previewSound"]));
