@@ -4,6 +4,11 @@ All notable changes to AxoTube are documented in this file.
 
 Each release tag (`vX.Y.Z`) automatically pulls its matching `## vX.Y.Z` section from this file into the GitHub Release body (below `TBI_METADATA` and above GitHub's auto-generated changelog).
 
+## Unreleased
+
+### Browsing
+- **Hide Paid Videos and Free Films (`badgedVideoHider.js`, `videoBadges.js`, `settings/browse.json`):** Two new switches (both off by default) in the **Hide Elements** menu: **Paid videos** removes videos that must be rented or bought, **Free films with ads** removes free films. Both apply to rows, grids and the list beside the player. They go by the words on the badge, in English, German, Spanish, French, Italian, Dutch and Portuguese.
+
 ## v1.94.0
 
 ### Proxy Surgery, Virtualization & Runtime Engine

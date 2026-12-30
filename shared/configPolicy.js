@@ -4,6 +4,8 @@
 // purpose: both runtimes run it as written.
 var settingsManifest = require("../settings-manifest.json");
 
+// Shared by all functions below: this file is part of early.js, which has a size budget.
+var settings = settingsManifest.settings || {};
 var CONFIG_SCHEMA_VERSION = settingsManifest.schemaVersion || 3;
 var STORAGE_KEY = settingsManifest.storageKey || "axotube:config:v2";
 
@@ -15,6 +17,10 @@ var V2_COLLIDING_COLOR_KEY_DEFAULTS = {
   remoteKeyYellow: "openVideoDetails",
   remoteKeyBlue: "toggleForceEnglishSubtitles",
 };
+
+function hasOwn(obj, key) {
+  return Object.prototype.hasOwnProperty.call(obj, key);
+}
 
 function cloneValue(val) {
   if (Array.isArray(val)) return val.slice();
@@ -31,7 +37,6 @@ function cloneValue(val) {
 
 function getManifestDefaults() {
   var defaults = {};
-  var settings = settingsManifest.settings || {};
   var keys = Object.keys(settings);
   for (var i = 0; i < keys.length; i++) {
     defaults[keys[i]] = cloneValue(settings[keys[i]].default);
@@ -44,8 +49,7 @@ function getConfigVersion() {
 }
 
 function validateConfigValue(key, value) {
-  var settings = settingsManifest.settings || {};
-  if (!Object.prototype.hasOwnProperty.call(settings, key)) return false;
+  if (!hasOwn(settings, key)) return false;
   var def = settings[key];
   var expected = def.default;
 
@@ -73,17 +77,16 @@ function validateConfigValue(key, value) {
 }
 
 function applyMigratesFrom(sourceObj, targetData) {
-  var settings = settingsManifest.settings || {};
   var keys = Object.keys(settings);
   for (var i = 0; i < keys.length; i++) {
     var key = keys[i];
     var def = settings[key];
     if (!def.migratesFrom) continue;
-    if (Object.prototype.hasOwnProperty.call(sourceObj, key)) continue;
+    if (hasOwn(sourceObj, key)) continue;
     var legacyKeys = Array.isArray(def.migratesFrom) ? def.migratesFrom : [def.migratesFrom];
     for (var j = 0; j < legacyKeys.length; j++) {
       var oldKey = legacyKeys[j];
-      if (Object.prototype.hasOwnProperty.call(sourceObj, oldKey)) {
+      if (hasOwn(sourceObj, oldKey)) {
         if (validateConfigValue(key, sourceObj[oldKey])) {
           targetData[key] = cloneValue(sourceObj[oldKey]);
         }
@@ -141,14 +144,14 @@ function migrateConfigData(raw) {
   // Migrate legacy enableHideWatchedVideos=true to watchedVideosMode="hide" when unset.
   if (
     source.enableHideWatchedVideos === true &&
-    !Object.prototype.hasOwnProperty.call(source, "watchedVideosMode")
+    !hasOwn(source, "watchedVideosMode")
   ) {
     data.watchedVideosMode = "hide";
   }
   // Migrate legacy enablePerformanceMode=true to performanceMode="balanced" when unset.
   if (
     source.enablePerformanceMode === true &&
-    !Object.prototype.hasOwnProperty.call(source, "performanceMode")
+    !hasOwn(source, "performanceMode")
   ) {
     data.performanceMode = "balanced";
   }
@@ -161,37 +164,37 @@ function migrateConfigData(raw) {
   // Consolidate enableAndroidWatchNext -> enableAndroidHomeChannel
   if (
     source.enableAndroidWatchNext === false &&
-    !Object.prototype.hasOwnProperty.call(source, "enableAndroidHomeChannel")
+    !hasOwn(source, "enableAndroidHomeChannel")
   ) {
     data.enableAndroidHomeChannel = false;
   }
   // Consolidate clockOnlyWhenPaused -> clockMode: "notPlaying"
   if (
     source.clockOnlyWhenPaused === true &&
-    (!Object.prototype.hasOwnProperty.call(source, "clockMode") || source.clockMode === "always")
+    (!hasOwn(source, "clockMode") || source.clockMode === "always")
   ) {
     data.clockMode = "notPlaying";
   }
   // Consolidate enableFixedUI (inverse) -> enableReducedMotion
   if (
-    Object.prototype.hasOwnProperty.call(source, "enableFixedUI") &&
+    hasOwn(source, "enableFixedUI") &&
     typeof source.enableFixedUI === "boolean" &&
-    !Object.prototype.hasOwnProperty.call(source, "enableReducedMotion")
+    !hasOwn(source, "enableReducedMotion")
   ) {
     data.enableReducedMotion = !source.enableFixedUI;
   }
   // Consolidate enableKeylessOriginalTitles -> enableNoTranslationTitles
   if (
     source.enableKeylessOriginalTitles === true &&
-    !Object.prototype.hasOwnProperty.call(source, "enableNoTranslationTitles")
+    !hasOwn(source, "enableNoTranslationTitles")
   ) {
     data.enableNoTranslationTitles = true;
   }
   // Consolidate enableWebosExperimentalSpeed -> enableWebosNoReloadSpeed
   if (
-    Object.prototype.hasOwnProperty.call(source, "enableWebosExperimentalSpeed") &&
+    hasOwn(source, "enableWebosExperimentalSpeed") &&
     typeof source.enableWebosExperimentalSpeed === "boolean" &&
-    !Object.prototype.hasOwnProperty.call(source, "enableWebosNoReloadSpeed")
+    !hasOwn(source, "enableWebosNoReloadSpeed")
   ) {
     data.enableWebosNoReloadSpeed = source.enableWebosExperimentalSpeed;
   }

@@ -1568,6 +1568,35 @@
         "sponsors"
       ]
     },
+    "hidePaidVideos": {
+      "label": "Paid videos",
+      "description": "Hide videos that must be rented or bought, in rows, grids and the list beside the player.",
+      "section": "browse",
+      "group": "Hide Elements",
+      "order": 14.3,
+      "control": "switch",
+      "tier": "advanced",
+      "searchAliases": [
+        "paid",
+        "rent",
+        "buy",
+        "movies"
+      ]
+    },
+    "hideFreeWithAdsVideos": {
+      "label": "Free films with ads",
+      "description": "Hide free films marked \"Free with ads\", in rows, grids and the list beside the player.",
+      "section": "browse",
+      "group": "Hide Elements",
+      "order": 14.6,
+      "control": "switch",
+      "tier": "advanced",
+      "searchAliases": [
+        "free with ads",
+        "free movies",
+        "films"
+      ]
+    },
     "hideChannelShelves": {
       "label": "Channel rows",
       "description": "Hide rows made of channels, such as Your top channels. Search results keep them.",

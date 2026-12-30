@@ -1931,6 +1931,39 @@
       ],
       "tier": "advanced"
     },
+    "hidePaidVideos": {
+      "type": "boolean",
+      "default": false,
+      "section": "browse",
+      "group": "Hide Elements",
+      "order": 14.3,
+      "label": "Paid videos",
+      "description": "Hide videos that must be rented or bought, in rows, grids and the list beside the player.",
+      "control": "switch",
+      "searchAliases": [
+        "paid",
+        "rent",
+        "buy",
+        "movies"
+      ],
+      "tier": "advanced"
+    },
+    "hideFreeWithAdsVideos": {
+      "type": "boolean",
+      "default": false,
+      "section": "browse",
+      "group": "Hide Elements",
+      "order": 14.6,
+      "label": "Free films with ads",
+      "description": "Hide free films marked \"Free with ads\", in rows, grids and the list beside the player.",
+      "control": "switch",
+      "searchAliases": [
+        "free with ads",
+        "free movies",
+        "films"
+      ],
+      "tier": "advanced"
+    },
     "hideChannelShelves": {
       "type": "boolean",
       "default": false,

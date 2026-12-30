@@ -323,6 +323,8 @@ export function buildSettingsTree() {
   // Everything that takes something off the pages. The menu says "hide", so the labels do not.
   var hideElementsSub = sec("settings.submenus.hideElements", "VISIBILITY_OFF", [
     pick("hideMembersOnlyVideos"),
+    pick("hidePaidVideos"),
+    pick("hideFreeWithAdsVideos"),
     pick("hideChannelShelves"),
     pick("hideQualityBadges"),
     // Settings for one part of YouTube only get a menu of their own.
