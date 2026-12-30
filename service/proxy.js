@@ -335,35 +335,12 @@ function sendBufferResponse(res, buf, isGzipped) {
   res.end(buf);
 }
 
-var DATA_DIR = global.axotubeDataDir || __dirname;
-var SHIPPED_DIR = global.axotubeShippedDir || __dirname;
-var BUNDLED_DIR = (function () {
-  var candidates = [
-    path.join(SHIPPED_DIR, "..", "..", "userscript"),
-    path.join(SHIPPED_DIR, "..", "standalone", "userscript"),
-    path.join(DATA_DIR, "..", "..", "userscript"),
-    path.join(DATA_DIR, "..", "standalone", "userscript"),
-    path.join(__dirname, "..", "..", "userscript"),
-    path.join(__dirname, "..", "standalone", "userscript")
-  ];
-  for (var i = 0; i < candidates.length; i++) {
-    if (fs.existsSync(path.join(candidates[i], "userScript.js"))) return candidates[i];
-  }
-  return candidates[0];
-})();
-
-var mkdirp = require("./shared/fsUtils.cjs").mkdirp;
-
-var BUNDLE_CACHE_DIR = (function () {
-  var preferred = path.join(DATA_DIR, "bundle-cache");
-  try {
-    mkdirp(preferred);
-    fs.accessSync(preferred, ((fs["constants"] && typeof fs["constants"].W_OK === "number") ? fs["constants"].W_OK : fs.W_OK)); // fs.constants is missing on Node 4
-    return preferred;
-  } catch (e) {
-    return path.join(os.tmpdir(), "axotube-bundle-cache");
-  }
-})();
+var proxyPathsMod = require("./proxy/paths.js");
+var proxyPaths = proxyPathsMod.resolveProxyPaths({ dirname: __dirname });
+var DATA_DIR = proxyPaths.DATA_DIR;
+var SHIPPED_DIR = proxyPaths.SHIPPED_DIR;
+var BUNDLED_DIR = proxyPaths.BUNDLED_DIR;
+var BUNDLE_CACHE_DIR = proxyPaths.BUNDLE_CACHE_DIR;
 
 var BUNDLE_CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000;
 var FIRST_CHECK_WAIT_MS = 4000;
@@ -683,25 +660,11 @@ app.use(function dnsFallbackHeaderMiddleware(_req, res, next) {
 });
 app.use(httpRouter.createSessionAuthMiddleware({ getToken: getSessionToken }));
 
-var SERVICE_VERSION = (function () {
-  if (typeof global.axotubeServiceVersion === "string" && global.axotubeServiceVersion) {
-    return global.axotubeServiceVersion;
-  }
-  var files = [
-    path.join(SHIPPED_DIR, "version.json"),
-    path.join(DATA_DIR, "version.json"),
-    path.join(__dirname, "version.json")
-  ];
-  for (var i = 0; i < files.length; i++) {
-    try {
-      var v = JSON.parse(fs.readFileSync(files[i], "utf8")).version;
-      if (v) return v;
-    } catch (e) {
-      // Try the next location.
-    }
-  }
-  return "unknown";
-})();
+var SERVICE_VERSION = proxyPathsMod.resolveServiceVersion({
+  dirname: __dirname,
+  shippedDir: SHIPPED_DIR,
+  dataDir: DATA_DIR
+});
 diagnostics.setServiceVersion(SERVICE_VERSION);
 diagnostics.setBundle(bundleUpdater.status());
 
@@ -1000,7 +963,7 @@ app.all("*", function (req, res) {
 
   var targetUrl = URL.format(parsedTarget);
   var isImmutableReq = req.method === "GET" && isImmutableBundleUrl(targetUrl);
-  var immutableCacheKey = isImmutableReq ? (reqOrigin + "|" + targetUrl) : "";
+  var immutableCacheKey = isImmutableReq ? (SERVICE_VERSION + "|" + reqOrigin + "|" + targetUrl) : "";
   function sendImmutableCachedEntry(immCached, cacheStatus) {
     var ifNoneMatch = req.headers && req.headers["if-none-match"];
     if (immCached.etag) {
@@ -1403,7 +1366,7 @@ app.all("*", function (req, res) {
             sendBufferResponse(res, cached.gzip, true);
             return;
           }
-          if (clientWantsGzip && cached.raw.length >= GZIP_MIN_BYTES) {
+          if (clientWantsGzip && cached.raw && cached.raw.length >= GZIP_MIN_BYTES) {
             zlib.gzip(cached.raw, function (gzErr, gzBuf) {
               if (clientAborted || res.finished) return;
               if (gzErr) {
@@ -1415,7 +1378,18 @@ app.all("*", function (req, res) {
             });
             return;
           }
-          sendBufferResponse(res, cached.raw, false);
+          if (!clientWantsGzip && !cached.raw && cached.gzip) {
+            zlib.gunzip(cached.gzip, function (gunzipErr, rawOut) {
+              if (clientAborted || res.finished) return;
+              if (gunzipErr) {
+                sendBufferResponse(res, cached.gzip, true);
+                return;
+              }
+              sendBufferResponse(res, rawOut, false);
+            });
+            return;
+          }
+          sendBufferResponse(res, cached.raw || cached.gzip, !cached.raw && !!cached.gzip);
           return;
         }
       }
@@ -1523,7 +1497,7 @@ app.all("*", function (req, res) {
               if (canCacheAsset) {
                 rewriteCache.set(cacheKey, { raw: rawBuf, gzip: null, contentType: contentType, etag: effectiveEtag });
               }
-              if (isImmutableReq) {
+              if (canCacheAsset && isImmutableReq) {
                 ytBundleDiskCache.set(immutableCacheKey, { raw: rawBuf, gzip: null, contentType: contentType, etag: effectiveEtag });
               }
               sendBufferResponse(res, rawBuf, false);
@@ -1532,7 +1506,7 @@ app.all("*", function (req, res) {
             if (canCacheAsset) {
               rewriteCache.set(cacheKey, { raw: rawBuf, gzip: gzBuf, contentType: contentType, etag: effectiveEtag });
             }
-            if (isImmutableReq) {
+            if (canCacheAsset && isImmutableReq) {
               ytBundleDiskCache.set(immutableCacheKey, { raw: rawBuf, gzip: gzBuf, contentType: contentType, etag: effectiveEtag });
             }
             sendBufferResponse(res, gzBuf, true);
@@ -1588,7 +1562,7 @@ app.all("*", function (req, res) {
           contentType: diskEntry.contentType,
           etag: diskEntry.etag
         };
-        if (promoted.raw) {
+        if (promoted.raw || promoted.gzip) {
           rewriteCache.set(immutableCacheKey, promoted);
         }
         sendImmutableCachedEntry(promoted, "DISK-HIT");

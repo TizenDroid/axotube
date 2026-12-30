@@ -243,3 +243,58 @@ test("requests that are not browse calls are left alone", () => {
   xhr.dispatchEvent({ type: "load" });
   assert.equal(w.created.length, 1);
 });
+
+test("R3 continuationPrefetch: mock XHR sets statusText='OK' and responseURL", () => {
+  const w = fakeWindow({ prefetchContinuations: true });
+  const first = new w.win.XMLHttpRequest();
+  first.open("POST", BROWSE);
+  first.send('{"continuation":"T1"}');
+  first.status = 200;
+  first.responseText = '{"continuationCommand":{"token":"T2"}}';
+  first.dispatchEvent({ type: "load" });
+
+  const early = w.created[1];
+  early.status = 200;
+  early.responseText = "PAGE_TWO";
+  early.responseURL = "https://www.youtube.com/youtubei/v1/browse?prettyPrint=false&redirected=1";
+  early.dispatchEvent({ type: "load" });
+
+  const asked = new w.win.XMLHttpRequest();
+  let loaded = null;
+  asked.addEventListener("load", function () {
+    loaded = {
+      status: this.status,
+      statusText: this.statusText,
+      responseURL: this.responseURL,
+      response: this.response,
+    };
+  });
+  asked.open("POST", BROWSE);
+  asked.send('{"continuation":"T2"}');
+  w.timers.forEach((fn) => fn());
+  assert.deepEqual(loaded, {
+    status: 200,
+    statusText: "OK",
+    responseURL: "https://www.youtube.com/youtubei/v1/browse?prettyPrint=false&redirected=1",
+    response: "PAGE_TWO",
+  });
+
+  // Fallback to info.url when early.responseURL is absent
+  const first2 = new w.win.XMLHttpRequest();
+  first2.open("POST", BROWSE);
+  first2.send('{"continuation":"T3"}');
+  first2.status = 200;
+  first2.responseText = '{"continuationCommand":{"token":"T4"}}';
+  first2.dispatchEvent({ type: "load" });
+  const early2 = w.created[4];
+  early2.status = 200;
+  early2.responseText = "PAGE_FOUR";
+  early2.dispatchEvent({ type: "load" });
+
+  const asked2 = new w.win.XMLHttpRequest();
+  asked2.open("POST", BROWSE);
+  asked2.send('{"continuation":"T4"}');
+  w.timers.forEach((fn) => fn());
+  assert.equal(asked2.statusText, "OK");
+  assert.equal(asked2.responseURL, BROWSE);
+});

@@ -379,6 +379,8 @@ var watchActiveFlushValue = false;
 var computedHiddenCache = null;
 var ttlHiddenCache = null;
 var ttlHiddenCacheAt = 0;
+var ttlHiddenCacheGen = -1;
+var ttlHiddenCacheWin = null;
 
 function getOverlayCacheNow() {
   if (typeof performance !== "undefined" && performance && typeof performance.now === "function") {
@@ -398,6 +400,8 @@ function invalidateOverlayCache() {
   computedHiddenCache = null;
   ttlHiddenCache = null;
   ttlHiddenCacheAt = 0;
+  ttlHiddenCacheGen = -1;
+  ttlHiddenCacheWin = null;
 }
 
 function beginOverlayCacheFlush() {
@@ -448,7 +452,14 @@ function hasComputedHiddenStyle(el, win) {
   var now = 0;
   if (useTtl) {
     now = getOverlayCacheNow();
-    if (ttlHiddenCache && now - ttlHiddenCacheAt >= 0 && now - ttlHiddenCacheAt < OVERLAY_CACHE_TTL_MS) {
+    var curGen = typeof win.__AXOTUBE_GCS_GEN__ === "number" ? win.__AXOTUBE_GCS_GEN__ : -1;
+    if (
+      ttlHiddenCache &&
+      ttlHiddenCacheWin === win &&
+      ttlHiddenCacheGen === curGen &&
+      now - ttlHiddenCacheAt >= 0 &&
+      now - ttlHiddenCacheAt < OVERLAY_CACHE_TTL_MS
+    ) {
       if (ttlHiddenCache.has(el)) {
         var cachedVal = ttlHiddenCache.get(el);
         if (computedHiddenCache) computedHiddenCache.set(el, cachedVal);
@@ -457,6 +468,8 @@ function hasComputedHiddenStyle(el, win) {
     } else {
       ttlHiddenCache = new WeakMap();
       ttlHiddenCacheAt = now;
+      ttlHiddenCacheGen = curGen;
+      ttlHiddenCacheWin = win;
     }
   }
   var hidden = false;
@@ -494,6 +507,12 @@ var HIDDEN_CHECK_ROOT_TAGS = {
   "ytlr-dialog-renderer": 1,
   "yt-unified-overlay-stage": 1,
   "ytlr-popup-container": 1,
+  "ytlr-player": 1,
+  "ytlr-screen": 1,
+  "ytlr-section-list-renderer": 1,
+  "ytlr-pivot": 1,
+  "ytlr-watch-next-shelf": 1,
+  "ytlr-video-with-context-renderer": 1,
 };
 
 function hasAncestorHidingHint(el) {
@@ -706,22 +725,21 @@ function getFocusedLeaf(doc, win) {
     try { list = d.querySelectorAll(".zylon-focus"); } catch (e) {}
   }
   if (list && list.length) {
-    // Sort cheaply by depth descending so we never run quadratic per-node hasFocusChild() queries.
-    var cands = [];
+    // O(n) single pass picking the last-deepest visible .zylon-focus element (stable on Chromium 38-56).
+    var bestEl = null;
+    var bestDepth = -1;
     for (var i = 0; i < list.length; i++) {
       var el = list[i];
       if (!el || isCheaplyClosingOrHidden(el)) continue;
       var depth = 0;
       var cur = el;
       while (cur && cur.parentNode && depth < 64) { cur = cur.parentNode; depth += 1; }
-      cands.push({ el: el, depth: depth });
+      if (depth >= bestDepth && !isNodeHiddenInTree(w, d, el)) {
+        bestEl = el;
+        bestDepth = depth;
+      }
     }
-    if (cands.length > 1) {
-      cands.sort(function (a, b) { return b.depth - a.depth; });
-    }
-    for (var c = 0; c < cands.length; c++) {
-      if (!isNodeHiddenInTree(w, d, cands[c].el)) return cands[c].el;
-    }
+    if (bestEl) return bestEl;
   }
   return active;
 }

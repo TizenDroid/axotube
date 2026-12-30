@@ -41,6 +41,7 @@ export var BAR_CONTAINER_SELECTORS =
 var barUnsubs = [];
 var sbContainer = null;
 var sbOverlayEl = null;
+var sbHasRendered = false;
 var sbObserver = null;
 var sbIntentionalClear = false;
 var lastSbTrackRoot = null;
@@ -160,9 +161,6 @@ export function findProgressBarContainer(docOverride) {
     ) {
       return lastSbTrackEl;
     }
-    if (!docOverride && lastSbTrackRoot === root && lastSbTrackHidden && lastSbTrackEl === root) {
-      return root;
-    }
     var parentRect = null;
     if (typeof root.getBoundingClientRect === "function") {
       try {
@@ -215,9 +213,9 @@ export function findProgressBarContainer(docOverride) {
       return resolved;
     }
     if (!docOverride && isHidden) {
-      lastSbTrackRoot = root;
-      lastSbTrackEl = root;
-      lastSbTrackHidden = true;
+      lastSbTrackRoot = null;
+      lastSbTrackEl = null;
+      lastSbTrackHidden = false;
     }
   }
   return root;
@@ -429,10 +427,11 @@ export function clearSponsorBlockOverlay(docOverride) {
   lastSbTrackHidden = false;
   var prevOverlay = sbOverlayEl;
   sbOverlayEl = null;
-  if (!prevOverlay && docOverride === undefined) {
+  if (!sbHasRendered && !prevOverlay && docOverride === undefined) {
     sbIntentionalClear = false;
     return;
   }
+  sbHasRendered = false;
   var doc = getDoc(docOverride);
   if (prevOverlay && prevOverlay.parentNode && docOverride === undefined) {
     prevOverlay.parentNode.removeChild(prevOverlay);
@@ -512,6 +511,7 @@ export function renderSponsorBlockOverlay(segments, duration, docOverride) {
     typeof overlay.getAttribute === "function" &&
     overlay.getAttribute("data-axo-sb-sig") === sig
   ) {
+    sbHasRendered = true;
     sbOverlayEl = overlay;
     observeSbContainer(container, doc);
     return overlay;
@@ -546,6 +546,8 @@ export function renderSponsorBlockOverlay(segments, duration, docOverride) {
       container.style.position = "relative";
     }
     container.appendChild(overlay);
+    sbHasRendered = true;
+    sbOverlayEl = overlay;
   }
   if (typeof overlay.setAttribute === "function") {
     overlay.setAttribute("data-axo-sb-sig", sig);
@@ -681,6 +683,7 @@ export function renderSponsorBlockOverlay(segments, duration, docOverride) {
     return null;
   }
 
+  sbHasRendered = true;
   sbOverlayEl = overlay;
   observeSbContainer(container, doc);
   return overlay;

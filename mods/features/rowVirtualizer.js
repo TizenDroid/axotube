@@ -10,10 +10,16 @@ import { isNavBusy, getNavBusyRemainingMs } from "../shared/keyDispatcher.js";
 import { scheduleTimeout } from "../shared/scheduler.js";
 import { isWatchPageActive, hasOpenOverlayInDom } from "../shared/ytSelectors.js";
 import { getDeviceBudget } from "../core/deviceBudget.js";
+import { configRead } from "../config.js";
 
 export var ROW_WINDOW_RADIUS = 2;
+export var BLANK_IMG_DATA_URI = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
 var BROWSE_ROOT_TAG = "ytlr-tv-browse-renderer";
 var SHELF_TAG = "ytlr-shelf-renderer";
+var THUMB_TAG = "ytlr-thumbnail-details";
+var EVICTED_SRC_ATTR = "data-axo-src";
+var EVICTED_SRCSET_ATTR = "data-axo-srcset";
+var EVICTED_BG_ATTR = "data-axo-bg";
 var SETTLE_DEFER_MIN_MS = 60;
 var SETTLE_DEFER_PAD_MS = 40;
 
@@ -37,8 +43,11 @@ var lastRoot = null;
 var cachedBelowWindow = false;
 var cachedBelowWindowRoot = null;
 
-function isVirtualizerAllowed() {
+function isVirtualizerAllowed(win) {
   try {
+    var w = win || boundWin || (typeof window !== "undefined" ? window : null);
+    if (w && w.__AXOTUBE_DISABLE_ROW_VIRTUALIZER__ === true) return false;
+    if (typeof configRead === "function" && configRead("enableDeviceBudget") === false) return false;
     if (typeof getDeviceBudget === "function") {
       var budget = getDeviceBudget();
       if (budget && budget.rowVirtualizer === false) return false;
@@ -108,9 +117,35 @@ function setCachedHeight(shelf, h) {
   fallbackHeights.push({ key: shelf, val: h });
 }
 
+function deleteCachedHeight(shelf) {
+  if (!shelf) return;
+  if (heightCache) {
+    heightCache.delete(shelf);
+    return;
+  }
+  for (var i = 0; i < fallbackHeights.length; i++) {
+    if (fallbackHeights[i].key === shelf) {
+      fallbackHeights.splice(i, 1);
+      return;
+    }
+  }
+}
+
 function clearHeightCaches() {
   if (heightCache && typeof WeakMap === "function") heightCache = new WeakMap();
   fallbackHeights = [];
+}
+
+function findContainingShelfElement(node) {
+  var cur = node;
+  var depth = 0;
+  while (cur && depth < 24) {
+    var tag = cur.tagName ? String(cur.tagName).toLowerCase() : "";
+    if (tag === SHELF_TAG) return cur;
+    cur = cur.parentNode || null;
+    depth += 1;
+  }
+  return null;
 }
 
 function hasClass(el, cls) {
@@ -247,6 +282,109 @@ function measureShelfHeight(shelf) {
   return h;
 }
 
+function evictShelfImages(shelf) {
+  if (!shelf || typeof shelf.getElementsByTagName !== "function") return 0;
+  var evicted = 0;
+  var imgs = null;
+  try { imgs = shelf.getElementsByTagName("img"); } catch (e) {}
+  if (imgs && imgs.length) {
+    for (var i = 0; i < imgs.length; i++) {
+      var img = imgs[i];
+      if (!img || typeof img.getAttribute !== "function" || typeof img.setAttribute !== "function") continue;
+      if (img.getAttribute(EVICTED_SRC_ATTR)) continue;
+      var src = img.getAttribute("src") || img.src || "";
+      if (!src || src.indexOf("data:") === 0) continue;
+      try {
+        img.setAttribute(EVICTED_SRC_ATTR, src);
+        var srcset = img.getAttribute("srcset");
+        if (srcset) {
+          img.setAttribute(EVICTED_SRCSET_ATTR, srcset);
+          if (typeof img.removeAttribute === "function") img.removeAttribute("srcset");
+        }
+        img.src = BLANK_IMG_DATA_URI;
+        if (img.getAttribute("src") !== BLANK_IMG_DATA_URI) {
+          img.setAttribute("src", BLANK_IMG_DATA_URI);
+        }
+        evicted += 1;
+      } catch (e2) {}
+    }
+  }
+  var thumbs = null;
+  try { thumbs = shelf.getElementsByTagName(THUMB_TAG); } catch (e3) {}
+  if (thumbs && thumbs.length) {
+    for (var j = 0; j < thumbs.length; j++) {
+      var t = thumbs[j];
+      if (!t || !t.style || typeof t.getAttribute !== "function" || typeof t.setAttribute !== "function") continue;
+      if (t.getAttribute(EVICTED_BG_ATTR)) continue;
+      var bg = t.style.backgroundImage;
+      if (!bg || typeof bg !== "string" || bg === "none") continue;
+      if (bg.indexOf("url(") === -1 || bg.indexOf("data:") !== -1) continue;
+      try {
+        t.setAttribute(EVICTED_BG_ATTR, bg);
+        t.style.backgroundImage = "none";
+        evicted += 1;
+      } catch (e4) {}
+    }
+  }
+  return evicted;
+}
+
+function restoreShelfImages(shelf) {
+  if (!shelf || typeof shelf.getElementsByTagName !== "function") return 0;
+  var restored = 0;
+  var imgs = null;
+  try { imgs = shelf.getElementsByTagName("img"); } catch (e) {}
+  if (imgs && imgs.length) {
+    for (var i = 0; i < imgs.length; i++) {
+      var img = imgs[i];
+      if (!img || typeof img.getAttribute !== "function") continue;
+      var saved = img.getAttribute(EVICTED_SRC_ATTR);
+      if (saved) {
+        try {
+          var cur = img.getAttribute("src") || img.src || "";
+          if (!cur || cur === BLANK_IMG_DATA_URI) {
+            img.src = saved;
+            if (typeof img.setAttribute === "function" && img.getAttribute("src") !== saved) {
+              img.setAttribute("src", saved);
+            }
+          }
+          if (typeof img.removeAttribute === "function") img.removeAttribute(EVICTED_SRC_ATTR);
+          restored += 1;
+        } catch (e2) {}
+      }
+      var savedSet = img.getAttribute(EVICTED_SRCSET_ATTR);
+      if (savedSet) {
+        try {
+          if (!img.getAttribute("srcset") && typeof img.setAttribute === "function") {
+            img.setAttribute("srcset", savedSet);
+          }
+          if (typeof img.removeAttribute === "function") img.removeAttribute(EVICTED_SRCSET_ATTR);
+        } catch (e3) {}
+      }
+    }
+  }
+  var thumbs = null;
+  try { thumbs = shelf.getElementsByTagName(THUMB_TAG); } catch (e4) {}
+  if (thumbs && thumbs.length) {
+    for (var j = 0; j < thumbs.length; j++) {
+      var t = thumbs[j];
+      if (!t || !t.style || typeof t.getAttribute !== "function") continue;
+      var savedBg = t.getAttribute(EVICTED_BG_ATTR);
+      if (savedBg) {
+        try {
+          var curBg = t.style.backgroundImage;
+          if (!curBg || curBg === "none") {
+            t.style.backgroundImage = savedBg;
+          }
+          if (typeof t.removeAttribute === "function") t.removeAttribute(EVICTED_BG_ATTR);
+          restored += 1;
+        } catch (e5) {}
+      }
+    }
+  }
+  return restored;
+}
+
 function restoreShelf(shelf) {
   var state = getVirtEntry(shelf);
   if (!state) return false;
@@ -259,16 +397,11 @@ function restoreShelf(shelf) {
     shelf.style.minHeight = state.minHeight;
     shelf.style.overflow = state.overflow;
     shelf.style.visibility = state.visibility;
+    shelf.style.pointerEvents = state.pointerEvents;
   }
+  restoreShelfImages(shelf);
   if (shelf && typeof shelf.removeAttribute === "function") {
     try { shelf.removeAttribute("data-axo-virt"); } catch (e) {}
-  }
-  var children = state.children;
-  for (var i = 0; i < children.length; i++) {
-    var c = children[i];
-    if (c.el && c.el.style) {
-      c.el.style.display = c.display;
-    }
   }
   return true;
 }
@@ -277,36 +410,25 @@ function virtualizeShelf(shelf, heightPx) {
   if (!shelf || !shelf.style || !(heightPx > 0)) return false;
   if (getVirtEntry(shelf)) return false;
   if (isHiddenNode(shelf)) return false;
-  var childList = shelf.children;
-  var savedChildren = [];
-  if (childList && childList.length) {
-    for (var i = 0; i < childList.length; i++) {
-      var ch = childList[i];
-      if (!ch || !ch.style || (ch.nodeType && ch.nodeType !== 1)) continue;
-      savedChildren.push({
-        el: ch,
-        display: ch.style.display || ""
-      });
-    }
-  }
   var state = {
     height: shelf.style.height || "",
     minHeight: shelf.style.minHeight || "",
     overflow: shelf.style.overflow || "",
     visibility: shelf.style.visibility || "",
-    heightPx: heightPx,
-    children: savedChildren
+    pointerEvents: shelf.style.pointerEvents || "",
+    heightPx: heightPx
   };
+  // Keep layout box and inner DOM children intact (no display:none) so Zylon
+  // focus hit-testing and other mods' inline display writes stay safe.
   shelf.style.height = heightPx + "px";
   shelf.style.minHeight = heightPx + "px";
   shelf.style.overflow = "hidden";
   shelf.style.visibility = "hidden";
+  shelf.style.pointerEvents = "none";
   if (typeof shelf.setAttribute === "function") {
     try { shelf.setAttribute("data-axo-virt", "1"); } catch (e) {}
   }
-  for (var j = 0; j < savedChildren.length; j++) {
-    savedChildren[j].el.style.display = "none";
-  }
+  evictShelfImages(shelf);
   setVirtEntry(shelf, state);
   if (virtualizedList.indexOf(shelf) === -1) virtualizedList.push(shelf);
   return true;
@@ -345,7 +467,7 @@ export function reconcileBrowseRows(docOverride, winOverride, opts) {
   var o = opts || {};
   var doc = getDoc(docOverride);
   var win = getWin(winOverride, doc);
-  if (!isVirtualizerAllowed() || !isSafeBrowseRoute(win, doc)) {
+  if (!isVirtualizerAllowed(win) || !isSafeBrowseRoute(win, doc)) {
     restoreAllVirtualizedRows();
     return { activeIdx: -1, total: 0, virtualized: 0, restored: 0 };
   }
@@ -361,9 +483,12 @@ export function reconcileBrowseRows(docOverride, winOverride, opts) {
   var total = shelves.length;
   var windowSize = ROW_WINDOW_RADIUS * 2 + 1;
   if (total <= windowSize) {
+    var smallActiveIdx = typeof o.activeIdx === "number" && o.activeIdx >= 0 && o.activeIdx < total
+      ? o.activeIdx
+      : resolveActiveShelfIndex(doc, root, shelves);
     var cleared = restoreAllVirtualizedRows();
     lastRoot = root;
-    lastActiveIdx = total > 0 ? 0 : -1;
+    lastActiveIdx = total > 0 ? smallActiveIdx : -1;
     cachedBelowWindow = true;
     cachedBelowWindowRoot = root;
     return { activeIdx: lastActiveIdx, total: total, virtualized: 0, restored: cleared };
@@ -473,7 +598,7 @@ export function initRowVirtualizer(opts) {
   boundWin = win;
 
   onFocusInHandler = function (ev) {
-    if (!initialized || !isVirtualizerAllowed()) return;
+    if (!initialized || !isVirtualizerAllowed(win)) return;
     if (!virtualizedList.length && cachedBelowWindow && cachedBelowWindowRoot) return;
     if (!virtualizedList.length && !isSafeBrowseRoute(win, doc)) return;
     var target = ev && ev.target;
@@ -491,10 +616,14 @@ export function initRowVirtualizer(opts) {
   };
 
   onKeyDownHandler = function (ev) {
-    if (!initialized || !isVirtualizerAllowed() || !virtualizedList.length) return;
+    if (!initialized || !isVirtualizerAllowed(win) || !virtualizedList.length) return;
     var kc = ev ? (ev.keyCode || ev.which || 0) : 0;
     if (kc === 40) restoreRangeForTarget(doc, win, 1);
     else if (kc === 38) restoreRangeForTarget(doc, win, -1);
+    else if (kc === 33 || kc === 34 || kc === 35 || kc === 36) {
+      // Multi-row jump (PageUp/PageDown/End/Home): restore all shelves synchronously before Zylon moves focus.
+      restoreAllVirtualizedRows();
+    }
   };
 
   onResizeHandler = function () {
@@ -523,8 +652,43 @@ export function initRowVirtualizer(opts) {
   }
   if (typeof subscribeDom === "function") {
     unsubDom = subscribeDom(
-      function () {
+      function (batch) {
         if (!initialized) return;
+        if (!batch || !batch.length) {
+          clearHeightCaches();
+        } else {
+          for (var b = 0; b < batch.length; b++) {
+            var m = batch[b];
+            if (!m) continue;
+            var t = m.target;
+            var tTag = t && t.tagName ? String(t.tagName).toLowerCase() : "";
+            if (m.type === "attributes") {
+              var attr = m.attributeName;
+              if (tTag === SHELF_TAG && (attr === "style" || attr === "data-axo-virt")) {
+                continue;
+              }
+              if (tTag === "img" && (attr === EVICTED_SRC_ATTR || attr === EVICTED_SRCSET_ATTR)) {
+                continue;
+              }
+              if (tTag === "img" && (attr === "src" || attr === "srcset") && t && typeof t.getAttribute === "function" && t.getAttribute(EVICTED_SRC_ATTR)) {
+                continue;
+              }
+              if (tTag === THUMB_TAG && attr === EVICTED_BG_ATTR) {
+                continue;
+              }
+              if (tTag === THUMB_TAG && attr === "style" && t && typeof t.getAttribute === "function" && t.getAttribute(EVICTED_BG_ATTR)) {
+                continue;
+              }
+            }
+            var owningShelf = findContainingShelfElement(t);
+            if (owningShelf) {
+              deleteCachedHeight(owningShelf);
+            } else {
+              clearHeightCaches();
+              break;
+            }
+          }
+        }
         cachedBelowWindow = false;
         cachedBelowWindowRoot = null;
         if (!isSafeBrowseRoute(win, doc)) {

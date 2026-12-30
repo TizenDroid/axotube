@@ -119,11 +119,14 @@ const NODE4_ES5_SOURCES = [
   "service/serviceUpdater.cjs",
   "service/bundleUpdates.cjs",
   "service/proxy.js",
+  "service/proxy/paths.js",
   "service/proxy/authHeaders.js",
   "service/proxy/attestation.js",
   "service/proxy/rewrite.js",
   "service/proxy/rewriteCache.js",
+  "service/proxy/bundleCache.js",
   "service/proxy/bundleServe.js",
+  "service/proxy/adStrip.js",
   "service/proxy/timedtextGuard.js",
   "service/proxy/timedtextFallback.js",
   "service/shared/certGuard.cjs",
@@ -986,8 +989,26 @@ check(() => {
 });
 
 // ---------------------------------------------------------------------------
-// 9. Config-key & Leanback icon safety invariants
+// 9. Config-key, setting label length & Leanback icon safety invariants
 // ---------------------------------------------------------------------------
+check(() => {
+  const manifest = JSON.parse(read("settings-manifest.json"));
+  for (const sec of manifest.sections || []) {
+    if (typeof sec.label !== "string" || sec.label.length > 24) {
+      const len = typeof sec.label === "string" ? sec.label.length : typeof sec.label;
+      fail("settings/meta.json", 1, `section "${sec.id}" label "${sec.label}" must be <= 24 chars (${len})`);
+    }
+  }
+  for (const [key, s] of Object.entries(manifest.settings || {})) {
+    if (s && s.control !== "hidden") {
+      if (typeof s.label !== "string" || s.label.length > 24) {
+        const len = typeof s.label === "string" ? s.label.length : typeof s.label;
+        fail(`settings/${s.section || "<unknown>"}.json`, 1, `${key} label "${s.label}" exceeds 24 chars (${len})`);
+      }
+    }
+  }
+});
+
 check(() => {
   const manifest = JSON.parse(read("settings-manifest.json"));
   const validKeys = new Set(Object.keys(manifest.settings || {}));

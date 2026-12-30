@@ -13,7 +13,7 @@ import { t } from "../translations/t.js";
 import { showToast } from "../ui/ytUI.js";
 
 var CARD_TYPES = ["tileRenderer", "lockupViewModel"];
-var SHELF_TYPES = ["shelfRenderer", "clusterShelfRenderer", "clusterShelfViewModel"];
+var SHELF_TYPES = ["richSectionRenderer", "shelfRenderer", "clusterShelfRenderer", "clusterShelfViewModel"];
 var SHELF_LIST_KEYS = [
   "horizontalListRenderer",
   "gridRenderer",

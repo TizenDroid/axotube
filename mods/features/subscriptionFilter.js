@@ -34,6 +34,9 @@ var unregister = null;
 var hiddenLookup = {};
 var unknownIds = [];
 var cancelBackground = null;
+var lastBrowseId = "";
+var sawSubPageOnHash = false;
+var lastObservedHash = "";
 
 var uploaders = null; // video id -> channel name, oldest first
 var lookupQueue = [];
@@ -231,13 +234,32 @@ function responseBrowseId(root) {
   return "";
 }
 
-// The page a response names counts. "Load more" responses may name none: then the open page does.
+function isSubHash(hash) {
+  return /[?&]c=FEsubscriptions(?:&|$)/.test(hash);
+}
+
+// The page a response names counts. "Load more" responses may name none: then the open page does,
+// guarded against a slow continuation left over from a prior non-Subscriptions page.
 function isSubscriptionsResponse(root, endpoint) {
   if (endpoint === "player" || endpoint === "next" || endpoint === "guide") return false;
-  var browseId = responseBrowseId(root);
-  if (browseId) return browseId === SUBSCRIPTIONS_ID;
   var hash = typeof location !== "undefined" && location ? String(location.hash || "") : "";
-  return /[?&]c=FEsubscriptions(?:&|$)/.test(hash);
+  if (hash !== lastObservedHash) {
+    lastObservedHash = hash;
+    if (!isSubHash(hash)) sawSubPageOnHash = false;
+  }
+  var browseId = responseBrowseId(root);
+  if (browseId) {
+    lastBrowseId = browseId;
+    if (browseId === SUBSCRIPTIONS_ID) {
+      sawSubPageOnHash = true;
+      return true;
+    }
+    sawSubPageOnHash = false;
+    return false;
+  }
+  if (!isSubHash(hash)) return false;
+  if (lastBrowseId && lastBrowseId !== SUBSCRIPTIONS_ID && !sawSubPageOnHash) return false;
+  return true;
 }
 
 function shouldRun(root, meta) {
@@ -263,4 +285,7 @@ export function destroySubscriptionFilter() {
   if (cancelBackground) cancelBackground();
   cancelBackground = null;
   unknownIds = [];
+  lastBrowseId = "";
+  sawSubPageOnHash = false;
+  lastObservedHash = "";
 }

@@ -269,3 +269,59 @@ test("the runtime bridge hands the settings chunk every filter function it uses"
   const used = source.match(/import \{([^}]*)\} from "\.\.\/\.\.\/features\/subscriptionFilter\.js"/)[1].match(/\w+/g);
   for (const name of used) assert.ok(bridge.includes(`${name}: ${name},`), `${name} is on the bridge`);
 });
+
+test("R3 subscriptionChannels: concurrent unrelated /browse or watch responses do not hijack fetchFeed and exact object matches", async () => {
+  const h = setup([], {
+    feed: (payload) => {
+      // Unrelated concurrent responses pass through the response pipeline BEFORE & AFTER the target response
+      h.ctx.parse(page("FEwhat_to_watch", tab("HomeTab", GNU)));
+      h.ctx.parse({ contents: { singleColumnWatchNextResults: { pivot: shelf(tile("w", "WatchChan")) } } });
+      if (payload.browseId) {
+        h.ctx.parse({ continuationContents: { gridContinuation: { items: [tile("c1", "WrongCont")] } } });
+        const realObj = h.ctx.parse(page("FEsubscriptions", tab("RealSubChan", COLIN)));
+        // Another FEsubscriptions response also enters pipeline -> WeakMap exact-object match must still pick realObj
+        h.ctx.parse(page("FEsubscriptions", tab("OtherSubChan", GNU)));
+        return realObj;
+      }
+      return null;
+    },
+  });
+  // Override client.fetch so it returns the exact parsed object instead of re-parsing
+  const client = {
+    fetch: ({ payload }) => ({
+      subscribe: (done) => {
+        h.requests.push(payload);
+        h.ctx.parse(page("FEwhat_to_watch", tab("HomeTab", GNU)));
+        h.ctx.parse({ contents: { singleColumnWatchNextResults: { pivot: shelf(tile("w", "WatchChan")) } } });
+        const realObj = h.ctx.parse(page("FEsubscriptions", tab("RealSubChan", COLIN)));
+        h.ctx.parse(page("FEsubscriptions", tab("OtherSubChan", GNU)));
+        done(realObj);
+      },
+    }),
+  };
+  h.ctx.window = { _yttv: { a: 1, b: { mappings: new Map([["KabukiInnerTubeClient", client]]) } } };
+  const list = await h.ctx.list();
+  assert.deepEqual(Array.from(list), ["RealSubChan"]);
+});
+
+test("R3 subscriptionFilter: slow continuation from previous non-Subscriptions page is rejected after hash changes to FEsubscriptions", () => {
+  const h = setup(["X"], { hash: "#/browse?c=FEwhat_to_watch" });
+  const more = () => ({ continuationContents: { gridContinuation: { items: [tile("a", "X"), tile("b", "Y")] } } });
+
+  // User was on Home (FEwhat_to_watch)
+  assert.deepEqual(run(h, page("FEwhat_to_watch", shelf(tile("h1", "X")))), ["h1"]);
+
+  // User navigates to Subscriptions, but a slow continuation from Home arrives BEFORE FEsubscriptions loads
+  h.ctx.location.hash = SUBS;
+  assert.deepEqual(run(h, more()), ["a", "b"], "slow continuation before FEsubscriptions response must NOT be filtered");
+
+  // Now the real FEsubscriptions page arrives -> subsequent continuations ARE filtered
+  assert.deepEqual(run(h, page("FEsubscriptions", shelf(tile("s1", "X"), tile("s2", "Y")))), ["s2"]);
+  assert.deepEqual(run(h, more()), ["b"]);
+
+  // User leaves to FEhistory and returns to FEsubscriptions -> slow FEhistory continuation is rejected again
+  h.ctx.location.hash = "#/browse?c=FEhistory";
+  assert.deepEqual(run(h, page("FEhistory", shelf(tile("hi1", "X")))), ["hi1"]);
+  h.ctx.location.hash = SUBS;
+  assert.deepEqual(run(h, more()), ["a", "b"], "slow continuation after leaving and returning must wait for FEsubscriptions");
+});

@@ -112,21 +112,27 @@ function buildYouTubeAppControl(launchData) {
   }
 }
 
-function resolveStoreDir() {
-  var shared = global.axotubeDataDir;
+function resolveStoreDir(opts) {
+  var o = opts || {};
+  var g = o.globalObj || global;
+  var dir = o.dirname || __dirname;
+  var fsMod = o.fs || fs;
+  var osMod = o.os || os;
+  var writeFlag = ((fsMod["constants"] && typeof fsMod["constants"].W_OK === "number") ? fsMod["constants"].W_OK : fsMod.W_OK); // fs.constants is missing on Node 4
+  var shared = g.axotubeDataDir;
   if (shared) {
     try {
-      fs.accessSync(shared, ((fs["constants"] && typeof fs["constants"].W_OK === "number") ? fs["constants"].W_OK : fs.W_OK)); // fs.constants is missing on Node 4
+      fsMod.accessSync(shared, writeFlag);
       return shared;
     } catch (err) {
-      // Fall through to __dirname and os.tmpdir().
+      // Fall through to dirname and os.tmpdir().
     }
   }
   try {
-    fs.accessSync(__dirname, ((fs["constants"] && typeof fs["constants"].W_OK === "number") ? fs["constants"].W_OK : fs.W_OK)); // fs.constants is missing on Node 4
-    return __dirname;
+    fsMod.accessSync(dir, writeFlag);
+    return dir;
   } catch (err) {
-    return os.tmpdir();
+    return osMod.tmpdir();
   }
 }
 
@@ -1039,6 +1045,7 @@ module.exports = {
   server: dialListener,
   stop: stop,
   close: stop,
+  resolveStoreDir: resolveStoreDir,
   validatePreviewPayload: previewRoutes.validatePreviewPayload,
   loadPreviewStore: previewRoutes.loadPreviewStore,
   sanitizeConfig: configRoutes.sanitizeConfig,

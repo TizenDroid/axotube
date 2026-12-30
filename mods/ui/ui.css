@@ -428,7 +428,7 @@ body.WEB_PAGE_TYPE_WATCH ytlr-watch-default ytlr-pivot-renderer,
 body.WEB_PAGE_TYPE_WATCH ytlr-watch-metadata + ytlr-shelf-renderer,
 body.WEB_PAGE_TYPE_WATCH ytlr-player-page ytlr-section-list-renderer,
 body.WEB_PAGE_TYPE_WATCH ytlr-player-page ytlr-shelf-renderer,
-ytlr-watch-next-results-renderer,
+body.WEB_PAGE_TYPE_WATCH ytlr-watch-next-results-renderer,
 body.WEB_PAGE_TYPE_WATCH ytlr-pivot ytlr-section-list-renderer,
 body.WEB_PAGE_TYPE_WATCH ytlr-pivot ytlr-shelf-renderer {
   background: transparent!important;
