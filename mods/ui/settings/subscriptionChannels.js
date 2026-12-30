@@ -11,7 +11,7 @@ import { t } from "../../translations/t.js";
 import { debugLog } from "../../shared/debugLog.js";
 import { scheduleTimeout } from "../../shared/scheduler.js";
 import { registerResponseHook, walkJsonTree } from "../../shared/responsePipeline.js";
-import { cardVideoId, knownUploaders, resolveUploaders, uploaderOf } from "../../features/subscriptionFilter.js";
+import { cardVideoId, knownUploaders, nameKey, resolveUploaders, uploaderOf } from "../../features/subscriptionFilter.js";
 
 var SETTING = "subscriptionHiddenChannels";
 var FEED_PAGES = 4;
@@ -35,11 +35,11 @@ function hiddenNames() {
 function addNames(list, names) {
   var seen = {};
   list.forEach(function (name) {
-    seen["$" + name.toLowerCase()] = true;
+    seen[nameKey(name)] = true;
   });
   names.forEach(function (raw) {
     var name = String(raw || "").trim();
-    var key = "$" + name.toLowerCase();
+    var key = nameKey(name);
     if (!name || seen[key]) return;
     seen[key] = true;
     list.push(name);

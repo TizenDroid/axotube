@@ -41,9 +41,11 @@ var activeLookups = 0;
 var pendingLookups = {}; // video id -> promise
 var failedLookups = {}; // video id -> true, for this session
 
+// Spaces do not count: YouTube translates channel names, so the subscriptions tab can say
+// "Cloud Kid" while the tiles and oEmbed keep the original "CloudKid".
 // The prefix keeps a channel called "constructor" or "__proto__" a plain key.
 export function nameKey(name) {
-  var normalized = String(name || "").trim().toLowerCase();
+  var normalized = String(name || "").replace(/\s+/g, "").toLowerCase();
   return normalized ? "$" + normalized : "";
 }
 
