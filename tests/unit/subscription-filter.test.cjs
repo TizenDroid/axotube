@@ -48,7 +48,7 @@ function setup(hidden = [], { hash = SUBS, uploaders = {}, feed = null, wrapClie
     run: runSinglePassVisitors, metrics: getPipelineMetrics,
     parse: function (value) { return installResponsePipeline([])(JSON.stringify(value)); } });`);
   load("mods/features/subscriptionFilter.js", `Object.assign(globalThis, { init: initSubscriptionFilter, destroy: destroySubscriptionFilter,
-    cardVideoId, knownUploaders, resolveUploaders, uploaderOf });`);
+    cardVideoId, knownUploaders, nameKey, resolveUploaders, uploaderOf });`);
   load("mods/ui/settings/subscriptionChannels.js", "Object.assign(globalThis, { node: subscriptionChannelsNode, list: listSubscriptionChannels });");
   if (feed) {
     const client = {
@@ -96,6 +96,15 @@ test("videos of a chosen channel go from Subscriptions, on tiles and lockups, ig
   const root = page("FEsubscriptions", shelf(tile("a", "Some Channel"), tile("b", "Other"), lockup("c", "SOME CHANNEL"), lockup("d", "Some")));
   assert.deepEqual(run(h, root), ["b", "d"]);
   assert.equal(JSON.stringify(root).includes("{}"), false);
+});
+
+// With a German UI the channel tab says "Cloud Kid", its tiles and oEmbed say "CloudKid".
+test("a translated channel name with other spaces still matches, on tiles and by uploader", async () => {
+  const h = setup(["Cloud Kid"], { uploaders: { [vid("c")]: "CloudKid" } });
+  const root = () => page("FEsubscriptions", shelf(tile("a", "CloudKid"), tile("b", "Cloud Kids"), tile("c", "Some Artist")));
+  assert.deepEqual(run(h, root()), ["b", "c"]);
+  await h.runTimers();
+  assert.deepEqual(run(h, root()), ["b"]);
 });
 
 test("every other page keeps them, even when Subscriptions is the open page", () => {
@@ -202,6 +211,11 @@ test("the channel list is the channel tabs, without the channels that only share
   assert.deepEqual(names((await openList(h)).node), ["Gone", "colinfurze", "Verspieltes Gnu"]);
   assert.equal(h.requests.length, 1, "no further pages");
   assert.equal(h.lookups.length, 0, "no uploader lookups");
+});
+
+test("a channel stored under its original name is not listed again under the translated one", async () => {
+  const h = setup(["CloudKid"], { feed: () => page("FEsubscriptions", tab("Cloud Kid", GNU), tab("colinfurze", COLIN)) });
+  assert.deepEqual(names((await openList(h)).node), ["CloudKid", "colinfurze"]);
 });
 
 test("without channel tabs the list reads the unfiltered feed, page by page", async () => {
