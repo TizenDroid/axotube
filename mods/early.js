@@ -29,11 +29,11 @@ function isFn(x) { return typeof x === "function"; }
 function sliceArgs(a, i) { return Array.prototype.slice.call(a, i); }
 
 function isWatchdogSafeModeStored(win) {
-  var s0 = (win && win.sessionStorage) || (typeof sessionStorage !== "undefined" && sessionStorage);
-  var s1 = (win && win.localStorage) || (typeof localStorage !== "undefined" && localStorage);
   for (var i = 0; i < 2; i++) {
     try {
-      var s = i ? s1 : s0;
+      var s = i
+        ? ((win && win.localStorage) || (typeof localStorage !== "undefined" && localStorage))
+        : ((win && win.sessionStorage) || (typeof sessionStorage !== "undefined" && sessionStorage));
       if (s && JSON.parse(s.getItem(WATCHDOG_STORAGE_KEY) || "null").safeMode === true) return true;
     } catch (e) {}
   }

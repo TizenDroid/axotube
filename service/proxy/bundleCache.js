@@ -183,8 +183,8 @@ function createBundleDiskCache(options) {
           if (!writeInFlight[jsonTmpId]) {
             try { fs.unlink(path.join(cacheDir, fileName), function () {}); } catch (e2) {}
           }
-        } else if (fileName.slice(-9) === ".bump.tmp") {
-          var bumpTmpId = fileName.slice(0, -9);
+        } else if (fileName.slice(-14) === ".json.bump.tmp") {
+          var bumpTmpId = fileName.slice(0, -14);
           if (!writeInFlight[bumpTmpId]) {
             try { fs.unlink(path.join(cacheDir, fileName), function () {}); } catch (e3) {}
           }

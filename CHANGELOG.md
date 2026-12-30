@@ -4,6 +4,13 @@ All notable changes to AxoTube are documented in this file.
 
 Each release tag (`vX.Y.Z`) automatically pulls its matching `## vX.Y.Z` section from this file into the GitHub Release body (below `TBI_METADATA` and above GitHub's auto-generated changelog).
 
+## v1.95.1
+
+### Performance & Reliability Fixes
+- **Off-screen thumbnail bitmap eviction (`mods/features/rowVirtualizer.js`):** Evicts decoded off-screen `<img>` (`src` + `srcset`) bitmaps to a 1×1 transparent GIF (`data-axo-src` / `data-axo-srcset`) and clears `ytlr-thumbnail-details` `background-image` (`data-axo-bg`) on rows strictly outside the `± 2` active window, freeing Skia RGBA texture memory on low-RAM TVs; restores synchronously on window re-entry, route/resize/overlay changes, and `destroyRowVirtualizer()` without overwriting newer external URLs. Self-mutation guards prevent eviction writes from thrashing `heightCache`.
+- **O(N) regex-aware lexical scanner (`service/proxy/rewrite.js`):** Replaced `isInsideStringOrComment()` with `advanceLexState()` so `neutralizeJsTelemetrySinks()` runs in linear time and properly tracks regex literals (fixing unmatched-quote regexes such as `/[']/g` and `/'/g` that could skip neutralization or corrupt strings).
+- **Small edge-case fixes (`service/proxy/bundleCache.js`, `mods/early.js`, `mods/features/channelHider.js`):** Fixed `.json.bump.tmp` ID slicing (`-14` instead of `-9`), moved `sessionStorage`/`localStorage` getter access inside the `try/catch` loop in `isWatchdogSafeModeStored()`, and added `richSectionRenderer` to `channelHider.js`'s `SHELF_TYPES`.
+
 ## v1.95.0
 
 ### External Audit Fixes & Hardening

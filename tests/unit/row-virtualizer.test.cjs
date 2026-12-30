@@ -328,3 +328,61 @@ test("R3 rowVirtualizer: honors enableDeviceBudget/window kill switches, invalid
   assert.equal(sr.activeIdx, 2, "must preserve real active shelf index 2 when total <= windowSize");
   small.ctx.destroyRowVirtualizer();
 });
+
+test("rowVirtualizer evicts off-screen img & ytlr-thumbnail-details bitmaps and restores safely without clobbering newer URLs", () => {
+  const h = createHarness({ shelfCount: 9 });
+  function makeImg(src, srcset) {
+    const attrs = { src };
+    if (srcset) attrs.srcset = srcset;
+    const node = {
+      tagName: "IMG",
+      get src() { return attrs.src || ""; },
+      set src(v) { attrs.src = String(v); },
+      getAttribute: (k) => (Object.prototype.hasOwnProperty.call(attrs, k) ? attrs[k] : null),
+      setAttribute: (k, v) => { attrs[k] = String(v); },
+      removeAttribute: (k) => { delete attrs[k]; },
+    };
+    return node;
+  }
+  function makeThumb(bg) {
+    const attrs = {};
+    return {
+      tagName: "YTLR-THUMBNAIL-DETAILS",
+      style: { backgroundImage: bg },
+      getAttribute: (k) => (Object.prototype.hasOwnProperty.call(attrs, k) ? attrs[k] : null),
+      setAttribute: (k, v) => { attrs[k] = String(v); },
+      removeAttribute: (k) => { delete attrs[k]; },
+    };
+  }
+
+  const img0 = makeImg("https://i.ytimg.com/vi/abc/hqdefault.jpg", "https://i.ytimg.com/vi/abc/hq720.jpg 2x");
+  const imgData = makeImg("data:image/png;base64,AAAA");
+  const thumb0 = makeThumb('url("https://i.ytimg.com/vi/xyz/hq720.jpg")');
+  const img7 = makeImg("https://i.ytimg.com/vi/def/hqdefault.jpg");
+  h.shelves[0].getElementsByTagName = (tag) => (tag === "img" ? [img0, imgData] : tag === "ytlr-thumbnail-details" ? [thumb0] : []);
+  h.shelves[7].getElementsByTagName = (tag) => (tag === "img" ? [img7] : []);
+
+  h.ctx.reconcileBrowseRows(h.doc, h.win, { activeIdx: 4 });
+  assert.equal(img0.src, h.ctx.BLANK_IMG_DATA_URI);
+  assert.equal(img0.getAttribute("data-axo-src"), "https://i.ytimg.com/vi/abc/hqdefault.jpg");
+  assert.equal(img0.getAttribute("srcset"), null);
+  assert.equal(img0.getAttribute("data-axo-srcset"), "https://i.ytimg.com/vi/abc/hq720.jpg 2x");
+  assert.equal(imgData.src, "data:image/png;base64,AAAA", "data: URI must not be evicted");
+  assert.equal(thumb0.style.backgroundImage, "none");
+  assert.equal(thumb0.getAttribute("data-axo-bg"), 'url("https://i.ytimg.com/vi/xyz/hq720.jpg")');
+
+  // External mod updates img7 while row 7 is virtualized -> restore must NOT overwrite newer URL
+  img7.src = "https://i.ytimg.com/vi/def/maxresdefault.jpg";
+
+  h.ctx.restoreAllVirtualizedRows();
+  assert.equal(img0.src, "https://i.ytimg.com/vi/abc/hqdefault.jpg");
+  assert.equal(img0.getAttribute("srcset"), "https://i.ytimg.com/vi/abc/hq720.jpg 2x");
+  assert.equal(img0.getAttribute("data-axo-src"), null);
+  assert.equal(img0.getAttribute("data-axo-srcset"), null);
+  assert.equal(thumb0.style.backgroundImage, 'url("https://i.ytimg.com/vi/xyz/hq720.jpg")');
+  assert.equal(thumb0.getAttribute("data-axo-bg"), null);
+  assert.equal(img7.src, "https://i.ytimg.com/vi/def/maxresdefault.jpg", "newer external src must win on restore");
+  assert.equal(img7.getAttribute("data-axo-src"), null);
+
+  h.ctx.destroyRowVirtualizer();
+});

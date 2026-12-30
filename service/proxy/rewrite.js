@@ -593,34 +593,64 @@ function isYoutubeJsBundleUrl(urlStr) {
   );
 }
 
-// Checks whether byte offset `idx` lies inside a string literal or comment
-// using a fast lexical scan from the start of the line (or file if short).
-function isInsideStringOrComment(src, idx) {
-  var inStr = "";
-  var inLine = false;
-  var inBlock = false;
-  var start = 0;
-  for (var i = start; i < idx; i++) {
+// Advances a lexical scanner state from `state.pos` up to `targetIdx`, tracking
+// strings, comments, and regex literals so callers never match inside literals
+// and run in O(N) total time across all matches.
+function advanceLexState(src, state, targetIdx) {
+  var len = src.length;
+  var limit = targetIdx < len ? targetIdx : len;
+  for (var i = state.pos; i < limit; i++) {
     var ch = src.charAt(i);
-    var next = i + 1 < idx ? src.charAt(i + 1) : "";
-    if (inLine) {
-      if (ch === "\n") inLine = false;
+    var next = i + 1 < len ? src.charAt(i + 1) : "";
+    if (state.inLine) {
+      if (ch === "\n") state.inLine = false;
       continue;
     }
-    if (inBlock) {
-      if (ch === "*" && next === "/") { inBlock = false; i += 1; }
+    if (state.inBlock) {
+      if (ch === "*" && next === "/") { state.inBlock = false; i += 1; }
       continue;
     }
-    if (inStr) {
+    if (state.inStr) {
       if (ch === "\\") { i += 1; continue; }
-      if (ch === inStr) inStr = "";
+      if (ch === state.inStr) {
+        state.inStr = "";
+        state.lastNonWs = ch;
+      }
       continue;
     }
-    if (ch === "/" && next === "/") { inLine = true; i += 1; continue; }
-    if (ch === "/" && next === "*") { inBlock = true; i += 1; continue; }
-    if (ch === '"' || ch === "'" || ch === "`") { inStr = ch; continue; }
+    if (state.inRegex) {
+      if (ch === "\\") { i += 1; continue; }
+      if (ch === "[") { state.inRegexClass = true; continue; }
+      if (ch === "]") { state.inRegexClass = false; continue; }
+      if (ch === "/" && !state.inRegexClass) {
+        state.inRegex = false;
+        state.lastNonWs = "/";
+      }
+      continue;
+    }
+    if (ch === "/" && next === "/") { state.inLine = true; i += 1; continue; }
+    if (ch === "/" && next === "*") { state.inBlock = true; i += 1; continue; }
+    if (ch === '"' || ch === "'" || ch === "`") { state.inStr = ch; continue; }
+    if (ch === "/") {
+      var prevSlice = src.slice(Math.max(0, i - 20), i).replace(/\s+$/, "");
+      var dotBeforeKeyword = /\.\s*(?:return|throw|case|in|instanceof|typeof|void|delete|new|else|do|yield|await)$/.test(prevSlice);
+      var prevIsKeyword =
+        !dotBeforeKeyword &&
+        state.lastNonWs &&
+        /[A-Za-z0-9_$]/.test(state.lastNonWs) &&
+        REGEX_KEYWORD_RE.test(prevSlice);
+      if (isRegexStartPrevChar(state.lastNonWs) || prevIsKeyword) {
+        state.inRegex = true;
+        state.inRegexClass = false;
+        continue;
+      }
+    }
+    if (ch !== " " && ch !== "\t" && ch !== "\n" && ch !== "\r") {
+      state.lastNonWs = ch;
+    }
   }
-  return !!(inStr || inLine || inBlock);
+  state.pos = limit;
+  return !!(state.inStr || state.inLine || state.inBlock || state.inRegex);
 }
 
 // Resiliently neutralizes unambiguous YouTube JS telemetry/logging method bodies
@@ -631,13 +661,22 @@ function neutralizeJsTelemetrySinks(jsText) {
   if (!TELEMETRY_HINT_RE.test(jsText)) return jsText;
   try {
     TELEMETRY_SINK_RE.lastIndex = 0;
+    var lex = {
+      pos: 0,
+      inStr: "",
+      inLine: false,
+      inBlock: false,
+      inRegex: false,
+      inRegexClass: false,
+      lastNonWs: ""
+    };
     var m;
     var out = "";
     var pos = 0;
     var changed = false;
     while ((m = TELEMETRY_SINK_RE.exec(jsText)) !== null) {
       var openBraceIdx = m.index + m[0].length - 1;
-      if (isInsideStringOrComment(jsText, m.index)) continue;
+      if (advanceLexState(jsText, lex, m.index)) continue;
       var closeEnd = findMatchingBraceEnd(jsText, openBraceIdx);
       if (closeEnd <= openBraceIdx) continue;
       var inner = jsText.slice(openBraceIdx + 1, closeEnd - 1);
@@ -650,6 +689,8 @@ function neutralizeJsTelemetrySinks(jsText) {
         pos = closeEnd;
         changed = true;
       }
+      lex.pos = closeEnd;
+      lex.lastNonWs = "}";
       TELEMETRY_SINK_RE.lastIndex = closeEnd;
     }
     if (!changed) return jsText;
