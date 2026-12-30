@@ -39,6 +39,7 @@ function loadTreeBuilderWithGenerated(generatedSource, initialConfig = {}, capsO
     getSleepTimerLabel: () => "Off",
     getPairingInfo: () => null,
     getSidebarEntries: () => [],
+    getPinnedChannels: () => [{ id: "UCaaaaaaaaaaaaaaaaaaaaaa", title: "A", stored: "UCaaaaaaaaaaaaaaaaaaaaaa|A" }],
     getServiceStatus: () => ({ checked: true, service: null, proxy: null }),
     refreshStatus: () => {},
     window: hostWindow,

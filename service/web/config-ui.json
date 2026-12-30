@@ -1974,6 +1974,34 @@
         "sidebar"
       ]
     },
+    "enableSidebarChannelButton": {
+      "label": "Pin channels to sidebar",
+      "description": "Add a button to channel pages that pins the channel to the left sidebar.",
+      "section": "browse",
+      "group": "Sidebar",
+      "order": 59,
+      "control": "switch",
+      "searchAliases": [
+        "channel",
+        "pin",
+        "sidebar",
+        "button"
+      ]
+    },
+    "sidebarPinnedChannels": {
+      "label": "Pinned channels",
+      "description": "Channels pinned to the left sidebar, as channel ID|name. Add them with the button on a channel page.",
+      "section": "browse",
+      "group": "Sidebar",
+      "order": 60,
+      "control": "tags",
+      "tier": "advanced",
+      "searchAliases": [
+        "channel",
+        "pin",
+        "sidebar"
+      ]
+    },
     "sidebarContentsOrder": {
       "label": "Sidebar order",
       "description": "Drag the items into the order you want. Hidden items are not listed.",

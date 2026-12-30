@@ -1,5 +1,5 @@
-// Runs the real guide filter, pipeline hook and settings screen together: the order of the
-// entries, the account row, its icons and the list for the phone page.
+// Runs the real guide filter, pipeline hook and settings screen together: order, pinned
+// channels, the account row, and the button on channel pages.
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
@@ -18,9 +18,11 @@ const SOURCE = [
 ].map(read).join("\n");
 
 const CH_A = "UCaaaaaaaaaaaaaaaaaaaaaa";
+const CH_B = "UCbbbbbbbbbbbbbbbbbbbbbb";
 
 function runtime(initial = {}) {
   const config = Object.assign(JSON.parse(JSON.stringify(SCHEMA.defaults)), initial);
+  const toasts = [];
   const reloads = [];
   const hooks = [];
   let listener = null;
@@ -45,17 +47,19 @@ function runtime(initial = {}) {
       executeFunction: (fn) => reloads.push(fn.name),
     }),
     registerResponseHook: (fn) => { hooks.push(fn); return () => hooks.splice(hooks.indexOf(fn), 1); },
+    ButtonRenderer: (_d, text, icon, command) => ({ text, icon, command }),
+    showToast: (_title, text) => toasts.push(text),
     debugLog() {},
     t: (key) => key,
   });
   vm.runInContext(SOURCE + `
     ;globalThis.api = { filterGuideItems, initCustomGuideAction, initSidebarLayout, destroySidebarLayout,
-      getSidebarEntries, listSidebarEntries, sidebarOrderNode, pressSidebarOrderRow };`, ctx);
+      toggleSidebarChannel, getSidebarEntries, listSidebarEntries, sidebarOrderNode, pinnedChannelsNode, pressSidebarOrderRow };`, ctx);
   ctx.api.initCustomGuideAction();
   ctx.api.initSidebarLayout();
   // Same order as the pipeline: filters, then hooks.
   const run = (r) => { ctx.api.filterGuideItems(r); hooks.forEach((fn) => fn(r)); return r; };
-  return { api: ctx.api, config, reloads, hooks, run };
+  return { api: ctx.api, config, toasts, reloads, hooks, run };
 }
 
 const entry = (title, browseId, iconType, extra) => ({
@@ -78,9 +82,16 @@ const titles = (r) => Array.from(r.items[0].guideSectionRenderer.items, (i) => {
   const f = i.guideEntryRenderer.formattedTitle;
   return f.simpleText || f.runs.map((x) => x.text).join("");
 });
-test("with default settings the sidebar stays exactly as sent", () => {
+const channelPage = (id = CH_B, title = "Beta|x") => ({
+  responseContext: { serviceTrackingParams: [{ params: [{ key: "a", value: "b" }, { key: "browse_id", value: id }] }] },
+  contents: { tvBrowseRenderer: { content: { tvSurfaceContentRenderer: { header: { channelHeaderRenderer: { title: { simpleText: title }, buttons: [] } } } } } },
+});
+const buttonsOf = (r) => r.contents.tvBrowseRenderer.content.tvSurfaceContentRenderer.header.channelHeaderRenderer.buttons;
+
+test("with default settings the sidebar and the channel page stay exactly as sent", () => {
   const h = runtime();
   assert.deepEqual(JSON.parse(JSON.stringify(h.run(guide()))), JSON.parse(JSON.stringify(guide())));
+  assert.equal(buttonsOf(h.run(channelPage())).length, 0);
 });
 
 test("sorting on the settings screen moves the entry, reloads the guide and survives a reload", () => {
@@ -151,13 +162,47 @@ test("a hidden entry keeps its place in the order and comes back there", () => {
   assert.deepEqual(titles(h.run(guide())), ["Subs", "Home", "Search", "Shorts", "Alpha"]);
 });
 
+test("pinned channels stay with 'Hide sidebar channels' on, are never doubled, and can be sorted", () => {
+  const pins = [CH_A + "|Alpha", CH_B + "|Beta|x", "junk|Nope"];
+  const h = runtime({ sidebarPinnedChannels: pins, disableChannelsOnSidebar: true });
+  assert.deepEqual(titles(h.run(guide())), ["Search", "Home", "Shorts", "Subs", "Alpha", "Beta|x"]);
+  h.config.disableChannelsOnSidebar = false;
+  const r = h.run(guide());
+  assert.deepEqual(titles(r), ["Search", "Home", "Shorts", "Subs", "Alpha", "Beta|x"]);
+  h.run(r); // the same response a second time
+  assert.equal(titles(r).length, 6);
+  h.config.sidebarContentsOrder = [CH_B];
+  assert.equal(titles(h.run(guide()))[0], "Beta|x");
+});
+
+test("the channel button pins and unpins, and says which it does", () => {
+  const h = runtime({ enableSidebarChannelButton: true });
+  const page = h.run(channelPage());
+  h.run(page);
+  const buttons = buttonsOf(page);
+  assert.equal(buttons.length, 1, "added once");
+  assert.equal(buttons[0].buttonRenderer.text, "sidebar.addChannel");
+  const cmd = buttons[0].buttonRenderer.command.customAction;
+  assert.equal(cmd.action, "AXO_TOGGLE_SIDEBAR_CHANNEL");
+  h.api.toggleSidebarChannel(cmd.parameters);
+  assert.deepEqual(Array.from(h.config.sidebarPinnedChannels), [CH_B + "|Beta|x"]);
+  assert.deepEqual(h.reloads, ["reloadGuideAction"]);
+  assert.equal(h.api.pinnedChannelsNode().options[0].name, "Beta|x");
+  assert.equal(buttonsOf(h.run(channelPage()))[0].buttonRenderer.text, "sidebar.removeChannel");
+  h.api.toggleSidebarChannel(cmd.parameters);
+  assert.deepEqual(Array.from(h.config.sidebarPinnedChannels), []);
+  assert.deepEqual(h.toasts, ["sidebar.channelAdded", "sidebar.channelRemoved"]);
+  assert.equal(h.api.pinnedChannelsNode(), null);
+  assert.equal(buttonsOf(h.run(channelPage("FEsubscriptions"))).length, 0, "only on channel pages");
+});
+
 test("only the account row is taken out of the top bar", () => {
   const h = runtime({ hideAccountOnSidebar: true });
   assert.deepEqual(JSON.parse(JSON.stringify(h.run(guide()).topbar.guideSectionRenderer.items)), [{ other: 1 }]);
 });
 
 test("destroy removes the hook; other responses are ignored", () => {
-  const h = runtime({ sidebarContentsOrder: ["SEARCH"] });
+  const h = runtime({ hideAccountOnSidebar: true, enableSidebarChannelButton: true });
   for (const r of [{}, { items: [] }, { items: [null] }, { items: [{ guideSectionRenderer: {} }] }, { contents: {} }]) h.run(r);
   h.api.initSidebarLayout();
   assert.equal(h.hooks.length, 1);

@@ -2395,6 +2395,39 @@
         "sidebar"
       ]
     },
+    "enableSidebarChannelButton": {
+      "type": "boolean",
+      "default": false,
+      "section": "browse",
+      "group": "Sidebar",
+      "order": 59,
+      "label": "Pin channels to sidebar",
+      "description": "Add a button to channel pages that pins the channel to the left sidebar.",
+      "control": "switch",
+      "searchAliases": [
+        "channel",
+        "pin",
+        "sidebar",
+        "button"
+      ]
+    },
+    "sidebarPinnedChannels": {
+      "type": "array",
+      "default": [],
+      "section": "browse",
+      "group": "Sidebar",
+      "order": 60,
+      "label": "Pinned channels",
+      "description": "Channels pinned to the left sidebar, as channel ID|name. Add them with the button on a channel page.",
+      "control": "tags",
+      "suggestions": [],
+      "searchAliases": [
+        "channel",
+        "pin",
+        "sidebar"
+      ],
+      "tier": "advanced"
+    },
     "sidebarContentsOrder": {
       "type": "array",
       "default": [],
