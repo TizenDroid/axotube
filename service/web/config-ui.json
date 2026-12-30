@@ -1833,6 +1833,20 @@
         "reload"
       ]
     },
+    "hiddenChannels": {
+      "label": "Hidden channels",
+      "description": "Videos of these channels are hidden on every page. Add one on the TV with \"Hide This Channel\" in a video's long-press menu, or type its exact name here.",
+      "section": "browse",
+      "group": "Hide Elements",
+      "order": 16.5,
+      "control": "tags",
+      "placeholder": "Channel name",
+      "searchAliases": [
+        "hide channel",
+        "block channel",
+        "mute channel"
+      ]
+    },
     "disabledSidebarContents": {
       "label": "Hidden sidebar items",
       "description": "Choose which menu items to hide from the left sidebar.",

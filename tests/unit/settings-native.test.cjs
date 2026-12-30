@@ -643,3 +643,31 @@ test("checking a channel in the Subscriptions list stores it and keeps the row i
   assert.deepEqual(Array.from(h.config.subscriptionHiddenChannels), ["Two"]);
   assert.deepEqual(Array.from(last(h).rows.slice(0, 2), (r) => [r.title, r.secondaryIcon]), [["One", "CHECK_BOX_OUTLINE_BLANK"], ["Two", "CHECK_BOX"]]);
 });
+
+for (const settingsMode of ["advanced", "simple"]) {
+  test(`hidden channels: selecting one shows it again (${settingsMode} mode)`, () => {
+    const h = harness({ settingsMode, hiddenChannels: ["One", "Two"] });
+    h.api.modernUI();
+    if (settingsMode === "advanced") {
+      open(h, "settings.sections.browse.title");
+      open(h, "settings.submenus.hideElements.title");
+    }
+    open(h, "settings.browsing.hiddenChannels.title");
+    const panelId = last(h).id;
+    assert.deepEqual([...last(h).rows.map((r) => r.title)], ["One", "Two"]);
+
+    const press = (row) => {
+      const a = action(row);
+      h.api.handleSettingsAction(a.action, a.parameters);
+      return a.parameters.index;
+    };
+    assert.equal(press(last(h).rows[1]), 0, "the focus moves to the row that is left");
+    assert.deepEqual([...h.config.hiddenChannels], ["One"]);
+    assert.deepEqual([...last(h).rows.map((r) => r.title)], ["One"]);
+
+    press(last(h).rows[0]);
+    assert.deepEqual([...h.config.hiddenChannels], []);
+    assert.equal(last(h).id, panelId);
+    assert.deepEqual([...last(h).rows.map((r) => r.title)], ["settings.browsing.hiddenChannels.empty"]);
+  });
+}

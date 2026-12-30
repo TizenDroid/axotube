@@ -42,12 +42,12 @@ var pendingLookups = {}; // video id -> promise
 var failedLookups = {}; // video id -> true, for this session
 
 // The prefix keeps a channel called "constructor" or "__proto__" a plain key.
-function nameKey(name) {
+export function nameKey(name) {
   var normalized = String(name || "").trim().toLowerCase();
   return normalized ? "$" + normalized : "";
 }
 
-function buildLookup(names) {
+export function buildLookup(names) {
   var lookup = {};
   for (var i = 0; i < names.length; i++) {
     var key = nameKey(names[i]);
@@ -169,13 +169,22 @@ export function cardVideoId(item) {
   return VIDEO_ID_RE.test(id) ? id : "";
 }
 
-function isHiddenCard(item) {
+// "X and 2 more" is X.
+export function firstChannelName(shown) {
+  var collab = COLLAB_RE.exec(shown);
+  return collab ? collab[1] : shown;
+}
+
+// By the shown name, the first name of a shared video, or an uploader looked up earlier.
+export function isCardOfChannels(item, lookup) {
   if (!unwrapCard(item)) return false;
   var shown = getCardChannelName(item);
-  if (hiddenLookup[nameKey(shown)]) return true;
-  var collab = COLLAB_RE.exec(shown);
-  if (collab && hiddenLookup[nameKey(collab[1])]) return true;
-  return !!hiddenLookup[nameKey(uploaderOf(cardVideoId(item)))];
+  if (lookup[nameKey(shown)] || lookup[nameKey(firstChannelName(shown))]) return true;
+  return !!lookup[nameKey(uploaderOf(cardVideoId(item)))];
+}
+
+function isHiddenCard(item) {
+  return isCardOfChannels(item, hiddenLookup);
 }
 
 function shelfItems(shelf) {

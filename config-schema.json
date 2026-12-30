@@ -111,6 +111,7 @@
     "hideWatchedVideosPages": [],
     "launchToOnStartup": null,
     "reloadHomeOnStartup": true,
+    "hiddenChannels": [],
     "disabledSidebarContents": [],
     "disableChannelsOnSidebar": false,
     "sortSubscriptionsByAlphabet": false,

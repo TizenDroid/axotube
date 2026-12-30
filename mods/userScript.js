@@ -53,6 +53,7 @@ import { initChannelShelfHider, destroyChannelShelfHider } from "./features/chan
 import { initMusicShelfHider, destroyMusicShelfHider } from "./features/musicShelfHider.js";
 import { initQualityBadgeHider, destroyQualityBadgeHider } from "./features/qualityBadgeHider.js";
 import { initSpecialPlaylistHider, destroySpecialPlaylistHider } from "./features/specialPlaylistHider.js";
+import { initChannelHider, destroyChannelHider } from "./features/channelHider.js";
 import {
   initCustomUILazy as initCustomUI,
   initHqThumbnailsFocusObserverLazy as initHqThumbnailsFocusObserver,
@@ -234,6 +235,7 @@ registerFeature({ id: "channelShelfHider", stage: "boot", init: initChannelShelf
 registerFeature({ id: "musicShelfHider", stage: "boot", init: initMusicShelfHider, destroy: destroyMusicShelfHider });
 registerFeature({ id: "qualityBadgeHider", stage: "boot", init: initQualityBadgeHider, destroy: destroyQualityBadgeHider });
 registerFeature({ id: "specialPlaylistHider", stage: "boot", init: initSpecialPlaylistHider, destroy: destroySpecialPlaylistHider });
+registerFeature({ id: "channelHider", stage: "boot", init: initChannelHider, destroy: destroyChannelHider });
 registerFeature({ id: "subscriptionFilter", stage: "boot", init: initSubscriptionFilter, destroy: destroySubscriptionFilter });
 registerFeature({ id: "featureTweaks", stage: "boot", init: initFeatureTweaks });
 registerFeature({ id: "ui", stage: "boot", init: initUI, destroy: destroyUI });
