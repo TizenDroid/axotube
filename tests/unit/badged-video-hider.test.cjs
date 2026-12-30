@@ -144,3 +144,57 @@ test("the reader returns every badge once, also those without a category", () =>
   assert.deepEqual(h.categories(card), ["members"]);
   assert.deepEqual(h.categories({ badges: [labelled("Includes paid promotion")] }), []);
 });
+
+const PAID = ["Kostenpflichtig", "Paid", "Buy or rent", "Leihen oder kaufen"];
+const FREE = ["Kostenlos mit Werbung", "Free with ads", "Gratis con anuncios", "Free"];
+const shapes = (label) => [
+  { tileRenderer: lineTile(labelled(label)) },
+  { lockupViewModel: thumbnailLockup(label) },
+  { compactVideoRenderer: { badges: [labelled(label)] } },
+];
+
+test("paid videos and free films each follow their own setting only", () => {
+  const paid = PAID.flatMap(shapes);
+  const free = FREE.flatMap(shapes);
+  const members = [HIDDEN["tile, metadata line"]];
+  const all = grid([...paid, ...free, ...members]);
+  assert.deepEqual(load({ hidePaidVideos: true }).parse(all), grid([...free, ...members]));
+  assert.deepEqual(load({ hideFreeWithAdsVideos: true }).parse(all), grid([...paid, ...members]));
+  assert.deepEqual(load({ hideMembersOnlyVideos: true }).parse(all), grid([...paid, ...free]));
+  assert.deepEqual(load({}).parse(all), all);
+});
+
+test("the paid badge YouTube really sends is recognised", () => {
+  // From a TV log: next to an age rating, once with the YPC style and once without any.
+  const badge = (style, label) => ({ metadataBadgeRenderer: { style, label } });
+  const film = {
+    tileRenderer: {
+      badges: [badge("BADGE_STYLE_TYPE_MEDIA", "FSK 12"), badge("BADGE_STYLE_TYPE_YPC", "Kostenpflichtig")],
+    },
+  };
+  const bare = { tileRenderer: { badges: [badge("BADGE_STYLE_TYPE_MEDIA", "FSK 16"), { textBadge: { label: "Kostenpflichtig" } }] } };
+  assert.deepEqual(load({ hidePaidVideos: true }).parse(grid([film, bare])), grid([]));
+  assert.deepEqual(load({ hideFreeWithAdsVideos: true }).parse(grid([film, bare])), grid([film, bare]));
+});
+
+test("similar words do not make a video paid or free", () => {
+  const h = load({ hidePaidVideos: true, hideFreeWithAdsVideos: true });
+  const labels = ["Includes paid promotion", "Enthält bezahlte Werbung", "Purchased", "Gekauft", "Free trial", "Royalty free"];
+  const keep = grid([
+    ...labels.flatMap(shapes),
+    { tileRenderer: lineTile(labelled("New"), "Kostenlos mit Werbung") },
+    { tileRenderer: { badges: [{ metadataBadgeRenderer: { style: "BADGE_STYLE_TYPE_PAID_PROMOTION" } }] } },
+  ]);
+  assert.deepEqual(h.parse(keep), keep);
+});
+
+test("the list beside the player loses paid videos and free films", () => {
+  const h = load({ hidePaidVideos: true, hideFreeWithAdsVideos: true });
+  const next = (contents) => ({
+    contents: { singleColumnWatchNextResults: { pivot: { sectionListRenderer: { contents } } } },
+  });
+  const keep = KEPT["other badge"];
+  const [paid] = shapes("Kostenpflichtig");
+  const [free] = shapes("Free with ads");
+  assert.deepEqual(h.parse(next([row([paid, keep, free]), row([paid, free])])), next([row([keep])]));
+});

@@ -98,6 +98,8 @@
     "previewSound": false,
     "enableShorts": true,
     "hideMembersOnlyVideos": false,
+    "hidePaidVideos": false,
+    "hideFreeWithAdsVideos": false,
     "hideChannelShelves": false,
     "hideMusicShelf": false,
     "hideQualityBadges": false,

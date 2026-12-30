@@ -98,7 +98,8 @@ payloads repeatedly:
   open tab stays when no other tab carries content, or the page would be blank.
 - `mods/shared/videoBadges.js` reads the badges of a video card (`readBadges`,
   `badgeCategories`) for any card type. `mods/features/badgedVideoHider.js` uses
-  it to remove members-only videos (`hideMembersOnlyVideos`, off by default) and
+  it to remove members-only videos (`hideMembersOnlyVideos`), videos to rent or
+  buy (`hidePaidVideos`) and free films (`hideFreeWithAdsVideos`), all off by default, and
   rows that would be left empty. `mods/features/qualityBadgeHider.js`
   (`hideQualityBadges`, off by default) uses `removeBadges` to take the
   resolution and auto-dubbed badges off the card. It has a later priority, so
@@ -252,7 +253,7 @@ All non-vendor `service/**/*.js` files are strictly **Node 4 ES5** (verified by
 
 ## Settings Manifest, Config Policy & Host Protocol
 
-- `settings/*.json` (assembled into `settings-manifest.json` by `scripts/assemble-settings.cjs`) is the single source of truth for all **215 settings**
+- `settings/*.json` (assembled into `settings-manifest.json` by `scripts/assemble-settings.cjs`) is the single source of truth for all **217 settings**
   (defaults, types, enums, ranges, UI sections/groups, capability gates, and
   migrations). `scripts/build-web-pages.cjs` generates `config-schema.json`
   and `service/web/config-ui.json` from it, and `scripts/build-web-pages.cjs`
@@ -288,7 +289,7 @@ The control server treats config revisions as compare-and-swap tokens:
 
 | Store | Key / File | Purpose |
 | --- | --- | --- |
-| `localStorage` | `axotube:config:v2` | Revisioned user settings envelope (215 settings, migrated by `shared/configPolicy.js`). |
+| `localStorage` | `axotube:config:v2` | Revisioned user settings envelope (217 settings, migrated by `shared/configPolicy.js`). |
 | `localStorage` / `sessionStorage` | `axotube:boot:watchdog` | Consecutive boot-failure counter used by `mods/ui/bootLoader.js` to trigger Crash-Loop Safe Mode. |
 | `localStorage` | `axotube:video-uploaders:v1` | Channel names of up to 800 videos, looked up for the Subscriptions filter (`subscriptionFilter.js`). |
 | `localStorage` | `yt-player-quality` | Pre-stream preferred resolution seed read by YouTube's player at boot (`preferredVideoQuality.js`). |

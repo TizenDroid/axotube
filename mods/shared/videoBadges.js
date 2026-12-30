@@ -2,7 +2,7 @@
 // YouTube put them. ES5-safe and stateless, so any chunk can import it.
 //
 //   readBadges(node)      -> [{ style, label }], every badge on the card
-//   badgeCategories(node) -> ["members"], the known kinds among them
+//   badgeCategories(node) -> ["members", "paid", "free"], the known kinds among them
 //   removeBadges(node, unwanted) -> takes the badges off the card for which
 //     unwanted({ style, label }) is true; returns true when any was removed
 //
@@ -28,6 +28,19 @@ var CATEGORIES = [
     id: "members",
     style: /MEMBERS_ONLY|SPONSORS_ONLY/i,
     label: /members[ -]only|nur für (kanal)?mitglieder|para miembros|membres uniquement|réservée? aux membres|para membros|solo per gli (iscritti|abbonati)|voor (kanaal)?leden/i,
+  },
+  // Paid and free have no telling style, so the words decide. Short words must be
+  // the whole badge: "Includes paid promotion" is an ordinary video. "Purchased"
+  // is left out, that video can be watched.
+  {
+    id: "paid",
+    style: /_TYPE_PAID$/i,
+    label: /kostenpflichtig|bezahlinhalt|(buy or rent|rent or buy|kaufen oder leihen|leihen oder kaufen)|^\s*(paid( content)?|buy|rent|kaufen|leihen|de pago|payant|a pagamento|betaald|pago)\s*$/i,
+  },
+  {
+    id: "free",
+    style: null,
+    label: /(free|kostenlos|gratis) (with ads|mit werbung|con anuncios|con pubblicità|com anúncios|met advertenties)|gratuit avec (des )?(annonces|publicités?)|^\s*(free|free to watch|watch free|kostenlos|gratis|gratuit|gratuito)\s*$/i,
   },
 ];
 
@@ -99,7 +112,8 @@ export function badgeCategories(node) {
   var found = [];
   for (var c = 0; c < CATEGORIES.length; c++) {
     for (var b = 0; b < badges.length; b++) {
-      if (CATEGORIES[c].style.test(badges[b].style) || CATEGORIES[c].label.test(badges[b].label)) {
+      var style = CATEGORIES[c].style;
+      if ((style && style.test(badges[b].style)) || CATEGORIES[c].label.test(badges[b].label)) {
         found.push(CATEGORIES[c].id);
         break;
       }

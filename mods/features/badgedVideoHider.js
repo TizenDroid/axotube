@@ -8,6 +8,8 @@ import { debugLog } from "../shared/debugLog.js";
 // Badge category (shared/videoBadges.js) -> the setting that hides it.
 var SETTING_BY_CATEGORY = {
   members: "hideMembersOnlyVideos",
+  paid: "hidePaidVideos",
+  free: "hideFreeWithAdsVideos",
 };
 
 var VIDEO_KEYS = [
