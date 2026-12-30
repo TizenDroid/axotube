@@ -10,11 +10,13 @@ import {
   getLockupTitle,
   getLockupThumbnails,
   getLockupMetadataLines,
+  getCardChannelName,
 } from "../shared/lockupHelper.js";
 import {
   longPressData,
   queueMenuItem,
   videoDetailsMenuItem,
+  hideChannelMenuItem,
   audioModeMenuItem,
   sbJumpHighlightMenuItem,
   sbUpvoteMenuItem,
@@ -571,6 +573,14 @@ function appendWave2Actions(menuItems, batchFlags, menuFlags) {
   }
 }
 
+// Only for tiles that say which channel they belong to: the filter reads the same name.
+function appendHideChannelAction(menuItems, item) {
+  if (!Array.isArray(menuItems) || typeof hideChannelMenuItem !== "function") return;
+  if (hasSignalAction(menuItems, "AXO_HIDE_CHANNEL")) return;
+  var channelName = getCardChannelName(item);
+  if (channelName) menuItems.push(hideChannelMenuItem(channelName));
+}
+
 function hasPlayFromStartItem(items) {
   return items.some(function (menuItem) {
     var r = menuItem && (menuItem.menuServiceItemRenderer || menuItem.menuNavigationItemRenderer || menuItem.compactLinkRenderer);
@@ -827,6 +837,7 @@ function appendAxoActionsToMenu(existingItems, item, batchFlags) {
       existingItems.push(fallbackDismissMenuItem("Don't recommend channel", "AXO_DONT_RECOMMEND_CHANNEL", info.videoId));
     }
   }
+  appendHideChannelAction(existingItems, item);
   if (
     onWatch &&
     typeof audioModeMenuItem === "function" &&
@@ -890,6 +901,7 @@ export function addLongPress(items) {
           lvData.showMenuCommand.menu &&
           lvData.showMenuCommand.menu.menuRenderer &&
           lvData.showMenuCommand.menu.menuRenderer.items;
+        appendHideChannelAction(lvBuiltItems, item);
         appendWave2Actions(lvBuiltItems, batchFlags);
         if (!lockup.rendererContext || typeof lockup.rendererContext !== "object") {
           lockup.rendererContext = {};
@@ -952,6 +964,7 @@ export function addLongPress(items) {
         data.showMenuCommand.menu &&
         data.showMenuCommand.menu.menuRenderer &&
         data.showMenuCommand.menu.menuRenderer.items;
+      appendHideChannelAction(builtItems, item);
       appendWave2Actions(builtItems, batchFlags);
       item.tileRenderer.onLongPressCommand = data;
     } catch (err) {

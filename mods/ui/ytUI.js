@@ -102,6 +102,18 @@ export function videoDetailsMenuItem(detailsPayload) {
   });
 }
 
+export function hideChannelMenuItem(channelName) {
+  return MenuServiceItemRenderer(t("menu.hideChannel"), {
+    clickTrackingParams: null,
+    signalAction: {
+      customAction: {
+        action: "AXO_HIDE_CHANNEL",
+        parameters: channelName,
+      },
+    },
+  });
+}
+
 function dispatchCommand(cmd, _) {
   return dispatchNativeCommand(cmd, _);
 }

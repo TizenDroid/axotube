@@ -72,6 +72,12 @@
         "subtitle": "Videos of checked channels are left out of the Subscriptions page and stay visible everywhere else.",
         "loading": "Looking for your channels…",
         "empty": "No channels found. Open this list again in a moment."
+      },
+      "hiddenChannels": {
+        "title": "Hidden channels",
+        "subtitle": "Select a channel to show its videos again.",
+        "showAgain": "Select to show again",
+        "empty": "No channels are hidden"
       }
     },
     "home": {
@@ -439,7 +445,8 @@
     "sbUndoSkip": "Undo Last Skip",
     "sbUpvote": "Upvote Last Skip",
     "sbDownvote": "Downvote Last Skip",
-    "jumpToLiveEdge": "Jump to Live Edge"
+    "jumpToLiveEdge": "Jump to Live Edge",
+    "hideChannel": "Hide This Channel"
   },
   "player": {
     "miniPlayer": "Mini Player",
@@ -474,6 +481,8 @@
     "unavailable": "Developer access is not available: the AxoTube service did not answer."
   },
   "toasts": {
+    "channelHidden": "“{{name}}” is hidden from the next page on. Undo: Settings, Hidden channels.",
+    "channelHideFailed": "Could not save the hidden channel.",
     "queueAdded": "Video added to queue.",
     "queueAddFailed": "Nothing to add to the queue.",
     "queueCleared": "Video queue cleared.",
