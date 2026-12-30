@@ -1600,6 +1600,30 @@
         "auto-dubbed"
       ]
     },
+    "hiddenLibraryTabs": {
+      "label": "Library tabs",
+      "description": "Choose which tabs to hide on the Library page.",
+      "section": "browse",
+      "group": "Hide Elements",
+      "order": 19,
+      "control": "tags",
+      "options": {
+        "FEmusic_last_played": "Music",
+        "FEstorefront": "Movies & Shows",
+        "FEcollection_podcasts": "Podcasts",
+        "FEmy_videos": "My Videos",
+        "FEhistory": "History",
+        "FEmy_youtube": "Watch Later",
+        "FEplaylist_aggregation": "Playlists"
+      },
+      "searchAliases": [
+        "hide",
+        "library",
+        "tabs",
+        "history",
+        "playlists"
+      ]
+    },
     "enablePreviews": {
       "label": "Hover previews",
       "description": "Play a short video preview when a tile is highlighted.",
