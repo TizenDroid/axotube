@@ -103,6 +103,7 @@
     "hideChannelShelves": false,
     "hideMusicShelf": false,
     "hideQualityBadges": false,
+    "hideViewCounts": false,
     "hiddenSpecialPlaylistShelves": [],
     "hiddenSpecialPlaylistTiles": [],
     "hiddenLibraryTabs": [],

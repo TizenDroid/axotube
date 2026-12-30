@@ -10,7 +10,10 @@ Each release tag (`vX.Y.Z`) automatically pulls its matching `## vX.Y.Z` section
 - **Hide Player Buttons (`playerButtonHider.js`, `settings/playback.json`):** New list **Hide player buttons** under Playback > Player Buttons hides Join, Subscribe, Like & Dislike, Save, Comments, Description, Previous or Next in the row under the player. Nothing is hidden by default. It replaces the **Prev & Next buttons** switch, which left YouTube's own two buttons in place when off. Like and Dislike are one button on the TV, so they share one entry.
 
 ### Browsing
+- **View counts**: new switch under Home & Browsing > Hide Elements, off by default. Removes the view count from every tile, in every language. Live viewer numbers and the count on the video's own page stay.
+- **Hide Elements on Home**: hidden things stayed on Home until the next start, because YouTube shows the loaded Home again without a request. Home now reloads when it opens after such a setting has changed.
 - **Translated channel names**: YouTube can show a channel as "Cloud Kid" in the list but "CloudKid" on its videos. Spaces no longer count when channel names are compared, in **Subscription channels** and **Hidden channels**, so such a channel is left out as chosen.
+- **Channel list on the phone page:** the TV could only send its channel list after the settings had been opened on the TV once. A chunk that needed another chunk looked for it in `chunks/chunks/`.
 
 ### Long-Press Menu on Home
 - AxoTube's entries (Add to Queue, Video Details, Hide This Channel and others) were missing from the long-press menu on Home. YouTube now loads that menu only when OK is held, so the entries are added to it at that moment.
