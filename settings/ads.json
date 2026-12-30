@@ -545,16 +545,16 @@
     "label": "Mute-only categories",
     "description": "Categories that mute audio during the segment instead of skipping.",
     "control": "tags",
-    "suggestions": [
-      "sponsor",
-      "intro",
-      "outro",
-      "interaction",
-      "selfpromo",
-      "preview",
-      "filler",
-      "music_offtopic"
-    ],
+    "options": {
+      "sponsor": "Sponsors",
+      "intro": "Intros",
+      "outro": "Outros",
+      "interaction": "Interaction reminders",
+      "selfpromo": "Self-promotion",
+      "preview": "Previews and recaps",
+      "filler": "Tangents and jokes",
+      "music_offtopic": "Off-topic music"
+    },
     "dependencies": [
       "enableSponsorBlock"
     ],

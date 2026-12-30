@@ -74,6 +74,7 @@ import * as hqThumbnails from "../shared/hqThumbnails.js";
 import AXOTUBE_VERSION from "../version.js";
 import { deArrowTitleFor, getDeArrowData, getOriginalTile } from "../chunks/browseFeedsLazy.js";
 import { getResolutionClampInfo } from "../features/preferredVideoQuality.js";
+import { cardVideoId, knownUploaders, resolveUploaders, uploaderOf } from "../features/subscriptionFilter.js";
 import { registerManagedCache } from "../features/sessionStability.js";
 import { detectSsaiAdState } from "../features/ads/player.js";
 import { attemptSsaiAdRecovery, resetSsaiRecoveryStateForTests } from "../features/ads/fallback.js";
@@ -238,6 +239,10 @@ export function installRuntimeBridge(winOverride) {
     getDeArrowData: getDeArrowData,
     getOriginalTile: getOriginalTile,
     getResolutionClampInfo: getResolutionClampInfo,
+    cardVideoId: cardVideoId,
+    knownUploaders: knownUploaders,
+    resolveUploaders: resolveUploaders,
+    uploaderOf: uploaderOf,
     registerManagedCache: registerManagedCache,
     detectSsaiAdState: detectSsaiAdState,
     attemptSsaiAdRecovery: attemptSsaiAdRecovery,

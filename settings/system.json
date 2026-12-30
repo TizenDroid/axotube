@@ -260,6 +260,23 @@
       "greeting"
     ]
   },
+  "showPairingToast": {
+    "type": "boolean",
+    "default": true,
+    "section": "system",
+    "group": "General",
+    "order": 2,
+    "label": "Phone page message",
+    "description": "Show the phone page address and pairing code when AxoTube starts.",
+    "control": "switch",
+    "searchAliases": [
+      "pairing",
+      "code",
+      "url",
+      "toast",
+      "phone"
+    ]
+  },
   "enableLowMemoryMode": {
     "type": "boolean",
     "default": false,

@@ -1248,16 +1248,16 @@
       "order": 92,
       "control": "tags",
       "tier": "advanced",
-      "suggestions": [
-        "sponsor",
-        "intro",
-        "outro",
-        "interaction",
-        "selfpromo",
-        "preview",
-        "filler",
-        "music_offtopic"
-      ],
+      "options": {
+        "sponsor": "Sponsors",
+        "intro": "Intros",
+        "outro": "Outros",
+        "interaction": "Interaction reminders",
+        "selfpromo": "Self-promotion",
+        "preview": "Previews and recaps",
+        "filler": "Tangents and jokes",
+        "music_offtopic": "Off-topic music"
+      },
       "dependencies": [
         "enableSponsorBlock"
       ],
@@ -1551,6 +1551,133 @@
         "short videos"
       ]
     },
+    "hideMembersOnlyVideos": {
+      "label": "Members-only videos",
+      "description": "Hide videos that only paying channel members can watch, on every page.",
+      "section": "browse",
+      "group": "Hide Elements",
+      "order": 14,
+      "control": "switch",
+      "tier": "advanced",
+      "searchAliases": [
+        "hide",
+        "members only",
+        "membership",
+        "channel member",
+        "join",
+        "sponsors"
+      ]
+    },
+    "hideChannelShelves": {
+      "label": "Channel rows",
+      "description": "Hide rows made of channels, such as Your top channels. Search results keep them.",
+      "section": "browse",
+      "group": "Hide Elements",
+      "order": 15,
+      "control": "switch",
+      "searchAliases": [
+        "hide",
+        "channels",
+        "top channels",
+        "shelves"
+      ]
+    },
+    "hideQualityBadges": {
+      "label": "4K & dubbed badges",
+      "description": "Remove the 4K, 8K, HDR and auto-dubbed badges from video tiles.",
+      "section": "browse",
+      "group": "Hide Elements",
+      "order": 16,
+      "control": "switch",
+      "tier": "advanced",
+      "searchAliases": [
+        "hide",
+        "4k",
+        "8k",
+        "hdr",
+        "resolution badge",
+        "quality badge",
+        "auto-dubbed"
+      ]
+    },
+    "hiddenSpecialPlaylistShelves": {
+      "label": "Playlist rows",
+      "description": "Choose which playlists are not shown as a row of videos.",
+      "section": "browse",
+      "group": "Hide Elements: Library",
+      "order": 17,
+      "control": "tags",
+      "options": {
+        "WL": "Watch Later",
+        "LL": "Liked Videos"
+      },
+      "searchAliases": [
+        "hide",
+        "watch later",
+        "liked videos",
+        "playlists",
+        "library"
+      ]
+    },
+    "hiddenSpecialPlaylistTiles": {
+      "label": "Playlist tiles",
+      "description": "Choose which playlists are not shown as a tile, for example on the Library and Playlists pages.",
+      "section": "browse",
+      "group": "Hide Elements: Library",
+      "order": 18,
+      "control": "tags",
+      "options": {
+        "WL": "Watch Later",
+        "LL": "Liked Videos"
+      },
+      "searchAliases": [
+        "hide",
+        "watch later",
+        "liked videos",
+        "playlists",
+        "library"
+      ]
+    },
+    "hiddenLibraryTabs": {
+      "label": "Library tabs",
+      "description": "Choose which tabs to hide on the Library page.",
+      "section": "browse",
+      "group": "Hide Elements: Library",
+      "order": 19,
+      "control": "tags",
+      "options": {
+        "FEmusic_last_played": "Music",
+        "FEstorefront": "Movies & Shows",
+        "FEcollection_podcasts": "Podcasts",
+        "FEmy_videos": "My Videos",
+        "FEhistory": "History",
+        "FEmy_youtube": "Watch Later",
+        "FEplaylist_aggregation": "Playlists"
+      },
+      "searchAliases": [
+        "hide",
+        "library",
+        "tabs",
+        "history",
+        "playlists"
+      ]
+    },
+    "subscriptionHiddenChannels": {
+      "label": "Subscription channels",
+      "description": "Videos of these channels are left out of the Subscriptions page and stay visible everywhere else.",
+      "section": "browse",
+      "group": "Hide Elements: Subscriptions",
+      "order": 19.5,
+      "control": "tags",
+      "optionsFromTv": true,
+      "placeholder": "Channel name",
+      "searchAliases": [
+        "hide",
+        "subscriptions",
+        "hide channel",
+        "leave out channel"
+      ]
+    },
     "enablePreviews": {
       "label": "Hover previews",
       "description": "Play a short video preview when a tile is highlighted.",
@@ -1607,13 +1734,17 @@
       "group": "Watched Videos",
       "order": 13,
       "control": "tags",
-      "suggestions": [
-        "home",
-        "search",
-        "subscriptions",
-        "channels",
-        "history"
-      ],
+      "options": {
+        "home": "Home",
+        "subscriptions": "Subscriptions",
+        "channels": "Channels",
+        "search": "Search Results",
+        "history": "History",
+        "music": "Music",
+        "gaming": "Gaming",
+        "library": "Library",
+        "more": "More"
+      },
       "dependencies": [
         {
           "key": "watchedVideosMode",
@@ -1628,17 +1759,50 @@
     },
     "launchToOnStartup": {
       "label": "Startup page",
-      "description": "Choose which page opens when AxoTube starts. Leave empty for Home.",
+      "description": "Choose which page opens when AxoTube starts. Leave on Home for the normal start. Only shows pages that are not hidden in the sidebar.",
       "section": "browse",
       "group": "Home Feed",
       "order": 50,
-      "control": "json",
+      "control": "choice",
       "advanced": true,
+      "options": {
+        "": "Home",
+        "{\"searchEndpoint\":{\"query\":\"\"}}": "Search",
+        "{\"browseEndpoint\":{\"browseId\":\"FEtopics_sports\"}}": "Sports",
+        "{\"browseEndpoint\":{\"browseId\":\"FEtopics_news\"}}": "News",
+        "{\"browseEndpoint\":{\"browseId\":\"FEtopics_music\"}}": "Music",
+        "{\"browseEndpoint\":{\"browseId\":\"FEtopics_podcasts\"}}": "Podcasts",
+        "{\"browseEndpoint\":{\"browseId\":\"FEtopics_movies\"}}": "Movies & TV",
+        "{\"browseEndpoint\":{\"browseId\":\"FEtopics_live\"}}": "Live",
+        "{\"browseEndpoint\":{\"browseId\":\"FEtopics_gaming\"}}": "Gaming",
+        "{\"browseEndpoint\":{\"browseId\":\"FEsubscriptions\"}}": "Subscriptions",
+        "{\"browseEndpoint\":{\"browseId\":\"FElibrary\"}}": "Library",
+        "{\"browseEndpoint\":{\"browseId\":\"FEtopics_more\"}}": "More"
+      },
+      "optionAliases": {
+        "{\"browseEndpoint\":{\"browseId\":\"FEtopics\"}}": ""
+      },
+      "optionsHiddenBy": {
+        "key": "disabledSidebarContents",
+        "values": {
+          "{\"searchEndpoint\":{\"query\":\"\"}}": "SEARCH",
+          "{\"browseEndpoint\":{\"browseId\":\"FEtopics_sports\"}}": "TROPHY",
+          "{\"browseEndpoint\":{\"browseId\":\"FEtopics_news\"}}": "NEWS",
+          "{\"browseEndpoint\":{\"browseId\":\"FEtopics_music\"}}": "YOUTUBE_MUSIC",
+          "{\"browseEndpoint\":{\"browseId\":\"FEtopics_podcasts\"}}": "BROADCAST",
+          "{\"browseEndpoint\":{\"browseId\":\"FEtopics_movies\"}}": "CLAPPERBOARD",
+          "{\"browseEndpoint\":{\"browseId\":\"FEtopics_live\"}}": "LIVE",
+          "{\"browseEndpoint\":{\"browseId\":\"FEtopics_gaming\"}}": "GAMING",
+          "{\"browseEndpoint\":{\"browseId\":\"FEsubscriptions\"}}": "SUBSCRIPTIONS",
+          "{\"browseEndpoint\":{\"browseId\":\"FElibrary\"}}": "TAB_LIBRARY",
+          "{\"browseEndpoint\":{\"browseId\":\"FEtopics_more\"}}": "TAB_MORE"
+        }
+      },
       "searchAliases": [
         "launch",
-        "json",
         "command",
-        "startup"
+        "startup",
+        "start page"
       ]
     },
     "reloadHomeOnStartup": {
@@ -1661,7 +1825,20 @@
       "group": "Sidebar",
       "order": 57,
       "control": "tags",
-      "suggestions": [],
+      "options": {
+        "SEARCH": "Search",
+        "WHAT_TO_WATCH": "Home",
+        "TROPHY": "Sports",
+        "NEWS": "News",
+        "YOUTUBE_MUSIC": "Music",
+        "BROADCAST": "Podcasts",
+        "CLAPPERBOARD": "Movies & TV",
+        "LIVE": "Live",
+        "GAMING": "Gaming",
+        "SUBSCRIPTIONS": "Subscriptions",
+        "TAB_LIBRARY": "Library",
+        "TAB_MORE": "More"
+      },
       "searchAliases": [
         "sidebar",
         "hide menu",
@@ -3060,6 +3237,21 @@
         "welcome",
         "toast",
         "greeting"
+      ]
+    },
+    "showPairingToast": {
+      "label": "Phone page message",
+      "description": "Show the phone page address and pairing code when AxoTube starts.",
+      "section": "system",
+      "group": "General",
+      "order": 2,
+      "control": "switch",
+      "searchAliases": [
+        "pairing",
+        "code",
+        "url",
+        "toast",
+        "phone"
       ]
     },
     "enableLowMemoryMode": {

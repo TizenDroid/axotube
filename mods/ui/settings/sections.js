@@ -10,7 +10,8 @@ import { getPairingInfo } from "../../shared/pairingInfo.js";
 import { getServiceStatus, refreshStatus } from "../../shared/serviceStatus.js";
 import { getSleepTimerLabel } from "../../chunks/audioModeLazy.js";
 import { getResolutionClampInfo } from "../../features/preferredVideoQuality.js";
-import { GITHUB_URL, DISCORD_URL, DIAGNOSTICS_URL, manifestList, manifestSectionList, manifestOptionKeys, manifestSetting, manifestEnum, manifestThemeColors, getSettingsTables, getSegmentTypes, segmentMode, toggle, radio, submenu, heading, livePanel, withHint, launchChoice, platformCaps, getActivePlatformCached, isSettingAllowed, isDependencyMet, rangeValuesFor, formatRangeVal, SECTION_ICON, SETTING_ICON, CUSTOM_CONTROLS, SPECIAL_RENDER, SIMPLE_MODE_ITEMS } from "./metadata.js";
+import { GITHUB_URL, DISCORD_URL, DIAGNOSTICS_URL, manifestList, manifestSectionList, manifestOptionKeys, manifestSetting, manifestEnum, manifestThemeColors, getSettingsTables, visibleStartupPages, getSegmentTypes, segmentMode, toggle, radio, submenu, heading, livePanel, withHint, launchChoice, platformCaps, getActivePlatformCached, isSettingAllowed, isDependencyMet, rangeValuesFor, formatRangeVal, SECTION_ICON, SETTING_ICON, CUSTOM_CONTROLS, SPECIAL_RENDER, SIMPLE_MODE_ITEMS } from "./metadata.js";
+import { subscriptionChannelsNode } from "./subscriptionChannels.js";
 function resolveManifestText(key, fallback) {
   if (!key) return fallback;
   var translated = t(key);
@@ -230,6 +231,7 @@ export function buildSettingsTree() {
     launchToOnStartup: 1,
     disabledSidebarContents: 1,
     hideWatchedVideosPages: 1,
+    subscriptionHiddenChannels: 1,
     sponsorBlockManualSkips: 1,
     sponsorBlockCategoryModes: 1,
     sponsorBlockMuteCategories: 1
@@ -256,6 +258,23 @@ export function buildSettingsTree() {
       arrayToEdit: key,
       menuHeader: heading(title, t(p + ".subtitle")),
       options: opts
+    };
+  };
+  // A list setting with a fixed set of values, named by the manifest.
+  var tagsNode = function tagsNode(key, icon) {
+    placed[key] = 1;
+    var entry = manifestSetting(key);
+    if (!entry || !isDependencyMet(entry)) return null;
+    var title = resolveManifestText(entry.labelKey, entry.label);
+    return {
+      name: title,
+      icon: icon,
+      value: null,
+      arrayToEdit: key,
+      menuHeader: heading(title, resolveManifestText(entry.descriptionKey, entry.description)),
+      options: Object.keys(entry.options).map(function (id) {
+        return { name: entry.options[id], icon: icon, value: id };
+      })
     };
   };
   var renderSection = function renderSection(secId) {
@@ -301,15 +320,30 @@ export function buildSettingsTree() {
   // 3. Home & Browsing
   var watchedPagesNode = isDependencyMet(manifestSetting("hideWatchedVideosPages")) ? arrSub("settings.browsing.hideWatched.pages", "hideWatchedVideosPages", tables.watchedPages, "BOOKMARK") : null;
   var watchedSub = sec("settings.browsing.hideWatched", "WATCH_HISTORY", [].concat(picks(["watchedVideosMode", "hideWatchedVideosThreshold", "separateWatchedShelf"]), [watchedPagesNode]));
+  // Everything that takes something off the pages. The menu says "hide", so the labels do not.
+  var hideElementsSub = sec("settings.submenus.hideElements", "VISIBILITY_OFF", [
+    pick("hideMembersOnlyVideos"),
+    pick("hideChannelShelves"),
+    pick("hideQualityBadges"),
+    // Settings for one part of YouTube only get a menu of their own.
+    sec("settings.submenus.hideLibrary", "TAB_LIBRARY", [
+      tagsNode("hiddenSpecialPlaylistShelves", "TAB_LIBRARY"),
+      tagsNode("hiddenSpecialPlaylistTiles", "PLAY_CIRCLE"),
+      tagsNode("hiddenLibraryTabs", "TAB_LIBRARY"),
+    ]),
+    sec("settings.submenus.hideSubscriptions", "SUBSCRIPTIONS", [
+      subscriptionChannelsNode(),
+    ]),
+  ]);
   var deArrowSub = sec("settings.submenus.deArrow", "SPARKLE", picks(["enableDeArrowTitles", "enableDeArrowThumbnails", "enableDeArrowPeek"]));
   var hoverPreviewsSub = sec("settings.submenus.hoverPreviews", "MULTIVIEW", picks(["enablePreviews", "previewLengthSeconds", "previewMaxQuality", "previewSound"]));
   var thumbnailsSub = sec("settings.submenus.thumbnails", "VIDEO_QUALITY", picks(["enableHqThumbnails", "hqThumbnailQuality", "disableEnlargingThumbnails", "enableShrinkingThumbnails"]));
-  var homeFeedSub = sec("settings.submenus.homeFeed", "HOME", [sec("settings.home.startup", "HOME", tables.startupPages), {
+  var homeFeedSub = sec("settings.submenus.homeFeed", "HOME", [sec("settings.home.startup", "HOME", visibleStartupPages()), {
     name: t("settings.home.refreshFeed"),
     icon: "REPLAY", action: "AXO_REFRESH_FEED"
   }].concat(picks(["reloadHomeOnStartup", "removeLiveVideos", "removeTopLiveGames", "removeMostRelevant", "hideUpdateReminder", "enableContinueWatchingShelf", "scrollSpeed", "enableCreatorHearts"])));
   var sidebarSub = sec("settings.submenus.sidebar", "TAB_LIBRARY", [].concat(picks(["sortSubscriptionsByAlphabet", "disableChannelsOnSidebar"]), [arrSub("settings.home.sidebarItems", "disabledSidebarContents", tables.sidebarItems, "TAB_MORE")]));
-  var browseSection = sec("settings.sections.browse", "EXPLORE", [pick("enableShorts"), watchedSub, deArrowSub, hoverPreviewsSub, thumbnailsSub, homeFeedSub, sidebarSub].concat(renderSection("browse"), [resetSectionRow("browse")]));
+  var browseSection = sec("settings.sections.browse", "EXPLORE", [pick("enableShorts"), watchedSub, hideElementsSub, deArrowSub, hoverPreviewsSub, thumbnailsSub, homeFeedSub, sidebarSub].concat(renderSection("browse"), [resetSectionRow("browse")]));
 
   // 4. Subtitles & Language
   var subtitlesSection = sec("settings.sections.subtitles", "CLOSED_CAPTION", [sec("settings.submenus.autoSubtitles", "CAPTIONS", picks(["enableAutoSubtitles", "autoSubtitleLanguage", "autoSubtitleAllowAuto", "enableCaptionStylePersistence"])), sec("settings.submenus.originalLanguage", "TRANSLATE", picks(["enableNoTranslationAudio", "enableNoTranslationTitles"])), sec("settings.submenus.translateMenu", "LANGUAGE", picks(["enableShowUserLanguage", "enableShowOtherLanguages"]))].concat(renderSection("subtitles"), [resetSectionRow("subtitles")]));
@@ -350,21 +384,7 @@ export function buildSettingsTree() {
   var launchSub = caps.supportsUserAgentOverride === false || isWebosRuntime ? null : !caps.hasControlServer ? null : submenu(t("settings.advanced.launch.title"), "CAST_MOBILE", [launchChoice(t("settings.advanced.launch.auto"), "AUTO_AWESOME", "auto"), launchChoice(t("settings.advanced.launch.proxy"), "TV", "proxy"), launchChoice(t("settings.advanced.launch.debugger"), "SETTINGS_REMOTE", "debugger")], heading(t("settings.advanced.launch.title"), t("settings.advanced.launch.subtitle")), refreshStatus);
   var tvExtrasItems = [pick("enableTizenSmartHubPreview"), pick("enableTizenScreenWake"), userAgentSub, launchSub, pick("enableWebosNativeToasts"), pick("enableWebosHardwareScreenOff"), pick("enableWebosNoReloadSpeed"), pick("enableAndroidHomeChannel"), pick("enableAndroidSystemPip"), pick("enableAndroidBackgroundAudio"), pick("enableAndroidVp9RedTintFix"), pick("enableAndroidAmbilight"), pick("autoFrameRate"), pick("autoFrameRatePauseVideoFor")];
   var tvExtrasSub = tvExtrasItems.some(Boolean) ? sec("settings.submenus.tvExtras", "YOUTUBE_TV", tvExtrasItems) : null;
-  var logEntry = manifestSetting("logCategories");
-  var logCategoriesNode = !logEntry || !isDependencyMet(logEntry) ? null : {
-    name: resolveManifestText(logEntry.labelKey, logEntry.label),
-    icon: "BUG_REPORT",
-    value: null,
-    arrayToEdit: "logCategories",
-    menuHeader: heading(resolveManifestText(logEntry.labelKey, logEntry.label), resolveManifestText(logEntry.descriptionKey, logEntry.description)),
-    options: Object.keys(logEntry.options).map(function (id) {
-      return {
-        name: logEntry.options[id],
-        icon: "BUG_REPORT",
-        value: id
-      };
-    })
-  };
+  var logCategoriesNode = tagsNode("logCategories", "BUG_REPORT");
   var experimentalSub = sec("settings.submenus.experimental", "IMPROVE_YOUTUBE", picks(["enableExperimentalResolution", "experimentalMaxResolution", "enableDebugLogs", "logCategories"]).concat(logCategoriesNode, picks(["syslogEnabled", "syslogPort"]), syslogTargetRow(caps)));
   var resetAllTitle = t("settings.reset.allTitle");
   var resetAllSub = submenu(resetAllTitle, "TRASH", [{
@@ -387,7 +407,7 @@ export function buildSettingsTree() {
   }, !caps.hasControlServer ? null : {
     name: t("settings.devAccess.title"),
     icon: "BUG_REPORT", action: "AXO_DEV_ACCESS_SHOW"
-  }, pick("showWelcomeToast")].concat(renderSection("system"), [resetSectionRow("system"), resetAllSub]));
+  }, pick("showWelcomeToast"), pick("showPairingToast")].concat(renderSection("system"), [resetSectionRow("system"), resetAllSub]));
   return [settingsModeRow(false), phoneSyncRow(caps), playbackSection, adsSection, browseSection, subtitlesSection, remoteSection, appearanceSection, accountSection, systemSection, livePanel(t("settings.about.title"), "INFO", t("settings.about.title"), t("settings.about.subtitle"), aboutLines, refreshStatus, [socialsPanel()]), !caps.hasControlServer ? null : {
     text: t("settings.moreOnWeb.text")
   }];

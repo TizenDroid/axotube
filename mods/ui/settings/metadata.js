@@ -95,7 +95,7 @@ function getSettingsTables() {
   if (_cachedTables) return _cachedTables;
   var nav = [["Search", "SEARCH", null], ["Home", "WHAT_TO_WATCH", "FEtopics"], ["Sports", "TROPHY", "FEtopics_sports"], ["News", "NEWS", "FEtopics_news"], ["Music", "YOUTUBE_MUSIC", "FEtopics_music"], ["Podcasts", "BROADCAST", "FEtopics_podcasts"], ["Movies & TV", "CLAPPERBOARD", "FEtopics_movies"], ["Live", "LIVE", "FEtopics_live"], ["Gaming", "GAMING", "FEtopics_gaming"], ["Subscriptions", "SUBSCRIPTIONS", "FEsubscriptions"], ["Library", "TAB_LIBRARY", "FElibrary"], ["More", "TAB_MORE", "FEtopics_more"]];
   var segs = [["sponsor", "enableSponsorBlockSponsor", "MONEY_HEART"], ["intro", "enableSponsorBlockIntro", "PLAY_CIRCLE"], ["outro", "enableSponsorBlockOutro", "PAUSE"], ["interaction", "enableSponsorBlockInteraction", "SUBSCRIBE"], ["selfpromo", "enableSponsorBlockSelfPromo", "BROADCAST"], ["preview", "enableSponsorBlockPreview", "PLAY_ARROW_CIRCLE"], ["filler", "enableSponsorBlockFiller", "TIMER"], ["music_offtopic", "enableSponsorBlockMusicOfftopic", "MUSIC"]];
-  var pages = [["Home", "WHAT_TO_WATCH", "home"], ["Subscriptions", "SUBSCRIPTIONS", "subscriptions"], ["Channels", "ACCOUNT_CIRCLE", "channels"], ["Search Results", "SEARCH", "search"], ["Music", "YOUTUBE_MUSIC", "music"], ["Gaming", "GAMING", "gaming"], ["Library", "TAB_LIBRARY", "library"], ["More", "TAB_MORE", "more"]];
+  var pages = [["Home", "WHAT_TO_WATCH", "home"], ["Subscriptions", "SUBSCRIPTIONS", "subscriptions"], ["Channels", "ACCOUNT_CIRCLE", "channels"], ["Search Results", "SEARCH", "search"], ["Music", "YOUTUBE_MUSIC", "music"], ["Gaming", "GAMING", "gaming"], ["History", "WATCH_HISTORY", "history"], ["Library", "TAB_LIBRARY", "library"], ["More", "TAB_MORE", "more"]];
   _cachedTables = {
     segmentTypes: segs.map(function (x) {
       return {
@@ -121,23 +121,36 @@ function getSettingsTables() {
       };
     }),
     startupPages: nav.map(function (x) {
+      var command = JSON.stringify(x[2] ? {
+        browseEndpoint: {
+          browseId: x[2]
+        }
+      } : {
+        searchEndpoint: {
+          query: ""
+        }
+      });
+      // Home is the normal start, saved as null. Older versions saved its command.
+      var isHome = x[2] === "FEtopics";
       return {
         name: x[0],
         icon: x[1],
         key: "launchToOnStartup",
-        value: JSON.stringify(x[2] ? {
-          browseEndpoint: {
-            browseId: x[2]
-          }
-        } : {
-          searchEndpoint: {
-            query: ""
-          }
-        })
+        value: isHome ? null : command,
+        also: isHome ? [command] : undefined
       };
     })
   };
   return _cachedTables;
+}
+// Startup pages without the ones hidden in the sidebar. Home and the current
+// choice always stay, so the setting never shows without a selected page.
+export function visibleStartupPages() {
+  var hidden = configRead("disabledSidebarContents") || [];
+  var current = configRead("launchToOnStartup");
+  return getSettingsTables().startupPages.filter(function (page) {
+    return page.value === null || page.value === current || hidden.indexOf(page.icon) === -1;
+  });
 }
 export function getSegmentTypes() {
   return getSettingsTables().segmentTypes;
@@ -369,6 +382,8 @@ var SETTING_ICON = {
   enableHideEndScreenCards: "VISIBILITY_OFF",
   // Home & Browsing
   enableShorts: "YOUTUBE_SHORTS_FILL_24",
+  hideMembersOnlyVideos: "VISIBILITY_OFF",
+  hideQualityBadges: "VISIBILITY_OFF",
   watchedVideosMode: "EYE_OFF",
   hideWatchedVideosThreshold: "TIMER",
   separateWatchedShelf: "WATCH_HISTORY",
@@ -387,6 +402,7 @@ var SETTING_ICON = {
   removeLiveVideos: "LIVE",
   removeTopLiveGames: "GAMEPAD",
   removeMostRelevant: "FILTER",
+  hideChannelShelves: "ACCOUNT_CIRCLE",
   hideUpdateReminder: "VISIBILITY_OFF",
   sortSubscriptionsByAlphabet: "SORT",
   disableChannelsOnSidebar: "SUBSCRIPTIONS",
@@ -458,6 +474,7 @@ var SETTING_ICON = {
   enableDebugLogs: "BUG_REPORT",
   syslogEnabled: "BUG_REPORT",
   showWelcomeToast: "NOTIFICATIONS",
+  showPairingToast: "NOTIFICATIONS",
   // Batch 3A, 3B, 4A, 4B
   enableMostReplayedHeatmap: "EQUALIZER",
   enableJumpToPeak: "REPLAY",

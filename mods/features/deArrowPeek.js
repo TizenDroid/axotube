@@ -4,7 +4,7 @@
 //   the DeArrow title. The same rule applies to thumbnails, field by field.
 // Supports both showMenuCommand and openPopupAction menu wrappers, extracts
 // videoId from menu.contentId, menu items' watchEndpoint/feedbackEndpoint, or
-// the currently focused tile as fallback, and appends View Original Title /
+// the currently focused tile as fallback (long-press menus only), and appends View Original Title /
 // View Original Thumbnail items when a menu items array is present.
 import { configRead } from "../config.js";
 import { getFocusedLeaf, queryOne } from "../shared/ytSelectors.js";
@@ -166,6 +166,7 @@ function resolveMenuDescriptor(cmd) {
       items: smcItems,
       contentId: smc.contentId || null,
       itemStyle: "menuServiceItemRenderer",
+      tileFallback: true,
     };
   }
 
@@ -178,6 +179,7 @@ function resolveMenuDescriptor(cmd) {
         items: Array.isArray(popup.menuPopupRenderer.items) ? popup.menuPopupRenderer.items : null,
         contentId: popup.menuPopupRenderer.contentId || null,
         itemStyle: "menuServiceItemRenderer",
+        tileFallback: true,
       };
     }
 
@@ -204,6 +206,9 @@ function resolveMenuDescriptor(cmd) {
         items: items,
         contentId: panel.contentId || (header && header.contentId) || null,
         itemStyle: "compactLinkRenderer",
+        // Settings and player panels open as overlay panels too, on top of a
+        // page whose tile still counts as focused. That tile is not their video.
+        tileFallback: false,
       };
     }
   }
@@ -264,7 +269,7 @@ export function applyDeArrowPeek(cmd) {
   var videoId =
     desc.contentId ||
     extractVideoIdFromMenuItems(desc.items) ||
-    extractVideoIdFromFocusedTile();
+    (desc.tileFallback ? extractVideoIdFromFocusedTile() : null);
   if (!videoId) return;
 
   var original = getOriginalTile(videoId);

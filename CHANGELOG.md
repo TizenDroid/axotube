@@ -4,6 +4,27 @@ All notable changes to AxoTube are documented in this file.
 
 Each release tag (`vX.Y.Z`) automatically pulls its matching `## vX.Y.Z` section from this file into the GitHub Release body (below `TBI_METADATA` and above GitHub's auto-generated changelog).
 
+## Unreleased
+
+### Channels Left Out of Subscriptions
+- **Subscription channels** (Settings → Home & Browsing → Hide Elements → Subscriptions): pick channels from a list; their videos disappear from the Subscriptions page and stay visible everywhere else. The phone page offers the same channels as buttons.
+- The list holds all your subscribed channels, read from the channel tabs of the Subscriptions page. Channels that only appear in a shared video ("X and 2 more") are not added. If YouTube sends no such tabs, the list is built from the newest subscription videos.
+- Channels are matched by name. When a tile shows an artist or several channels instead, the uploader is looked up in the background, so such a video disappears from the next time the page is opened.
+
+### Browsing
+- **Phone Page Pickers (`service/web/config.js`, `settings/browse.json`, `settings/ads.json`):** Hidden sidebar items, Watched Videos pages and SponsorBlock mute-only categories are now one labelled button per value; click to select or unselect. Startup page (under Advanced) is a drop-down instead of a JSON box.
+- **Startup Page List (`mods/ui/settings/metadata.js`):** On the TV and the phone page the list leaves out pages hidden in the sidebar. Home and the current page always stay. Watched Videos pages on the TV gained History.
+- **DeArrow Peek Fix (`mods/features/deArrowPeek.js`):** "View Original Title" and "View Original Thumbnail" no longer show up at the bottom of settings menus.
+- **Preload Next Rows Fix (`continuationPrefetch.js`):** With **Preload next rows** on, Home and other feeds could stop loading while scrolling down, so the last rows and the refresh button were missing. Preloaded pages now carry their reply headers, which YouTube needs to accept them.
+- **Hide Members-Only Videos (`badgedVideoHider.js`, `videoBadges.js`, `settings/browse.json`):** New **Members-only videos** switch (off by default) in the new **Hide Elements** menu under Home & Browsing removes videos that need a paid channel membership from rows and grids on every page, and rows left with no videos. Badges are read by a shared helper that finds them on tiles and lockups alike.
+- **Hide Channel Rows (`channelShelfHider.js`, `settings/browse.json`):** New **Channel rows** switch (off by default) in the **Hide Elements** menu under Home & Browsing removes rows made of channel tiles, such as "Your top channels", from the feeds. Rows are recognised by their content instead of their title, so it works in every language. Search results and channel grids are left alone.
+- **Hide 4K/8K and Dubbed Badges (`qualityBadgeHider.js`, `videoBadges.js`, `settings/browse.json`):** New **4K & dubbed badges** switch (off by default) in the **Hide Elements** menu takes the resolution (4K, 8K, UHD, HDR) and auto-dubbed badges off video tiles. Other badges stay; with detailed logs for filters on, each one is logged once with its text.
+- **Hide Library Tabs (`libraryTabHider.js`, `settings/browse.json`):** New **Library tabs** list in the **Hide Elements → Library** menu hides Music, Movies & Shows, Podcasts, My Videos, History, Watch Later or Playlists on the Library page. Nothing is hidden by default.
+- **Hide Watch Later & Liked Videos (`specialPlaylistHider.js`, `settings/browse.json`):** New **Playlist rows** and **Playlist tiles** lists (both empty by default) in the **Hide Elements → Library** menu hide the Watch Later and/or Liked Videos playlists as a row of videos, as a playlist tile, or both. They are recognised by playlist id, so it works in every language.
+
+### System
+- **Phone Page Message (`webConfig.js`, `settings/system.json`):** New **Phone page message** switch (on by default) in **TV & System → General**, below Welcome message. Turn it off to hide the message with the phone page address and pairing code when AxoTube starts. Both stay available in the settings under Phone sync.
+
 ## v1.93.6
 
 ### Bug Fixes & Stability (Post-v1.93.5 Review)
