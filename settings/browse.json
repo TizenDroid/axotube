@@ -228,6 +228,22 @@
     ],
     "tier": "advanced"
   },
+  "hideChannelShelves": {
+    "type": "boolean",
+    "default": false,
+    "section": "browse",
+    "group": "Hide Elements",
+    "order": 15,
+    "label": "Channel rows",
+    "description": "Hide rows made of channels, such as Your top channels. Search results keep them.",
+    "control": "switch",
+    "searchAliases": [
+      "hide",
+      "channels",
+      "top channels",
+      "shelves"
+    ]
+  },
   "hideQualityBadges": {
     "type": "boolean",
     "default": false,

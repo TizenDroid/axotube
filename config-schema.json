@@ -98,6 +98,7 @@
     "previewSound": false,
     "enableShorts": true,
     "hideMembersOnlyVideos": false,
+    "hideChannelShelves": false,
     "hideQualityBadges": false,
     "enablePreviews": true,
     "previewLengthSeconds": 40,
