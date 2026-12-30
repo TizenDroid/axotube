@@ -23,7 +23,7 @@ AxoTube wraps the official YouTube TV interface, strips ads and clutter before t
 
 Features built into AxoTube that you won't find in any other YouTube TV client:
 
-- **Phone & Browser Web Config (`http://<tv-ip>:8090`)** — Scan a QR code or open your TV's IP on a phone or laptop to configure all **206 settings** with live sync, switch between Simple and Advanced mode, search YouTube without hunting-and-pecking on a TV remote, or send video URLs straight to the TV.
+- **Phone & Browser Web Config (`http://<tv-ip>:8090`)** — Scan a QR code or open your TV's IP on a phone or laptop to configure all **207 settings** with live sync, switch between Simple and Advanced mode, search YouTube without hunting-and-pecking on a TV remote, or send video URLs straight to the TV.
 - **Most Replayed Heatmap + One-Press Jump to Peak** — Draws YouTube's "Most Replayed" engagement wave graph directly over the TV progress bar, paired with one-press **Jump to Peak** and **SponsorBlock Highlight** shortcuts—an open alternative to YouTube Premium's Jump Ahead, with an option to hide YouTube's Premium upsell prompt.
 - **No-Reload Playback Speed on LG webOS** — Smoothly changes playback speed on LG webOS TVs (including LG C1 / webOS 6.5) without reloading the video, using MSE timestamp retiming with a brief countdown and tight A/V sync.
 - **Built-In Safe Mode & Live Diagnostics (`/axotube/diagnostics`)** — Automatic Crash-Loop Safe Mode keeps Settings accessible so you never have to reinstall; press **Red** (or open `/axotube/diagnostics`) for service/bundle versions, broken-clock and watchdog telemetry, SponsorBlock/DeArrow/RYD API latency, and QR export.
@@ -37,7 +37,7 @@ Features built into AxoTube that you won't find in any other YouTube TV client:
 ### Ad-Free & Clutter-Free
 - **Clean ad blocking** — Removes video ads, home banners, promo shelves, paid-promotion popups, shopping QR codes, and end-screen cards before they render, while keeping watch history and resume positions intact.
 - **SponsorBlock & DeArrow** — Skip or mute sponsors, intros, outros, self-promotions, interaction reminders, previews, filler, non-music sections, exclusive access, and community chapters—plus colored timeline markers, full-sponsor badges, and on-TV voting/submission. DeArrow replaces clickbait titles and thumbnails with community picks.
-- **Less noise** — Hide Shorts, Live/Gaming rows, "Most Relevant" shelves, channel rows, the "Ask" AI button, AI-disclosed videos, members-only videos, update reminders, and "Are you still watching?" prompts.
+- **Less noise** — Hide Shorts, Live/Gaming rows, "Most Relevant" shelves, channel rows, the "Ask" AI button, AI-disclosed videos, members-only videos, 4K/8K and auto-dubbed badges, update reminders, and "Are you still watching?" prompts.
 
 ### Playback, Video Quality & Subtitles
 - **Quality, codec & Dolby 5.1 control** — Pre-stream resolution lock with optional 30fps cap, codec preference (VP9, AV1, or H.264), Dolby 5.1 AC-3/EC-3 passthrough prioritization (plus optional `vb=1` Voice Boost blocking), and experimental 1440p/4K playback on 1080p TVs.
@@ -54,7 +54,7 @@ Features built into AxoTube that you won't find in any other YouTube TV client:
 - **OLED Audio Mode & Sleep Timer** — Pure-black screen-off mode (or LG hardware OLED panel off) with a drifting clock and optional bandwidth-saving quality drop, plus a Sleep Timer that pauses playback or exits the app.
 - **Custom remote shortcuts** — Map Color keys, Info, and Channel Up/Down to your favorite actions, use **0–9 number keys** to jump to 0%–90% or trigger quick shortcuts, and enable One-Press remote mode to control playback without waking the OSD first.
 - **Look & comfort** — Dark-Room Mode (dimmed thumbnails), built-in color presets or custom backgrounds/text colors, shrunk side panel, idle screen dimming, and an on-screen clock (always on or only when paused).
-- **Simple & Advanced Settings** — Keep everyday toggles tidy in Simple mode, or switch to Advanced mode for full access to all **206 settings**.
+- **Simple & Advanced Settings** — Keep everyday toggles tidy in Simple mode, or switch to Advanced mode for full access to all **207 settings**.
 
 ### Phone Sync, Sharing, Casting & Profiles
 - **Phone Web Config & Clean Share QR** — Manage settings, search, or send links from `http://<tv-ip>:8090`, and pop up a scannable QR code (with tracking parameters stripped) to open the current video on your phone.
@@ -84,7 +84,7 @@ All three installers—along with `org.axotube.tv.manifest.json`, the bundle pac
 
 ## Settings
 
-Open YouTube's **Settings** menu and choose **AxoTube Settings**, or press the settings button on your remote. You can also manage all 206 settings from your phone or browser at `http://<tv-ip>:8090` after scanning the pairing QR code.
+Open YouTube's **Settings** menu and choose **AxoTube Settings**, or press the settings button on your remote. You can also manage all 207 settings from your phone or browser at `http://<tv-ip>:8090` after scanning the pairing QR code.
 
 ## How it works
 
@@ -122,7 +122,7 @@ See [docs/build-system.md](docs/build-system.md) for all targeted build and debu
 | `webos/` | LG webOS Homebrew app and companion service |
 | `android/` | Experimental Android TV app, local proxy, and Home Screen integration |
 | `docs/` | Platform install guides (`samsung.md`, `lgtv.md`, `android.md`), Tizen compatibility matrix (`tizen-compatibility.md`), and technical docs |
-| `settings-manifest.json` | Single source of truth for all 206 settings (assembled from `settings/*.json`), menu structure, and migrations |
+| `settings-manifest.json` | Single source of truth for all 207 settings (assembled from `settings/*.json`), menu structure, and migrations |
 | `shared/` | Shared settings validation and host protocol definitions |
 | `tests/` | Automated regression test suite |
 

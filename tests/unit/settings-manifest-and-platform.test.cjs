@@ -255,6 +255,7 @@ test("Hide Elements holds the same settings on the TV and on the phone page", ()
     .map((s) => s.label);
   assert.ok(phone.includes("Members-only videos"));
   assert.ok(phone.includes("Channel rows"));
+  assert.ok(phone.includes("4K & dubbed badges"));
   assert.deepEqual(Array.from(menu.options, (n) => n.name), phone);
   assert.equal(browse.options.some((n) => n && phone.includes(n.name)), false, "not listed a second time outside the menu");
 });

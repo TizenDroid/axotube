@@ -1582,6 +1582,24 @@
         "shelves"
       ]
     },
+    "hideQualityBadges": {
+      "label": "4K & dubbed badges",
+      "description": "Remove the 4K, 8K, HDR and auto-dubbed badges from video tiles.",
+      "section": "browse",
+      "group": "Hide Elements",
+      "order": 16,
+      "control": "switch",
+      "tier": "advanced",
+      "searchAliases": [
+        "hide",
+        "4k",
+        "8k",
+        "hdr",
+        "resolution badge",
+        "quality badge",
+        "auto-dubbed"
+      ]
+    },
     "enablePreviews": {
       "label": "Hover previews",
       "description": "Play a short video preview when a tile is highlighted.",

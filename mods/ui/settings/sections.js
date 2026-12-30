@@ -305,6 +305,7 @@ export function buildSettingsTree() {
   var hideElementsSub = sec("settings.submenus.hideElements", "VISIBILITY_OFF", [
     pick("hideMembersOnlyVideos"),
     pick("hideChannelShelves"),
+    pick("hideQualityBadges"),
   ]);
   var deArrowSub = sec("settings.submenus.deArrow", "SPARKLE", picks(["enableDeArrowTitles", "enableDeArrowThumbnails", "enableDeArrowPeek"]));
   var hoverPreviewsSub = sec("settings.submenus.hoverPreviews", "MULTIVIEW", picks(["enablePreviews", "previewLengthSeconds", "previewMaxQuality", "previewSound"]));
