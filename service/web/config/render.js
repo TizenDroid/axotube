@@ -256,6 +256,110 @@ function buildTags(reg, ctrl) {
   });
 }
 
+// The sidebar entries the TV shows, to be dragged into another order. The setting also keeps the
+// places of entries that are hidden now, so they come back where they were.
+function buildOrder(reg, ctrl) {
+  var key = reg.key;
+  var entries = [];
+  var list = el("ol", "order-list");
+  list.setAttribute("aria-labelledby", "lbl-" + key);
+  var status = el("p", "setting-desc", "Getting the sidebar from the TV\u2026");
+  status.setAttribute("role", "status");
+  var reset = button("Default order", "btn", function () { store([]); });
+
+  function saved() { return draft[key] || []; }
+  function sorted() {
+    var order = saved();
+    return entries.map(function (entry, index) {
+      var rank = order.indexOf(entry.key);
+      return { entry: entry, index: index, rank: rank === -1 ? order.length : rank };
+    }).sort(function (a, b) { return a.rank - b.rank || a.index - b.index; })
+      .map(function (row) { return row.entry; });
+  }
+  function store(order) {
+    draft[key] = order;
+    render();
+    afterChange();
+  }
+  // Puts the shown entries in the order of the rows; the places of the others stay.
+  function storeRows() {
+    var keys = [].map.call(list.children, function (row) { return row.getAttribute("data-entry"); });
+    var before = sorted().map(function (entry) { return entry.key; });
+    if (keys.join("|") === before.join("|")) return;
+    var order = saved().concat(before.filter(function (k) { return saved().indexOf(k) === -1; }));
+    var next = 0;
+    store(order.map(function (k) { return keys.indexOf(k) === -1 ? k : keys[next++]; }));
+  }
+  function move(row, step) {
+    var other = step < 0 ? row.previousElementSibling : row.nextElementSibling;
+    if (!other) return;
+    list.insertBefore(row, step < 0 ? other : other.nextElementSibling);
+    var entryKey = row.getAttribute("data-entry");
+    storeRows();
+    [].forEach.call(list.children, function (r) {
+      if (r.getAttribute("data-entry") === entryKey) r.querySelector("button").focus();
+    });
+  }
+  function addRow(entry, index, all) {
+    var row = el("li", "order-row");
+    row.setAttribute("data-entry", entry.key);
+    var handle = button("\u2261", "order-handle");
+    handle.setAttribute("aria-label", "Move " + entry.title + ", place " + (index + 1) + " of " + all.length + ". Drag, or use the arrow keys");
+    handle.addEventListener("keydown", function (e) {
+      var step = e.key === "ArrowUp" ? -1 : e.key === "ArrowDown" ? 1 : 0;
+      if (!step) return;
+      e.preventDefault();
+      move(row, step);
+    });
+    handle.addEventListener("pointerdown", function (e) {
+      if (e.button) return;
+      e.preventDefault();
+      handle.focus();
+      row.classList.add("dragging");
+      function drag(ev) {
+        var next = null;
+        [].some.call(list.children, function (other) {
+          if (other === row) return false;
+          var box = other.getBoundingClientRect();
+          if (ev.clientY >= box.top + box.height / 2) return false;
+          next = other;
+          return true;
+        });
+        if (row.nextElementSibling !== next) list.insertBefore(row, next);
+      }
+      function stop(ev) {
+        document.removeEventListener("pointermove", drag);
+        document.removeEventListener("pointerup", stop);
+        document.removeEventListener("pointercancel", stop);
+        row.classList.remove("dragging");
+        if (ev.type === "pointerup") storeRows();
+        else render();
+      }
+      document.addEventListener("pointermove", drag);
+      document.addEventListener("pointerup", stop);
+      document.addEventListener("pointercancel", stop);
+    });
+    row.appendChild(handle);
+    row.appendChild(el("span", null, entry.title));
+    list.appendChild(row);
+  }
+  function render() {
+    list.textContent = "";
+    sorted().forEach(addRow);
+    reset.hidden = !saved().length;
+  }
+  render();
+  var wrap = el("div", "order-wrap");
+  [list, status, reset].forEach(function (node) { wrap.appendChild(node); });
+  ctrl.appendChild(wrap);
+  loadTvSidebar().then(function (loaded) {
+    status.hidden = !!loaded;
+    if (!loaded) status.textContent = "The TV did not send its sidebar. Open YouTube on the TV and then this section again.";
+    entries = loaded || [];
+    render();
+  });
+}
+
 // The option a saved command stands for: "" when nothing is saved, and the same
 // command written with other spacing or as an older alias is still recognised.
 function choiceOf(s, value) {
@@ -384,6 +488,7 @@ function buildControl(reg, ctrl) {
     case "url": buildUrl(reg, ctrl); break;
     case "text": buildText(reg, ctrl); break;
     case "tags": buildTags(reg, ctrl); break;
+    case "order": buildOrder(reg, ctrl); break;
     case "choice": buildChoice(reg, ctrl); break;
     case "json": buildJson(reg, ctrl); break;
     default: ctrl.appendChild(el("span", "muted", "Edit this in the TV settings"));

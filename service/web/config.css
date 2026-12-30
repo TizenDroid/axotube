@@ -143,6 +143,11 @@ input[type="color"] { width: var(--target); height: var(--target); padding: 3px;
 .suggest-row { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; width: min(420px, 100%); }
 .suggest { min-height: 36px; padding: 6px 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--bg); color: var(--muted); cursor: pointer; font-size: 14px; }
 .suggest[aria-pressed="true"] { border-color: var(--accent); background: rgba(62, 166, 255, 0.14); color: var(--text); }
+.order-wrap { width: min(420px, 100%); }
+.order-list { list-style: none; margin: 0 0 8px; padding: 0; }
+.order-row { display: flex; align-items: center; gap: 12px; margin-bottom: 6px; padding-right: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg); }
+.order-row.dragging { border-color: var(--accent); background: rgba(62, 166, 255, 0.14); }
+.order-handle { min-width: 44px; min-height: 44px; border: 0; background: none; color: var(--muted); font-size: 22px; cursor: grab; touch-action: none; }
 .tag-entry { display: flex; gap: 8px; width: 100%; }
 .tag-entry input { flex: 1; min-width: 0; }
 

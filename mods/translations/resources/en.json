@@ -89,7 +89,14 @@
         "title": "Hidden sidebar items",
         "subtitle": "Selected items are hidden from the sidebar."
       },
-      "refreshFeed": "Refresh Feed"
+      "refreshFeed": "Refresh Feed",
+      "sidebarOrder": {
+        "title": "Sort sidebar",
+        "subtitle": "Select an item, then the item whose place it should take.",
+        "picked": "Selected. Now select the new place.",
+        "empty": "The sidebar has not loaded yet. Go back to Home, then open this again.",
+        "reset": "Default order"
+      }
     },
     "appearance": {
       "theme": {

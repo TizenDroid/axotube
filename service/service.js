@@ -503,6 +503,7 @@ app.get("/api/command", function (req, res) {
   var access = devAccess.shared.status();
   if (access.state !== "off") answer.devAccess = access;
   if (commandStore.channelsWanted()) answer.wantsChannels = true;
+  if (commandStore.sidebarWanted()) answer.wantsSidebar = true;
   res.json(answer);
 });
 
@@ -523,6 +524,19 @@ app.get("/api/subscription-channels", function (req, res) {
 app.post("/api/subscription-channels", function (req, res) {
   if (!commandStore.setChannels(req.body && req.body.channels)) {
     res.status(400).json({ ok: false, error: "channels must be a list" });
+    return;
+  }
+  res.json({ ok: true });
+});
+
+// The same for the entries of the sidebar, as "<key>|<title>".
+app.get("/api/sidebar-entries", function (req, res) {
+  res.json(commandStore.requestSidebar());
+});
+
+app.post("/api/sidebar-entries", function (req, res) {
+  if (!commandStore.setSidebar(req.body && req.body.entries)) {
+    res.status(400).json({ ok: false, error: "entries must be a list" });
     return;
   }
   res.json({ ok: true });

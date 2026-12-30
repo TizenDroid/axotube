@@ -117,6 +117,7 @@
     "hiddenChannels": [],
     "disabledSidebarContents": [],
     "disableChannelsOnSidebar": false,
+    "sidebarContentsOrder": [],
     "sortSubscriptionsByAlphabet": false,
     "enableDeArrowPeek": true,
     "watchedVideosMode": "off",

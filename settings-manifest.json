@@ -2363,6 +2363,22 @@
         "sidebar"
       ]
     },
+    "sidebarContentsOrder": {
+      "type": "array",
+      "default": [],
+      "section": "browse",
+      "group": "Sidebar",
+      "order": 61,
+      "label": "Sidebar order",
+      "description": "Drag the items into the order you want. Hidden items are not listed.",
+      "control": "order",
+      "searchAliases": [
+        "sidebar",
+        "sort",
+        "order"
+      ],
+      "tier": "advanced"
+    },
     "sortSubscriptionsByAlphabet": {
       "type": "boolean",
       "default": false,

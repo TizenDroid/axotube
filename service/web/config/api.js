@@ -380,27 +380,41 @@ function restartYouTube() {
   }).catch(function (err) { failure(err, "Restart failed"); });
 }
 
-// The subscribed channels, or null when the TV sends none. YouTube looks for the question
+// A list from the YouTube page, or null when the TV sends none. YouTube looks for the question
 // every 5 to 15 seconds, so the answer is polled for a while.
 var CHANNELS_POLL_MS = 1500;
 var CHANNELS_WAIT_MS = 45000;
 
-function loadTvChannels() {
-  if (tvChannels) return tvChannels;
+function askTv(path, field) {
   var started = Date.now();
   function ask() {
-    return request("/api/subscription-channels").then(function (data) {
-      if (Array.isArray(data.channels)) return data.channels;
+    return request(path).then(function (data) {
+      if (Array.isArray(data[field])) return data[field];
       if (Date.now() - started >= CHANNELS_WAIT_MS) return null;
       return new Promise(function (resolve) { setTimeout(resolve, CHANNELS_POLL_MS); }).then(ask);
     });
   }
-  tvChannels = ask().catch(function () { return null; }).then(function (names) {
+  return ask().catch(function () { return null; });
+}
+
+function loadTvChannels() {
+  if (tvChannels) return tvChannels;
+  tvChannels = askTv("/api/subscription-channels", "channels").then(function (names) {
     // Asked again the next time the section is opened.
     if (!names) tvChannels = null;
     return names;
   });
   return tvChannels;
+}
+
+// The sidebar as [{ key, title }], in YouTube's own order. Not kept: it changes with the settings.
+function loadTvSidebar() {
+  return askTv("/api/sidebar-entries", "entries").then(function (entries) {
+    return entries && entries.map(function (entry) {
+      var cut = entry.indexOf("|");
+      return { key: entry.slice(0, cut), title: entry.slice(cut + 1) };
+    });
+  });
 }
 
 function loadNowPlaying(silent) {
