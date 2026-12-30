@@ -383,6 +383,7 @@ var SETTING_ICON = {
   // Home & Browsing
   enableShorts: "YOUTUBE_SHORTS_FILL_24",
   hideMembersOnlyVideos: "VISIBILITY_OFF",
+  hideQualityBadges: "VISIBILITY_OFF",
   watchedVideosMode: "EYE_OFF",
   hideWatchedVideosThreshold: "TIMER",
   separateWatchedShelf: "WATCH_HISTORY",
@@ -401,6 +402,7 @@ var SETTING_ICON = {
   removeLiveVideos: "LIVE",
   removeTopLiveGames: "GAMEPAD",
   removeMostRelevant: "FILTER",
+  hideChannelShelves: "ACCOUNT_CIRCLE",
   hideUpdateReminder: "VISIBILITY_OFF",
   sortSubscriptionsByAlphabet: "SORT",
   disableChannelsOnSidebar: "SUBSCRIPTIONS",
