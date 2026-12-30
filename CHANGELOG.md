@@ -6,6 +6,9 @@ Each release tag (`vX.Y.Z`) automatically pulls its matching `## vX.Y.Z` section
 
 ## Unreleased
 
+### Player
+- **Hide Player Buttons (`playerButtonHider.js`, `settings/playback.json`):** New list **Hide player buttons** under Playback > Player Buttons hides Join, Subscribe, Like & Dislike, Save, Comments, Description, Previous or Next in the row under the player. Nothing is hidden by default. It replaces the **Prev & Next buttons** switch, which left YouTube's own two buttons in place when off. Like and Dislike are one button on the TV, so they share one entry.
+
 ### Browsing
 - **View counts**: new switch under Home & Browsing > Hide Elements, off by default. Removes the view count from every tile, in every language. Live viewer numbers and the count on the video's own page stay.
 - **Hide Elements on Home**: hidden things stayed on Home until the next start, because YouTube shows the loaded Home again without a request. Home now reloads when it opens after such a setting has changed.

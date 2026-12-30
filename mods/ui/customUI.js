@@ -7,6 +7,7 @@ import { isSpeedControlAllowed } from "./speedUI.js";
 import { getLoopButtonLabel, hasChaptersForVideo } from "../chunks/watchLazy.js";
 import { scheduleTimeout } from "../shared/scheduler.js";
 import { onWatchEnter, onWatchLeave } from "../shared/playerLifecycle.js";
+import { filterPlayerButtons, isPlayerButtonHidden } from "../features/playerButtonHider.js";
 import { subscribeRoute } from "../shared/eventBus.js";
 
 const FEATURED_ACTION = "TRANSPORT_CONTROLS_BUTTON_TYPE_FEATURED_ACTION";
@@ -18,7 +19,6 @@ const DYNAMIC_BAR_CONFIG_KEYS = [
   "enableLoopButton",
   "enableChaptersButton",
   "enableCinemaZoomButton",
-  "enablePreviousNextButtons",
   "enableMPButton",
   "enableSwapMPWithPIP",
   "enableSuperThanksButton",
@@ -487,7 +487,7 @@ function applyPatches() {
             inst[settingActionGroup] = function () {
               const raw = origSettingActionGroup.apply(this, arguments);
               if (!configRead("enablePatchingVideoPlayer") || !Array.isArray(raw)) return raw;
-              const res = raw.slice();
+              const res = filterPlayerButtons(raw).slice();
               if (
                 configRead("enableMPButton") &&
                 !res.find((item) => item && item.type === "TRANSPORT_CONTROLS_BUTTON_TYPE_PIP")
@@ -566,7 +566,7 @@ function applyPatches() {
             inst[engagementActionButton] = function () {
               const raw = origEngagementActionButton.apply(this, arguments);
               if (!configRead("enablePatchingVideoPlayer") || !Array.isArray(raw)) return raw;
-              let res = raw.slice();
+              let res = filterPlayerButtons(raw).slice();
               if (
                 configRead("enableSpeedControlsButton") &&
                 (typeof isSpeedControlAllowed !== "function" || isSpeedControlAllowed()) &&
@@ -620,11 +620,13 @@ function applyPatches() {
           let cachedNextLabel = null;
 
           inst[previousButtonName] = function () {
+            const patching = configRead("enablePatchingVideoPlayer");
+            if (patching && isPlayerButtonHidden("previous")) return undefined;
             const nativePrev =
               typeof origPreviousButton === "function"
                 ? origPreviousButton.apply(this, arguments)
                 : undefined;
-            if (configRead("enablePatchingVideoPlayer") && configRead("enablePreviousNextButtons")) {
+            if (patching) {
               if (isValidNativeButtonRenderer(nativePrev)) {
                 return nativePrev;
               }
@@ -641,11 +643,13 @@ function applyPatches() {
           };
 
           inst[nextButtonName] = function () {
+            const patching = configRead("enablePatchingVideoPlayer");
+            if (patching && isPlayerButtonHidden("next")) return undefined;
             const nativeNext =
               typeof origNextButton === "function"
                 ? origNextButton.apply(this, arguments)
                 : undefined;
-            if (configRead("enablePatchingVideoPlayer") && configRead("enablePreviousNextButtons")) {
+            if (patching) {
               if (isValidNativeButtonRenderer(nativeNext)) {
                 return nativeNext;
               }
