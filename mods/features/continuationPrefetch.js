@@ -173,19 +173,19 @@ export function createPrefetchStore(now) {
         return e.token === token;
       });
     },
-    put: function (token, text) {
+    put: function (token, page) {
       prune();
       if (entries.some(function (e) { return e.token === token; })) return;
-      entries.push({ token: token, text: text, at: now() });
+      entries.push({ token: token, page: page, at: now() });
       prune();
     },
     take: function (token) {
       prune();
       for (var i = 0; i < entries.length; i++) {
         if (entries[i].token === token) {
-          var text = entries[i].text;
+          var page = entries[i].page;
           entries.splice(i, 1);
-          return text;
+          return page;
         }
       }
       return null;
@@ -205,14 +205,34 @@ function defineValue(obj, name, value) {
   Object.defineProperty(obj, name, { value: value, configurable: true });
 }
 
+// One header's value out of a raw header block, as getResponseHeader returns it.
+function findHeader(rawHeaders, name) {
+  var wanted = String(name).toLowerCase();
+  var values = [];
+  rawHeaders.split(/\r?\n/).forEach(function (line) {
+    var colon = line.indexOf(":");
+    if (colon > 0 && line.slice(0, colon).trim().toLowerCase() === wanted) {
+      values.push(line.slice(colon + 1).trim());
+    }
+  });
+  return values.length ? values.join(", ") : null;
+}
+
 // Completes a request from an early copy: the state the app reads, then its callbacks.
-function deliver(xhr, text) {
+// The headers matter: without a content type the app drops the page and stops loading rows.
+function deliver(xhr, page) {
   var run = function () {
     try {
       defineValue(xhr, "readyState", 4);
       defineValue(xhr, "status", 200);
-      defineValue(xhr, "responseText", text);
-      defineValue(xhr, "response", text);
+      defineValue(xhr, "responseText", page.text);
+      defineValue(xhr, "response", page.text);
+      defineValue(xhr, "getAllResponseHeaders", function () {
+        return page.headers;
+      });
+      defineValue(xhr, "getResponseHeader", function (name) {
+        return findHeader(page.headers, name);
+      });
       if (typeof xhr.onreadystatechange === "function") xhr.onreadystatechange();
       xhr.dispatchEvent(new Event("load"));
       xhr.dispatchEvent(new Event("loadend"));
@@ -242,7 +262,10 @@ function requestEarly(win, info, body, fromToken, toToken, store) {
       return;
     }
     if (early.status === 200) {
-      store.put(toToken, early.responseText);
+      store.put(toToken, {
+        text: early.responseText,
+        headers: early.getAllResponseHeaders() || "",
+      });
       bump("continuationPrefetched");
     }
   });
