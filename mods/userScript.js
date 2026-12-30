@@ -55,6 +55,7 @@ import { initChannelShelfHider, destroyChannelShelfHider } from "./features/chan
 import { initMusicShelfHider, destroyMusicShelfHider } from "./features/musicShelfHider.js";
 import { initPlaylistEndStopper, destroyPlaylistEndStopper } from "./features/playlistEndStopper.js";
 import { initQualityBadgeHider, destroyQualityBadgeHider } from "./features/qualityBadgeHider.js";
+import { initPlayerButtonHider, destroyPlayerButtonHider } from "./features/playerButtonHider.js";
 import { initSpecialPlaylistHider, destroySpecialPlaylistHider } from "./features/specialPlaylistHider.js";
 import { initChannelHider, destroyChannelHider } from "./features/channelHider.js";
 import { initViewCountHider, destroyViewCountHider } from "./features/viewCountHider.js";
@@ -239,6 +240,7 @@ registerFeature({ id: "badgedVideoHider", stage: "boot", init: initBadgedVideoHi
 registerFeature({ id: "channelShelfHider", stage: "boot", init: initChannelShelfHider, destroy: destroyChannelShelfHider });
 registerFeature({ id: "musicShelfHider", stage: "boot", init: initMusicShelfHider, destroy: destroyMusicShelfHider });
 registerFeature({ id: "qualityBadgeHider", stage: "boot", init: initQualityBadgeHider, destroy: destroyQualityBadgeHider });
+registerFeature({ id: "playerButtonHider", stage: "boot", init: initPlayerButtonHider, destroy: destroyPlayerButtonHider });
 registerFeature({ id: "specialPlaylistHider", stage: "boot", init: initSpecialPlaylistHider, destroy: destroySpecialPlaylistHider });
 registerFeature({ id: "channelHider", stage: "boot", init: initChannelHider, destroy: destroyChannelHider });
 registerFeature({ id: "viewCountHider", stage: "boot", init: initViewCountHider, destroy: destroyViewCountHider });
