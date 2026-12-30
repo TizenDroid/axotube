@@ -80,12 +80,19 @@ export function filterGuideItems(r) {
   }
 }
 
+// These settings change the sidebar while its response is read, so it has to load again.
+var GUIDE_RELOAD_KEYS = [
+  "disabledSidebarContents",
+  "disableChannelsOnSidebar",
+  "sidebarContentsOrder",
+];
+
 var guideConfigListener = null;
 
 export function initCustomGuideAction() {
   if (guideConfigListener || !configChangeEmitter || typeof configChangeEmitter.addEventListener !== "function") return;
   guideConfigListener = function (e) {
-    if (e.detail.key === "disabledSidebarContents" || e.detail.key === "disableChannelsOnSidebar") {
+    if (GUIDE_RELOAD_KEYS.indexOf(e.detail.key) !== -1) {
       try {
         var commandExecutor = getCommandExecutor();
         if (commandExecutor) {

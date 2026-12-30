@@ -23,6 +23,7 @@ import {
 
 import { handleDevAccessStatus } from "./devAccess.js";
 import { listSubscriptionChannels } from "../chunks/settingsLazy.js";
+import { listSidebarEntries } from "./sidebarLayout.js";
 import { scheduleTimeout } from "../shared/scheduler.js";
 import { isNavBusy, getNavBusyRemainingMs } from "../shared/keyDispatcher.js";
 import { debugLog } from "../shared/debugLog.js";
@@ -51,6 +52,7 @@ let pushTimer = null;
 let serviceToastShown = false;
 let pairingCodeShown = false;
 let sharingChannels = false;
+let sharingSidebar = false;
 let lastExecutedCommandId = null;
 let lastExecutedCommandNeedsReload = false;
 
@@ -433,6 +435,22 @@ function shareSubscriptionChannels() {
     });
 }
 
+// The same for the sidebar entries. Until YouTube has loaded the sidebar there is nothing to send.
+function shareSidebarEntries() {
+  const entries = listSidebarEntries();
+  if (sharingSidebar || !entries.length) return;
+  sharingSidebar = true;
+  fetchWithTimeout(`${serviceBaseUrl()}/api/sidebar-entries`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: nativeJSONStringify({ entries }),
+  })
+    .catch((err) => debugLog("navigation", "could not send the sidebar to the phone page:", String((err && err.message) || err)))
+    .then(() => {
+      sharingSidebar = false;
+    });
+}
+
 function consumeCommand() {
   if (!serviceHost() || commandPolling || circuitOpen || pollFailures > 0) return;
   commandPolling = true;
@@ -444,6 +462,7 @@ function consumeCommand() {
     .then((data) => {
       handleDevAccessStatus(serviceBaseUrl(), data && data.devAccess);
       if (data && data.wantsChannels) shareSubscriptionChannels();
+      if (data && data.wantsSidebar) shareSidebarEntries();
       if (!data || !data.command || !data.id) return;
       noteCompanionActivity();
       const id = data.id;

@@ -4,9 +4,11 @@
 // Strictly ES5 / Node 4-8 compatible, zero external dependencies.
 
 var DEFAULT_MAX_QUEUE = 50;
-// How long the YouTube page is asked for the channel list after the phone page wanted it.
-var CHANNELS_WANTED_MS = 60000;
-var MAX_CHANNELS = 2000;
+// How long the YouTube page is asked for a list after the phone page wanted it.
+var LIST_WANTED_MS = 60000;
+var MAX_LIST = 2000;
+// The sidebar changes with the settings, so an older list is asked for again.
+var SIDEBAR_FRESH_MS = 60000;
 
 function normalizeCommand(body) {
   if (!body || typeof body !== "object" || Array.isArray(body)) return null;
@@ -34,14 +36,43 @@ function normalizeCommand(body) {
   return null;
 }
 
+// A list of texts only the YouTube page knows. The phone page asks for it repeatedly until it is
+// there; only the first question counts.
+function createTvList(freshMs) {
+  var items = null;
+  var setAt = 0;
+  var wantedAt = 0;
+  function wanted() {
+    return wantedAt > 0 && Date.now() - wantedAt < LIST_WANTED_MS;
+  }
+  return {
+    wanted: wanted,
+    request: function () {
+      if (freshMs && Date.now() - setAt >= freshMs) items = null;
+      // The channel list is renewed on every question, the sidebar only when it is gone.
+      if (!wanted() && !(freshMs && items)) wantedAt = Date.now();
+      return items;
+    },
+    set: function (list) {
+      if (!Array.isArray(list)) return false;
+      items = list.filter(function (text) {
+        return typeof text === "string" && text.trim() && text.length <= 100;
+      }).slice(0, MAX_LIST);
+      setAt = Date.now();
+      wantedAt = 0;
+      return true;
+    }
+  };
+}
+
 function createCommandStore(options) {
   var opts = options || {};
   var maxQueue = typeof opts.maxQueue === "number" && opts.maxQueue > 0 ? opts.maxQueue : DEFAULT_MAX_QUEUE;
   var queue = [];
   var nextId = 1;
   var nowPlaying = null;
-  var channels = null;
-  var channelsWantedAt = 0;
+  var channels = createTvList();
+  var sidebar = createTvList(SIDEBAR_FRESH_MS);
 
   function enqueue(command) {
     if (queue.length >= maxQueue) return null;
@@ -82,25 +113,6 @@ function createCommandStore(options) {
     return nowPlaying;
   }
 
-  function channelsWanted() {
-    return channelsWantedAt > 0 && Date.now() - channelsWantedAt < CHANNELS_WANTED_MS;
-  }
-
-  // The phone page asks repeatedly until the list is there. Only the first question counts.
-  function requestChannels() {
-    if (!channelsWanted()) channelsWantedAt = Date.now();
-    return { channels: channels };
-  }
-
-  function setChannels(list) {
-    if (!Array.isArray(list)) return false;
-    channels = list.filter(function (name) {
-      return typeof name === "string" && name.trim() && name.length <= 100;
-    }).slice(0, MAX_CHANNELS);
-    channelsWantedAt = 0;
-    return true;
-  }
-
   function getQueue() {
     return queue.slice();
   }
@@ -112,9 +124,12 @@ function createCommandStore(options) {
     ack: ack,
     setNowPlaying: setNowPlaying,
     getNowPlaying: getNowPlaying,
-    channelsWanted: channelsWanted,
-    requestChannels: requestChannels,
-    setChannels: setChannels,
+    channelsWanted: channels.wanted,
+    requestChannels: function () { return { channels: channels.request() }; },
+    setChannels: channels.set,
+    sidebarWanted: sidebar.wanted,
+    requestSidebar: function () { return { entries: sidebar.request() }; },
+    setSidebar: sidebar.set,
     getQueue: getQueue,
   };
 }

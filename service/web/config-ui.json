@@ -1961,6 +1961,20 @@
         "sidebar"
       ]
     },
+    "sidebarContentsOrder": {
+      "label": "Sidebar order",
+      "description": "Drag the items into the order you want. Hidden items are not listed.",
+      "section": "browse",
+      "group": "Sidebar",
+      "order": 61,
+      "control": "order",
+      "tier": "advanced",
+      "searchAliases": [
+        "sidebar",
+        "sort",
+        "order"
+      ]
+    },
     "sortSubscriptionsByAlphabet": {
       "label": "Sort subs A to Z",
       "description": "Sort your subscribed channels in alphabetical order.",

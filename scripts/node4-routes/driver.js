@@ -392,6 +392,28 @@ step("the phone page asks for the channels and the YouTube page answers", functi
   });
 });
 
+step("the phone page asks for the sidebar and the YouTube page answers", function () {
+  return loopback("GET", "/api/sidebar-entries").then(function (res) {
+    expectStatus(res, 200, "sidebar get");
+    expect(res.json.entries === null, "sidebar: not null at first");
+    return loopback("GET", "/api/command");
+  }).then(function (res) {
+    expect(res.json.wantsSidebar === true, "sidebar: the YouTube page is not asked");
+    return loopback("POST", "/api/sidebar-entries", {}, { entries: ["SEARCH|Search", 5] });
+  }).then(function (res) {
+    expectStatus(res, 200, "sidebar post");
+    return loopback("GET", "/api/sidebar-entries");
+  }).then(function (res) {
+    expect(JSON.stringify(res.json.entries) === '["SEARCH|Search"]', "sidebar: entries not stored");
+    return loopback("GET", "/api/command");
+  }).then(function (res) {
+    expect(!("wantsSidebar" in res.json), "sidebar: still wanted after the answer");
+    return loopback("POST", "/api/sidebar-entries", {}, { entries: "x" });
+  }).then(function (res) {
+    expectStatus(res, 400, "sidebar no list");
+  });
+});
+
 step("a channel list that is no list is refused", function () {
   return loopback("POST", "/api/subscription-channels", {}, { channels: "x" }).then(function (res) {
     expectStatus(res, 400, "channels no list");

@@ -131,7 +131,8 @@ empty its `shouldRun` returns false. The channel list in the settings is built b
 channel tabs of the Subscriptions page. The phone page shows the same list: its
 `GET /api/subscription-channels` makes the next `GET /api/command` answer carry
 `wantsChannels`, and `mods/features/webConfig.js` then posts the list back. The
-service keeps it in memory only.
+service keeps it in memory only. The drag list of the sidebar order works the same
+way, with `/api/sidebar-entries` and `wantsSidebar`.
 - `mods/features/channelHider.js` removes the videos of the channels in
   `hiddenChannels` from every page, and any shelf that this empties. The long-press
   entry "Hide This Channel" fills the list. It matches names with
@@ -243,6 +244,16 @@ for OLED burn-in protection while audio playback continues:
   `173`–`175`) and Play/Pause (`179`, `415`, `19`) keys without waking, and
   consumes any other key to wake cleanly.
 
+## Sidebar (`mods/ui/customGuideAction.js`, `mods/features/sidebarLayout.js`)
+
+- `customGuideAction.js` hides entries and channels in the guide response, and
+  reloads the guide when a sidebar setting changes.
+- `sidebarLayout.js` is a response hook, so it runs after that filter. It sorts the
+  first section by `sidebarContentsOrder` and changes nothing while that is empty.
+- `sidebarContentsOrder` holds page ids (or the icon name for entries without a
+  page). Entries it does not name follow at the end.
+- `mods/ui/settings/sidebarOrder.js` draws *Sort sidebar* from the last guide seen.
+
 ## Modular Node 4 Service, Proxy & Hardened SDB/CDP Injection (`service/`)
 
 All non-vendor `service/**/*.js` files are strictly **Node 4 ES5** (verified by
@@ -274,7 +285,7 @@ All non-vendor `service/**/*.js` files are strictly **Node 4 ES5** (verified by
 
 ## Settings Manifest, Config Policy & Host Protocol
 
-- `settings/*.json` (assembled into `settings-manifest.json` by `scripts/assemble-settings.cjs`) is the single source of truth for all **219 settings**
+- `settings/*.json` (assembled into `settings-manifest.json` by `scripts/assemble-settings.cjs`) is the single source of truth for all **220 settings**
   (defaults, types, enums, ranges, UI sections/groups, capability gates, and
   migrations). `scripts/build-web-pages.cjs` generates `config-schema.json`
   and `service/web/config-ui.json` from it, and `scripts/build-web-pages.cjs`
@@ -310,7 +321,7 @@ The control server treats config revisions as compare-and-swap tokens:
 
 | Store | Key / File | Purpose |
 | --- | --- | --- |
-| `localStorage` | `axotube:config:v2` | Revisioned user settings envelope (219 settings, migrated by `shared/configPolicy.js`). |
+| `localStorage` | `axotube:config:v2` | Revisioned user settings envelope (220 settings, migrated by `shared/configPolicy.js`). |
 | `localStorage` / `sessionStorage` | `axotube:boot:watchdog` | Consecutive boot-failure counter used by `mods/ui/bootLoader.js` to trigger Crash-Loop Safe Mode. |
 | `localStorage` | `axotube:video-uploaders:v1` | Channel names of up to 800 videos, looked up for the Subscriptions filter (`subscriptionFilter.js`). |
 | `localStorage` | `yt-player-quality` | Pre-stream preferred resolution seed read by YouTube's player at boot (`preferredVideoQuality.js`). |
