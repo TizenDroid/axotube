@@ -283,11 +283,15 @@ export function installContinuationPrefetch(win, store) {
   var origSend = XHR.prototype.send;
 
   XHR.prototype.open = function (method, url) {
+    if (!enabled() || this.__axoInternal === true || typeof url !== "string" || url.indexOf(BROWSE_PATH) === -1) {
+      this.__axoRequest = null;
+      return origOpen.apply(this, arguments);
+    }
     this.__axoRequest = {
       method: String(method).toUpperCase(),
-      url: String(url),
+      url: url,
       headers: {},
-      internal: this.__axoInternal === true,
+      internal: false,
     };
     return origOpen.apply(this, arguments);
   };

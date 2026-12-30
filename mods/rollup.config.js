@@ -160,8 +160,13 @@ function swcEs5Plugin({ minify, sourcemap }) {
             : undefined,
         },
       });
+      // Eliminate SWC's Symbol _type_of helper overhead across tight ES5 loops (Tizen 2.4-4.0 / Chromium 38-47).
+      const fastCode = result.code.replace(
+        /function _type_of\(([A-Za-z_$][\w$]*)\)\{return \1&&"u">typeof Symbol&&\1\.constructor===Symbol\?"symbol":typeof \1\}/g,
+        "function _type_of($1){return typeof $1}",
+      );
       return {
-        code: result.code,
+        code: fastCode,
         map: result.map ? JSON.parse(result.map) : null,
       };
     },

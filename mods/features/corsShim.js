@@ -289,6 +289,16 @@ export function installCorsShim(win) {
   if (typeof win.fetch === "function") {
     var origFetch = win.fetch;
     win.fetch = function (input, init) {
+      if (
+        typeof input === "string" &&
+        input.indexOf("videoplayback") === -1 &&
+        input.indexOf("/api/stats/") === -1 &&
+        (input.indexOf("http://127.0.0.1:") === 0 ||
+          input.indexOf("/cors-bypass/") === 0 ||
+          input.indexOf("http://localhost:") === 0)
+      ) {
+        return origFetch.call(win, input, init);
+      }
       try {
         var isRequest = !!input && typeof input === "object" && typeof input.url === "string";
         var isUrlObj =

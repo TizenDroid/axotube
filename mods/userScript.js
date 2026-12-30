@@ -208,13 +208,13 @@ registerFeature({
 });
 registerFeature({
   id: "scrollBoost",
-  stage: "idle",
+  stage: "pre-boot",
   init: initScrollBoostLazy,
   destroy: destroyScrollBoostLazy
 });
 registerFeature({
   id: "voiceCapability",
-  stage: "idle",
+  stage: "pre-boot",
   init: initVoiceCapabilityLazy,
   destroy: destroyVoiceCapabilityLazy
 });
@@ -247,10 +247,10 @@ registerFeature({
   init: initSyslogRelay,
   destroy: destroySyslogRelay,
 });
-registerFeature({ id: "watchedVideosDimmer", stage: "idle", init: initWatchedVideosDimmer, destroy: destroyWatchedVideosDimmer });
+registerFeature({ id: "watchedVideosDimmer", stage: "boot", init: initWatchedVideosDimmer, destroy: destroyWatchedVideosDimmer });
 registerFeature({
   id: "hqThumbnailsFocusObserver",
-  stage: "idle",
+  stage: "boot",
   init: initHqThumbnailsFocusObserver
 });
 registerFeature({ id: "continuationPrefetch", stage: "idle", init: initContinuationPrefetch });
@@ -263,7 +263,7 @@ registerFeature({
   init: initFocusPrefetch,
   destroy: destroyFocusPrefetch,
 });
-registerFeature({ id: "speedUI", stage: "idle", init: initSpeedUI });
+registerFeature({ id: "speedUI", stage: "boot", init: initSpeedUI });
 registerFeature({
   id: "disableWhosWatching",
   stage: "idle",
@@ -288,8 +288,8 @@ registerFeature({
   init: initClockLazy,
   destroy: destroyClockLazy,
 });
-registerFeature({ id: "panelShrink", stage: "idle", init: initPanelShrink });
-registerFeature({ id: "customUI", stage: "idle", init: initCustomUI });
+registerFeature({ id: "panelShrink", stage: "boot", init: initPanelShrink });
+registerFeature({ id: "customUI", stage: "boot", init: initCustomUI });
 registerFeature({
   id: "numberKeyShortcuts",
   stage: "idle",
@@ -339,13 +339,13 @@ registerFeature({
 });
 registerFeature({
   id: "previewTeardown",
-  stage: "idle",
+  stage: "boot",
   init: initPreviewTeardown,
   destroy: destroyPreviewTeardown,
 });
 registerFeature({
   id: "exitLifecycle",
-  stage: "idle",
+  stage: "boot",
   init: initExitLifecycleLazy,
   destroy: destroyExitLifecycleLazy,
 });
@@ -358,13 +358,13 @@ registerFeature({
 });
 registerFeature({
   id: "detachedMediaGuard",
-  stage: "idle",
+  stage: "boot",
   init: initDetachedMediaGuardLazy,
   destroy: destroyDetachedMediaGuardLazy,
 });
 registerFeature({
   id: "cdnResilience",
-  stage: "idle",
+  stage: "boot",
   enabledWhen: "enableCdnResilience",
   init: initCdnResilienceLazy,
   destroy: destroyCdnResilienceLazy,

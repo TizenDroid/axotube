@@ -761,28 +761,9 @@ function scheduleDeferredWatchPatch() {
       cachedYttvRoot = window._yttv;
     }
   };
-  var video = null;
-  try {
-    if (typeof document !== "undefined" && typeof document.getElementsByTagName === "function") {
-      var vids = document.getElementsByTagName("video");
-      if (vids && vids.length) video = vids[0];
-    }
-  } catch (e) {}
-  if (video && typeof video.readyState === "number" && video.readyState >= 2) {
-    // Video already playable: run on a short idle turn instead of blocking the watch-enter frame.
-    deferPatchTimer = typeof scheduleTimeout === "function" ? scheduleTimeout(run, 16) : setTimeout(run, 16);
-    return;
-  }
-  if (video && typeof video.addEventListener === "function") {
-    deferVideoEl = video;
-    deferVideoHandler = run;
-    try {
-      video.addEventListener("loadeddata", run);
-      video.addEventListener("canplay", run);
-    } catch (e2) {}
-  }
-  deferPatchTimer =
-    typeof scheduleTimeout === "function" ? scheduleTimeout(run, WATCH_DEFER_MS) : setTimeout(run, WATCH_DEFER_MS);
+  // Patch behind YouTube's watch loader immediately so custom player buttons are ready
+  // the instant the user reveals controls (cachedContainerRef makes repeat videos 0ms).
+  run();
 }
 
 function retryOnWatchRoute() {

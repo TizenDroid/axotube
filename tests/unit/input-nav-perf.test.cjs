@@ -760,7 +760,7 @@ test("Round 2: hideWatchedVideos skips non-tile leaf addedNodes and continueWatc
   assert.equal(parseCalls, 0, "repeated reads with unchanged raw string must reuse cached list");
 });
 
-test("Round 3: customUI skips _yttv scan on Home DOMContentLoaded and defers watch entry until ready/timeout", () => {
+test("Round 3: customUI skips _yttv scan on Home DOMContentLoaded and patches immediately on watch entry", () => {
   let yttvReads = 0;
   let enterCb = null;
   let leaveCb = null;
@@ -805,16 +805,13 @@ test("Round 3: customUI skips _yttv scan on Home DOMContentLoaded and defers wat
   if (winListeners.DOMContentLoaded) winListeners.DOMContentLoaded();
   assert.equal(yttvReads, 0, "Home DOMContentLoaded must do 0 _yttv scans");
 
-  // Entering /watch defers scan instead of blocking watch-enter synchronously
+  // Entering /watch patches immediately behind YouTube's watch loader (zero pop-in)
   win.location.hash = "#/watch?v=abc123";
   enterCb();
-  assert.equal(yttvReads, 0, "onWatchEnter must defer _yttv scan off the critical watch-enter frame");
-  assert.equal(timers.length, 1);
-  assert.equal(timers[0].ms, 800);
+  assert.ok(yttvReads > 0, "onWatchEnter must scan window._yttv behind the watch loader");
 
-  // Leaving /watch cancels pending scan timer cleanly
+  // Leaving /watch cleans up cleanly without throwing
   leaveCb();
-  assert.equal(timers[0].canceled, true, "onWatchLeave must cancel deferred customUI patch timer");
   ctx.destroyCustomUI();
 });
 

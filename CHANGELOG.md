@@ -4,7 +4,20 @@ All notable changes to AxoTube are documented in this file.
 
 Each release tag (`vX.Y.Z`) automatically pulls its matching `## vX.Y.Z` section from this file into the GitHub Release body (below `TBI_METADATA` and above GitHub's auto-generated changelog).
 
-## Unreleased
+## v1.94.0
+
+### Proxy Surgery, Virtualization & Runtime Engine
+- **Proxy-Time CSS & JS Surgery (`service/proxy/rewrite.js`):** Strips `backdrop-filter`, `filter: blur(...)`, non-focus blurred `box-shadow` (preserving focus rings), `@media print`, mouse-only `:hover`-only rules, and infinite `shimmer`/`skeleton`/`pulse`/`glow`/`breathing` animations from YouTube stylesheets and inline `<style>` tags; neutralizes unambiguous telemetry/logging sinks inside `/s/_/kabuki/` (`m=base`/`m=main`) and `tv-player*.js` with a regex/division-safe balanced-brace scanner (protecting `ytcsi.now`, playback/history, attestation, and MDX).
+- **Aggressive JSON Trimming & Double-Walk Elimination (`service/proxy/adStrip.js`, `service/proxy.js`, `mods/shared/responsePipeline.js`, `mods/features/adblock.js`):** Strips non-nav `trackingParams`, dead telemetry keys, and redundant duplicate thumbnail sizes on `/youtubei/v1/{next,browse,search}` while keeping crisp maxres/720p thumbnails and `navigationEndpoint`/`continuationCommand` intact. Stamps `__axotubeTrimmed: 1` (`X-AxoTube-Trimmed: 1`) so the browser skips redundant double-walks when served via proxy.
+- **Immutable Bundle Disk Cache (`service/proxy/bundleCache.js`, `service/proxy.js`):** Added bounded 16 MiB / 24-entry atomic L2 disk caching for versioned YouTube JS/CSS bundles (`X-AxoTube-Rewrite-Cache: DISK-HIT`).
+- **Off-Screen Row Virtualizer (`mods/features/rowVirtualizer.js`, `mods/features/scrollBoost.js`):** Keeps active row `± 2` fully rendered with exact saved placeholder heights, synchronous restore on `focusin`/Up/Down `keydown`, `isNavBusy()` measurement deferral, and zero Incremental DOM node deletion.
+- **Early Engine Batching, `getComputedStyle` Cache & Lounge Opt-Out (`mods/early.js`, `mods/shared/earlyFlags.js`, `mods/features/youtubeTurbo.js`, `settings/system.json`):** Added stackless FIFO `setTimeout(0)` batching, an 8-entry `getComputedStyle` cache invalidated on `resize`/`orientationchange`/`fullscreenchange`/`hashchange`/`popstate`, and an optional **`Phone remote & Cast`** (`enableLoungeRemoteControl`, **default `true`**, `tier: "advanced"`) toggle to opt out of `/api/lounge/bc/(bind|test)` long-polls.
+
+### Hot-Path, GC & UX Fixes
+- **Eliminated Per-XHR Garbage Allocation (`mods/features/continuationPrefetch.js`):** Short-circuited `XHR.prototype.open` when `prefetchContinuations` is off (default), eliminating `__axoRequest` and header map allocations on every XHR (`watchIdle` GC **−59.8%**, `homeLoad` GC **−89.4%**, `playVideo` **−48.5% CPU** in 20× CPU re-bench).
+- **Native ES5 `_type_of` & `corsShim` Fast-Path (`mods/rollup.config.js`, `mods/features/corsShim.js`):** Replaced SWC's ES5 Symbol `_type_of` wrapper with native `typeof` (keeping `loose: false`), and bypassed URL/poToken rewriting for already-proxied loopback/`/cors-bypass/` string URLs.
+- **Watch, Selector & CSS Scope Improvements (`mods/ui/customUI.js`, `mods/shared/ytSelectors.js`, `mods/shared/domBus.js`, `mods/features/sponsorBlockBar.js`, `mods/ui/ui.css`, `settings/subtitles.json`):** Scoped 100+ watch-only CSS rules under `body.WEB_PAGE_TYPE_WATCH`; rewrote `getFocusedLeaf()` to `getElementsByClassName` + 150 ms `ttlHiddenCache`; added zero-scan `watchLeave` teardown guards; flipped `enableAutoSubtitles` default to `false` (matching native YouTube TV; still works when enabled); and initialized all interactive/UX/safety features immediately behind YouTube's loader (`customUI`, `scrollBoost`, `voiceCapability`, `watchedVideosDimmer`, `hqThumbnailsFocusObserver`, `speedUI`, `panelShrink`, `previewTeardown`, `exitLifecycle`, `detachedMediaGuard`, `cdnResilience`) while keeping strictly background services in `idle`.
+- **Repo Hygiene (`.gitignore`):** Ignored runtime `service/yt-bundle-cache/`.
 
 ### Channels Left Out of Subscriptions
 - **Subscription channels** (Settings → Home & Browsing → Hide Elements → Subscriptions): pick channels from a list; their videos disappear from the Subscriptions page and stay visible everywhere else. The phone page offers the same channels as buttons.
