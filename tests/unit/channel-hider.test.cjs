@@ -57,18 +57,20 @@ function setup(hidden = [], { writeOk = true, uploaders = {}, hash = "#/" } = {}
     longPressData: () => ({ showMenuCommand: { menu: { menuRenderer: { items: [] } } } }),
   });
   loadLockupHelper(ctx);
-  for (const rel of ["mods/shared/responsePipeline.js", "mods/features/subscriptionFilter.js", "mods/features/channelHider.js", "mods/features/longPressMenu.js"]) {
+  for (const rel of ["mods/shared/responsePipeline.js", "mods/features/subscriptionFilter.js", "mods/features/homeReload.js", "mods/features/channelHider.js", "mods/features/longPressMenu.js"]) {
     vm.runInContext(`(function () {\n${read(rel)}\n` + {
       "mods/shared/responsePipeline.js":
         "globalThis.registerNodeVisitor = registerNodeVisitor; globalThis.REMOVE_NODE = REMOVE_NODE; globalThis.run = runSinglePassVisitors; globalThis.metrics = getPipelineMetrics;",
       "mods/features/subscriptionFilter.js":
         "Object.assign(globalThis, { buildLookup, firstChannelName, isCardOfChannels, nameKey });",
+      "mods/features/homeReload.js": "Object.assign(globalThis, { initHomeReload, destroyHomeReload, reloadBrowsePage });",
       "mods/features/channelHider.js":
-        "globalThis.init = initChannelHider; globalThis.destroy = destroyChannelHider; globalThis.hideChannel = hideChannel;",
+        "globalThis.init = initChannelHider; globalThis.destroy = () => { destroyChannelHider(); destroyHomeReload(); }; globalThis.hideChannel = hideChannel;",
       "mods/features/longPressMenu.js": "globalThis.addLongPress = addLongPress;",
     }[rel] + "\n})();", ctx, { filename: rel });
   }
   ctx.init();
+  ctx.initHomeReload();
   // Opens a page and lets the delayed reload run. Returns how often the page was reloaded.
   const settle = (nextHash) => {
     if (nextHash !== undefined) {
@@ -233,6 +235,23 @@ test("hiding a channel reloads the open page once, because YouTube keeps Home", 
   assert.equal(library.settle("#/browse?c=FEsubscriptions"), 0);
   assert.equal(library.settle("#/"), 1, "Home was loaded before");
   assert.equal(library.settle("#/"), 0);
+});
+
+test("a changed Hide Elements setting reloads Home once, when it opens", () => {
+  const browse = JSON.parse(fs.readFileSync(path.join(ROOT, "settings/browse.json"), "utf8"));
+  const keys = Object.keys(browse).filter((key) => /^Hide Elements/.test(browse[key].group));
+  // These two only change the Library and the Subscriptions page, which load anew each time.
+  for (const key of keys.filter((k) => k !== "hiddenLibraryTabs" && k !== "subscriptionHiddenChannels")) {
+    const h = setup([], { hash: "#/browse?c=FElibrary" });
+    h.ctx.configWrite(key, true);
+    assert.equal(h.settle(), 0, key);
+    assert.equal(h.settle("#/"), 1, key);
+    assert.equal(h.settle("#/browse?c=FElibrary"), 0, key);
+    assert.equal(h.settle("#/"), 0, key);
+  }
+  const other = setup([], { hash: "#/browse?c=FElibrary" });
+  other.ctx.configWrite("videoSpeed", 2);
+  assert.equal(other.settle("#/"), 0);
 });
 
 test("a video is not restarted, and showing a channel again reloads Home when it opens", () => {
