@@ -42,6 +42,8 @@ import {
   destroyWatchedVideosDimmerLazy as destroyWatchedVideosDimmer,
   initContinueWatchingShelfLazy as initContinueWatchingShelf,
   destroyContinueWatchingShelfLazy as destroyContinueWatchingShelf,
+  initLongPressPanelLazy as initLongPressPanel,
+  destroyLongPressPanelLazy as destroyLongPressPanel,
 } from "./chunks/browseFeedsLazy.js";
 import { scheduleIdlePrewarm } from "./core/chunkLoader.js";
 
@@ -259,7 +261,7 @@ registerFeature({
   stage: "boot",
   init: initHqThumbnailsFocusObserver
 });
-registerFeature({ id: "continuationPrefetch", stage: "idle", init: initContinuationPrefetch });
+registerFeature({ id: "continuationPrefetch", stage: "boot", init: initContinuationPrefetch });
 registerFeature({
   id: "focusPrefetch",
   stage: "idle",
@@ -324,7 +326,7 @@ registerFeature({
 });
 registerFeature({
   id: "continueWatchingShelf",
-  stage: "idle",
+  stage: "boot",
   enabledWhen: "enableContinueWatchingShelf",
   init: initContinueWatchingShelf,
   destroy: destroyContinueWatchingShelf,
@@ -348,6 +350,13 @@ registerFeature({
   stage: "boot",
   init: initPreviewTeardown,
   destroy: destroyPreviewTeardown,
+});
+registerFeature({
+  id: "longPressPanel",
+  stage: "boot",
+  enabledWhen: "enableLongPress",
+  init: initLongPressPanel,
+  destroy: destroyLongPressPanel,
 });
 registerFeature({
   id: "exitLifecycle",

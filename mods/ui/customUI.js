@@ -286,6 +286,7 @@ function restoreOriginalContainer() {
   if (patchedRef && typeof origContainerFn === "function") {
     try {
       patchedRef.write(origContainerFn);
+      patchedRef.fn = origContainerFn;
     } catch (e) {}
   }
   patchedRef = null;
@@ -723,30 +724,10 @@ let customUIDomListener = null;
 let customUIConfigListener = null;
 let customUIRouteUnsub = null;
 let customUILeaveUnsub = null;
-let deferPatchTimer = null;
-let deferVideoEl = null;
-let deferVideoHandler = null;
 let cachedContainerRef = null;
 let cachedYttvRoot = null;
-var WATCH_DEFER_MS = 800;
 
-function cancelDeferredWatchPatch() {
-  if (deferPatchTimer) {
-    if (typeof deferPatchTimer === "function") deferPatchTimer();
-    else clearTimeout(deferPatchTimer);
-    deferPatchTimer = null;
-  }
-  if (deferVideoEl && deferVideoHandler && typeof deferVideoEl.removeEventListener === "function") {
-    try {
-      deferVideoEl.removeEventListener("loadeddata", deferVideoHandler);
-      deferVideoEl.removeEventListener("canplay", deferVideoHandler);
-    } catch (e) {}
-  }
-  deferVideoEl = null;
-  deferVideoHandler = null;
-}
-
-function scheduleDeferredWatchPatch() {
+function ensureWatchPatch() {
   if (customUIInitialized || !configRead("enablePatchingVideoPlayer")) return;
   if (!isOnWatchRoute()) return;
   // Repeat video or already-cached constructor: reuse cached ref with 0ms _yttv scan.
@@ -755,27 +736,19 @@ function scheduleDeferredWatchPatch() {
     startPatching();
     return;
   }
-  if (deferPatchTimer) return;
-  var run = function () {
-    cancelDeferredWatchPatch();
-    if (customUIInitialized || !configRead("enablePatchingVideoPlayer") || !isOnWatchRoute()) return;
-    startPatching();
-    if (containerRef && typeof window !== "undefined") {
-      cachedContainerRef = containerRef;
-      cachedYttvRoot = window._yttv;
-    }
-  };
-  // Patch behind YouTube's watch loader immediately so custom player buttons are ready
-  // the instant the user reveals controls (cachedContainerRef makes repeat videos 0ms).
-  run();
+  startPatching();
+  if (containerRef && typeof window !== "undefined") {
+    cachedContainerRef = containerRef;
+    cachedYttvRoot = window._yttv;
+  }
 }
 
 function retryOnWatchRoute() {
   if (customUIInitialized || !configRead("enablePatchingVideoPlayer")) return;
   if (isOnWatchRoute()) {
-    scheduleDeferredWatchPatch();
+    ensureWatchPatch();
   } else {
-    cancelDeferredWatchPatch();
+    cancelRetryTimer();
   }
 }
 
@@ -783,7 +756,7 @@ export function initCustomUI() {
   if (customUIBooted) return;
   customUIBooted = true;
   if (isOnWatchRoute() && configRead("enablePatchingVideoPlayer")) {
-    scheduleDeferredWatchPatch();
+    ensureWatchPatch();
   }
   if (
     !customUIInitialized &&
@@ -794,7 +767,7 @@ export function initCustomUI() {
   ) {
     customUIDomListener = function () {
       if (isOnWatchRoute() && configRead("enablePatchingVideoPlayer")) {
-        scheduleDeferredWatchPatch();
+        ensureWatchPatch();
       }
     };
     window.addEventListener("DOMContentLoaded", customUIDomListener);
@@ -802,7 +775,7 @@ export function initCustomUI() {
   if (typeof onWatchEnter === "function") {
     customUIRouteUnsub = onWatchEnter(function () {
       if (!customUIInitialized && configRead("enablePatchingVideoPlayer")) {
-        scheduleDeferredWatchPatch();
+        ensureWatchPatch();
       }
     });
   } else if (typeof subscribeRoute === "function") {
@@ -810,7 +783,6 @@ export function initCustomUI() {
   }
   if (typeof onWatchLeave === "function") {
     customUILeaveUnsub = onWatchLeave(function () {
-      cancelDeferredWatchPatch();
       cancelRetryTimer();
     });
   }
@@ -821,16 +793,15 @@ export function initCustomUI() {
       if (key === "enablePatchingVideoPlayer") {
         if (event.detail.value) {
           containerRef = cachedContainerRef && typeof window !== "undefined" && window._yttv === cachedYttvRoot ? cachedContainerRef : null;
-          if (isOnWatchRoute()) scheduleDeferredWatchPatch();
+          if (isOnWatchRoute()) ensureWatchPatch();
         } else {
-          cancelDeferredWatchPatch();
           restoreOriginalContainer();
         }
         return;
       }
       if (configRead("enablePatchingVideoPlayer") && !customUIInitialized && isOnWatchRoute()) {
         containerRef = null;
-        scheduleDeferredWatchPatch();
+        ensureWatchPatch();
       }
     };
     configChangeEmitter.addEventListener("configChange", customUIConfigListener);
@@ -839,8 +810,10 @@ export function initCustomUI() {
 
 export function destroyCustomUI() {
   customUIBooted = false;
-  cancelDeferredWatchPatch();
+  cancelRetryTimer();
   restoreOriginalContainer();
+  cachedContainerRef = null;
+  cachedYttvRoot = null;
   if (typeof customUIRouteUnsub === "function") {
     try {
       customUIRouteUnsub();

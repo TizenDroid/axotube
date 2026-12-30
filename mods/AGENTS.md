@@ -6,6 +6,17 @@ Code in `mods/` runs inside YouTube TV's browser WebView on Samsung Tizen (Chrom
 
 - **Strict ES5 output for legacy TVs**: Rollup + SWC compiles `userScript.legacy.js`, `early.js`, and all `chunks/*.js` to strict ES5 in both dev (`npm run build:dev`) and production (`npm run build`). Avoid ES6+ syntax in lazy stub files (`mods/chunks/*Lazy.js`) and avoid unpolyfilled DOM/JS APIs (`Proxy`, `ResizeObserver`, `AbortController`, etc.) without feature checks.
 - **No top-level side effects in `mods/features/` or `mods/ui/`**: Features must initialize cleanly inside their `init*()` function and clean up timers/listeners in `destroy*()`.
+- **Boot stage & proxy trim rules**:
+  - Never defer a feature that registers `responsePipeline` hooks out of `stage: "boot"`.
+  - Never skip client-side ad/SSAI passes (`extractSsaiAdCuepoints`, `applyTopLevelAdFields`, `stripPlayerTracking`) because of `__axotubeTrimmed`.
+- **Performance hot-path rules**:
+  - Never call `new Error().stack` inside `setTimeout(0)` or global timer wrappers, and never swallow callback exceptions in `setTimeout` shims (rethrow asynchronously).
+  - Guard preview flush / pausing logic with `isPipPlaying()` and `#/shorts`.
+  - Never use `display: none` in `rowVirtualizer` (breaks Zylon focus/hit-testing — use `visibility: hidden` + `pointer-events: none`).
+- **Patch/restore symmetry & CSS gating**:
+  - Any patcher caching a ref (`customUI.js` `cachedContainerRef`) must restore `ref.fn` and clear caches in `destroy*()`.
+  - Gate watch/UI CSS overrides under `body.app-quality-root` / `body.WEB_PAGE_TYPE_WATCH` on every comma-separated selector.
+- **Chromium 38–56 gotchas**: Never rely on `el.isConnected` without a `contains()` fallback; `Array.prototype.sort` is unstable for `length > 10`; `fetch` defaults to `credentials: "omit"` on Chrome 47.
 - **Shared buses & centralized utilities**:
   - Use `mods/shared/domBus.js`, `mods/shared/eventBus.js`, `mods/shared/scheduler.js`, `mods/shared/styleManager.js`, and `mods/shared/responsePipeline.js` instead of raw `MutationObserver`, `setInterval`, `document.createElement("style")`, or standalone `JSON.parse` hooks.
   - Use `mods/shared/innertubeClient.js` (`buildWebContext`, `resolveInnertubeUrl`, `postWebInnertube`, `WEB_CLIENT_VERSION`) for WEB `/youtubei/v1/*` requests instead of duplicating client context blobs across features.

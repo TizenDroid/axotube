@@ -9,6 +9,8 @@ const vm = require("node:vm");
 
 const ROOT = path.resolve(__dirname, "..", "..");
 const { createServiceUpdater } = require(path.join(ROOT, "service", "serviceUpdater.cjs"));
+const { resolveProxyPaths, resolveServiceVersion } = require(path.join(ROOT, "service", "proxy", "paths.js"));
+const { mountUpdateRoutes } = require(path.join(ROOT, "service", "routes", "updates.js"));
 const diagnosticsPath = require.resolve(path.join(ROOT, "service", "diagnostics.js"));
 
 const CDN = "https://cdn.jsdelivr.net/npm/";
@@ -169,10 +171,10 @@ test("serviceUpdater invokes onStatus on error", async () => {
 });
 
 // ---------------------------------------------------------------------------
-// 2. proxy.js: DATA_DIR, BUNDLED_DIR, BUNDLE_CACHE_DIR, SERVICE_VERSION, and
-//    /axotube/update* routes with global.axotubeServiceUpdater
+// 2. service/proxy/paths.js & service/routes/updates.js:
+//    resolveProxyPaths, resolveServiceVersion, and /axotube/update* routes
 // ---------------------------------------------------------------------------
-test("proxy.js resolves DATA_DIR, BUNDLED_DIR, BUNDLE_CACHE_DIR, SERVICE_VERSION when run from service-cache/", () => {
+test("proxy/paths.js resolves DATA_DIR, BUNDLED_DIR, BUNDLE_CACHE_DIR, SERVICE_VERSION when run from service-cache/", () => {
   const base = fs.mkdtempSync(path.join(os.tmpdir(), "axo-proxy-paths-"));
   const shippedDist = path.join(base, "standalone", "service", "dist");
   const serviceCache = path.join(shippedDist, "service-cache");
@@ -182,48 +184,39 @@ test("proxy.js resolves DATA_DIR, BUNDLED_DIR, BUNDLE_CACHE_DIR, SERVICE_VERSION
   fs.writeFileSync(path.join(userscriptDir, "userScript.js"), "// bundled");
   fs.writeFileSync(path.join(shippedDist, "version.json"), JSON.stringify({ version: "1.50.0" }));
 
-  const src = fs.readFileSync(path.join(ROOT, "service", "proxy.js"), "utf8");
-  const dataBlock = src.slice(src.indexOf("var DATA_DIR ="), src.indexOf("var BUNDLE_CHECK_INTERVAL_MS ="));
-  const verStart = src.indexOf("var SERVICE_VERSION =");
-  const verEnd = src.indexOf("})();", verStart) + 5;
-  const verBlock = src.slice(verStart, verEnd);
-
-  const serviceRequire = (id) => (id.startsWith("./") ? require(path.join(ROOT, "service", id)) : require(id));
-  const fn = new Function(
-    "global",
-    "__dirname",
-    "fs",
-    "path",
-    "require",
-    dataBlock + "\n" + verBlock + "\nreturn { DATA_DIR: DATA_DIR, BUNDLED_DIR: BUNDLED_DIR, BUNDLE_CACHE_DIR: BUNDLE_CACHE_DIR, SERVICE_VERSION: SERVICE_VERSION };",
-  );
-
   // Case 1: global.axotubeServiceVersion set (running downloaded 1.52.0 from service-cache/)
-  const r1 = fn(
-    { axotubeDataDir: shippedDist, axotubeServiceVersion: "1.52.0" },
-    serviceCache,
+  const g1 = { axotubeDataDir: shippedDist, axotubeServiceVersion: "1.52.0" };
+  const p1 = resolveProxyPaths({ globalObj: g1, dirname: serviceCache, fs, path, os });
+  const v1 = resolveServiceVersion({
+    globalObj: g1,
+    dirname: serviceCache,
+    shippedDir: p1.SHIPPED_DIR,
+    dataDir: p1.DATA_DIR,
     fs,
     path,
-    serviceRequire,
-  );
-  assert.equal(r1.DATA_DIR, shippedDist);
-  assert.equal(r1.BUNDLED_DIR, userscriptDir);
-  assert.equal(r1.BUNDLE_CACHE_DIR, path.join(shippedDist, "bundle-cache"));
-  assert.equal(r1.SERVICE_VERSION, "1.52.0");
+  });
+  assert.equal(p1.DATA_DIR, shippedDist);
+  assert.equal(p1.BUNDLED_DIR, userscriptDir);
+  assert.equal(p1.BUNDLE_CACHE_DIR, path.join(shippedDist, "bundle-cache"));
+  assert.equal(v1, "1.52.0");
 
   // Case 2: global.axotubeServiceVersion absent -> reads DATA_DIR/version.json even though __dirname is service-cache/
-  const r2 = fn({ axotubeDataDir: shippedDist }, serviceCache, fs, path, serviceRequire);
-  assert.equal(r2.SERVICE_VERSION, "1.50.0");
+  const g2 = { axotubeDataDir: shippedDist };
+  const p2 = resolveProxyPaths({ globalObj: g2, dirname: serviceCache, fs, path, os });
+  const v2 = resolveServiceVersion({
+    globalObj: g2,
+    dirname: serviceCache,
+    shippedDir: p2.SHIPPED_DIR,
+    dataDir: p2.DATA_DIR,
+    fs,
+    path,
+  });
+  assert.equal(v2, "1.50.0");
 
   fs.rmSync(base, { recursive: true, force: true });
 });
 
-test("proxy.js /axotube/update, /axotube/update/check, and /axotube/update/apply integrate axotubeServiceUpdater", async () => {
-  const src = fs.readFileSync(path.join(ROOT, "service", "routes", "updates.js"), "utf8");
-  const start = src.indexOf("function getServiceUpdateStatus");
-  const end = src.indexOf("module.exports =", start);
-  assert.ok(start >= 0 && end > start, "update route block found");
-
+test("routes/updates.js /axotube/update, /axotube/update/check, and /axotube/update/apply integrate axotubeServiceUpdater", async () => {
   const routes = {};
   const fakeApp = {
     get: function (p, handler) {
@@ -253,18 +246,6 @@ test("proxy.js /axotube/update, /axotube/update/check, and /axotube/update/apply
 
   let serviceStatus = { state: "idle", current: "1.52.0", latest: null, error: null, checkedAt: null };
   let serviceCheckCount = 0;
-  const fakeGlobal = {
-    axotubeServiceUpdater: {
-      status: function () {
-        return serviceStatus;
-      },
-      check: function () {
-        serviceCheckCount += 1;
-        serviceStatus = { state: "ready", current: "1.52.0", latest: "1.53.0", error: null, checkedAt: 12345 };
-        return Promise.resolve(serviceStatus);
-      },
-    },
-  };
 
   const diagBundleCalls = [];
   const diagServiceCalls = [];
@@ -281,79 +262,141 @@ test("proxy.js /axotube/update, /axotube/update/check, and /axotube/update/apply
     },
   };
 
-  const mount = new Function(
-    "global",
-    "app",
-    "bundleUpdater",
-    "bundlesChanged",
-    "diagnostics",
-    src.slice(start, end) + "\nmountUpdateRoutes(app, { bundleUpdater: bundleUpdater, bundlesChanged: bundlesChanged, diagnostics: diagnostics });",
-  );
-  mount(fakeGlobal, fakeApp, fakeBundleUpdater, function () {}, fakeDiagnostics);
+  let bundlesChangedCount = 0;
+  const hadUpdater = Object.prototype.hasOwnProperty.call(global, "axotubeServiceUpdater");
+  const prevUpdater = global.axotubeServiceUpdater;
+  global.axotubeServiceUpdater = {
+    status: function () {
+      return serviceStatus;
+    },
+    check: function () {
+      serviceCheckCount += 1;
+      serviceStatus = { state: "ready", current: "1.52.0", latest: "1.53.0", error: null, checkedAt: 12345 };
+      return Promise.resolve(serviceStatus);
+    },
+  };
 
-  function invoke(key) {
-    return new Promise(function (resolve) {
-      routes[key]({}, {
-        json: function (payload) {
-          resolve(payload);
-        },
-      });
+  try {
+    mountUpdateRoutes(fakeApp, {
+      bundleUpdater: fakeBundleUpdater,
+      onBundlesChanged: function () { bundlesChangedCount += 1; },
+      diagnostics: fakeDiagnostics,
     });
+
+    function invoke(key) {
+      return new Promise(function (resolve) {
+        routes[key]({}, {
+          status: function () { return this; },
+          json: function (payload) {
+            resolve(payload);
+          },
+        });
+      });
+    }
+
+    // GET /axotube/update
+    const getRes = await invoke("GET /axotube/update");
+    assert.equal(getRes.current, "1.52.0");
+    assert.equal(getRes.service.state, "idle");
+
+    // POST /axotube/update/check
+    const checkRes = await invoke("POST /axotube/update/check");
+    assert.equal(bundleCheckCount, 1);
+    assert.equal(serviceCheckCount, 1);
+    assert.equal(bundlesChangedCount, 1);
+    assert.equal(checkRes.current, "1.52.0");
+    assert.equal(checkRes.service.state, "ready");
+    assert.equal(checkRes.service.latest, "1.53.0");
+    assert.equal(diagServiceCalls.length, 1);
+    assert.equal(diagServiceCalls[0].latest, "1.53.0");
+
+    // POST /axotube/update/apply
+    const applyRes = await invoke("POST /axotube/update/apply");
+    assert.equal(bundleApplyCount, 1);
+    assert.equal(serviceCheckCount, 2);
+    assert.equal(bundlesChangedCount, 2);
+    assert.equal(applyRes.service.state, "ready");
+    assert.equal(diagServiceCalls.length, 2);
+
+    // Without axotubeServiceUpdater, service is null
+    global.axotubeServiceUpdater = null;
+    const noSvcRes = await invoke("GET /axotube/update");
+    assert.equal(noSvcRes.service, null);
+  } finally {
+    if (hadUpdater) global.axotubeServiceUpdater = prevUpdater;
+    else delete global.axotubeServiceUpdater;
   }
-
-  // GET /axotube/update
-  const getRes = await invoke("GET /axotube/update");
-  assert.equal(getRes.current, "1.52.0");
-  assert.equal(getRes.service.state, "idle");
-
-  // POST /axotube/update/check
-  const checkRes = await invoke("POST /axotube/update/check");
-  assert.equal(bundleCheckCount, 1);
-  assert.equal(serviceCheckCount, 1);
-  assert.equal(checkRes.current, "1.52.0");
-  assert.equal(checkRes.service.state, "ready");
-  assert.equal(checkRes.service.latest, "1.53.0");
-  assert.equal(diagServiceCalls.length, 1);
-  assert.equal(diagServiceCalls[0].latest, "1.53.0");
-
-  // POST /axotube/update/apply
-  const applyRes = await invoke("POST /axotube/update/apply");
-  assert.equal(bundleApplyCount, 1);
-  assert.equal(serviceCheckCount, 2);
-  assert.equal(applyRes.service.state, "ready");
-  assert.equal(diagServiceCalls.length, 2);
-
-  // Without axotubeServiceUpdater, service is null
-  fakeGlobal.axotubeServiceUpdater = null;
-  const noSvcRes = await invoke("GET /axotube/update");
-  assert.equal(noSvcRes.service, null);
 });
 
 // ---------------------------------------------------------------------------
-// 3. service.js STORE_DIR prefers global.axotubeDataDir over __dirname
+// 3. service.js resolveStoreDir prefers global.axotubeDataDir over __dirname
 // ---------------------------------------------------------------------------
-test("service.js STORE_DIR prefers writable global.axotubeDataDir over __dirname", () => {
+test("service.js resolveStoreDir prefers writable global.axotubeDataDir over __dirname", () => {
   const base = fs.mkdtempSync(path.join(os.tmpdir(), "axo-svc-store-"));
   const dataDir = path.join(base, "shipped");
   const cacheDir = path.join(base, "service-cache");
   fs.mkdirSync(dataDir);
   fs.mkdirSync(cacheDir);
 
-  const src = fs.readFileSync(path.join(ROOT, "service", "service.js"), "utf8");
-  const start = src.indexOf("function resolveStoreDir()");
-  const end = src.indexOf("var STORE_DIR = resolveStoreDir();", start) + "var STORE_DIR = resolveStoreDir();".length;
-  assert.ok(start >= 0 && end > start, "STORE_DIR block found");
+  const servicePath = path.join(ROOT, "service", "service.js");
+  const serviceRequire = require("node:module").createRequire(servicePath);
+  const fakeServer = { listen() { return this; }, on() {}, close(cb) { if (cb) cb(); } };
+  const fakeRouter = () => ({
+    use() {},
+    get() {},
+    post() {},
+    all() {},
+    listen(_port, _host, cb) { if (cb) cb(); return fakeServer; },
+  });
+  Object.assign(fakeRouter, serviceRequire("./httpRouter.js"));
 
-  const evalStoreDir = new Function(
-    "global",
-    "__dirname",
-    "fs",
-    "os",
-    src.slice(start, end) + "\nreturn STORE_DIR;",
-  );
+  const mod = { exports: {} };
+  const ctx = {
+    module: mod,
+    exports: mod.exports,
+    require(name) {
+      if (name === "./httpRouter.js") return fakeRouter;
+      if (name === "./webConfigPage.js") return { webConfigPage: "<html></html>" };
+      if (name === "./dialServer.js") {
+        return {
+          parseFormBody: () => ({}),
+          createDialServer: () => ({
+            startSsdp() {},
+            stopSsdp() {},
+            handleHttpRequest() { return false; },
+            getYouTubeApp() { return { state: "stopped", pid: null, additionalData: {} }; },
+          }),
+        };
+      }
+      if (name === "fs") {
+        return Object.assign({}, fs, {
+          readFileSync(p, enc) {
+            if (String(p).includes("axotube-config.json")) return JSON.stringify({ config: {}, revision: 0, authToken: "a".repeat(64) });
+            return fs.readFileSync(p, enc);
+          },
+          writeFileSync() {},
+          renameSync() {},
+        });
+      }
+      return serviceRequire(name);
+    },
+    __dirname: cacheDir,
+    global: { isAxoTubeStandalone: true },
+    Buffer,
+    URL,
+    setTimeout() { return 1; },
+    clearTimeout() {},
+    setInterval() { return 1; },
+    clearInterval() {},
+    console: { log() {}, warn() {}, error() {} },
+  };
+  vm.runInNewContext(fs.readFileSync(servicePath, "utf8"), ctx, { filename: servicePath });
+  const { resolveStoreDir } = mod.exports;
+  assert.equal(typeof resolveStoreDir, "function");
 
-  assert.equal(evalStoreDir({ axotubeDataDir: dataDir }, cacheDir, fs, os), dataDir);
-  assert.equal(evalStoreDir({}, cacheDir, fs, os), cacheDir);
+  assert.equal(resolveStoreDir({ globalObj: { axotubeDataDir: dataDir }, dirname: cacheDir, fs, os }), dataDir);
+  assert.equal(resolveStoreDir({ globalObj: {}, dirname: cacheDir, fs, os }), cacheDir);
+  if (typeof mod.exports.stop === "function") mod.exports.stop();
   fs.rmSync(base, { recursive: true, force: true });
 });
 
@@ -548,11 +591,7 @@ test("mods/features/updater.js handles status.service in checkForUpdates and app
   assert.ok(toasts.some((item) => /toasts\.serviceUpdateReady/.test(item.msg) && /1\.53\.0/.test(item.msg)));
 });
 
-test("proxy.js update routes handle a rejecting serviceUpdater.check cleanly without breaking bundle updates", async () => {
-  const src = fs.readFileSync(path.join(ROOT, "service", "routes", "updates.js"), "utf8");
-  const start = src.indexOf("function getServiceUpdateStatus");
-  const end = src.indexOf("module.exports =", start);
-
+test("routes/updates.js update routes handle a rejecting serviceUpdater.check cleanly without breaking bundle updates", async () => {
   const routes = {};
   const fakeApp = {
     get: function (p, handler) { routes["GET " + p] = handler; },
@@ -564,35 +603,44 @@ test("proxy.js update routes handle a rejecting serviceUpdater.check cleanly wit
     check: function () { return Promise.resolve(bundleStatus); },
     apply: function () { return Promise.resolve(bundleStatus); },
   };
-  const fakeGlobal = {
-    axotubeServiceUpdater: {
-      status: function () { return { state: "idle", current: "1.52.0", latest: null, error: null, checkedAt: null }; },
-      check: function () { return Promise.reject(new Error("boom")); },
-    },
-  };
   const fakeDiagnostics = { setBundle: function () {}, setServiceUpdate: function () {}, record: function () {} };
 
-  const mount = new Function("global", "app", "bundleUpdater", "bundlesChanged", "diagnostics", src.slice(start, end) + "\nmountUpdateRoutes(app, { bundleUpdater: bundleUpdater, bundlesChanged: bundlesChanged, diagnostics: diagnostics });");
-  mount(fakeGlobal, fakeApp, fakeBundleUpdater, function () {}, fakeDiagnostics);
+  const hadUpdater = Object.prototype.hasOwnProperty.call(global, "axotubeServiceUpdater");
+  const prevUpdater = global.axotubeServiceUpdater;
+  global.axotubeServiceUpdater = {
+    status: function () { return { state: "idle", current: "1.52.0", latest: null, error: null, checkedAt: null }; },
+    check: function () { return Promise.reject(new Error("boom")); },
+  };
 
-  function invoke(key) {
-    return new Promise(function (resolve) {
-      routes[key]({}, {
-        status: function () { return this; },
-        json: function (payload) { resolve(payload); },
-      });
+  try {
+    mountUpdateRoutes(fakeApp, {
+      bundleUpdater: fakeBundleUpdater,
+      onBundlesChanged: function () {},
+      diagnostics: fakeDiagnostics,
     });
+
+    function invoke(key) {
+      return new Promise(function (resolve) {
+        routes[key]({}, {
+          status: function () { return this; },
+          json: function (payload) { resolve(payload); },
+        });
+      });
+    }
+
+    const checkRes = await invoke("POST /axotube/update/check");
+    assert.equal(checkRes.current, "1.52.0");
+    assert.equal(checkRes.error, null);
+    assert.equal(checkRes.service.state, "error");
+    assert.match(checkRes.service.error, /boom/);
+
+    const applyRes = await invoke("POST /axotube/update/apply");
+    assert.equal(applyRes.current, "1.52.0");
+    assert.equal(applyRes.service.state, "error");
+  } finally {
+    if (hadUpdater) global.axotubeServiceUpdater = prevUpdater;
+    else delete global.axotubeServiceUpdater;
   }
-
-  const checkRes = await invoke("POST /axotube/update/check");
-  assert.equal(checkRes.current, "1.52.0");
-  assert.equal(checkRes.error, null);
-  assert.equal(checkRes.service.state, "error");
-  assert.match(checkRes.service.error, /boom/);
-
-  const applyRes = await invoke("POST /axotube/update/apply");
-  assert.equal(applyRes.current, "1.52.0");
-  assert.equal(applyRes.service.state, "error");
 });
 
 test("mods/features/updater.js surfaces ready service update on auto-check even if bundle check errors, and reloads on apply when service check errors", async () => {

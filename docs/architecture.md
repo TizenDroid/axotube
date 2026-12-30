@@ -123,7 +123,9 @@ payloads repeatedly:
 the videos of the channels in `subscriptionHiddenChannels` from Subscriptions
 responses. A response is one when its `browse_id` tracking parameter says so, or
 when it names no page and Subscriptions is open. Tiles are matched by the shown
-name and by the uploader, which is looked up through oEmbed. While the list is
+name and by the uploader, which is looked up through oEmbed. Names are compared
+without case and spaces, because YouTube translates channel names in some places
+only ("Cloud Kid" on the tab, "CloudKid" on the tile). While the list is
 empty its `shouldRun` returns false. The channel list in the settings is built by
 `mods/ui/settings/subscriptionChannels.js` when that screen is opened, from the
 channel tabs of the Subscriptions page. The phone page shows the same list: its
@@ -134,7 +136,15 @@ service keeps it in memory only.
   `hiddenChannels` from every page, and any shelf that this empties. The long-press
   entry "Hide This Channel" fills the list. It matches names with
   `isCardOfChannels` from `subscriptionFilter.js`, but looks up no uploaders
-  itself. While the list is empty its `shouldRun` returns false.
+  itself. While the list is empty its `shouldRun` returns false. YouTube shows a
+  loaded Home again without a request, so a changed list triggers its
+  `SOFT_RELOAD_PAGE` signal: at once after hiding on a browse page, otherwise when
+  Home opens next.
+- `mods/features/longPressMenu.js` adds AxoTube's long-press entries in two ways.
+  Tiles that carry their menu get them while the page is parsed (`addLongPress`).
+  Home tiles only point to the `PAcontext_menu` panel, which YouTube loads through
+  `get_panel` on long press; a visitor on `engagementPanelSectionListRenderer`
+  adds the entries to that answer.
 
 The original parser retains its native argument forwarding, reviver, receiver,
 thrown syntax errors, and primitive results. Filters only operate on parsed

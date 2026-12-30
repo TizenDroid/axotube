@@ -6,13 +6,37 @@ Each release tag (`vX.Y.Z`) automatically pulls its matching `## vX.Y.Z` section
 
 ## Unreleased
 
+### Player
+- **Hide Player Buttons (`playerButtonHider.js`, `settings/playback.json`):** New list **Hide player buttons** under Playback > Player Buttons hides Join, Subscribe, Like & Dislike, Save, Comments, Description, Previous or Next in the row under the player. Nothing is hidden by default. It replaces the **Prev & Next buttons** switch, which left YouTube's own two buttons in place when off. Like and Dislike are one button on the TV, so they share one entry.
+
+### Browsing
+- **Translated channel names**: YouTube can show a channel as "Cloud Kid" in the list but "CloudKid" on its videos. Spaces no longer count when channel names are compared, in **Subscription channels** and **Hidden channels**, so such a channel is left out as chosen.
+
+### Long-Press Menu on Home
+- AxoTube's entries (Add to Queue, Video Details, Hide This Channel and others) were missing from the long-press menu on Home. YouTube now loads that menu only when OK is held, so the entries are added to it at that moment.
+
+### Hide a Channel
+- After **Hide This Channel** the channel's videos stayed on Home, because YouTube shows the loaded Home again without a request. The open page is now reloaded. During a video nothing is reloaded; Home follows when you return to it, also after showing a channel again.
+
+## v1.95.1
+
+### Performance & Reliability Fixes
+- **Off-screen thumbnail bitmap eviction (`mods/features/rowVirtualizer.js`):** Evicts decoded off-screen `<img>` (`src` + `srcset`) bitmaps to a 1×1 transparent GIF (`data-axo-src` / `data-axo-srcset`) and clears `ytlr-thumbnail-details` `background-image` (`data-axo-bg`) on rows strictly outside the `± 2` active window, freeing Skia RGBA texture memory on low-RAM TVs; restores synchronously on window re-entry, route/resize/overlay changes, and `destroyRowVirtualizer()` without overwriting newer external URLs. Self-mutation guards prevent eviction writes from thrashing `heightCache`.
+- **O(N) regex-aware lexical scanner (`service/proxy/rewrite.js`):** Replaced `isInsideStringOrComment()` with `advanceLexState()` so `neutralizeJsTelemetrySinks()` runs in linear time and properly tracks regex literals (fixing unmatched-quote regexes such as `/[']/g` and `/'/g` that could skip neutralization or corrupt strings).
+- **Small edge-case fixes (`service/proxy/bundleCache.js`, `mods/early.js`, `mods/features/channelHider.js`):** Fixed `.json.bump.tmp` ID slicing (`-14` instead of `-9`), moved `sessionStorage`/`localStorage` getter access inside the `try/catch` loop in `isWatchdogSafeModeStored()`, and added `richSectionRenderer` to `channelHider.js`'s `SHELF_TYPES`.
+
+## v1.95.0
+
+### External Audit Fixes & Hardening
+- **Boot hooks & ad/SSAI safety (`mods/userScript.js`, `mods/features/adblock.js`, `service/proxy/adStrip.js`):** Restored `continuationPrefetch` and `continueWatchingShelf` to `stage: "boot"` so first-boot `/browse` hooks are never missed; added `ssdaiAdsConfig` & `playerAdParams` to proxy stripping and stopped `__axotubeTrimmed` from skipping client-side `extractSsaiAdCuepoints`, `applyTopLevelAdFields`, and `stripPlayerTracking`.
+- **Proxy JS/CSS surgery & L2 disk cache (`service/proxy/rewrite.js`, `service/proxy.js`, `service/proxy/rewriteCache.js`, `service/proxy/bundleCache.js`, `service/proxy/paths.js`):** Fixed `:not(:hover)` deletion, added lexical string/comment skipping and `.`-guarded regex/division parsing, stripped only `blur(...)` tokens (including minified `brightness(0.8)blur(10px)`) instead of full `filter` declarations, keyed immutable cache by `SERVICE_VERSION`, promoted gzipped `DISK-HIT` entries to L1 `rewriteCache`, gated gzip branch with `canCacheAsset`, and fixed `bundleCache` `.json`/`.gz` ordering & pre-NTP timestamp handling.
+- **TV UI, virtualization & hot-path fixes (`mods/features/rowVirtualizer.js`, `mods/ui/customUI.js`, `mods/features/sponsorBlockBar.js`, `mods/features/sponsorblock/hud.js`, `mods/features/mostReplayedHeatmap.js`, `mods/early.js`, `mods/shared/ytSelectors.js`, `mods/features/corsShim.js`, `mods/features/continuationPrefetch.js`, `mods/ui/settings/subscriptionChannels.js`, `mods/features/subscriptionFilter.js`, `mods/ui/ui.css`):** Replaced off-screen `display: none` with `visibility: hidden` + `pointer-events: none` and synchronous restore on `PageUp`/`PageDown`/`Home`/`End`, invalidated `heightCache` on shelf mutations, fixed `customUI` `ref.fn` restore & removed dead watch-deferral code, fixed `sponsorBlockBar` `0×0` root cache and dead `hud.js` flags, restored `getElementById()` cleanup fallbacks, prevented `getComputedStyle` cache detached-node leaks, re-threw batched `setTimeout(0)` exceptions asynchronously, replaced unstable `Array.prototype.sort` in `getFocusedLeaf`, invalidated `ttlHiddenCache` on `gCS` generation bumps, preserved Chromium 47 same-origin credentials on `/cors-bypass/`, completed XHR mock fields (`statusText`, `responseURL`, `dispatchEvent`, `response`), and guarded `subscriptionChannels`/`subscriptionFilter` against concurrent `/browse` hijacking.
+- **Docs, lint & build tooling (`AGENTS.md`, `mods/AGENTS.md`, `service/AGENTS.md`, `package.json`, `scripts/lint-invariants.mjs`):** Documented key runtime/Windows/benchmark gotchas, moved the `<= 24` char setting label check into `npm run test:lint`, registered `service/proxy/{paths,bundleCache,adStrip}.js` for Node 4 ES5 verification, wired `scripts/build-web-pages.cjs` into `npm run sync:version`, and refactored `service-self-updater-fixes.test.cjs` and `config-sync-runtime.test.cjs` off source-slicing `eval` and magic timer delays.
+
 ### Hide a Channel
 - **Hide This Channel**: a new entry in a video's long-press menu hides all videos of that channel on every page opened afterwards, including search and the rows below a video.
 - **Hidden channels**: the list in Settings → Home & Browsing → Hide Elements (and in Simple mode) shows them; selecting one shows its videos again. The phone page can edit the list too.
 - Channels are matched by name, because tiles carry no channel id. In a shared video ("X and 2 more") the first channel counts. A renamed channel shows up again, channels with the same name are hidden together, and tiles without a channel name (Shorts) stay.
-
-### Player
-- **Hide Player Buttons (`playerButtonHider.js`, `settings/playback.json`):** New list **Hide player buttons** under Playback > Player Buttons hides Join, Subscribe, Like & Dislike, Save, Comments, Description, Previous or Next in the row under the player. Nothing is hidden by default. It replaces the **Prev & Next buttons** switch, which left YouTube's own two buttons in place when off. Like and Dislike are one button on the TV, so they share one entry.
 
 ### Browsing
 - **Hide Paid Videos and Free Films (`badgedVideoHider.js`, `videoBadges.js`, `settings/browse.json`):** Two new switches (both off by default) in the **Hide Elements** menu: **Paid videos** removes videos that must be rented or bought, **Free films with ads** removes free films. Both apply to rows, grids and the list beside the player. They go by the words on the badge, in English, German, Spanish, French, Italian, Dutch and Portuguese.

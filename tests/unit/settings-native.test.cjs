@@ -20,7 +20,10 @@ const SOURCE = [
   "mods/ui/settings/renderers.js",
   "mods/ui/settings/actions.js",
   "mods/ui/settings.js",
-].map((rel) => fs.readFileSync(path.join(ROOT, rel), "utf8")).join("\n");
+].map((rel) => fs.readFileSync(path.join(ROOT, rel), "utf8"))
+  // The channel list compares names with the filter's own function.
+  .concat(/export function nameKey[\s\S]*?\n}/.exec(fs.readFileSync(path.join(ROOT, "mods/features/subscriptionFilter.js"), "utf8"))[0])
+  .join("\n");
 const SCHEMA = JSON.parse(fs.readFileSync(path.join(ROOT, "config-schema.json"), "utf8"));
 const EN = JSON.parse(
   fs.readFileSync(path.join(ROOT, "mods/translations/resources/en.json"), "utf8"),

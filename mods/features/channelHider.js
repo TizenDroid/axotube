@@ -5,15 +5,18 @@
 // So a renamed channel shows up again, and two channels with the same name are hidden together.
 // Tiles that show no channel name (Shorts, for example) cannot be matched.
 // Strictly ES5 / Chromium 47+ safe.
-import { configRead, configWrite } from "../config.js";
+import { configChangeEmitter, configRead, configWrite } from "../config.js";
 import { debugLog } from "../shared/debugLog.js";
+import { subscribeRoute } from "../shared/eventBus.js";
+import { tryDispatchNativeCommand } from "../shared/nativeCommand.js";
 import { registerNodeVisitor, REMOVE_NODE } from "../shared/responsePipeline.js";
+import { scheduleTimeout } from "../shared/scheduler.js";
 import { buildLookup, firstChannelName, isCardOfChannels, nameKey } from "./subscriptionFilter.js";
 import { t } from "../translations/t.js";
 import { showToast } from "../ui/ytUI.js";
 
 var CARD_TYPES = ["tileRenderer", "lockupViewModel"];
-var SHELF_TYPES = ["shelfRenderer", "clusterShelfRenderer", "clusterShelfViewModel"];
+var SHELF_TYPES = ["richSectionRenderer", "shelfRenderer", "clusterShelfRenderer", "clusterShelfViewModel"];
 var SHELF_LIST_KEYS = [
   "horizontalListRenderer",
   "gridRenderer",
@@ -83,8 +86,49 @@ function shouldRun(_root, meta) {
   return true;
 }
 
+// YouTube keeps the loaded Home and shows it again without a request, so it has to be reloaded
+// after the list has changed. Its own soft reload does that; opening Home again does not.
+var RELOAD_DELAY_MS = 500; // the long-press menu closes and the new page opens first
+var homeOutdated = false;
+var cancelReload = null;
+var unsubscribeRoute = null;
+
+function pageHash() {
+  return typeof location !== "undefined" && location ? String(location.hash || "") : "";
+}
+
+function onHome() {
+  return /^#?\/?(?:\?|$)/.test(pageHash()) || /[?&]c=(?:FEtopics|FEwhat_to_watch)(?:&|$)/.test(pageHash());
+}
+
+function reloadPageSoon(isWanted) {
+  if (cancelReload) cancelReload();
+  cancelReload = scheduleTimeout(function () {
+    cancelReload = null;
+    if (!isWanted()) return;
+    if (onHome()) homeOutdated = false;
+    debugLog("filters", "reloading the page, the hidden channels changed");
+    tryDispatchNativeCommand({ signalAction: { signal: "SOFT_RELOAD_PAGE" } });
+  }, RELOAD_DELAY_MS);
+}
+
+function onConfigChange(event) {
+  if (event && event.detail && event.detail.key === "hiddenChannels") homeOutdated = true;
+}
+
+function onRouteChange() {
+  if (homeOutdated && onHome()) reloadPageSoon(onHome);
+}
+
+// A reload would restart the video on the watch page.
+function onBrowsePage() {
+  return onHome() || /^#\/browse/.test(pageHash());
+}
+
 export function initChannelHider() {
   if (unregisterVisitor) return;
+  configChangeEmitter.addEventListener("configChange", onConfigChange);
+  unsubscribeRoute = subscribeRoute(onRouteChange);
   unregisterVisitor = registerNodeVisitor(CARD_TYPES.concat(SHELF_TYPES), hiddenChannelVisitor, {
     name: "channelHider",
     priority: 14,
@@ -97,6 +141,12 @@ export function destroyChannelHider() {
   unregisterVisitor();
   unregisterVisitor = null;
   hiddenLookup = {};
+  configChangeEmitter.removeEventListener("configChange", onConfigChange);
+  if (unsubscribeRoute) unsubscribeRoute();
+  unsubscribeRoute = null;
+  if (cancelReload) cancelReload();
+  cancelReload = null;
+  homeOutdated = false;
 }
 
 // Runs the long-press entry. Showing a channel again is a plain list edit in the settings.
@@ -110,5 +160,6 @@ export function hideChannel(name) {
   }
   debugLog("filters", "hid the channel", clean);
   showToast(t("app.name"), t("toasts.channelHidden", { name: clean }));
+  if (onBrowsePage()) reloadPageSoon(onBrowsePage);
   return true;
 }

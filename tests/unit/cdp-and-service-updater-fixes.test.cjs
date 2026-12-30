@@ -253,40 +253,30 @@ test("Bug 2: proxy.js resolves BUNDLED_DIR and version.json via global.axotubeSh
     fs.writeFileSync(path.join(shippedChunks, "settings.js"), "/* shipped chunk */", "utf8");
 
     const proxySrc = fs.readFileSync(path.join(ROOT, "service", "proxy.js"), "utf8");
-    assert.match(proxySrc, /var SHIPPED_DIR = global\.axotubeShippedDir \|\| __dirname;/);
-    assert.match(proxySrc, /path\.join\(SHIPPED_DIR, "\.\.", "\.\.", "userscript"\)/);
-    assert.match(proxySrc, /path\.join\(SHIPPED_DIR, "version\.json"\)/);
+    assert.match(proxySrc, /require\(["']\.\/proxy\/paths\.js["']\)/);
+    assert.match(proxySrc, /\.resolveProxyPaths\(/);
+    assert.match(proxySrc, /\.resolveServiceVersion\(/);
     assert.match(proxySrc, /path\.join\(SHIPPED_DIR, "\.\.", "\.\.", "userscript", "chunks"\)/);
 
-    // Evaluate the exact path-resolution expressions against our separate shipped & data dirs
-    const SHIPPED_DIR = shippedDist;
-    const DATA_DIR = persistentData;
-    const candidates = [
-      path.join(SHIPPED_DIR, "..", "..", "userscript"),
-      path.join(SHIPPED_DIR, "..", "standalone", "userscript"),
-      path.join(DATA_DIR, "..", "..", "userscript"),
-      path.join(DATA_DIR, "..", "standalone", "userscript"),
-    ];
-    let resolvedBundled = candidates[0];
-    for (let i = 0; i < candidates.length; i++) {
-      if (fs.existsSync(path.join(candidates[i], "userScript.js"))) {
-        resolvedBundled = candidates[i];
-        break;
-      }
-    }
-    assert.equal(resolvedBundled, shippedUserscript);
+    const proxyPathsMod = require("../../service/proxy/paths.js");
+    const globalObj = {
+      axotubeShippedDir: shippedDist,
+      axotubeDataDir: persistentData,
+    };
+    const resolvedPaths = proxyPathsMod.resolveProxyPaths({
+      dirname: path.join(ROOT, "service"),
+      globalObj,
+    });
+    assert.equal(resolvedPaths.BUNDLED_DIR, shippedUserscript);
+    assert.equal(resolvedPaths.SHIPPED_DIR, shippedDist);
+    assert.equal(resolvedPaths.DATA_DIR, persistentData);
 
-    const versionFiles = [path.join(SHIPPED_DIR, "version.json"), path.join(DATA_DIR, "version.json")];
-    let resolvedVersion = "unknown";
-    for (let j = 0; j < versionFiles.length; j++) {
-      try {
-        const v = JSON.parse(fs.readFileSync(versionFiles[j], "utf8")).version;
-        if (v) {
-          resolvedVersion = v;
-          break;
-        }
-      } catch (_e) {}
-    }
+    const resolvedVersion = proxyPathsMod.resolveServiceVersion({
+      dirname: path.join(ROOT, "service"),
+      shippedDir: resolvedPaths.SHIPPED_DIR,
+      dataDir: resolvedPaths.DATA_DIR,
+      globalObj,
+    });
     assert.equal(resolvedVersion, "1.60.0");
   } finally {
     fs.rmSync(root, { recursive: true, force: true });

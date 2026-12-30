@@ -42,7 +42,7 @@ function createRewriteCache(maxEntries, maxBytes) {
   }
 
   function set(key, entry) {
-    if (!key || !entry || !entry.raw) return false;
+    if (!key || !entry || (!entry.raw && !entry.gzip)) return false;
     var size = calcBytes(entry);
     if (size > byteLimit) return false;
     if (Object.prototype.hasOwnProperty.call(map, key)) {
@@ -57,7 +57,7 @@ function createRewriteCache(maxEntries, maxBytes) {
     }
     if (totalBytes + size > byteLimit) return false;
     var stored = {
-      raw: entry.raw,
+      raw: entry.raw || null,
       gzip: entry.gzip || null,
       contentType: entry.contentType || "",
       etag: entry.etag || "",

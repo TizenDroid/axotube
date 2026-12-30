@@ -13,6 +13,7 @@ function syncLoaded(mod) {
     ["continueWatchingShelf", "initContinueWatchingShelf"],
     ["watchedVideosDimmer", "initWatchedVideosDimmer"],
     ["previewTeardown", "initPreviewTeardown"],
+    ["longPressPanel", "initLongPressPanel"],
   ];
   for (var i = 0; i < pairs.length; i++) {
     var key = pairs[i][0];
@@ -78,6 +79,7 @@ var deArrowPair = makePair("deArrow", null);
 var cwPair = makePair("continueWatchingShelf", "destroyContinueWatchingShelf");
 var watchedPair = makePair("watchedVideosDimmer", "destroyWatchedVideosDimmer");
 var previewPair = makePair("previewTeardown", "destroyPreviewTeardown");
+var longPressPanelPair = makePair("longPressPanel", "destroyLongPressPanel");
 
 export var initDeArrow = deArrowPair[0];
 export var initContinueWatchingShelfLazy = cwPair[0];
@@ -86,6 +88,8 @@ export var initWatchedVideosDimmerLazy = watchedPair[0];
 export var destroyWatchedVideosDimmerLazy = watchedPair[1];
 export var initPreviewTeardownLazy = previewPair[0];
 export var destroyPreviewTeardownLazy = previewPair[1];
+export var initLongPressPanelLazy = longPressPanelPair[0];
+export var destroyLongPressPanelLazy = longPressPanelPair[1];
 
 export function deArrowTitleFor() {
   var loaded = getLoadedChunk(CHUNK_ID);

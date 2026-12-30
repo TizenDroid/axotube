@@ -169,15 +169,22 @@ function openTvClient(origin, initialConfig, channelLists = []) {
   let interval;
   let timerId = 0;
   const timeouts = new Map();
-  function testSetTimeout(fn, delay) {
+  function testScheduleTimeout(fn, delay) {
+    assert.equal(typeof delay, "number");
     const id = ++timerId;
-    // The poll loop reschedules itself with setTimeout; track it as the poll tick.
-    if (fn.name === "pollOnce" || (delay >= 5000 && boot)) interval = fn;
-    if (delay === 5000 && !boot) boot = fn;
-    else if (delay === 250) pushTimer = fn;
-    else if (delay === 1200) pairingTick = fn;
-    else timeouts.set(id, fn);
-    return id;
+    if (fn && fn.name === "pollOnce") {
+      if (!boot) boot = fn;
+      else interval = fn;
+    } else if (fn && fn.name === "pushIfChanged") {
+      pushTimer = fn;
+    } else if (fn && (fn.name === "showPairingCode" || /showPairingCode/.test(String(fn)))) {
+      pairingTick = fn;
+    } else {
+      timeouts.set(id, fn);
+    }
+    return function cancel() {
+      timeouts.delete(id);
+    };
   }
   function configWrite(key, value) {
     if (!Object.prototype.hasOwnProperty.call(DEFAULTS, key)) return false;
@@ -229,7 +236,10 @@ function openTvClient(origin, initialConfig, channelLists = []) {
     Array,
     Number,
     Set,
-    setTimeout: testSetTimeout,
+    scheduleTimeout: testScheduleTimeout,
+    setTimeout(fn, delay) {
+      return testScheduleTimeout(fn, typeof delay === "number" ? delay : 0);
+    },
     clearTimeout(id) {
       timeouts.delete(id);
     },

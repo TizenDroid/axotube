@@ -1,4 +1,4 @@
-const { blank, BLANK_IMPORT, BLANK_EXPORT, BLANK_EXPORT_LIST, loadLockupHelper } = require("../support/module-source.cjs");
+const { blank, blankSyntax, BLANK_IMPORT, BLANK_EXPORT, BLANK_EXPORT_LIST, loadLockupHelper } = require("../support/module-source.cjs");
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
@@ -144,4 +144,91 @@ test("a native menu that is readable gets Add to Queue appended, keeping Not int
     (i) => (i.menuServiceItemRenderer || i.menuNavigationItemRenderer).text.runs[0].text,
   );
   assert.deepEqual(labels, ["Not interested", "Go to channel", "Add to Queue"]);
+});
+
+// The menu YouTube loads on long press (get_panel, "PAcontext_menu"), as sent to a Tizen 5.5 TV.
+function loadPanel(settings = {}) {
+  const config = { enableLongPress: true, enableAudioOnlyMode: false, ...settings };
+  const read = (rel) => blankSyntax(fs.readFileSync(path.join(ROOT, rel), "utf8"));
+  const ctx = chrome47.createContext({
+    configRead: (key) => config[key],
+    configWrite() {},
+    t: (key) => key,
+    dispatchNativeCommand() {},
+    hasNativeResolver: () => true,
+    getHostBridge: () => null,
+  });
+  loadLockupHelper(ctx);
+  const load = (rel, names) => vm.runInContext(`(function () {\n${read(rel)}\nObject.assign(globalThis, { ${names} });\n})();`, ctx, { filename: rel });
+  load("mods/shared/responsePipeline.js", "registerNodeVisitor, run: runSinglePassVisitors");
+  load("mods/ui/ytUI.js", "longPressData, queueMenuItem, videoDetailsMenuItem, hideChannelMenuItem, audioModeMenuItem, sbJumpHighlightMenuItem, sbUpvoteMenuItem, sbDownvoteMenuItem");
+  load("mods/features/longPressMenu.js", "init: initLongPressPanel, destroy: destroyLongPressPanel");
+  ctx.init();
+  return { ctx, config };
+}
+
+const close = { signalServiceEndpoint: { signal: "CLIENT_SIGNAL", actions: [{ signalAction: { signal: "CLOSE_POPUP" } }] } };
+const panelEntry = (content, command) => ({
+  listItemViewModel: { title: { content }, rendererContext: { commandContext: { onTap: { innertubeCommand: { commandExecutorCommand: { commands: [close, command] } } } } } },
+});
+const panelResponse = (...entries) => ({
+  content: {
+    engagementPanelSectionListRenderer: {
+      header: {
+        overlayPanelHeaderRenderer: {
+          image: { thumbnails: [{ url: "t", width: 320, height: 180 }] },
+          title: { simpleText: "Title" },
+          subtitle: { simpleText: "Cypress Ch. • @VtuberCypress" },
+        },
+      },
+      content: { listViewModel: { listItems: entries } },
+    },
+  },
+});
+const play = panelEntry("Wiedergeben", { watchEndpoint: { videoId: "NBeZ_Gsf39A" } });
+const added = (root) =>
+  JSON.parse(JSON.stringify(root.content.engagementPanelSectionListRenderer.content.listViewModel.listItems))
+    .map((e) => e.listItemViewModel)
+    .map((e) => ({ title: e.title.content, commands: e.rendererContext.commandContext.onTap.innertubeCommand.commandExecutorCommand.commands }));
+
+test("the menu loaded on long press gets AxoTube's entries once, built from its header", () => {
+  const { ctx } = loadPanel();
+  const root = panelResponse(play);
+  ctx.run(root);
+  ctx.run(root);
+  const entries = added(root);
+  assert.deepEqual(entries.map((e) => e.title), ["Wiedergeben", "menu.addToQueue", "menu.videoDetails", "menu.hideChannel"]);
+  for (const entry of entries) assert.deepEqual(entry.commands[0], close, "every entry closes the menu first");
+  const queued = entries[1].commands[1].playlistEditEndpoint.customAction.parameters.tileRenderer;
+  assert.equal(queued.contentId, "NBeZ_Gsf39A");
+  assert.equal(queued.onSelectCommand.watchEndpoint.videoId, "NBeZ_Gsf39A");
+  assert.equal(entries[2].commands[1].signalAction.customAction.parameters.title, "Title");
+  assert.deepEqual(entries[3].commands[1].signalAction.customAction, { action: "AXO_HIDE_CHANNEL", parameters: "Cypress Ch." });
+});
+
+test("the loaded menu keeps YouTube's own Not interested and follows the settings", () => {
+  const settings = { enableLongPressFeedbackFallback: true, enableLongPressPlayFromStart: true };
+  const { ctx, config } = loadPanel(settings);
+  const without = panelResponse(play);
+  ctx.run(without);
+  assert.ok(added(without).some((e) => e.title === "Not interested"));
+  assert.ok(added(without).some((e) => e.title === "Play from start" && e.commands[1].watchEndpoint.startTimeSeconds === 0));
+  const native = panelResponse(play, panelEntry("Kein Interesse", { feedbackEndpoint: { feedbackToken: "x" } }));
+  ctx.run(native);
+  assert.equal(added(native).some((e) => e.title === "Not interested"), false);
+  config.enableLongPress = false;
+  const off = panelResponse(play);
+  ctx.run(off);
+  assert.equal(added(off).length, 1);
+});
+
+test("panels that are not a video's menu stay as they are", () => {
+  const { ctx } = loadPanel();
+  const channel = panelResponse(panelEntry("Zum Kanal", { browseEndpoint: { browseId: "UC1" } }));
+  const noHeader = panelResponse(play);
+  delete noHeader.content.engagementPanelSectionListRenderer.header;
+  const before = JSON.stringify([channel, noHeader]);
+  ctx.run(channel);
+  ctx.run(noHeader);
+  assert.equal(JSON.stringify([channel, noHeader]), before);
 });

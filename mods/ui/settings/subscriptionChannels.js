@@ -11,7 +11,7 @@ import { t } from "../../translations/t.js";
 import { debugLog } from "../../shared/debugLog.js";
 import { scheduleTimeout } from "../../shared/scheduler.js";
 import { registerResponseHook, walkJsonTree } from "../../shared/responsePipeline.js";
-import { cardVideoId, knownUploaders, resolveUploaders, uploaderOf } from "../../features/subscriptionFilter.js";
+import { cardVideoId, knownUploaders, nameKey, resolveUploaders, uploaderOf } from "../../features/subscriptionFilter.js";
 
 var SETTING = "subscriptionHiddenChannels";
 var FEED_PAGES = 4;
@@ -35,11 +35,11 @@ function hiddenNames() {
 function addNames(list, names) {
   var seen = {};
   list.forEach(function (name) {
-    seen["$" + name.toLowerCase()] = true;
+    seen[nameKey(name)] = true;
   });
   names.forEach(function (raw) {
     var name = String(raw || "").trim();
-    var key = "$" + name.toLowerCase();
+    var key = nameKey(name);
     if (!name || seen[key]) return;
     seen[key] = true;
     list.push(name);
@@ -139,16 +139,70 @@ function readFeed(response) {
   return feed;
 }
 
+function responseBrowseId(root) {
+  var tracking = root && root.responseContext && root.responseContext.serviceTrackingParams;
+  if (!Array.isArray(tracking)) return "";
+  for (var i = 0; i < tracking.length; i++) {
+    var params = tracking[i] && tracking[i].params;
+    if (!Array.isArray(params)) continue;
+    for (var j = 0; j < params.length; j++) {
+      if (params[j] && params[j].key === "browse_id" && params[j].value) return String(params[j].value);
+    }
+  }
+  return "";
+}
+
 // One page of the feed, or null. It is read before the filters run: with watched videos hidden,
 // the finished response names almost no channels.
 function fetchFeed(client, payload) {
   return new Promise(function (resolve) {
-    var unfiltered = null;
+    var capturedByObj = typeof WeakMap === "function" ? new WeakMap() : null;
+    var capturedFallback = [];
+    var lastCandidate = null;
+    function storeCandidate(response, feed) {
+      lastCandidate = feed;
+      if (!response || (typeof response !== "object" && typeof response !== "function")) return;
+      if (capturedByObj) {
+        capturedByObj.set(response, feed);
+        return;
+      }
+      for (var i = 0; i < capturedFallback.length; i++) {
+        if (capturedFallback[i].response === response) {
+          capturedFallback[i].feed = feed;
+          return;
+        }
+      }
+      if (capturedFallback.length >= 8) capturedFallback.shift();
+      capturedFallback.push({ response: response, feed: feed });
+    }
+    function lookupCandidate(response) {
+      if (!response || (typeof response !== "object" && typeof response !== "function")) return null;
+      if (capturedByObj) return capturedByObj.get(response) || null;
+      for (var i = 0; i < capturedFallback.length; i++) {
+        if (capturedFallback[i].response === response) return capturedFallback[i].feed;
+      }
+      return null;
+    }
     var unhook = registerResponseHook(function (response) {
-      // The rows below a video can load at the same time.
-      if (unfiltered || (response.contents && response.contents.singleColumnWatchNextResults)) return;
+      if (!response || typeof response !== "object") return;
+      // Watch/player/unrelated responses can load concurrently.
+      if (
+        (response.contents && response.contents.singleColumnWatchNextResults) ||
+        response.streamingData ||
+        response.playabilityStatus
+      ) {
+        return;
+      }
+      var browseId = responseBrowseId(response);
+      if (payload && payload.browseId) {
+        if (response.continuationContents && !response.contents) return;
+        if (browseId && browseId !== payload.browseId) return;
+      } else if (payload && payload.continuation) {
+        if (response.contents && !response.continuationContents) return;
+        if (browseId && browseId !== "FEsubscriptions") return;
+      }
       if (response.contents || response.continuationContents || response.onResponseReceivedActions) {
-        unfiltered = readFeed(response);
+        storeCandidate(response, readFeed(response));
       }
     }, { name: "subscriptionChannels" });
     var cancelTimeout = null;
@@ -161,10 +215,13 @@ function fetchFeed(client, payload) {
       debugLog("filters", "subscription channel list: the feed failed:", String((err && err.message) || err));
       finish(null);
     }
-    cancelTimeout = scheduleTimeout(function () { finish(unfiltered); }, BROWSE_TIMEOUT_MS);
+    cancelTimeout = scheduleTimeout(function () { finish(lastCandidate); }, BROWSE_TIMEOUT_MS);
     try {
       client.fetch({ path: "/youtubei/v1/browse", payload: payload }).subscribe(
-        function (response) { finish(unfiltered || readFeed(response)); },
+        function (response) {
+          var matched = lookupCandidate(response);
+          finish(matched || lastCandidate || (response ? readFeed(response) : null));
+        },
         fail
       );
     } catch (e) {

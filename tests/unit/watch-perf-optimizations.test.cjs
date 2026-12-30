@@ -431,5 +431,207 @@ test("watchLeave teardown skips DOM scans when returnDislike, exactUploadDate, s
   );
   c4.__clearSbHud();
   assert.equal(qsaCalls, 0);
-  assert.equal(gidCalls, 0);
+  assert.equal(gidCalls, 2); // hideMutePill + unmountFullSponsorBadge always check DOM; hideSkipNotice skips via flag
+});
+
+test("R3 mostReplayedHeatmap & sponsorBlockBar: clear* falls back to getElementById when detached ref exists or render throws after appendChild", () => {
+  // 1) mostReplayedHeatmap: detached ref + mid-render throw after appendChild
+  let hmGidCalls = 0;
+  let hmAppended = null;
+  let hmThrowOnPath = false;
+  const hmFallbackEl = {
+    id: "axotube-most-replayed-heatmap",
+    parentNode: {
+      removed: false,
+      removeChild(el) {
+        if (el === hmFallbackEl) {
+          this.removed = true;
+          el.parentNode = null;
+        }
+      },
+    },
+  };
+  const hmAnchor = {
+    tagName: "YTLR-PROGRESS-BAR",
+    isConnected: true,
+    children: [],
+    style: { position: "relative" },
+    appendChild(el) {
+      hmAppended = el;
+      el.parentNode = hmAnchor;
+    },
+    removeChild(el) {
+      if (el.parentNode === hmAnchor) el.parentNode = null;
+    },
+    getBoundingClientRect: () => ({ top: 0, bottom: 30, left: 0, right: 1000, width: 1000, height: 30 }),
+  };
+  let useHmFallback = false;
+  const hmDoc = {
+    body: { classList: { contains: () => false } },
+    getElementById(id) {
+      hmGidCalls += 1;
+      if (id === "axotube-most-replayed-heatmap") return useHmFallback ? hmFallbackEl : hmAppended;
+      return null;
+    },
+    querySelector: (sel) => (sel === "ytlr-progress-bar" ? hmAnchor : null),
+    createElement: () => ({ style: {}, setAttribute() {}, appendChild() {}, removeChild() {} }),
+    createElementNS: () => {
+      if (hmThrowOnPath) throw new Error("mid-render SVG failure");
+      return { style: {}, setAttribute() {}, appendChild() {} };
+    },
+  };
+  const hmCtx = chrome47.createContext({
+    window: { innerWidth: 1280, innerHeight: 720, addEventListener() {}, removeEventListener() {} },
+    document: hmDoc,
+    configRead: () => true,
+    configChangeEmitter: null,
+    registerResponseHook: () => () => {},
+    getCurrentVideoId: () => "vid12345678",
+    getCurrentTime: () => 0,
+    getDuration: () => 100,
+    seekTo() {},
+    setStyle() {},
+    removeStyle() {},
+    showToast() {},
+    getSponsorBlock: () => null,
+    getProxyUrl: () => "",
+    scheduleTimeout: () => () => {},
+    observeDirectChildren: () => () => {},
+    hasOpenOverlayInDom: () => false,
+    PlayerController: { on: () => () => {} },
+    console: { warn() {}, error() {}, log() {} },
+  });
+  loadInto(hmCtx, "mods/features/mostReplayedHeatmap/parser.js");
+  loadInto(
+    hmCtx,
+    "mods/features/mostReplayedHeatmap.js",
+    "\nglobalThis.__hm = { renderHeatmapOverlay, clearHeatmapOverlay };",
+  );
+
+  // Case A: render throws AFTER appendChild -> clearHeatmapOverlay must still remove appended node via getElementById fallback
+  hmThrowOnPath = true;
+  assert.throws(() => {
+    hmCtx.__hm.renderHeatmapOverlay(
+      [{ startSec: 0, endSec: 10, intensity: 0.9 }, { startSec: 10, endSec: 20, intensity: 0.4 }],
+      100,
+    );
+  }, /mid-render SVG failure/);
+  assert.ok(hmAppended && hmAppended.parentNode === hmAnchor);
+  const gidBeforeClear = hmGidCalls;
+  assert.equal(hmCtx.__hm.clearHeatmapOverlay(), true);
+  assert.equal(hmAppended.parentNode, null, "appended heatmap removed after mid-render throw");
+  assert.ok(hmGidCalls >= gidBeforeClear, "clearHeatmapOverlay cleaned up appended element");
+
+  // Case B: if mountedHeatmapEl becomes detached (parentNode === null) while a real DOM node still exists, clearHeatmapOverlay falls back to getElementById
+  hmThrowOnPath = false;
+  hmAppended = null;
+  const rendered = hmCtx.__hm.renderHeatmapOverlay(
+    [{ startSec: 0, endSec: 10, intensity: 0.9 }, { startSec: 10, endSec: 20, intensity: 0.4 }],
+    100,
+  );
+  assert.ok(rendered);
+  rendered.parentNode = null; // simulate detached tracked ref
+  useHmFallback = true; // getElementById will now return hmFallbackEl
+  assert.equal(hmFallbackEl.parentNode.removed, false);
+  const gidBeforeDetachedClear = hmGidCalls;
+  assert.equal(hmCtx.__hm.clearHeatmapOverlay(), true);
+  assert.ok(hmGidCalls > gidBeforeDetachedClear, "detached ref must fall back to doc.getElementById()");
+  assert.equal(hmFallbackEl.parentNode, null, "orphaned heatmap DOM node removed via getElementById fallback");
+
+  // 2) sponsorBlockBar: detached ref + mid-render throw after appendChild
+  let sbGidCalls = 0;
+  let sbAppended = null;
+  let sbThrowOnSegment = false;
+  const sbFallbackEl = {
+    id: "axotube-sponsorblock-bar-overlay",
+    parentNode: {
+      removed: false,
+      removeChild(el) {
+        if (el === sbFallbackEl) {
+          this.removed = true;
+          el.parentNode = null;
+        }
+      },
+    },
+  };
+  const sbContainer = {
+    tagName: "YTLR-PROGRESS-BAR",
+    style: { position: "relative" },
+    children: [],
+    appendChild(el) {
+      sbAppended = el;
+      el.parentNode = sbContainer;
+    },
+    removeChild(el) {
+      if (el.parentNode === sbContainer) el.parentNode = null;
+    },
+    querySelector: () => null,
+    getBoundingClientRect: () => ({ left: 0, right: 1000, width: 1000, height: 10 }),
+  };
+  let createCount = 0;
+  let useSbFallback = false;
+  const sbDoc = {
+    location: { hash: "#/watch?v=abc" },
+    getElementById(id) {
+      sbGidCalls += 1;
+      if (id === "axotube-sponsorblock-bar-overlay") return useSbFallback ? sbFallbackEl : sbAppended;
+      return null;
+    },
+    querySelector: (sel) => (sel === "ytlr-progress-bar" ? sbContainer : null),
+    createElement() {
+      createCount += 1;
+      if (sbThrowOnSegment && createCount > 1) throw new Error("mid-render SB segment failure");
+      return { style: {}, setAttribute() {}, removeAttribute() {}, appendChild() {}, removeChild() {} };
+    },
+  };
+  const sbCtx = chrome47.createContext({
+    document: sbDoc,
+    window: { location: { hash: "#/watch?v=abc" } },
+    configRead: () => false,
+    configChangeEmitter: null,
+    watchVideoId: () => () => {},
+    subscribeDom: () => () => {},
+    scheduleTimeout: () => () => {},
+    hasOpenOverlayInDom: () => false,
+    isPlayerControlsVisible: () => true,
+    isWatchPageActive: () => true,
+    PlayerController: { on: () => () => {} },
+    getCurrentPlayer: () => null,
+    getPlayerVideoId: () => null,
+    subscribeElement: () => () => {},
+    subscribeRoute: () => () => {},
+    observeDirectChildren: () => () => {},
+    queryOne: () => sbContainer,
+    YT_SELECTORS: { progressBar: ["ytlr-progress-bar"] },
+    showToast() {},
+    t: (_k, f) => f || _k,
+    console: { warn() {}, error() {}, log() {} },
+  });
+  loadInto(
+    sbCtx,
+    "mods/features/sponsorBlockBar.js",
+    "\nglobalThis.__sb = { renderSponsorBlockOverlay, clearSponsorBlockOverlay };",
+  );
+
+  // Case A: render throws AFTER appendChild -> clearSponsorBlockOverlay still cleans up sbAppended
+  sbThrowOnSegment = true;
+  createCount = 0;
+  assert.throws(() => {
+    sbCtx.__sb.renderSponsorBlockOverlay([{ category: "sponsor", start: 5, end: 15 }], 100);
+  }, /mid-render SB segment failure/);
+  assert.ok(sbAppended && sbAppended.parentNode === sbContainer);
+  sbCtx.__sb.clearSponsorBlockOverlay();
+  assert.equal(sbAppended.parentNode, null, "appended SB overlay removed after mid-render throw");
+
+  // Case B: detached sbOverlayEl falls back to getElementById and removes sbFallbackEl
+  sbThrowOnSegment = false;
+  sbAppended = null;
+  const sbRendered = sbCtx.__sb.renderSponsorBlockOverlay([{ category: "sponsor", start: 5, end: 15 }], 100);
+  assert.ok(sbRendered);
+  sbRendered.parentNode = null;
+  useSbFallback = true;
+  const sbGidBefore = sbGidCalls;
+  sbCtx.__sb.clearSponsorBlockOverlay();
+  assert.ok(sbGidCalls > sbGidBefore, "detached SB ref must fall back to doc.getElementById()");
+  assert.equal(sbFallbackEl.parentNode, null, "orphaned SB overlay removed via getElementById fallback");
 });
