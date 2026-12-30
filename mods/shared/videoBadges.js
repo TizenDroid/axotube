@@ -3,6 +3,8 @@
 //
 //   readBadges(node)      -> [{ style, label }], every badge on the card
 //   badgeCategories(node) -> ["members"], the known kinds among them
+//   removeBadges(node, unwanted) -> takes the badges off the card for which
+//     unwanted({ style, label }) is true; returns true when any was removed
 //
 // Badges sit in different places per card type: a tile has them in its metadata
 // lines, its header or a badges list, a lockup in its thumbnail overlays or its
@@ -52,15 +54,19 @@ function addBadge(out, style, label) {
   out.push({ style: style, label: label });
 }
 
+function badgeOf(node) {
+  return {
+    style: textOf(node.style) || textOf(node.badgeStyle),
+    label: textOf(node.label) || textOf(node.text) || textOf(node.badgeText),
+  };
+}
+
 // Everything below a badge key belongs to the badge.
 function readInside(node, depth, out) {
   if (!node || typeof node !== "object" || depth > MAX_READ_DEPTH) return;
   if (!Array.isArray(node)) {
-    addBadge(
-      out,
-      textOf(node.style) || textOf(node.badgeStyle),
-      textOf(node.label) || textOf(node.text) || textOf(node.badgeText),
-    );
+    var badge = badgeOf(node);
+    addBadge(out, badge.style, badge.label);
   }
   var keys = Object.keys(node);
   for (var i = 0; i < keys.length && out.length < MAX_BADGES; i++) {
@@ -100,4 +106,59 @@ export function badgeCategories(node) {
     }
   }
   return found;
+}
+
+// The "•" YouTube puts between the parts of a tile's metadata line.
+function isDivider(item) {
+  var part = item && item.lineItemRenderer;
+  return !!part && /^[\s•·|,]+$/.test(textOf(part.text));
+}
+
+// Without the badge next to it, a divider can end up first, last or doubled.
+function dropLooseDividers(items) {
+  for (var i = items.length - 1; i >= 0; i--) {
+    if (isDivider(items[i]) && (i === 0 || i === items.length - 1 || isDivider(items[i - 1]))) items.splice(i, 1);
+  }
+}
+
+function holdsObject(node) {
+  for (var key in node) {
+    if (node[key] && typeof node[key] === "object") return true;
+  }
+  return false;
+}
+
+// Returns "" (nothing removed), "some", or "all" when node itself has to go: it
+// is an unwanted badge, or a wrapper with nothing left in it. An empty wrapper
+// would leave a blank line or an empty label on the tile.
+function removeInside(node, inBadge, depth, unwanted) {
+  if (!node || typeof node !== "object" || depth > MAX_FIND_DEPTH + MAX_READ_DEPTH) return "";
+  var removed = false;
+  if (Array.isArray(node)) {
+    for (var i = node.length - 1; i >= 0; i--) {
+      var item = removeInside(node[i], inBadge, depth + 1, unwanted);
+      if (item) removed = true;
+      if (item === "all") node.splice(i, 1);
+    }
+    if (!removed) return "";
+    dropLooseDividers(node);
+    return node.length ? "some" : "all";
+  }
+  if (inBadge) {
+    var badge = badgeOf(node);
+    if ((badge.style || badge.label) && unwanted(badge)) return "all";
+  }
+  var keys = Object.keys(node);
+  for (var k = 0; k < keys.length; k++) {
+    if (SKIP_KEY.test(keys[k])) continue;
+    var child = removeInside(node[keys[k]], inBadge || BADGE_KEY.test(keys[k]), depth + 1, unwanted);
+    if (child) removed = true;
+    if (child === "all") delete node[keys[k]];
+  }
+  if (!removed) return "";
+  return holdsObject(node) ? "some" : "all";
+}
+
+export function removeBadges(node, unwanted) {
+  return removeInside(node, false, 0, unwanted) !== "";
 }

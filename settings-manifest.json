@@ -1931,6 +1931,26 @@
       ],
       "tier": "advanced"
     },
+    "hideQualityBadges": {
+      "type": "boolean",
+      "default": false,
+      "section": "browse",
+      "group": "Hide Elements",
+      "order": 16,
+      "label": "4K & dubbed badges",
+      "description": "Remove the 4K, 8K, HDR and auto-dubbed badges from video tiles.",
+      "control": "switch",
+      "searchAliases": [
+        "hide",
+        "4k",
+        "8k",
+        "hdr",
+        "resolution badge",
+        "quality badge",
+        "auto-dubbed"
+      ],
+      "tier": "advanced"
+    },
     "enablePreviews": {
       "type": "boolean",
       "default": true,

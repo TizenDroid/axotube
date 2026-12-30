@@ -98,6 +98,7 @@
     "previewSound": false,
     "enableShorts": true,
     "hideMembersOnlyVideos": false,
+    "hideQualityBadges": false,
     "enablePreviews": true,
     "previewLengthSeconds": 40,
     "hideWatchedVideosThreshold": 80,

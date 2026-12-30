@@ -11,6 +11,7 @@ Each release tag (`vX.Y.Z`) automatically pulls its matching `## vX.Y.Z` section
 - **Startup Page List (`mods/ui/settings/metadata.js`):** On the TV and the phone page the list leaves out pages hidden in the sidebar. Home and the current page always stay. Watched Videos pages on the TV gained History.
 - **DeArrow Peek Fix (`mods/features/deArrowPeek.js`):** "View Original Title" and "View Original Thumbnail" no longer show up at the bottom of settings menus.
 - **Hide Members-Only Videos (`badgedVideoHider.js`, `videoBadges.js`, `settings/browse.json`):** New **Members-only videos** switch (off by default) in the new **Hide Elements** menu under Home & Browsing removes videos that need a paid channel membership from rows and grids on every page, and rows left with no videos. Badges are read by a shared helper that finds them on tiles and lockups alike.
+- **Hide 4K/8K and Dubbed Badges (`qualityBadgeHider.js`, `videoBadges.js`, `settings/browse.json`):** New **4K & dubbed badges** switch (off by default) in the **Hide Elements** menu takes the resolution (4K, 8K, UHD, HDR) and auto-dubbed badges off video tiles. Other badges stay; with detailed logs for filters on, each one is logged once with its text.
 
 ## v1.93.6
 
