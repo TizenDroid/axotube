@@ -80,6 +80,7 @@ function createHarness(opts) {
   let navBusy = !!o.navBusy;
   let watchActive = !!o.watchActive;
   let overlayOpen = !!o.overlayOpen;
+  let enableDeviceBudget = o.enableDeviceBudget !== undefined ? o.enableDeviceBudget : true;
   let routeCb = null;
   let domCb = null;
   const timers = [];
@@ -127,6 +128,7 @@ function createHarness(opts) {
     isWatchPageActive: () => watchActive,
     hasOpenOverlayInDom: () => overlayOpen,
     getDeviceBudget: () => budget,
+    configRead: (k) => (k === "enableDeviceBudget" ? enableDeviceBudget : undefined),
     console,
   });
   vm.runInContext(stripModuleSyntax(read("mods/features/rowVirtualizer.js")), ctx);
@@ -143,8 +145,9 @@ function createHarness(opts) {
     setWatchActive: (v) => { watchActive = v; },
     setOverlayOpen: (v) => { overlayOpen = v; },
     setBudget: (b) => { budget = b; },
+    setEnableDeviceBudget: (v) => { enableDeviceBudget = v; },
     fireRoute: () => { if (routeCb) routeCb(); },
-    fireDom: () => { if (domCb) domCb([]); },
+    fireDom: (batch) => { if (domCb) domCb(batch === undefined ? [] : batch); },
   };
 }
 
@@ -168,7 +171,8 @@ test("rowVirtualizer keeps active row +/- 2 visible, preserves exact height, and
       assert.equal(s.style.minHeight, (320 + i * 10) + "px");
       assert.equal(s.style.overflow, "hidden");
       assert.equal(s.style.visibility, "hidden");
-      assert.equal(s._child.style.display, "none");
+      assert.equal(s.style.pointerEvents, "none");
+      assert.equal(s._child.style.display, i === 0 ? "block" : "", "must not overwrite child inline display");
     }
   }
   h.ctx.destroyRowVirtualizer();
@@ -177,19 +181,20 @@ test("rowVirtualizer keeps active row +/- 2 visible, preserves exact height, and
 test("rowVirtualizer restores synchronously on focusin and Down/Up keydown with original inline styles intact", () => {
   const h = createHarness({ shelfCount: 9 });
   h.ctx.reconcileBrowseRows(h.doc, h.win, { activeIdx: 4 });
-  assert.equal(h.shelves[0]._child.style.display, "none");
-  assert.equal(h.shelves[7]._child.style.display, "none");
+  assert.equal(h.shelves[0].style.visibility, "hidden");
+  assert.equal(h.shelves[7].style.visibility, "hidden");
 
   // Predictive Down keydown restores row 7 before YouTube processes the key
   h.doc.activeElement = h.shelves[4]._child;
   h.doc.dispatch("keydown", { keyCode: 40 }, true);
   assert.equal(h.shelves[7].getAttribute("data-axo-virt"), null, "Down key must pre-restore row +3");
-  assert.equal(h.shelves[7]._child.style.display, "");
+  assert.equal(h.shelves[7].style.visibility, "");
+  assert.equal(h.shelves[7].style.pointerEvents, "");
 
   // Moving focus to row 2 restores rows 0 and 1 synchronously, preserving row 0's original 'block' display
   h.doc.dispatch("focusin", { target: h.shelves[2]._child }, true);
   assert.equal(h.shelves[0].getAttribute("data-axo-virt"), null);
-  assert.equal(h.shelves[0]._child.style.display, "block", "must restore exact original inline display");
+  assert.equal(h.shelves[0]._child.style.display, "block", "must preserve exact original inline display");
   assert.equal(h.shelves[0].style.height, "");
   assert.equal(h.shelves[1].getAttribute("data-axo-virt"), null);
   // Row 6/7/8 now outside [0..4] (Wait: 6,7,8 have cached/measured heights!)
@@ -267,5 +272,59 @@ test("rowVirtualizer restores all rows on #/watch, open overlay, route change, r
   const sr = small.ctx.reconcileBrowseRows(small.doc, small.win, { activeIdx: 2 });
   assert.equal(sr.virtualized, 0);
   assert.equal(small.ctx.getVirtualizedRowCount(), 0);
+  small.ctx.destroyRowVirtualizer();
+});
+
+test("R3 rowVirtualizer: honors enableDeviceBudget/window kill switches, invalidates heightCache on shelf mutation, and preserves lastActiveIdx when total <= windowSize", () => {
+  // 1) Kill switches: configRead("enableDeviceBudget") === false and __AXOTUBE_DISABLE_ROW_VIRTUALIZER__
+  const h = createHarness({ shelfCount: 9 });
+  h.ctx.reconcileBrowseRows(h.doc, h.win, { activeIdx: 4 });
+  assert.equal(h.ctx.getVirtualizedRowCount(), 4);
+
+  h.setEnableDeviceBudget(false);
+  h.ctx.reconcileBrowseRows(h.doc, h.win, { activeIdx: 4 });
+  assert.equal(h.ctx.getVirtualizedRowCount(), 0, "enableDeviceBudget === false must disable virtualization and restore");
+  h.setEnableDeviceBudget(true);
+
+  h.ctx.reconcileBrowseRows(h.doc, h.win, { activeIdx: 4 });
+  assert.equal(h.ctx.getVirtualizedRowCount(), 4);
+  h.win.__AXOTUBE_DISABLE_ROW_VIRTUALIZER__ = true;
+  h.ctx.reconcileBrowseRows(h.doc, h.win, { activeIdx: 4 });
+  assert.equal(h.ctx.getVirtualizedRowCount(), 0, "__AXOTUBE_DISABLE_ROW_VIRTUALIZER__ must disable virtualization and restore");
+  delete h.win.__AXOTUBE_DISABLE_ROW_VIRTUALIZER__;
+
+  // 2) Dynamic heightCache invalidation via subscribeDom
+  // Measure rows 7 and 8 once, then restore via focus move or watch toggle without clearing heightCache
+  h.ctx.reconcileBrowseRows(h.doc, h.win, { activeIdx: 0 });
+  const m7Before = h.shelves[7].getMeasureCount();
+  const m8Before = h.shelves[8].getMeasureCount();
+  assert.ok(m7Before >= 1 && m8Before >= 1);
+
+  // Pure style mutation on YTLR-SHELF-RENDERER itself (our virtualizer's own writes) must NOT invalidate heightCache
+  h.fireDom([{ type: "attributes", attributeName: "style", target: h.shelves[7] }]);
+  assert.equal(h.shelves[7].getMeasureCount(), m7Before, "own style write must not trigger re-measure");
+  assert.equal(h.shelves[8].getMeasureCount(), m8Before);
+
+  // Child mutation inside shelf 7 invalidates ONLY shelf 7's cached height
+  h.ctx.restoreAllVirtualizedRows();
+  h.fireDom([{ type: "childList", target: h.shelves[7]._child, addedNodes: [{}] }]);
+  assert.ok(h.shelves[7].getMeasureCount() > m7Before, "shelf 7 must re-measure after inner childList mutation");
+  assert.equal(h.shelves[8].getMeasureCount(), m8Before, "untouched shelf 8 must keep cached height");
+
+  // Container-level mutation clears all cached heights
+  const m7Mid = h.shelves[7].getMeasureCount();
+  h.ctx.restoreAllVirtualizedRows();
+  h.fireDom([{ type: "childList", target: h.browseRoot, addedNodes: [{}] }]);
+  assert.ok(h.shelves[7].getMeasureCount() > m7Mid);
+  assert.ok(h.shelves[8].getMeasureCount() > m8Before, "container mutation must invalidate all cached shelf heights");
+  h.ctx.destroyRowVirtualizer();
+
+  // 3) Preserve real activeIdx when total <= windowSize
+  const small = createHarness({ shelfCount: 4 });
+  small.doc.activeElement = small.shelves[2]._child;
+  const sr = small.ctx.reconcileBrowseRows(small.doc, small.win);
+  assert.equal(sr.total, 4);
+  assert.equal(sr.virtualized, 0);
+  assert.equal(sr.activeIdx, 2, "must preserve real active shelf index 2 when total <= windowSize");
   small.ctx.destroyRowVirtualizer();
 });

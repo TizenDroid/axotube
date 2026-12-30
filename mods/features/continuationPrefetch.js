@@ -225,6 +225,8 @@ function deliver(xhr, page) {
     try {
       defineValue(xhr, "readyState", 4);
       defineValue(xhr, "status", 200);
+      defineValue(xhr, "statusText", "OK");
+      defineValue(xhr, "responseURL", page.url || (xhr.__axoRequest && xhr.__axoRequest.url) || "");
       defineValue(xhr, "responseText", page.text);
       defineValue(xhr, "response", page.text);
       defineValue(xhr, "getAllResponseHeaders", function () {
@@ -265,6 +267,7 @@ function requestEarly(win, info, body, fromToken, toToken, store) {
       store.put(toToken, {
         text: early.responseText,
         headers: early.getAllResponseHeaders() || "",
+        url: early.responseURL || info.url,
       });
       bump("continuationPrefetched");
     }
@@ -283,13 +286,14 @@ export function installContinuationPrefetch(win, store) {
   var origSend = XHR.prototype.send;
 
   XHR.prototype.open = function (method, url) {
-    if (!enabled() || this.__axoInternal === true || typeof url !== "string" || url.indexOf(BROWSE_PATH) === -1) {
+    var urlStr = typeof url === "string" ? url : (url && typeof url.href === "string" ? url.href : "");
+    if (!enabled() || this.__axoInternal === true || !urlStr || urlStr.indexOf(BROWSE_PATH) === -1) {
       this.__axoRequest = null;
       return origOpen.apply(this, arguments);
     }
     this.__axoRequest = {
       method: String(method).toUpperCase(),
-      url: url,
+      url: urlStr,
       headers: {},
       internal: false,
     };

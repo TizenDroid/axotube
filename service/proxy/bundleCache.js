@@ -14,6 +14,7 @@ var mkdirp = require("../shared/fsUtils.cjs").mkdirp;
 var DEFAULT_MAX_ENTRIES = 24;
 var DEFAULT_MAX_BYTES = 16 * 1024 * 1024;
 var DEFAULT_MAX_ENTRY_BYTES = 6 * 1024 * 1024;
+var MIN_VALID_EPOCH_MS = Date.UTC(2024, 0, 1);
 
 function hashKey(key) {
   return crypto.createHash("sha1").update(String(key || "")).digest("hex");
@@ -35,6 +36,67 @@ function createBundleDiskCache(options) {
   var writes = 0;
   var evictions = 0;
   var writeInFlight = {};
+  var maxValidTs = 0;
+  var sessionIds = {};
+
+  function nextTimestamp(prevTs) {
+    var now = Date.now();
+    var prev = typeof prevTs === "number" ? prevTs : 0;
+    if (now >= MIN_VALID_EPOCH_MS) {
+      maxValidTs = Math.max(maxValidTs, now, prev);
+      return maxValidTs;
+    }
+    if (prev >= MIN_VALID_EPOCH_MS) {
+      maxValidTs = Math.max(maxValidTs, prev) + 1;
+      return maxValidTs;
+    }
+    if (maxValidTs >= MIN_VALID_EPOCH_MS) {
+      maxValidTs += 1;
+      return maxValidTs;
+    }
+    return Math.max(now, prev);
+  }
+
+  function persistTimestampAsync(id, meta, onDone) {
+    var done = typeof onDone === "function" ? onDone : function () {};
+    if (disabled || !id || !meta || writeInFlight[id]) {
+      done();
+      return;
+    }
+    var tmpBump = metaPath(id) + ".bump.tmp";
+    var payload = {
+      key: meta.key,
+      contentType: meta.contentType || "",
+      etag: meta.etag || "",
+      rawLength: meta.rawLength || 0,
+      bytes: meta.bytes,
+      isGzipped: !!meta.isGzipped,
+      ts: meta.ts,
+      clockValid: meta.ts >= MIN_VALID_EPOCH_MS
+    };
+    try {
+      fs.writeFile(tmpBump, JSON.stringify(payload), "utf8", function (wErr) {
+        if (wErr) {
+          try { fs.unlink(tmpBump, function () {}); } catch (e) {}
+          done();
+          return;
+        }
+        if (writeInFlight[id]) {
+          try { fs.unlink(tmpBump, function () {}); } catch (e2) {}
+          done();
+          return;
+        }
+        fs.rename(tmpBump, metaPath(id), function (rErr) {
+          if (rErr) {
+            try { fs.unlink(tmpBump, function () {}); } catch (e3) {}
+          }
+          done();
+        });
+      });
+    } catch (e) {
+      done();
+    }
+  }
 
   function ensureDir() {
     if (disabled || dirReady) return !disabled;
@@ -100,40 +162,120 @@ function createBundleDiskCache(options) {
     if (!ensureDir()) return;
     fs.readdir(cacheDir, function (err, files) {
       if (err || !Array.isArray(files)) return;
-      var entries = [];
-      var remaining = 0;
+      var jsonIds = {};
+      var jsonFiles = [];
       for (var i = 0; i < files.length; i++) {
-        if (files[i].slice(-5) === ".json") {
-          remaining += 1;
+        var f = files[i];
+        if (f.slice(-5) === ".json") {
+          jsonIds[f.slice(0, -5)] = true;
+          jsonFiles.push(f);
         }
       }
+      for (var s = 0; s < files.length; s++) {
+        var fileName = files[s];
+        if (fileName.slice(-7) === ".gz.tmp") {
+          var gzTmpId = fileName.slice(0, -7);
+          if (!writeInFlight[gzTmpId]) {
+            try { fs.unlink(path.join(cacheDir, fileName), function () {}); } catch (e1) {}
+          }
+        } else if (fileName.slice(-9) === ".json.tmp") {
+          var jsonTmpId = fileName.slice(0, -9);
+          if (!writeInFlight[jsonTmpId]) {
+            try { fs.unlink(path.join(cacheDir, fileName), function () {}); } catch (e2) {}
+          }
+        } else if (fileName.slice(-9) === ".bump.tmp") {
+          var bumpTmpId = fileName.slice(0, -9);
+          if (!writeInFlight[bumpTmpId]) {
+            try { fs.unlink(path.join(cacheDir, fileName), function () {}); } catch (e3) {}
+          }
+        } else if (fileName.slice(-4) === ".tmp") {
+          var rawTmpId = fileName.slice(0, -4);
+          if (!writeInFlight[rawTmpId]) {
+            try { fs.unlink(path.join(cacheDir, fileName), function () {}); } catch (e4) {}
+          }
+        } else if (fileName.slice(-3) === ".gz") {
+          var gzId = fileName.slice(0, -3);
+          if (!Object.prototype.hasOwnProperty.call(jsonIds, gzId) && !writeInFlight[gzId]) {
+            try { fs.unlink(path.join(cacheDir, fileName), function () {}); } catch (e5) {}
+          }
+        }
+      }
+
+      var entries = [];
+      var remaining = jsonFiles.length;
       if (remaining === 0) return;
+
       function finalize() {
+        for (var m = 0; m < entries.length; m++) {
+          if (entries[m].ts >= MIN_VALID_EPOCH_MS && entries[m].ts > maxValidTs) {
+            maxValidTs = entries[m].ts;
+          }
+        }
+        var inProcessOrder = order.slice();
+        for (var p = 0; p < inProcessOrder.length; p++) {
+          var pid = inProcessOrder[p];
+          if (Object.prototype.hasOwnProperty.call(index, pid) && index[pid].ts >= MIN_VALID_EPOCH_MS && index[pid].ts > maxValidTs) {
+            maxValidTs = index[pid].ts;
+          }
+        }
+        if (maxValidTs >= MIN_VALID_EPOCH_MS) {
+          for (var si = 0; si < inProcessOrder.length; si++) {
+            var sid = inProcessOrder[si];
+            if (sessionIds[sid] && Object.prototype.hasOwnProperty.call(index, sid) && index[sid].ts < MIN_VALID_EPOCH_MS) {
+              maxValidTs += 1;
+              index[sid].ts = maxValidTs;
+              persistTimestampAsync(sid, index[sid]);
+            }
+          }
+        }
+
         entries.sort(function (a, b) { return a.ts - b.ts; });
+        var filtered = [];
+        var filteredBytes = 0;
         for (var j = 0; j < entries.length; j++) {
           var ent = entries[j];
           if (Object.prototype.hasOwnProperty.call(index, ent.id)) continue;
-          if (order.length >= maxEntries || totalBytes + ent.bytes > maxBytes) {
-            removeFiles(ent.id);
+          filtered.push(ent);
+          filteredBytes += ent.bytes;
+        }
+
+        var startIdx = 0;
+        while (
+          startIdx < filtered.length &&
+          ((filtered.length - startIdx) + inProcessOrder.length > maxEntries || totalBytes + filteredBytes > maxBytes)
+        ) {
+          var dropped = filtered[startIdx];
+          filteredBytes -= dropped.bytes;
+          removeFiles(dropped.id);
+          evictions += 1;
+          startIdx += 1;
+        }
+
+        var scannedIds = [];
+        for (var k2 = startIdx; k2 < filtered.length; k2++) {
+          var kept = filtered[k2];
+          if (scannedIds.length + inProcessOrder.length >= maxEntries || totalBytes + kept.bytes > maxBytes) {
+            removeFiles(kept.id);
             evictions += 1;
             continue;
           }
-          index[ent.id] = {
-            key: ent.key,
-            contentType: ent.contentType,
-            etag: ent.etag,
-            rawLength: ent.rawLength,
-            bytes: ent.bytes,
-            isGzipped: ent.isGzipped,
-            ts: ent.ts
+          index[kept.id] = {
+            key: kept.key,
+            contentType: kept.contentType,
+            etag: kept.etag,
+            rawLength: kept.rawLength,
+            bytes: kept.bytes,
+            isGzipped: kept.isGzipped,
+            ts: kept.ts
           };
-          order.push(ent.id);
-          totalBytes += ent.bytes;
+          scannedIds.push(kept.id);
+          totalBytes += kept.bytes;
         }
+        order = scannedIds.concat(inProcessOrder);
       }
-      for (var k = 0; k < files.length; k++) {
+
+      for (var k = 0; k < jsonFiles.length; k++) {
         (function (fileName) {
-          if (fileName.slice(-5) !== ".json") return;
           var id = fileName.slice(0, -5);
           fs.readFile(path.join(cacheDir, fileName), "utf8", function (readErr, raw) {
             if (!readErr && raw) {
@@ -156,7 +298,7 @@ function createBundleDiskCache(options) {
             remaining -= 1;
             if (remaining === 0) finalize();
           });
-        })(files[k]);
+        })(jsonFiles[k]);
       }
     });
   }
@@ -188,6 +330,10 @@ function createBundleDiskCache(options) {
           cb(null, null);
           return;
         }
+        var prevTs = Object.prototype.hasOwnProperty.call(index, id)
+          ? index[id].ts
+          : (typeof resolvedMeta.ts === "number" ? resolvedMeta.ts : 0);
+        var nextTs = nextTimestamp(prevTs);
         if (!Object.prototype.hasOwnProperty.call(index, id)) {
           evictIfNeeded(buf.length);
           if (totalBytes + buf.length <= maxBytes) {
@@ -198,13 +344,15 @@ function createBundleDiskCache(options) {
               rawLength: resolvedMeta.rawLength || 0,
               bytes: buf.length,
               isGzipped: !!resolvedMeta.isGzipped,
-              ts: Date.now()
+              ts: nextTs
             };
             order.push(id);
             totalBytes += buf.length;
+            sessionIds[id] = true;
           }
         } else {
-          index[id].ts = Date.now();
+          index[id].ts = nextTs;
+          sessionIds[id] = true;
           touch(id);
         }
         hits += 1;
@@ -264,6 +412,8 @@ function createBundleDiskCache(options) {
     }
     writeInFlight[id] = true;
 
+    var prevTs = Object.prototype.hasOwnProperty.call(index, id) ? index[id].ts : 0;
+    var stampedTs = nextTimestamp(prevTs);
     var rawLength = entry.raw && Buffer.isBuffer(entry.raw) ? entry.raw.length : (typeof entry.rawLength === "number" ? entry.rawLength : buf.length);
     var metaObj = {
       key: key,
@@ -272,7 +422,8 @@ function createBundleDiskCache(options) {
       rawLength: rawLength,
       bytes: buf.length,
       isGzipped: isGzipped,
-      ts: Date.now()
+      ts: stampedTs,
+      clockValid: stampedTs >= MIN_VALID_EPOCH_MS
     };
     var tmpData = dataPath(id) + ".tmp";
     var tmpMeta = metaPath(id) + ".tmp";
@@ -284,24 +435,32 @@ function createBundleDiskCache(options) {
         cb(false);
         return;
       }
-      fs.rename(tmpData, dataPath(id), function (err2) {
+      fs.writeFile(tmpMeta, JSON.stringify(metaObj), "utf8", function (err2) {
         if (err2) {
           delete writeInFlight[id];
-          try { fs.unlink(tmpData, function () {}); } catch (e2) {}
+          try { fs.unlink(tmpData, function () {}); } catch (e1) {}
+          try { fs.unlink(tmpMeta, function () {}); } catch (e2) {}
           cb(false);
           return;
         }
-        fs.writeFile(tmpMeta, JSON.stringify(metaObj), "utf8", function (err3) {
+        fs.rename(tmpData, dataPath(id), function (err3) {
           if (err3) {
             delete writeInFlight[id];
-            try { fs.unlink(tmpMeta, function () {}); } catch (e3) {}
+            try { fs.unlink(tmpData, function () {}); } catch (e3) {}
+            try { fs.unlink(tmpMeta, function () {}); } catch (e4) {}
             cb(false);
             return;
           }
           fs.rename(tmpMeta, metaPath(id), function (err4) {
             delete writeInFlight[id];
             if (err4) {
-              try { fs.unlink(tmpMeta, function () {}); } catch (e4) {}
+              try { fs.unlink(tmpMeta, function () {}); } catch (e5) {}
+              removeFiles(id);
+              if (Object.prototype.hasOwnProperty.call(index, id)) {
+                totalBytes -= index[id].bytes;
+                delete index[id];
+                removeFromOrder(id);
+              }
               cb(false);
               return;
             }
@@ -313,6 +472,18 @@ function createBundleDiskCache(options) {
             index[id] = metaObj;
             order.push(id);
             totalBytes += buf.length;
+            sessionIds[id] = true;
+            if (metaObj.ts < MIN_VALID_EPOCH_MS && (maxValidTs >= MIN_VALID_EPOCH_MS || Date.now() >= MIN_VALID_EPOCH_MS)) {
+              var promotedTs = nextTimestamp(metaObj.ts);
+              metaObj.ts = promotedTs;
+              metaObj.clockValid = promotedTs >= MIN_VALID_EPOCH_MS;
+              writes += 1;
+              persistTimestampAsync(id, metaObj, function () { cb(true); });
+              return;
+            }
+            if (metaObj.ts >= MIN_VALID_EPOCH_MS && metaObj.ts > maxValidTs) {
+              maxValidTs = metaObj.ts;
+            }
             writes += 1;
             cb(true);
           });
@@ -330,6 +501,8 @@ function createBundleDiskCache(options) {
     misses = 0;
     writes = 0;
     evictions = 0;
+    maxValidTs = 0;
+    sessionIds = {};
     for (var i = 0; i < oldOrder.length; i++) {
       removeFiles(oldOrder[i]);
     }

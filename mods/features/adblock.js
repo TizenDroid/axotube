@@ -362,7 +362,6 @@ function filterYoutubeResponse(r, text) {
   if (!hasKnownTopLevelKey(r)) return;
 
   var flags = readFlags();
-  var proxyTrimmed = r.__axotubeTrimmed === 1;
   // The text pre-scan skips ad work for responses that cannot contain ad structures.
   var scanAds = textMayHaveAds(text);
   var adsOn = flags.adBlock && scanAds;
@@ -372,20 +371,23 @@ function filterYoutubeResponse(r, text) {
     applyInlineNoAdFlag(r);
   }
 
-  // Record SSAI/USDAI cuepoints before top-level ad fields are cleared so
+  // Always record SSAI/USDAI cuepoints before top-level ad fields are cleared so
   // playbackRecovery can safely skip server-stitched ad pods if they still play.
-  if (!proxyTrimmed && scanAds && typeof extractSsaiAdCuepoints === "function") {
+  if (scanAds && typeof extractSsaiAdCuepoints === "function") {
     runGuarded("ssaiCuepoints", function () { extractSsaiAdCuepoints(r); });
   }
 
-  if (!proxyTrimmed && adsOn) runGuarded("topLevelAds", function () { applyTopLevelAdFields(r); });
+  // Always run top-level ad and player tracking guards: __axotubeTrimmed only
+  // guarantees proxy trackingParams trimming, not that every ad/SSAI/reel field
+  // (or >4MB / depth>28 payloads) was completely stripped.
+  if (adsOn) runGuarded("topLevelAds", function () { applyTopLevelAdFields(r); });
   if (flags.adBlock && !flags.signin) {
     runGuarded("playbackCap", function () {
       var capRemoved = stripPlaybackCapActions(r);
       if (capRemoved) bump("itemRemoved", capRemoved);
     });
   }
-  if (!proxyTrimmed && !playerTrackingHandledByVisitor && scanAds && flags.blockPlayerTracking) {
+  if (!playerTrackingHandledByVisitor && scanAds && flags.blockPlayerTracking) {
     runGuarded("playerTracking", function () { stripPlayerTracking(r); });
   }
   runGuarded("streamFormats", function () {

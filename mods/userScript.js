@@ -257,7 +257,7 @@ registerFeature({
   stage: "boot",
   init: initHqThumbnailsFocusObserver
 });
-registerFeature({ id: "continuationPrefetch", stage: "idle", init: initContinuationPrefetch });
+registerFeature({ id: "continuationPrefetch", stage: "boot", init: initContinuationPrefetch });
 registerFeature({
   id: "focusPrefetch",
   stage: "idle",
@@ -322,7 +322,7 @@ registerFeature({
 });
 registerFeature({
   id: "continueWatchingShelf",
-  stage: "idle",
+  stage: "boot",
   enabledWhen: "enableContinueWatchingShelf",
   init: initContinueWatchingShelf,
   destroy: destroyContinueWatchingShelf,

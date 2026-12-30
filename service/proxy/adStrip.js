@@ -49,6 +49,8 @@ var STRIP_KEYS = {
   adPlacements: true,
   adSlots: true,
   playerAds: true,
+  ssdaiAdsConfig: true,
+  playerAdParams: true,
   adBreakHeartbeatParams: true,
   adBreakParams: true,
   enforcementMessageViewModel: true,

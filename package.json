@@ -1,7 +1,7 @@
 {
   "name": "axotube",
   "appName": "axotube",
-  "version": "1.94.0",
+  "version": "1.95.0",
   "description": "YouTube TV for Samsung Tizen TVs with ad filtering, SponsorBlock and playback controls.",
   "packageType": "mods",
   "websiteURL": "https://youtube.com/tv?additionalDataUrl=http%3A%2F%2Flocalhost%3A8090%2Fdial%2Fapps%2FYouTube",
@@ -42,7 +42,7 @@
     "check:es5": "node scripts/check-es5.cjs",
     "check:i18n": "node scripts/check-i18n.cjs",
     "check:version": "node scripts/sync-version.cjs --check",
-    "sync:version": "node scripts/sync-version.cjs",
+    "sync:version": "node scripts/sync-version.cjs && node scripts/build-web-pages.cjs",
     "version": "node scripts/sync-version.cjs",
     "test": "npm run test:lint && npm run test:unit && npm run test:output",
     "test:lint": "node scripts/sync-version.cjs --check && node scripts/assemble-settings.cjs --check && node scripts/check-i18n.cjs && node scripts/lint-invariants.mjs",

@@ -36,6 +36,23 @@ test("Option 1.5 CSS surgery strips backdrop-filter, blur(), and non-focus box-s
   assert.ok(out.includes("padding: 8px"), "sibling @media declaration preserved");
   assert.equal((out.match(/\{/g) || []).length, (out.match(/\}/g) || []).length, "braces balanced");
 
+  // R3: token-level blur(...) stripping in filter / -webkit-filter preserves sibling functions & !important
+  const mixedFilterInput = [
+    ".x { filter: brightness(0.8) blur(10px) saturate(1.2); }",
+    ".y { -webkit-filter: blur(var(--r, 4px)) brightness(0.85) !important; }",
+    ".z { filter: blur(10px) !important; color: #fff; }",
+    ".tail-semi-omit { filter: contrast(1.1) blur(6px) }",
+    ".not-hover:not(:hover) { opacity: 0.7; }",
+  ].join("\n");
+  const mixedOut = rewrite.stripExpensiveCssDeclarations(mixedFilterInput);
+  assert.ok(!mixedOut.includes("blur("), "all blur(...) tokens stripped");
+  assert.ok(mixedOut.includes("brightness(0.8) saturate(1.2)"), "non-blur functions preserved in .x");
+  assert.ok(mixedOut.includes("brightness(0.85) !important"), "non-blur function + !important preserved in .y");
+  assert.ok(!/\.z\s*\{[^}]*filter\s*:/.test(mixedOut), "blur-only !important declaration dropped completely");
+  assert.ok(mixedOut.includes("color: #fff"), "sibling declaration in .z preserved");
+  assert.ok(mixedOut.includes("contrast(1.1)"), "trailing declaration without semicolon preserves non-blur token");
+  assert.ok(mixedOut.includes(".not-hover:not(:hover)"), ":not(:hover) selector preserved");
+
   // Unbalanced CSS fails open untouched
   const broken = ".a { box-shadow: 0 4px 10px #000;";
   assert.equal(rewrite.stripExpensiveCssDeclarations(broken), broken);
@@ -299,4 +316,326 @@ test("Round 3 proxy __axotubeTrimmed marker skips redundant trackingParams regex
     "KEEP_NAV",
     "nav trackingParams preserved untouched (regex skipped)",
   );
+});
+
+test("R3 rewriteCache + proxy.js: gzipped DISK-HIT promotes to L1, serves gunzipped to non-gzip client, and gates gzip branch on canCacheAsset", async () => {
+  const rewriteCacheMod = require(path.join(ROOT, "service", "proxy", "rewriteCache.js"));
+  const rc = rewriteCacheMod.createRewriteCache(4, 1024 * 1024);
+  const gzSample = require("node:zlib").gzipSync(Buffer.from("console.log('ok');", "utf8"));
+  assert.equal(rc.set("k1", { raw: null, gzip: gzSample, contentType: "application/javascript", etag: '"e"' }), true);
+  assert.equal(rc.get("k1").gzip, gzSample);
+  assert.equal(rc.get("k1").raw, null);
+
+  const vm = require("node:vm");
+  const EventEmitter = require("node:events");
+  const zlib = require("node:zlib");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "axo-proxy-r3-"));
+  const proxyPath = path.join(ROOT, "service", "proxy.js");
+  const proxyRequire = require("node:module").createRequire(proxyPath);
+
+  let catchAll = null;
+  let nextUpstream = null;
+  const fakeServer = { on() {}, close(cb) { if (cb) cb(); } };
+  const fakeRouter = () => ({
+    use() {},
+    get() {},
+    post() {},
+    all(p, h) { if (p === "*") catchAll = h; },
+    listen(_p, _h, cb) { if (cb) cb(); return fakeServer; },
+  });
+  Object.assign(fakeRouter, proxyRequire("./httpRouter.js"));
+
+  function makeUpstreamResponse({ status, headers, bodyBuf }) {
+    const body = new EventEmitter();
+    body.resume = () => {};
+    body.destroy = () => {};
+    body.pipe = (dest) => { dest.end(bodyBuf); };
+    const map = {};
+    for (const [k, v] of Object.entries(headers || {})) map[k.toLowerCase()] = v;
+    return {
+      status,
+      headers: {
+        get: (k) => (Object.prototype.hasOwnProperty.call(map, k.toLowerCase()) ? map[k.toLowerCase()] : null),
+        raw: () => Object.fromEntries(Object.entries(map).map(([k, v]) => [k, [v]])),
+      },
+      body,
+      text: () => Promise.resolve(bodyBuf.toString("utf8")),
+    };
+  }
+
+  const fakeFetch = (url) => {
+    if (String(url || "").indexOf("youtube.com") === -1) {
+      return Promise.resolve({ ok: false, status: 404, text: () => Promise.resolve("") });
+    }
+    return Promise.resolve(nextUpstream());
+  };
+  fakeFetch.createAbortController = () => ({ signal: {}, abort() {} });
+  fakeFetch.cachedDnsLookup = (_h, _o, cb) => cb(null, "127.0.0.1", 4);
+  fakeFetch.setDohFallbackEnabled = () => {};
+
+  const realPaths = proxyRequire("./proxy/paths.js");
+  const mod = { exports: {} };
+  const ctx = {
+    module: mod,
+    exports: mod.exports,
+    require(name) {
+      if (name === "./httpRouter.js") return fakeRouter;
+      if (name === "./httpClient.js") return fakeFetch;
+      if (name === "./proxy/paths.js") {
+        return {
+          resolveProxyPaths: (o) => realPaths.resolveProxyPaths(Object.assign({}, o, { globalObj: ctx.global })),
+          resolveServiceVersion: (o) => realPaths.resolveServiceVersion(Object.assign({}, o, { globalObj: ctx.global })),
+        };
+      }
+      if (name === "./shared/certGuard.cjs") {
+        return {
+          createLazyHostCertManager: () => ({}),
+          isClockValid: () => true,
+          getClockDiagnostics: () => ({ iso: "2026-01-01T00:00:00Z" }),
+        };
+      }
+      return proxyRequire(name);
+    },
+    __dirname: path.join(ROOT, "service"),
+    global: { axotubeDataDir: dir, axotubeServiceVersion: "1.94.0" },
+    process: Object.assign({}, process, { on() {}, once() {}, removeListener() {} }),
+    Buffer,
+    setTimeout,
+    clearTimeout,
+    setInterval() { return 1; },
+    clearInterval() {},
+    console: { log() {}, warn() {}, error() {} },
+  };
+
+  function runProxyReq(reqUrl, headers = {}) {
+    return new Promise((resolve) => {
+      const req = new EventEmitter();
+      req.method = "GET";
+      req.url = reqUrl;
+      req.path = reqUrl.split("?")[0];
+      req.headers = Object.assign({ host: "127.0.0.1:8081" }, headers);
+      req.socket = { remoteAddress: "127.0.0.1" };
+
+      const resHeaders = {};
+      const chunks = [];
+      const res = new EventEmitter();
+      res.statusCode = 200;
+      res.headersSent = false;
+      res.finished = false;
+      res.writableEnded = false;
+      res.status = (s) => { res.statusCode = s; return res; };
+      res.setHeader = (k, v) => { resHeaders[k.toLowerCase()] = v; };
+      res.getHeader = (k) => resHeaders[k.toLowerCase()];
+      res.send = (v) => res.end(Buffer.isBuffer(v) ? v : Buffer.from(String(v)));
+      res.end = (buf) => {
+        if (buf) chunks.push(Buffer.isBuffer(buf) ? buf : Buffer.from(String(buf)));
+        res.headersSent = true;
+        res.finished = true;
+        res.writableEnded = true;
+        resolve({ status: res.statusCode, headers: resHeaders, body: Buffer.concat(chunks) });
+      };
+      catchAll(req, res);
+    });
+  }
+
+  try {
+    vm.runInNewContext(fs.readFileSync(proxyPath, "utf8"), ctx, { filename: proxyPath });
+    assert.equal(typeof catchAll, "function");
+
+    // 1) Seed ytBundleDiskCache with a gzipped immutable bundle (raw: null in L1 promotion)
+    const jsText = "var ok=1;\n//" + "a".repeat(1200);
+    const gzJs = zlib.gzipSync(Buffer.from(jsText, "utf8"));
+    const immPath = "/s/tv/deadbeef/tv-base.js";
+    const immUrl = "https://www.youtube.com" + immPath;
+    const svcVer = vm.runInContext("SERVICE_VERSION", ctx);
+    const diskKey = svcVer + "|http://127.0.0.1:8081|" + immUrl;
+    const diskCache = vm.runInContext("ytBundleDiskCache", ctx);
+    const l1Cache = vm.runInContext("rewriteCache", ctx);
+    await new Promise((r) => diskCache.set(diskKey, {
+      gzip: gzJs,
+      rawLength: Buffer.byteLength(jsText),
+      contentType: "application/javascript",
+      etag: '"imm1"',
+    }, r));
+
+    // Request 1: non-gzip client hits DISK-HIT, promotes { raw: null, gzip } to L1, and gunzips response
+    const rDisk = await runProxyReq(immPath, {});
+    assert.equal(rDisk.status, 200);
+    assert.equal(rDisk.headers["x-axotube-rewrite-cache"], "DISK-HIT");
+    assert.equal(rDisk.headers["content-encoding"], undefined);
+    assert.equal(rDisk.body.toString("utf8"), jsText);
+    const promoted = l1Cache.get(diskKey);
+    assert.ok(promoted && promoted.gzip && promoted.raw === null, "gzipped DISK-HIT promoted to L1");
+
+    // Request 2: non-gzip client hits L1 HIT even though promoted.raw === null
+    const rL1Plain = await runProxyReq(immPath, {});
+    assert.equal(rL1Plain.status, 200);
+    assert.equal(rL1Plain.headers["x-axotube-rewrite-cache"], "HIT");
+    assert.equal(rL1Plain.body.toString("utf8"), jsText);
+
+    // Request 3: gzip client hits L1 HIT and receives gzipped buffer
+    const rL1Gz = await runProxyReq(immPath, { "accept-encoding": "gzip" });
+    assert.equal(rL1Gz.status, 200);
+    assert.equal(rL1Gz.headers["x-axotube-rewrite-cache"], "HIT");
+    assert.equal(rL1Gz.headers["content-encoding"], "gzip");
+    assert.equal(zlib.gunzipSync(rL1Gz.body).toString("utf8"), jsText);
+
+    // 2) canCacheAsset gating on gzip branch: 500 error on immutable URL must NOT write to ytBundleDiskCache
+    const errPath = "/s/tv/cafebabe/tv-err.js";
+    const errUrl = "https://www.youtube.com" + errPath;
+    const errKey = svcVer + "|http://127.0.0.1:8081|" + errUrl;
+    const errBody = Buffer.from("/* server error */\n" + "x".repeat(1500), "utf8");
+    nextUpstream = () => makeUpstreamResponse({
+      status: 500,
+      headers: { "content-type": "application/javascript" },
+      bodyBuf: errBody,
+    });
+    const rErr = await runProxyReq(errPath, { "accept-encoding": "gzip" });
+    assert.equal(rErr.status, 500);
+    assert.equal(rErr.headers["content-encoding"], "gzip");
+    const errCached = await new Promise((r) => diskCache.get(errKey, (_e, v) => r(v)));
+    assert.equal(errCached, null, "500 immutable response must NOT be written to disk cache via gzip branch");
+  } finally {
+    if (typeof mod.exports.stop === "function") mod.exports.stop();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("R3 bundleCache: atomic write ordering rolls back on err4, sweeps orphan .gz/.tmp, and protects cold-boot 1970 LRU", async () => {
+  const vm = require("node:vm");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "axo-bcache-r3-"));
+  try {
+    // 1) Atomic write ordering + err4 rollback via instrumented fs in vm
+    const ops = [];
+    const files = new Map();
+    const fakeFs = {
+      constants: { W_OK: 2 },
+      existsSync: (p) => p === dir || files.has(p),
+      mkdirSync() {},
+      accessSync() {},
+      readdir(_d, cb) { cb(null, []); },
+      writeFile(p, data, encOrCb, maybeCb) {
+        const cb = typeof encOrCb === "function" ? encOrCb : maybeCb;
+        ops.push(["write", path.basename(p)]);
+        files.set(p, Buffer.isBuffer(data) ? data : Buffer.from(String(data)));
+        cb(null);
+      },
+      rename(from, to, cb) {
+        ops.push(["rename", path.basename(from), path.basename(to)]);
+        if (to.endsWith(".json")) {
+          const err = new Error("ENOSPC");
+          err.code = "ENOSPC";
+          cb(err);
+          return;
+        }
+        files.set(to, files.get(from));
+        files.delete(from);
+        cb(null);
+      },
+      unlink(p, cb) {
+        ops.push(["unlink", path.basename(p)]);
+        files.delete(p);
+        if (cb) cb(null);
+      },
+    };
+    const bcPath = path.join(ROOT, "service", "proxy", "bundleCache.js");
+    const bcRequire = require("node:module").createRequire(bcPath);
+    const mod = { exports: {} };
+    vm.runInNewContext(fs.readFileSync(bcPath, "utf8"), {
+      module: mod,
+      exports: mod.exports,
+      require: (name) => (name === "fs" ? fakeFs : bcRequire(name)),
+      Buffer,
+      Date,
+      Math,
+      console,
+    }, { filename: bcPath });
+    const atomicCache = mod.exports.createBundleDiskCache({ cacheDir: dir, autoScan: false });
+    const okWrite = await new Promise((r) => atomicCache.set("k-enospc", {
+      gzip: Buffer.from("GZ"),
+      rawLength: 10,
+      contentType: "application/javascript",
+    }, r));
+    assert.equal(okWrite, false);
+    const firstRenameIdx = ops.findIndex((o) => o[0] === "rename");
+    const writeIndices = ops.map((o, i) => (o[0] === "write" ? i : -1)).filter((i) => i !== -1);
+    assert.equal(writeIndices.length, 2, "both .gz.tmp and .json.tmp written before rename");
+    assert.ok(writeIndices.every((i) => i < firstRenameIdx), "both temp writes precede first rename");
+    assert.equal(Array.from(files.keys()).length, 0, "err4 rollback leaves zero orphan .gz or .tmp files");
+
+    // 2) scanExistingAsync sweeps orphan .gz and stale .tmp files while preserving valid pairs
+    const sweepDir = path.join(dir, "sweep");
+    fs.mkdirSync(sweepDir, { recursive: true });
+    fs.writeFileSync(path.join(sweepDir, "orphan1.gz"), "orphan");
+    fs.writeFileSync(path.join(sweepDir, "stale1.gz.tmp"), "tmp");
+    fs.writeFileSync(path.join(sweepDir, "stale2.json.tmp"), "tmp");
+    fs.writeFileSync(path.join(sweepDir, "stale3.bump.tmp"), "tmp");
+    const validId = bundleCache.createBundleDiskCache({ cacheDir: sweepDir, autoScan: false }).hashKey("valid-key");
+    fs.writeFileSync(path.join(sweepDir, validId + ".gz"), Buffer.from("VAL"));
+    fs.writeFileSync(path.join(sweepDir, validId + ".json"), JSON.stringify({
+      key: "valid-key",
+      bytes: 3,
+      isGzipped: true,
+      ts: Date.UTC(2026, 0, 5),
+    }));
+    const sweepCache = bundleCache.createBundleDiskCache({ cacheDir: sweepDir, autoScan: true });
+    await new Promise((r) => setTimeout(r, 80));
+    const remaining = fs.readdirSync(sweepDir).sort();
+    assert.deepEqual(remaining, [validId + ".gz", validId + ".json"]);
+    assert.equal(sweepCache.stats().entries, 1);
+
+    // 3) 1970 cold-boot clock LRU protection
+    const lruDir = path.join(dir, "cold-boot-lru");
+    fs.mkdirSync(lruDir, { recursive: true });
+    let fakeNow = 100000; // 1970 pre-NTP
+    const FakeDate = {
+      now: () => fakeNow,
+      UTC: Date.UTC,
+    };
+    const modClock = { exports: {} };
+    vm.runInNewContext(fs.readFileSync(bcPath, "utf8"), {
+      module: modClock,
+      exports: modClock.exports,
+      require: bcRequire,
+      Buffer,
+      Date: FakeDate,
+      Math,
+      console,
+    }, { filename: bcPath });
+
+    // Pre-populate valid 2026 entries A (older) and B (newer) on disk
+    const tmpGen = modClock.exports.createBundleDiskCache({ cacheDir: lruDir, autoScan: false });
+    const idA = tmpGen.hashKey("A");
+    const idB = tmpGen.hashKey("B");
+    fs.writeFileSync(path.join(lruDir, idA + ".gz"), Buffer.from("A".repeat(400)));
+    fs.writeFileSync(path.join(lruDir, idA + ".json"), JSON.stringify({
+      key: "A", bytes: 400, isGzipped: true, ts: Date.UTC(2026, 0, 1),
+    }));
+    fs.writeFileSync(path.join(lruDir, idB + ".gz"), Buffer.from("B".repeat(400)));
+    fs.writeFileSync(path.join(lruDir, idB + ".json"), JSON.stringify({
+      key: "B", bytes: 400, isGzipped: true, ts: Date.UTC(2026, 0, 2),
+    }));
+
+    // Boot while clock is 1970, write C before scanExistingAsync finishes, then let scan finish
+    const coldCache = modClock.exports.createBundleDiskCache({
+      cacheDir: lruDir,
+      maxEntries: 3,
+      maxBytes: 1200,
+      maxEntryBytes: 600,
+      autoScan: true,
+    });
+    await new Promise((r) => coldCache.set("C", { gzip: Buffer.from("C".repeat(400)), rawLength: 400 }, r));
+    await new Promise((r) => setTimeout(r, 80));
+    // Touch A during 1970 clock -> must NOT downgrade A.ts to 1970
+    const gotA = await new Promise((r) => coldCache.get("A", (_e, v) => r(v)));
+    assert.ok(gotA);
+    // Write D (exceeds maxEntries=3): oldest untouched B must be evicted, NOT cold-boot C!
+    await new Promise((r) => coldCache.set("D", { gzip: Buffer.from("D".repeat(400)), rawLength: 400 }, r));
+    const gotC = await new Promise((r) => coldCache.get("C", (_e, v) => r(v)));
+    const gotB = await new Promise((r) => coldCache.get("B", (_e, v) => r(v)));
+    assert.ok(gotC, "newly written cold-boot C must NOT be evicted ahead of older B");
+    assert.equal(gotB, null, "oldest untouched B must be evicted");
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });

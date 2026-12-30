@@ -294,7 +294,6 @@ export function installCorsShim(win) {
         input.indexOf("videoplayback") === -1 &&
         input.indexOf("/api/stats/") === -1 &&
         (input.indexOf("http://127.0.0.1:") === 0 ||
-          input.indexOf("/cors-bypass/") === 0 ||
           input.indexOf("http://localhost:") === 0)
       ) {
         return origFetch.call(win, input, init);

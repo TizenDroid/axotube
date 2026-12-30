@@ -593,6 +593,137 @@ test("early.js: getComputedStyle cache hits within TTL/gen, skips pseudo, invali
   assert.equal(gcsCalls, 5);
 });
 
+test("R3 early.js: getComputedStyle tracks __AXOTUBE_GCS_GEN__, skips/evicts detached nodes (WeakMap & fallback)", () => {
+  for (const useWeakMap of [true, false]) {
+    let gcsCalls = 0;
+    let fakeNow = 1000;
+    const listeners = {};
+    const rootEl = { nodeType: 1, isConnected: true };
+    const detachedEl = { nodeType: 1, isConnected: false };
+    const nodeEl = { nodeType: 1, isConnected: true };
+    const doc = { documentElement: rootEl, body: { nodeType: 1, isConnected: true }, addEventListener() {}, removeEventListener() {} };
+    const win = {
+      document: doc,
+      location: { search: "", hash: "" },
+      navigator: { userAgent: "SmartTV" },
+      getComputedStyle(el) {
+        gcsCalls += 1;
+        return { el, call: gcsCalls };
+      },
+      addEventListener(type, fn) {
+        if (!listeners[type]) listeners[type] = [];
+        listeners[type].push(fn);
+      },
+      removeEventListener() {},
+    };
+    const ctx = chrome47.createContext({
+      window: win,
+      document: doc,
+      console,
+      Date: { now: () => fakeNow },
+      WeakMap: useWeakMap ? WeakMap : undefined,
+      initExperimentalResolution: () => {},
+      initCodecPreference: () => {},
+      installCorsShim: () => {},
+      installEarlyFlags: () => {},
+      installEarlyYoutubeTurbo: () => {},
+    });
+    vm.runInContext(blankSyntax(read("mods/early.js")), ctx, { filename: "early.js" });
+
+    assert.equal(win.__AXOTUBE_GCS_GEN__, 0);
+
+    // Detached nodes must never be cached
+    win.getComputedStyle(detachedEl);
+    win.getComputedStyle(detachedEl);
+    assert.equal(gcsCalls, 2, "isConnected === false must bypass cache (useWeakMap=" + useWeakMap + ")");
+
+    // Connected node caches, then stops hitting once detached
+    win.getComputedStyle(nodeEl);
+    win.getComputedStyle(nodeEl);
+    assert.equal(gcsCalls, 3);
+    nodeEl.isConnected = false;
+    win.getComputedStyle(nodeEl);
+    assert.equal(gcsCalls, 4, "newly detached node must be evicted/bypassed");
+
+    // __AXOTUBE_GCS_GEN__ increments on resize / hashchange / __AXOTUBE_INVALIDATE_GCS_CACHE__
+    listeners.resize[0]();
+    assert.equal(win.__AXOTUBE_GCS_GEN__, 1);
+    win.__AXOTUBE_INVALIDATE_GCS_CACHE__();
+    assert.equal(win.__AXOTUBE_GCS_GEN__, 2);
+  }
+});
+
+test("R3 early.js: installLoungeGate XHR sets statusText/response and dispatches events without double-firing onload", () => {
+  // Mode A: native-like XHR whose dispatchEvent invokes xhr["on" + ev.type]
+  // Mode B: minimal mock XHR whose dispatchEvent only notifies addEventListener listeners
+  for (const dispatchInvokesProp of [true, false]) {
+    function FakeXHR() {
+      this._listeners = {};
+    }
+    FakeXHR.prototype.open = function (m, url) { this._opened = url; };
+    FakeXHR.prototype.send = function () { this._sentReal = true; };
+    FakeXHR.prototype.addEventListener = function (type, fn) {
+      if (!this._listeners[type]) this._listeners[type] = [];
+      this._listeners[type].push(fn);
+    };
+    FakeXHR.prototype.dispatchEvent = function (ev) {
+      if (dispatchInvokesProp && typeof this["on" + ev.type] === "function") {
+        this["on" + ev.type](ev);
+      }
+      const list = this._listeners[ev.type] || [];
+      for (let i = 0; i < list.length; i++) list[i].call(this, ev);
+    };
+
+    const win = {
+      location: { search: "", hash: "" },
+      navigator: { userAgent: "SmartTV" },
+      localStorage: { getItem: () => JSON.stringify({ data: { enableLoungeRemoteControl: false } }) },
+      fetch: () => Promise.resolve({ ok: true, status: 200 }),
+      XMLHttpRequest: FakeXHR,
+      Event: class Event { constructor(type) { this.type = type; } },
+      Promise,
+      setTimeout: (fn) => { fn(); return 1; },
+    };
+    const ctx = chrome47.createContext({
+      window: win,
+      document: { addEventListener() {}, removeEventListener() {} },
+      console,
+      initExperimentalResolution: () => {},
+      initCodecPreference: () => {},
+      installCorsShim: () => {},
+      installEarlyFlags: () => {},
+      installEarlyYoutubeTurbo: () => {},
+    });
+    vm.runInContext(blankSyntax(read("mods/early.js")), ctx, { filename: "early.js" });
+
+    const xhr = new win.XMLHttpRequest();
+    const events = [];
+    let onLoadCount = 0;
+    let onReadyCount = 0;
+    let onLoadEndCount = 0;
+    xhr.addEventListener("readystatechange", () => events.push("listener:readystatechange"));
+    xhr.addEventListener("load", () => events.push("listener:load"));
+    xhr.addEventListener("loadend", () => events.push("listener:loadend"));
+    xhr.onreadystatechange = () => { onReadyCount += 1; };
+    xhr.onload = () => { onLoadCount += 1; };
+    xhr.onloadend = () => { onLoadEndCount += 1; };
+
+    xhr.open("POST", "https://www.youtube.com/api/lounge/bc/bind?VER=8");
+    xhr.send("foo=bar");
+
+    assert.equal(xhr._sentReal, undefined);
+    assert.equal(xhr.readyState, 4);
+    assert.equal(xhr.status, 200);
+    assert.equal(xhr.statusText, "OK");
+    assert.equal(xhr.response, "");
+    assert.equal(xhr.responseText, "");
+    assert.deepEqual(events, ["listener:readystatechange", "listener:load", "listener:loadend"]);
+    assert.equal(onReadyCount, 1, "onreadystatechange fired once (dispatchInvokesProp=" + dispatchInvokesProp + ")");
+    assert.equal(onLoadCount, 1, "onload fired once (dispatchInvokesProp=" + dispatchInvokesProp + ")");
+    assert.equal(onLoadEndCount, 1, "onloadend fired once (dispatchInvokesProp=" + dispatchInvokesProp + ")");
+  }
+});
+
 test("early.js: installLoungeGate is zero-overhead when default/true and blocks bind/test when false", async () => {
   // Default ON -> does NOT install Lounge gate or intercept /api/lounge/bc/bind
   let onFetchCalled = false;
