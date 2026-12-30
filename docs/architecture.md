@@ -134,7 +134,10 @@ service keeps it in memory only.
   `hiddenChannels` from every page, and any shelf that this empties. The long-press
   entry "Hide This Channel" fills the list. It matches names with
   `isCardOfChannels` from `subscriptionFilter.js`, but looks up no uploaders
-  itself. While the list is empty its `shouldRun` returns false.
+  itself. While the list is empty its `shouldRun` returns false. YouTube shows a
+  loaded Home again without a request, so a changed list triggers its
+  `SOFT_RELOAD_PAGE` signal: at once after hiding on a browse page, otherwise when
+  Home opens next.
 - `mods/features/longPressMenu.js` adds AxoTube's long-press entries in two ways.
   Tiles that carry their menu get them while the page is parsed (`addLongPress`).
   Home tiles only point to the `PAcontext_menu` panel, which YouTube loads through

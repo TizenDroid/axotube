@@ -9,6 +9,9 @@ Each release tag (`vX.Y.Z`) automatically pulls its matching `## vX.Y.Z` section
 ### Long-Press Menu on Home
 - AxoTube's entries (Add to Queue, Video Details, Hide This Channel and others) were missing from the long-press menu on Home. YouTube now loads that menu only when OK is held, so the entries are added to it at that moment.
 
+### Hide a Channel
+- After **Hide This Channel** the channel's videos stayed on Home, because YouTube shows the loaded Home again without a request. The open page is now reloaded. During a video nothing is reloaded; Home follows when you return to it, also after showing a channel again.
+
 ## v1.95.1
 
 ### Performance & Reliability Fixes

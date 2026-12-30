@@ -11,19 +11,41 @@ const chrome47 = require("../support/chrome47.cjs");
 const ROOT = path.resolve(__dirname, "..", "..");
 const read = (rel) => blankSyntax(fs.readFileSync(path.join(ROOT, rel), "utf8"));
 
-function setup(hidden = [], { writeOk = true, uploaders = {} } = {}) {
+function setup(hidden = [], { writeOk = true, uploaders = {}, hash = "#/" } = {}) {
   const config = { hiddenChannels: hidden, enableLongPress: true };
   const toasts = [];
+  const listeners = [];
+  const routes = [];
+  const timers = [];
+  const commands = [];
   const service = (action, parameters) => ({
     menuServiceItemRenderer: { serviceEndpoint: { signalAction: { customAction: { action, parameters } } } },
   });
   const ctx = chrome47.createContext({
     configRead: (key) => config[key],
     configWrite: (key, value) => {
-      if (writeOk) config[key] = value;
+      if (writeOk) {
+        config[key] = value;
+        listeners.forEach((fn) => fn({ detail: { key } }));
+      }
       return writeOk;
     },
     debugLog() {},
+    location: { hash },
+    configChangeEmitter: {
+      addEventListener: (_type, fn) => listeners.push(fn),
+      removeEventListener: (_type, fn) => listeners.splice(listeners.indexOf(fn), 1),
+    },
+    subscribeRoute: (fn) => {
+      routes.push(fn);
+      return () => routes.splice(routes.indexOf(fn), 1);
+    },
+    scheduleTimeout: (fn) => {
+      const timer = { fn, on: true };
+      timers.push(timer);
+      return () => { timer.on = false; };
+    },
+    tryDispatchNativeCommand: (command) => commands.push(JSON.stringify(command)),
     nativeJSONParse: JSON.parse,
     nativeJSONStringify: JSON.stringify,
     localStorage: { getItem: () => JSON.stringify(uploaders), setItem() {} },
@@ -47,7 +69,18 @@ function setup(hidden = [], { writeOk = true, uploaders = {} } = {}) {
     }[rel] + "\n})();", ctx, { filename: rel });
   }
   ctx.init();
-  return { ctx, config, toasts };
+  // Opens a page and lets the delayed reload run. Returns how often the page was reloaded.
+  const settle = (nextHash) => {
+    if (nextHash !== undefined) {
+      ctx.location.hash = nextHash;
+      routes.forEach((fn) => fn());
+    }
+    timers.splice(0).forEach((timer) => timer.on && timer.fn());
+    const reloads = commands.splice(0);
+    reloads.forEach((command) => assert.equal(command, '{"signalAction":{"signal":"SOFT_RELOAD_PAGE"}}'));
+    return reloads.length;
+  };
+  return { ctx, config, toasts, listeners, routes, settle };
 }
 
 const tile = (id, channel) => ({
@@ -185,6 +218,37 @@ test("a shared video counts for its first channel, and known uploaders are used"
   const root = browse(shelf(named("a", "One"), named("b", "One und 3 weitere"), named("abcdefghijk", "Artist"), named("c", "Artist"), named("d", "Two and 2 more")));
   ctx.run(root);
   assert.deepEqual(ids(root), ["c", "d"]);
+});
+
+test("hiding a channel reloads the open page once, because YouTube keeps Home", () => {
+  const home = setup();
+  home.ctx.hideChannel("X");
+  assert.equal(home.settle(), 1);
+  assert.equal(home.settle("#/browse?c=FElibrary"), 0);
+  assert.equal(home.settle("#/"), 0, "Home is up to date");
+
+  const library = setup([], { hash: "#/browse?c=FElibrary" });
+  library.ctx.hideChannel("X");
+  assert.equal(library.settle(), 1);
+  assert.equal(library.settle("#/browse?c=FEsubscriptions"), 0);
+  assert.equal(library.settle("#/"), 1, "Home was loaded before");
+  assert.equal(library.settle("#/"), 0);
+});
+
+test("a video is not restarted, and showing a channel again reloads Home when it opens", () => {
+  const watch = setup([], { hash: "#/watch?v=abcdefghijk" });
+  watch.ctx.hideChannel("X");
+  assert.equal(watch.settle(), 0);
+  assert.equal(watch.settle("#/"), 1);
+
+  watch.ctx.configWrite("hiddenChannels", []);
+  assert.equal(watch.settle(), 0, "not while the settings are open");
+  assert.equal(watch.settle("#/browse?c=FEwhat_to_watch"), 1);
+
+  watch.ctx.configWrite("hiddenChannels", ["Y"]);
+  watch.ctx.destroy();
+  assert.equal(watch.settle("#/"), 0);
+  assert.equal(watch.listeners.length + watch.routes.length, 0);
 });
 
 test("hiding twice stores one name, and a failed save says so", () => {
