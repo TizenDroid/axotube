@@ -130,6 +130,11 @@ channel tabs of the Subscriptions page. The phone page shows the same list: its
 `GET /api/subscription-channels` makes the next `GET /api/command` answer carry
 `wantsChannels`, and `mods/features/webConfig.js` then posts the list back. The
 service keeps it in memory only.
+- `mods/features/channelHider.js` removes the videos of the channels in
+  `hiddenChannels` from every page, and any shelf that this empties. The long-press
+  entry "Hide This Channel" fills the list. It matches names with
+  `isCardOfChannels` from `subscriptionFilter.js`, but looks up no uploaders
+  itself. While the list is empty its `shouldRun` returns false.
 
 The original parser retains its native argument forwarding, reviver, receiver,
 thrown syntax errors, and primitive results. Filters only operate on parsed
@@ -248,7 +253,7 @@ All non-vendor `service/**/*.js` files are strictly **Node 4 ES5** (verified by
 
 ## Settings Manifest, Config Policy & Host Protocol
 
-- `settings/*.json` (assembled into `settings-manifest.json` by `scripts/assemble-settings.cjs`) is the single source of truth for all **216 settings**
+- `settings/*.json` (assembled into `settings-manifest.json` by `scripts/assemble-settings.cjs`) is the single source of truth for all **217 settings**
   (defaults, types, enums, ranges, UI sections/groups, capability gates, and
   migrations). `scripts/build-web-pages.cjs` generates `config-schema.json`
   and `service/web/config-ui.json` from it, and `scripts/build-web-pages.cjs`
@@ -284,7 +289,7 @@ The control server treats config revisions as compare-and-swap tokens:
 
 | Store | Key / File | Purpose |
 | --- | --- | --- |
-| `localStorage` | `axotube:config:v2` | Revisioned user settings envelope (216 settings, migrated by `shared/configPolicy.js`). |
+| `localStorage` | `axotube:config:v2` | Revisioned user settings envelope (217 settings, migrated by `shared/configPolicy.js`). |
 | `localStorage` / `sessionStorage` | `axotube:boot:watchdog` | Consecutive boot-failure counter used by `mods/ui/bootLoader.js` to trigger Crash-Loop Safe Mode. |
 | `localStorage` | `axotube:video-uploaders:v1` | Channel names of up to 800 videos, looked up for the Subscriptions filter (`subscriptionFilter.js`). |
 | `localStorage` | `yt-player-quality` | Pre-stream preferred resolution seed read by YouTube's player at boot (`preferredVideoQuality.js`). |

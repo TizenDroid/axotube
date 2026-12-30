@@ -401,15 +401,15 @@ test("sidebar items and pages are single buttons, and the startup page is a filt
   }
 });
 
-test("a list without fixed options takes typed values", { skip: SKIP, timeout: 60000 }, async () => {
-  const tv = makeTv({ revision: 3, config: Object.assign({}, DEFAULT_CONFIG, { subscriptionHiddenChannels: ["One"] }) });
+for (const key of ["subscriptionHiddenChannels", "hiddenChannels"]) test(`a list without fixed options takes typed values (${key})`, { skip: SKIP, timeout: 60000 }, async () => {
+  const tv = makeTv({ revision: 3, config: Object.assign({}, DEFAULT_CONFIG, { [key]: ["One"] }) });
   const server = await startServer(tv);
   try {
     await withBrowser(async (browser) => {
       const { page, errors, context } = await openPaired(browser, server, { viewport: { width: 390, height: 800 } });
       await waitForSettings(page);
       await page.evaluate(() => document.querySelector('[data-section="browse"]').click());
-      const list = '[data-key="subscriptionHiddenChannels"]';
+      const list = `[data-key="${key}"]`;
       await page.fill(list + " input", "  Two ");
       await page.press(list + " input", "Enter");
       await page.fill(list + " input", "Three");
@@ -417,7 +417,7 @@ test("a list without fixed options takes typed values", { skip: SKIP, timeout: 6
       await page.click(list + ' button.suggest:has-text("One")');
       await page.click("#saveBtn");
       await page.waitForFunction(() => document.getElementById("conn").textContent.indexOf("revision 4") !== -1);
-      assert.deepEqual(tv.config.subscriptionHiddenChannels, ["Two", "Three"]);
+      assert.deepEqual(tv.config[key], ["Two", "Three"]);
       assert.deepEqual(errors, []);
       await context.close();
     });

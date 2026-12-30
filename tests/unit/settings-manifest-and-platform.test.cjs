@@ -266,8 +266,10 @@ test("Hide Elements and its submenus hold the same settings on the TV and on the
   const menu = browse.options.find((n) => n && n.name === "settings.submenus.hideElements.title");
   const text = (key) => key.split(".").reduce((node, part) => node[part], JSON.parse(read("mods/translations/resources/en.json")));
   const groups = {};
-  const labels = (nodes) => Array.from(nodes, (n) => (n.arrayToEdit ? MANIFEST.settings[n.arrayToEdit].label : n.name));
-  const isSubmenu = (n) => !!n.options && !n.arrayToEdit;
+  const labels = (nodes) => Array.from(nodes, (n) => (n.arrayToEdit ? MANIFEST.settings[n.arrayToEdit].label : n.name === hiddenChannels ? text(n.name) : n.name));
+  // The hidden channels are a list of their own, not a submenu of settings.
+  const hiddenChannels = "settings.browsing.hiddenChannels.title";
+  const isSubmenu = (n) => !!n.options && !n.arrayToEdit && n.name !== hiddenChannels;
   groups["Hide Elements"] = labels(menu.options.filter((n) => !isSubmenu(n)));
   for (const sub of menu.options.filter(isSubmenu)) groups[`Hide Elements: ${text(sub.name)}`] = labels(sub.options);
   const phone = {};

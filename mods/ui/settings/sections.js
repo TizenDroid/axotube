@@ -195,6 +195,33 @@ function resetSectionRow(sectionId) {
     }
   };
 }
+// Selecting a channel takes it off the list (an array write toggles the value).
+function hiddenChannelsNode() {
+  var stored = configRead("hiddenChannels");
+  var names = Array.isArray(stored) ? stored : [];
+  var title = t("settings.browsing.hiddenChannels.title");
+  var rows = names.map(function (name, i) {
+    return {
+      name: name,
+      icon: "ACCOUNT_CIRCLE",
+      hint: t("settings.browsing.hiddenChannels.showAgain"),
+      action: "SETTINGS_SET",
+      actionParams: {
+        key: "hiddenChannels",
+        valName: "arrayValue",
+        value: name,
+        // The list gets one row shorter, so keep the focus on a row that is still there.
+        index: Math.max(0, Math.min(i, names.length - 2))
+      }
+    };
+  });
+  if (!rows.length) rows.push({
+    name: t("settings.browsing.hiddenChannels.empty"),
+    icon: "INFO",
+    cancelPopup: true
+  });
+  return submenu(title, "EYE_OFF", rows, heading(title, t("settings.browsing.hiddenChannels.subtitle")));
+}
 export function buildSettingsTree() {
   var caps = platformCaps();
   var activePlatform = getActivePlatformCached();
@@ -221,7 +248,7 @@ export function buildSettingsTree() {
         if (_r) rows.push(_r);
       }
     }
-    rows.push(sleepTimerRow());
+    rows.push(hiddenChannelsNode(), sleepTimerRow());
     return rows;
   }
   var placed = {
@@ -232,6 +259,7 @@ export function buildSettingsTree() {
     disabledSidebarContents: 1,
     hideWatchedVideosPages: 1,
     subscriptionHiddenChannels: 1,
+    hiddenChannels: 1,
     sponsorBlockManualSkips: 1,
     sponsorBlockCategoryModes: 1,
     sponsorBlockMuteCategories: 1
@@ -328,6 +356,7 @@ export function buildSettingsTree() {
     pick("hideChannelShelves"),
     pick("hideMusicShelf"),
     pick("hideQualityBadges"),
+    hiddenChannelsNode(),
     // Settings for one part of YouTube only get a menu of their own.
     sec("settings.submenus.hideLibrary", "TAB_LIBRARY", [
       tagsNode("hiddenSpecialPlaylistShelves", "TAB_LIBRARY"),
