@@ -1551,6 +1551,20 @@
         "short videos"
       ]
     },
+    "hideChannelShelves": {
+      "label": "Channel rows",
+      "description": "Hide rows made of channels, such as Your top channels. Search results keep them.",
+      "section": "browse",
+      "group": "Hide Elements",
+      "order": 15,
+      "control": "switch",
+      "searchAliases": [
+        "hide",
+        "channels",
+        "top channels",
+        "shelves"
+      ]
+    },
     "enablePreviews": {
       "label": "Hover previews",
       "description": "Play a short video preview when a tile is highlighted.",

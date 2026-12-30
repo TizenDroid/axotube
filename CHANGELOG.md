@@ -10,6 +10,7 @@ Each release tag (`vX.Y.Z`) automatically pulls its matching `## vX.Y.Z` section
 - **Phone Page Pickers (`service/web/config.js`, `settings/browse.json`, `settings/ads.json`):** Hidden sidebar items, Watched Videos pages and SponsorBlock mute-only categories are now one labelled button per value; click to select or unselect. Startup page (under Advanced) is a drop-down instead of a JSON box.
 - **Startup Page List (`mods/ui/settings/metadata.js`):** On the TV and the phone page the list leaves out pages hidden in the sidebar. Home and the current page always stay. Watched Videos pages on the TV gained History.
 - **DeArrow Peek Fix (`mods/features/deArrowPeek.js`):** "View Original Title" and "View Original Thumbnail" no longer show up at the bottom of settings menus.
+- **Hide Channel Rows (`channelShelfHider.js`, `settings/browse.json`):** New **Channel rows** switch (off by default) in the new **Hide Elements** menu under Home & Browsing removes rows made of channel tiles, such as "Your top channels", from the feeds. Rows are recognised by their content instead of their title, so it works in every language. Search results and channel grids are left alone.
 
 ## v1.93.6
 

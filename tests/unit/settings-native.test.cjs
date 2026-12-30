@@ -555,6 +555,7 @@ test("deeper sub-sub menus keep Playback, Home & Browsing, and Look & Comfort co
   assert.deepEqual(Array.from(browseRows, (r) => r.title), [
     "Show Shorts",
     "settings.browsing.hideWatched.title",
+    "settings.submenus.hideElements.title",
     "settings.submenus.deArrow.title",
     "settings.submenus.hoverPreviews.title",
     "settings.submenus.thumbnails.title",

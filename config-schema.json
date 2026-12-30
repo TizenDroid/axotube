@@ -97,6 +97,7 @@
     "previewMaxQuality": "480p",
     "previewSound": false,
     "enableShorts": true,
+    "hideChannelShelves": false,
     "enablePreviews": true,
     "previewLengthSeconds": 40,
     "hideWatchedVideosThreshold": 80,
