@@ -1662,6 +1662,22 @@
         "playlists"
       ]
     },
+    "subscriptionHiddenChannels": {
+      "label": "Subscription channels",
+      "description": "Videos of these channels are left out of the Subscriptions page and stay visible everywhere else.",
+      "section": "browse",
+      "group": "Hide Elements: Subscriptions",
+      "order": 19.5,
+      "control": "tags",
+      "optionsFromTv": true,
+      "placeholder": "Channel name",
+      "searchAliases": [
+        "hide",
+        "subscriptions",
+        "hide channel",
+        "leave out channel"
+      ]
+    },
     "enablePreviews": {
       "label": "Hover previews",
       "description": "Play a short video preview when a tile is highlighted.",

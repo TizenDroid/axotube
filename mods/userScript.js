@@ -68,6 +68,7 @@ import { initSpeedUI } from "./ui/speedUI.js";
 import { initTheme } from "./ui/theme.js";
 import "./chunks/settingsLazy.js";
 import { initCastReceiver } from "./features/castReceiver.js";
+import { initSubscriptionFilter, destroySubscriptionFilter } from "./features/subscriptionFilter.js";
 import {
   initWebConfigLazy as initWebConfig,
   initStandaloneDiagnosticsLazy as initStandaloneDiagnostics,
@@ -240,6 +241,7 @@ registerFeature({ id: "channelShelfHider", stage: "boot", init: initChannelShelf
 registerFeature({ id: "qualityBadgeHider", stage: "boot", init: initQualityBadgeHider, destroy: destroyQualityBadgeHider });
 registerFeature({ id: "specialPlaylistHider", stage: "boot", init: initSpecialPlaylistHider, destroy: destroySpecialPlaylistHider });
 registerFeature({ id: "watchedVideosDimmer", stage: "boot", init: initWatchedVideosDimmer, destroy: destroyWatchedVideosDimmer });
+registerFeature({ id: "subscriptionFilter", stage: "boot", init: initSubscriptionFilter, destroy: destroySubscriptionFilter });
 registerFeature({ id: "featureTweaks", stage: "boot", init: initFeatureTweaks });
 registerFeature({
   id: "hqThumbnailsFocusObserver",

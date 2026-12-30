@@ -24,6 +24,7 @@ function loadTreeBuilderWithGenerated(generatedSource, initialConfig = {}, capsO
   const source = [
     generatedSource,
     read("mods/ui/settings/metadata.js"),
+    read("mods/ui/settings/subscriptionChannels.js"),
     read("mods/ui/settings/sections.js"),
     read("mods/ui/settings/treeBuilder.js"),
   ].join("\n");
@@ -274,7 +275,7 @@ test("Hide Elements and its submenus hold the same settings on the TV and on the
     .filter((s) => /^Hide Elements/.test(s.group))
     .sort((a, b) => a.order - b.order)
     .forEach((s) => { (phone[s.group] = phone[s.group] || []).push(s.label); });
-  assert.deepEqual(Object.keys(phone), ["Hide Elements", "Hide Elements: Library"]);
+  assert.deepEqual(Object.keys(phone), ["Hide Elements", "Hide Elements: Library", "Hide Elements: Subscriptions"]);
   assert.deepEqual(groups, phone);
   const all = Object.values(phone).flat();
   assert.equal(browse.options.some((n) => n && all.includes(n.name)), false, "not listed a second time outside the menu");

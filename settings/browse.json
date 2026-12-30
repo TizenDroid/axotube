@@ -332,6 +332,24 @@
       "playlists"
     ]
   },
+  "subscriptionHiddenChannels": {
+    "type": "array",
+    "default": [],
+    "section": "browse",
+    "group": "Hide Elements: Subscriptions",
+    "order": 19.5,
+    "label": "Subscription channels",
+    "description": "Videos of these channels are left out of the Subscriptions page and stay visible everywhere else.",
+    "control": "tags",
+    "optionsFromTv": true,
+    "placeholder": "Channel name",
+    "searchAliases": [
+      "hide",
+      "subscriptions",
+      "hide channel",
+      "leave out channel"
+    ]
+  },
   "enablePreviews": {
     "type": "boolean",
     "default": true,

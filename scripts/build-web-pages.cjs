@@ -115,6 +115,7 @@ function generateConfigUi(manifest) {
     if (s.options !== undefined) entry.options = s.options;
     if (s.optionAliases !== undefined) entry.optionAliases = s.optionAliases;
     if (s.optionsHiddenBy !== undefined) entry.optionsHiddenBy = s.optionsHiddenBy;
+    if (s.optionsFromTv !== undefined) entry.optionsFromTv = s.optionsFromTv;
     if (s.placeholder !== undefined) entry.placeholder = s.placeholder;
     if (s.format !== undefined) entry.format = s.format;
     if (s.hiddenReason !== undefined) entry.hiddenReason = s.hiddenReason;

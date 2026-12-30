@@ -148,7 +148,7 @@ async function waitUntil(check, message) {
   assert.fail(message);
 }
 
-function openTvClient(origin, initialConfig) {
+function openTvClient(origin, initialConfig, channelLists = []) {
   const state = clone(initialConfig);
   const logs = [];
   const listeners = new Map();
@@ -199,6 +199,7 @@ function openTvClient(origin, initialConfig) {
     configChangeEmitter: emitter,
     setPairingInfo() {},
     handleDevAccessStatus() {},
+    listSubscriptionChannels: () => channelLists.shift() || Promise.reject(new Error("no list prepared")),
     pairingInfoAge() {
       return Infinity;
     },
@@ -422,4 +423,23 @@ test("clean TV adopts newer phone settings without a redundant revision bump", a
   assert.deepEqual(tv.dirty(), []);
   await new Promise((resolve) => setTimeout(resolve, 30));
   assert.equal((await host.request("GET", "/api/config")).body.revision, 12);
+});
+
+test("the phone page's question for the channels reaches the TV, which answers once it can", async (t) => {
+  const host = await openService();
+  t.after(() => host.close());
+  const ask = async () => (await host.request("GET", "/api/subscription-channels")).body.channels;
+  assert.equal(await ask(), null);
+  // First YouTube is not ready, then the load fails, then the list is there.
+  const lists = [Promise.resolve(null), Promise.reject(new Error("chunk")), Promise.resolve(["Alpha", "Zed"])];
+  lists[1].catch(() => {});
+  const tv = openTvClient(host.origin, DEFAULTS, lists);
+  tv.start();
+  await waitUntil(async () => {
+    tv.poll();
+    return (await ask()) !== null;
+  }, "the list did not arrive");
+  assert.deepEqual(await ask(), ["Alpha", "Zed"]);
+  assert.equal(lists.length, 0);
+  assert.ok(tv.logs.some((line) => line.includes("chunk")));
 });

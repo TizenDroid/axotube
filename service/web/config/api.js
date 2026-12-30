@@ -106,6 +106,7 @@ function forgetToken() {
   conflicts = null;
   fieldErrors = {};
   launch = { saved: null, draft: false, note: "", error: "" };
+  tvChannels = null;
   showDevAccess({ state: "" });
   main.textContent = "";
   showPairing();
@@ -377,6 +378,29 @@ function restartYouTube() {
     restartBar.hidden = true;
     flash("Restart request sent to YouTube");
   }).catch(function (err) { failure(err, "Restart failed"); });
+}
+
+// The subscribed channels, or null when the TV sends none. YouTube looks for the question
+// every 5 to 15 seconds, so the answer is polled for a while.
+var CHANNELS_POLL_MS = 1500;
+var CHANNELS_WAIT_MS = 45000;
+
+function loadTvChannels() {
+  if (tvChannels) return tvChannels;
+  var started = Date.now();
+  function ask() {
+    return request("/api/subscription-channels").then(function (data) {
+      if (Array.isArray(data.channels)) return data.channels;
+      if (Date.now() - started >= CHANNELS_WAIT_MS) return null;
+      return new Promise(function (resolve) { setTimeout(resolve, CHANNELS_POLL_MS); }).then(ask);
+    });
+  }
+  tvChannels = ask().catch(function () { return null; }).then(function (names) {
+    // Asked again the next time the section is opened.
+    if (!names) tvChannels = null;
+    return names;
+  });
+  return tvChannels;
 }
 
 function loadNowPlaying(silent) {
