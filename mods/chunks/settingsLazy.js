@@ -29,3 +29,10 @@ export function handleSettingsAction(action, parameters) {
     handleChunkError("settings", err, { notifyUser: true });
   });
 }
+
+// Asked for by the phone page, so a chunk that does not load is not announced on the TV.
+export function listSubscriptionChannels() {
+  return loadChunk("settings").then(function (mod) {
+    return mod.listSubscriptionChannels();
+  });
+}

@@ -24,6 +24,8 @@ function makeTv(initial) {
     config: Object.assign({}, initial.config),
     posts: [],
     launchDebugger: false,
+    channels: null, // the answer of /api/subscription-channels
+    channelRequests: 0,
     postStatus: null, // when set, the next POST /api/config answers with this status
   };
   return tv;
@@ -61,6 +63,11 @@ function startServer(tv) {
       if (req.method === "POST" && url === "/api/launch") {
         tv.launchDebugger = JSON.parse(body).debugger === true;
         return send(200, { ok: true, debugger: tv.launchDebugger });
+      }
+      if (req.method === "GET" && url === "/api/subscription-channels") {
+        tv.channelRequests += 1;
+        // The TV needs a moment, as the real one does.
+        return send(200, { channels: tv.channelRequests > 1 ? tv.channels : null });
       }
       if (req.method === "GET" && url === "/api/diagnostics") {
         return send(200, {
@@ -386,6 +393,60 @@ test("sidebar items and pages are single buttons, and the startup page is a filt
       await page.click("#saveBtn");
       await page.waitForFunction(() => document.getElementById("conn").textContent.indexOf("revision 5") !== -1);
       assert.equal(tv.config.launchToOnStartup, null);
+      assert.deepEqual(errors, []);
+      await context.close();
+    });
+  } finally {
+    await server.close();
+  }
+});
+
+test("a list without fixed options takes typed values", { skip: SKIP, timeout: 60000 }, async () => {
+  const tv = makeTv({ revision: 3, config: Object.assign({}, DEFAULT_CONFIG, { subscriptionHiddenChannels: ["One"] }) });
+  const server = await startServer(tv);
+  try {
+    await withBrowser(async (browser) => {
+      const { page, errors, context } = await openPaired(browser, server, { viewport: { width: 390, height: 800 } });
+      await waitForSettings(page);
+      await page.evaluate(() => document.querySelector('[data-section="browse"]').click());
+      const list = '[data-key="subscriptionHiddenChannels"]';
+      await page.fill(list + " input", "  Two ");
+      await page.press(list + " input", "Enter");
+      await page.fill(list + " input", "Three");
+      await page.click(list + ' button:text-is("Add")');
+      await page.click(list + ' button.suggest:has-text("One")');
+      await page.click("#saveBtn");
+      await page.waitForFunction(() => document.getElementById("conn").textContent.indexOf("revision 4") !== -1);
+      assert.deepEqual(tv.config.subscriptionHiddenChannels, ["Two", "Three"]);
+      assert.deepEqual(errors, []);
+      await context.close();
+    });
+  } finally {
+    await server.close();
+  }
+});
+
+test("the subscribed channels of the TV are offered as buttons", { skip: SKIP, timeout: 60000 }, async () => {
+  const tv = makeTv({ revision: 3, config: Object.assign({}, DEFAULT_CONFIG, { subscriptionHiddenChannels: ["gnu", "Gone"] }) });
+  tv.channels = ["Alpha", "Gnu", "Zed <b>"];
+  const server = await startServer(tv);
+  try {
+    await withBrowser(async (browser) => {
+      const { page, errors, context } = await openPaired(browser, server, { viewport: { width: 390, height: 800 } });
+      await waitForSettings(page);
+      assert.equal(tv.channelRequests, 0, "not asked for before the section is open");
+      await page.evaluate(() => document.querySelector('[data-section="browse"]').click());
+      const list = '[data-key="subscriptionHiddenChannels"]';
+      assert.match(await page.textContent(list), /Getting your channels from the TV/);
+      await page.waitForSelector(list + ' button.suggest:has-text("Alpha")');
+      assert.deepEqual(await page.$$eval(list + " button.suggest", (all) => all.map((b) => b.textContent)),
+        ["\u2713 gnu", "\u2713 Gone", "Alpha", "Zed <b>"], "chosen ones first, none twice");
+      assert.equal(await page.isVisible(list + ' [role="status"]'), false);
+      await page.click(list + ' button.suggest:has-text("Alpha")');
+      await page.click("#saveBtn");
+      await page.waitForFunction(() => document.getElementById("conn").textContent.indexOf("revision 4") !== -1);
+      assert.deepEqual(tv.config.subscriptionHiddenChannels, ["gnu", "Gone", "Alpha"]);
+      assert.equal(tv.channelRequests, 2, "asked once per visit");
       assert.deepEqual(errors, []);
       await context.close();
     });

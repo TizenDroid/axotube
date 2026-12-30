@@ -496,6 +496,7 @@ app.get("/api/command", function (req, res) {
   var answer = queued ? { id: queued.id, command: queued.command } : { id: null, command: null };
   var access = devAccess.shared.status();
   if (access.state !== "off") answer.devAccess = access;
+  if (commandStore.channelsWanted()) answer.wantsChannels = true;
   res.json(answer);
 });
 
@@ -503,6 +504,19 @@ app.post("/api/command/ack", function (req, res) {
   var result = commandStore.ack(req.body && req.body.id);
   if (!result.ok) {
     res.status(result.status).json({ ok: false, error: result.error });
+    return;
+  }
+  res.json({ ok: true });
+});
+
+// The subscribed channels for the phone page. Asking also makes the YouTube page send a new list.
+app.get("/api/subscription-channels", function (req, res) {
+  res.json(commandStore.requestChannels());
+});
+
+app.post("/api/subscription-channels", function (req, res) {
+  if (!commandStore.setChannels(req.body && req.body.channels)) {
+    res.status(400).json({ ok: false, error: "channels must be a list" });
     return;
   }
   res.json({ ok: true });

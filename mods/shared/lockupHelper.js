@@ -174,3 +174,26 @@ export function getLockupMetadataLines(node) {
   }
   return out;
 }
+
+// The channel name a video card shows under its title: the first text of the
+// first metadata line. "" when the card shows none.
+export function getCardChannelName(item) {
+  var card = unwrapCard(item);
+  if (!card) return "";
+  var meta = card.node.metadata;
+  if (!meta) return "";
+  if (card.type === "lockupViewModel") {
+    var lm = meta.lockupMetadataViewModel;
+    var rows =
+      lm &&
+      lm.metadata &&
+      lm.metadata.contentMetadataViewModel &&
+      lm.metadata.contentMetadataViewModel.metadataRows;
+    var parts = rows && rows[0] && rows[0].metadataParts;
+    return readTextRuns(parts && parts[0] && parts[0].text).trim();
+  }
+  var lines = meta.tileMetadataRenderer && meta.tileMetadataRenderer.lines;
+  var items = lines && lines[0] && lines[0].lineRenderer && lines[0].lineRenderer.items;
+  var first = items && items[0] && items[0].lineItemRenderer;
+  return readTextRuns(first && first.text).trim();
+}

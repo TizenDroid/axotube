@@ -187,11 +187,13 @@ function buildTags(reg, ctrl) {
   row.setAttribute("role", "group");
   row.setAttribute("aria-labelledby", "lbl-" + key);
   // A saved value this page does not know still gets a button, so it can be removed.
-  var values = Object.keys(reg.s.options);
+  // A list without options (channel names) starts with such values.
+  var values = Object.keys(reg.s.options || {});
   (draft[key] || []).forEach(function (value) {
     if (values.indexOf(value) === -1) values.push(value);
   });
-  var buttons = values.map(function (value) {
+  var buttons = [];
+  function addButton(value) {
     var b = button("", "suggest", function () {
       var current = draft[key] || [];
       draft[key] = current.indexOf(value) === -1
@@ -200,9 +202,10 @@ function buildTags(reg, ctrl) {
       render();
       afterChange();
     });
-    row.appendChild(b);
-    return { value: value, btn: b };
-  });
+    row.insertBefore(b, row.querySelector(".tag-entry"));
+    buttons.push({ value: value, btn: b });
+  }
+  values.forEach(addButton);
   function render() {
     var current = draft[key] || [];
     buttons.forEach(function (item) {
@@ -213,6 +216,44 @@ function buildTags(reg, ctrl) {
   }
   render();
   ctrl.appendChild(row);
+  if (reg.s.options) return;
+  var entry = el("div", "tag-entry");
+  var input = el("input");
+  input.type = "text";
+  input.placeholder = reg.s.placeholder || "Add a value";
+  input.setAttribute("aria-label", "Add to " + reg.s.label);
+  input.maxLength = 60;
+  function addValue() {
+    var value = input.value.trim();
+    input.value = "";
+    if (!value) return;
+    if (!buttons.some(function (item) { return item.value === value; })) addButton(value);
+    var current = draft[key] || [];
+    if (current.indexOf(value) === -1) draft[key] = current.concat([value]);
+    render();
+    afterChange();
+  }
+  input.addEventListener("keydown", function (e) {
+    if (e.key === "Enter") { e.preventDefault(); addValue(); }
+  });
+  entry.appendChild(input);
+  entry.appendChild(button("Add", "btn", addValue));
+  row.appendChild(entry);
+  if (!reg.s.optionsFromTv) return;
+  var status = el("p", "setting-desc", "Getting your channels from the TV\u2026");
+  status.setAttribute("role", "status");
+  ctrl.appendChild(status);
+  loadTvChannels().then(function (names) {
+    status.hidden = !!names;
+    status.textContent = names ? "" : "No channels received. Open YouTube on the TV and then this section again, or type a name.";
+    // The filter ignores upper and lower case, so a typed name is not offered twice.
+    var known = {};
+    buttons.forEach(function (item) { known["$" + item.value.toLowerCase()] = true; });
+    (names || []).forEach(function (name) {
+      if (!known["$" + name.toLowerCase()]) addButton(name);
+    });
+    render();
+  });
 }
 
 // The option a saved command stands for: "" when nothing is saved, and the same

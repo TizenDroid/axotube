@@ -4,6 +4,7 @@ import modernUI, {
   buildSettingsTree,
   registerSettingsAction,
 } from "../ui/settings.js";
+import { listSubscriptionChannels } from "../ui/settings/subscriptionChannels.js";
 
 (function () {
   var win = typeof window !== "undefined" ? window : null;
@@ -16,5 +17,6 @@ import modernUI, {
     handleSettingsAction: handleSettingsAction,
     buildSettingsTree: buildSettingsTree,
     registerSettingsAction: registerSettingsAction,
+    listSubscriptionChannels: listSubscriptionChannels,
   };
 })();

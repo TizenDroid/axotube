@@ -22,6 +22,7 @@ import {
 } from "./localMediaOverlay.js";
 
 import { handleDevAccessStatus } from "./devAccess.js";
+import { listSubscriptionChannels } from "../chunks/settingsLazy.js";
 import { scheduleTimeout } from "../shared/scheduler.js";
 import { isNavBusy, getNavBusyRemainingMs } from "../shared/keyDispatcher.js";
 import { debugLog } from "../shared/debugLog.js";
@@ -49,6 +50,7 @@ const NOW_PLAYING_PROGRESS_INTERVAL_MS = 30000;
 let pushTimer = null;
 let serviceToastShown = false;
 let pairingCodeShown = false;
+let sharingChannels = false;
 let lastExecutedCommandId = null;
 let lastExecutedCommandNeedsReload = false;
 
@@ -409,6 +411,26 @@ function acknowledgeExecutedCommand(id) {
   });
 }
 
+// The phone page offers the subscribed channels to pick from. Without an answer the
+// service keeps asking for a minute, so a failure here is simply tried again.
+function shareSubscriptionChannels() {
+  if (sharingChannels) return;
+  sharingChannels = true;
+  listSubscriptionChannels()
+    .then((channels) => {
+      if (!channels) return;
+      return fetchWithTimeout(`${serviceBaseUrl()}/api/subscription-channels`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: nativeJSONStringify({ channels }),
+      });
+    })
+    .catch((err) => debugLog("filters", "could not send the channel list to the phone page:", String((err && err.message) || err)))
+    .then(() => {
+      sharingChannels = false;
+    });
+}
+
 function consumeCommand() {
   if (!serviceHost() || commandPolling || circuitOpen || pollFailures > 0) return;
   commandPolling = true;
@@ -419,6 +441,7 @@ function consumeCommand() {
     })
     .then((data) => {
       handleDevAccessStatus(serviceBaseUrl(), data && data.devAccess);
+      if (data && data.wantsChannels) shareSubscriptionChannels();
       if (!data || !data.command || !data.id) return;
       noteCompanionActivity();
       const id = data.id;

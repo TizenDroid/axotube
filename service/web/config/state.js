@@ -27,6 +27,7 @@ var devAccess = { state: "", remainingMs: 0, note: "", code: "" }; // state stay
 var devAccessTimer = null;
 var diag = { summary: "", log: "" };
 var nowPlayingState = null;
+var tvChannels = null; // Promise for the subscribed channels, null until asked for
 var sbSubmit = { videoId: "", startTime: "", endTime: "", category: "sponsor", note: "", error: "", busy: false };
 var toastTimer = null;
 

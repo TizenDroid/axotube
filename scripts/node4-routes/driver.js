@@ -370,6 +370,34 @@ step("nowplaying clears when the body is missing", function () {
   });
 });
 
+step("the phone page asks for the channels and the YouTube page answers", function () {
+  return loopback("GET", "/api/command").then(function (res) {
+    expect(!("wantsChannels" in res.json), "channels: wanted before anyone asked");
+    return loopback("GET", "/api/subscription-channels");
+  }).then(function (res) {
+    expectStatus(res, 200, "channels get");
+    expect(res.json.channels === null, "channels: not null at first");
+    return loopback("GET", "/api/command");
+  }).then(function (res) {
+    expect(res.json.wantsChannels === true, "channels: the YouTube page is not asked");
+    return loopback("POST", "/api/subscription-channels", {}, { channels: ["B", "", 5, "a"] });
+  }).then(function (res) {
+    expectStatus(res, 200, "channels post");
+    return loopback("GET", "/api/command");
+  }).then(function (res) {
+    expect(!("wantsChannels" in res.json), "channels: still wanted after the answer");
+    return loopback("GET", "/api/subscription-channels");
+  }).then(function (res) {
+    expect(JSON.stringify(res.json.channels) === '["B","a"]', "channels: names not stored");
+  });
+});
+
+step("a channel list that is no list is refused", function () {
+  return loopback("POST", "/api/subscription-channels", {}, { channels: "x" }).then(function (res) {
+    expectStatus(res, 400, "channels no list");
+  });
+});
+
 step("diagnostics summary is JSON", function () {
   return loopback("GET", "/api/diagnostics").then(function (res) {
     expectStatus(res, 200, "diagnostics");

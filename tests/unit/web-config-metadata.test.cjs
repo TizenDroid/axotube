@@ -137,8 +137,11 @@ test("TV startup pages leave out hidden sidebar items, but keep Home and the cur
   assert.ok(!names.includes("Sports"));
 });
 
-test("every tags control has a fixed set of options", () => {
+// Lists of free text, entered in a field on the phone page.
+const FREE_LISTS = ["subscriptionHiddenChannels"];
+
+test("every tags control has a fixed set of options, or is a known free list", () => {
   for (const [key, s] of Object.entries(ui.settings)) {
-    if (s.control === "tags") assert.ok(s.options && Object.keys(s.options).length, key + " has no options");
+    if (s.control === "tags" && !FREE_LISTS.includes(key)) assert.ok(s.options && Object.keys(s.options).length, key + " has no options");
   }
 });

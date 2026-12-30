@@ -14,6 +14,7 @@ const ROOT = path.resolve(__dirname, "..", "..");
 const SOURCE = [
   "mods/ui/settings/manifestSettings.generated.js",
   "mods/ui/settings/metadata.js",
+  "mods/ui/settings/subscriptionChannels.js",
   "mods/ui/settings/sections.js",
   "mods/ui/settings/treeBuilder.js",
   "mods/ui/settings/renderers.js",
@@ -75,6 +76,7 @@ function harness(initial = {}, pairing = null, status = { checked: true, service
       });
       done(true);
     },
+    debugLog() {},
     showToast: (title, text) => toasts.push(text),
     location: hostLocation,
     showModal: (header, content, id, update) =>
@@ -627,4 +629,17 @@ test("Reset all settings opens a 2-option confirmation submenu and SETTINGS_RESE
   assert.ok(h.toasts.includes("settings.reset.allDone"), "reset all toast shown");
   assert.equal(last(h).id, "axo-settings", "refreshed back to root panel");
   assert.equal(last(h).update, true, "root updated in place");
+});
+
+test("checking a channel in the Subscriptions list stores it and keeps the row in place", () => {
+  const h = harness({ subscriptionHiddenChannels: ["One", "Two"] });
+  h.api.modernUI();
+  open(h, "settings.sections.browse.title");
+  open(h, "settings.submenus.hideElements.title");
+  open(h, "settings.submenus.hideSubscriptions.title");
+  const rows = open(h, "settings.browsing.subscriptionChannels.title");
+  assert.deepEqual(Array.from(rows.slice(0, 2), (r) => [r.title, r.secondaryIcon]), [["One", "CHECK_BOX"], ["Two", "CHECK_BOX"]]);
+  h.api.handleSettingsAction(action(rows[0]).action, action(rows[0]).parameters);
+  assert.deepEqual(Array.from(h.config.subscriptionHiddenChannels), ["Two"]);
+  assert.deepEqual(Array.from(last(h).rows.slice(0, 2), (r) => [r.title, r.secondaryIcon]), [["One", "CHECK_BOX_OUTLINE_BLANK"], ["Two", "CHECK_BOX"]]);
 });
