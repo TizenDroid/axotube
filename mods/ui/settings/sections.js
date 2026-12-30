@@ -352,6 +352,7 @@ export function buildSettingsTree() {
   var hideElementsSub = sec("settings.submenus.hideElements", "VISIBILITY_OFF", [
     pick("hideMembersOnlyVideos"),
     pick("hideChannelShelves"),
+    pick("hideMusicShelf"),
     pick("hideQualityBadges"),
     hiddenChannelsNode(),
     // Settings for one part of YouTube only get a menu of their own.

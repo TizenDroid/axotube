@@ -11,6 +11,9 @@ Each release tag (`vX.Y.Z`) automatically pulls its matching `## vX.Y.Z` section
 - **Hidden channels**: the list in Settings → Home & Browsing → Hide Elements (and in Simple mode) shows them; selecting one shows its videos again. The phone page can edit the list too.
 - Channels are matched by name, because tiles carry no channel id. In a shared video ("X and 2 more") the first channel counts. A renamed channel shows up again, channels with the same name are hidden together, and tiles without a channel name (Shorts) stay.
 
+### Browsing
+- **Hide the Music Row (`musicShelfHider.js`, `settings/browse.json`):** New **Music row** switch (off by default) in the **Hide Elements** menu removes the YouTube Music row ("Listen again" with a "More music" link) from Home. The row is recognised by its link to the music section, so it works in every language. The Music page is left alone.
+
 ## v1.94.0
 
 ### Proxy Surgery, Virtualization & Runtime Engine
