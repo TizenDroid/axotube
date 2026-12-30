@@ -2,7 +2,7 @@
 import { registerChunk } from "../core/chunkLoader.js";
 import { initDeArrow, deArrowTitleFor, getDeArrowData, getOriginalTile } from "../features/deArrow.js";
 import { applyDeArrowPeek } from "../features/deArrowPeek.js";
-import { addLongPress } from "../features/longPressMenu.js";
+import { addLongPress, initLongPressPanel, destroyLongPressPanel } from "../features/longPressMenu.js";
 import {
   initContinueWatchingShelf,
   destroyContinueWatchingShelf,
@@ -25,6 +25,8 @@ registerChunk("browse-feeds", {
   getOriginalTile: getOriginalTile,
   applyDeArrowPeek: applyDeArrowPeek,
   addLongPress: addLongPress,
+  initLongPressPanel: initLongPressPanel,
+  destroyLongPressPanel: destroyLongPressPanel,
   initContinueWatchingShelf: initContinueWatchingShelf,
   destroyContinueWatchingShelf: destroyContinueWatchingShelf,
   injectContinueWatchingShelf: injectContinueWatchingShelf,

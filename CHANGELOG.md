@@ -9,6 +9,9 @@ Each release tag (`vX.Y.Z`) automatically pulls its matching `## vX.Y.Z` section
 ### Browsing
 - **Translated channel names**: YouTube can show a channel as "Cloud Kid" in the list but "CloudKid" on its videos. Spaces no longer count when channel names are compared, in **Subscription channels** and **Hidden channels**, so such a channel is left out as chosen.
 
+### Long-Press Menu on Home
+- AxoTube's entries (Add to Queue, Video Details, Hide This Channel and others) were missing from the long-press menu on Home. YouTube now loads that menu only when OK is held, so the entries are added to it at that moment.
+
 ## v1.95.1
 
 ### Performance & Reliability Fixes
