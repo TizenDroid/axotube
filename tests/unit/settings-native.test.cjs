@@ -102,6 +102,7 @@ function harness(initial = {}, pairing = null, status = { checked: true, service
     isSafeModeActive: () => false,
     getSleepTimerLabel: () => "Off",
     getSidebarEntries: () => [{ key: "SEARCH", title: "Search" }, { key: "FEsubscriptions", title: "Subs" }],
+    getPinnedChannels: () => [],
     moveSidebarEntry: (key, target) => { config.sidebarContentsOrder = [key, target]; },
     console,
     ...extraCtx,

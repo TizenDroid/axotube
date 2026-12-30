@@ -138,7 +138,7 @@ test("TV startup pages leave out hidden sidebar items, but keep Home and the cur
 });
 
 // Lists of free text, entered in a field on the phone page.
-const FREE_LISTS = ["subscriptionHiddenChannels", "hiddenChannels"];
+const FREE_LISTS = ["sidebarPinnedChannels", "subscriptionHiddenChannels", "hiddenChannels"];
 
 test("every tags control has a fixed set of options, or is a known free list", () => {
   for (const [key, s] of Object.entries(ui.settings)) {
