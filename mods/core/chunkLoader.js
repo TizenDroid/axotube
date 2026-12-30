@@ -263,7 +263,8 @@ export function resolveChunkBaseUrls(opts) {
   if (scriptSrc && /^https?:\/\//i.test(scriptSrc)) {
     var dir = dirOfScriptUrl(scriptSrc);
     if (dir) {
-      return [trimTrailingSlashes(dir) + "/chunks"];
+      // A chunk that loads another chunk has its own copy of this loader: it is in the folder already.
+      return [/\/chunks$/.test(dir) ? dir : trimTrailingSlashes(dir) + "/chunks"];
     }
   }
 
