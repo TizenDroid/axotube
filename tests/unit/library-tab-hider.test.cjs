@@ -8,7 +8,7 @@ const { blank, blankSyntax, loadLockupHelper, BLANK_IMPORT, BLANK_EXPORT, BLANK_
 const chrome47 = require("../support/chrome47.cjs");
 
 const ROOT = path.resolve(__dirname, "..", "..");
-const FILES = ["mods/shared/responsePipeline.js", "mods/features/libraryTabHider.js"];
+const FILES = ["mods/shared/responsePipeline.js", "mods/shared/ytResponseHelpers.js", "mods/features/libraryTabHider.js"];
 const SETTING = require("../../settings/browse.json").hiddenLibraryTabs;
 const ALL = Object.keys(SETTING.options);
 
@@ -154,6 +154,7 @@ test("the tab row goes when Library tabs and Playlist tiles together hide all of
   const load = (file, tail) => vm.runInContext(`(function () {\n${blankSyntax(fs.readFileSync(path.join(ROOT, file), "utf8"))}\n${tail}\n})();`, ctx);
   load("mods/shared/responsePipeline.js", `Object.assign(globalThis, { registerNodeVisitor, REMOVE_NODE,
     parse: function (value) { return installResponsePipeline([])(JSON.stringify(value)); } });`);
+  load("mods/shared/ytResponseHelpers.js", "globalThis.responseBrowseId = responseBrowseId;");
   load("mods/features/libraryTabHider.js", "initLibraryTabHider();");
   load("mods/features/specialPlaylistHider.js", "initSpecialPlaylistHider();");
   const out = JSON.parse(JSON.stringify(ctx.parse(page([shelf(ALL.map(tile)), VIDEOS]))));

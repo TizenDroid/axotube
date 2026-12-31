@@ -8,7 +8,7 @@ const { blank, BLANK_IMPORT, BLANK_EXPORT, BLANK_EXPORT_LIST } = require("../sup
 const chrome47 = require("../support/chrome47.cjs");
 
 const ROOT = path.resolve(__dirname, "..", "..");
-const SHARED = ["mods/shared/responsePipeline.js", "mods/shared/videoBadges.js"];
+const SHARED = ["mods/shared/responsePipeline.js", "mods/shared/ytResponseHelpers.js", "mods/shared/videoBadges.js"];
 const FEATURES = ["mods/features/qualityBadgeHider.js", "mods/features/badgedVideoHider.js"];
 
 function load(settings = { hideQualityBadges: true }, logsOn = true) {
