@@ -44,6 +44,7 @@ function setup(hidden = [], { hash = SUBS, uploaders = {}, feed = null, wrapClie
   });
   loadLockupHelper(ctx);
   const load = (rel, tail) => vm.runInContext(`(function () {\n${read(rel)}\n${tail}\n})();`, ctx, { filename: rel });
+  load("mods/shared/ytResponseHelpers.js", "Object.assign(globalThis, { SHELF_TYPES, SHELF_LIST_KEYS, textOf, responseBrowseId, getShelfItems });");
   load("mods/shared/responsePipeline.js", `Object.assign(globalThis, { registerNodeVisitor, registerResponseHook, walkJsonTree, REMOVE_NODE,
     run: runSinglePassVisitors, metrics: getPipelineMetrics,
     parse: function (value) { return installResponsePipeline([])(JSON.stringify(value)); } });`);

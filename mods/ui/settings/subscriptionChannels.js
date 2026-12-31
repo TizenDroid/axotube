@@ -11,6 +11,7 @@ import { t } from "../../translations/t.js";
 import { debugLog } from "../../shared/debugLog.js";
 import { scheduleTimeout } from "../../shared/scheduler.js";
 import { registerResponseHook, walkJsonTree } from "../../shared/responsePipeline.js";
+import { textOf, responseBrowseId } from "../../shared/ytResponseHelpers.js";
 import { cardVideoId, knownUploaders, nameKey, resolveUploaders, uploaderOf } from "../../features/subscriptionFilter.js";
 
 var SETTING = "subscriptionHiddenChannels";
@@ -77,15 +78,6 @@ function browseClient() {
   return null;
 }
 
-function textOf(value) {
-  if (typeof value === "string") return value;
-  if (!value) return "";
-  if (Array.isArray(value.runs)) {
-    return value.runs.map(function (run) { return (run && run.text) || ""; }).join("");
-  }
-  return value.simpleText || value.content || "";
-}
-
 // The channel tabs open FEsubscriptions, with the channel id inside the base64 params.
 function namesChannel(endpoint) {
   if (CHANNEL_ID_RE.test(String(endpoint.browseId))) return true;
@@ -137,19 +129,6 @@ function readFeed(response) {
     },
   }]);
   return feed;
-}
-
-function responseBrowseId(root) {
-  var tracking = root && root.responseContext && root.responseContext.serviceTrackingParams;
-  if (!Array.isArray(tracking)) return "";
-  for (var i = 0; i < tracking.length; i++) {
-    var params = tracking[i] && tracking[i].params;
-    if (!Array.isArray(params)) continue;
-    for (var j = 0; j < params.length; j++) {
-      if (params[j] && params[j].key === "browse_id" && params[j].value) return String(params[j].value);
-    }
-  }
-  return "";
 }
 
 // One page of the feed, or null. It is read before the filters run: with watched videos hidden,

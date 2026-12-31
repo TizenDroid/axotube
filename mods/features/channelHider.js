@@ -12,16 +12,9 @@ import { reloadBrowsePage } from "./homeReload.js";
 import { buildLookup, firstChannelName, isCardOfChannels, nameKey } from "./subscriptionFilter.js";
 import { t } from "../translations/t.js";
 import { showToast } from "../ui/ytUI.js";
+import { SHELF_TYPES, SHELF_LIST_KEYS } from "../shared/ytResponseHelpers.js";
 
 var CARD_TYPES = ["tileRenderer", "lockupViewModel"];
-var SHELF_TYPES = ["richSectionRenderer", "shelfRenderer", "clusterShelfRenderer", "clusterShelfViewModel"];
-var SHELF_LIST_KEYS = [
-  "horizontalListRenderer",
-  "gridRenderer",
-  "verticalListRenderer",
-  "expandedShelfContentsRenderer",
-  "shelfListViewModel",
-];
 
 var unregisterVisitor = null;
 // Lookup of the hidden names, rebuilt for each response while the list is not empty.

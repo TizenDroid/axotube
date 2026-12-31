@@ -10,7 +10,7 @@ const { blank, BLANK_IMPORT, BLANK_EXPORT, BLANK_EXPORT_LIST } = require("../sup
 const chrome47 = require("../support/chrome47.cjs");
 
 const ROOT = path.resolve(__dirname, "..", "..");
-const FILES = ["mods/shared/responsePipeline.js", "mods/features/viewCountHider.js"];
+const FILES = ["mods/shared/responsePipeline.js", "mods/shared/ytResponseHelpers.js", "mods/features/viewCountHider.js"];
 
 function load(settings = { hideViewCounts: true }) {
   const errors = [];

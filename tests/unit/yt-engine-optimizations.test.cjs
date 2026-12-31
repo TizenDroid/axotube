@@ -159,7 +159,11 @@ test("youtubeTurbo: does not register earlyFlags consumer when performanceMode i
     subscribeBodyClass: () => () => {},
   });
   vm.runInContext(
-    blankSyntax(read("mods/features/youtubeTurbo.js")) +
+    blankSyntax(read("mods/shared/earlyConfig.js")) +
+      "\n" +
+      blankSyntax(read("mods/features/youtubeTurboEarly.js")) +
+      "\n" +
+      blankSyntax(read("mods/features/youtubeTurbo.js")) +
       "\n;globalThis.__m = { initYoutubeTurbo, destroyYoutubeTurbo, applyTurboBodyClasses };",
     ctx,
     { filename: "youtubeTurbo.js" },

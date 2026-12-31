@@ -4,6 +4,12 @@ All notable changes to AxoTube are documented in this file.
 
 Each release tag (`vX.Y.Z`) automatically pulls its matching `## vX.Y.Z` section from this file into the GitHub Release body (below `TBI_METADATA` and above GitHub's auto-generated changelog).
 
+## v1.96.1
+
+### Performance & Code Cleanup
+- **Slimmed `dist/early.js` by 58.4% (`96.0 KB` → `39.9 KB`):** Added zero-dependency [mods/shared/earlyConfig.js](mods/shared/earlyConfig.js) and split early boot modules (`youtubeTurboEarly.js`, `codecPreferenceEarly.js`, `experimentalResolutionEarly.js`) so `early.js` no longer bundles `polyfills.js`, `config.js`, `configPolicy.js`, `settings-manifest.json`, `domBus.js`, `ytSelectors.js`, `responsePipeline.js`, `scheduler.js`, or `nativeHost.js`. Preserves the `codecPriority: "resolution"` response hook in `userScript.js` via a separate `__axotubeCodecProbeOwner` guard.
+- **Shared YouTube response helpers (`mods/shared/ytResponseHelpers.js`):** Consolidated duplicated `responseBrowseId`, `textOf`, `SHELF_TYPES` (consistently including `richSectionRenderer`), `SHELF_LIST_KEYS`, and `getShelfItems` across `libraryTabHider.js`, `musicShelfHider.js`, `channelHider.js`, `badgedVideoHider.js`, `sidebarLayout.js`, `viewCountHider.js`, `videoBadges.js`, and `subscriptionChannels.js`.
+
 ## v1.96.0
 
 ### Fixes & Hardening

@@ -5,9 +5,8 @@
 import { configRead } from "../config.js";
 import { registerNodeVisitor, REMOVE_NODE } from "../shared/responsePipeline.js";
 import { debugLog } from "../shared/debugLog.js";
+import { SHELF_TYPES, responseBrowseId } from "../shared/ytResponseHelpers.js";
 
-// richSectionRenderer wraps a shelf; removing only the shelf would leave it empty.
-var SHELF_KEYS = ["richSectionRenderer", "shelfRenderer", "clusterShelfRenderer", "clusterShelfViewModel"];
 // FEmusic_home and friends, and the TV app's own music section.
 var MUSIC_BROWSE_ID = /^FE(?:music|topics_music)/;
 var HOME_BROWSE_ID = /^FE(?:what_to_watch|topics)$/;
@@ -29,23 +28,6 @@ function findMusicLink(node, depth) {
     if (keys[i] === "parameters" || keys[i] === "onLongPressCommand") continue;
     var found = findMusicLink(node[keys[i]], depth + 1);
     if (found) return found;
-  }
-  return "";
-}
-
-// The page a response says it belongs to, "" when it does not say.
-function responseBrowseId(root) {
-  var browse = root.contents && root.contents.tvBrowseRenderer;
-  var surface = browse && browse.content && browse.content.tvSurfaceContentRenderer;
-  if (surface && typeof surface.browseId === "string" && surface.browseId) return surface.browseId;
-  var services = root.responseContext && root.responseContext.serviceTrackingParams;
-  if (!Array.isArray(services)) return "";
-  for (var i = 0; i < services.length; i++) {
-    var params = services[i] && services[i].params;
-    if (!Array.isArray(params)) continue;
-    for (var j = 0; j < params.length; j++) {
-      if (params[j] && params[j].key === "browse_id" && params[j].value) return String(params[j].value);
-    }
   }
   return "";
 }
@@ -74,7 +56,7 @@ function musicShelfVisitor(node) {
 
 export function initMusicShelfHider() {
   if (unregister) return;
-  unregister = registerNodeVisitor(SHELF_KEYS, musicShelfVisitor, {
+  unregister = registerNodeVisitor(SHELF_TYPES, musicShelfVisitor, {
     name: "musicShelfHider",
     priority: 13,
     shouldRun: function (root, meta) {

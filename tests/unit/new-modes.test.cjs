@@ -11,13 +11,22 @@ const chrome47 = require("../support/chrome47.cjs");
 const ROOT = path.resolve(__dirname, "..", "..");
 
 function load(file, ctx) {
-  const src = fs
-    .readFileSync(path.join(ROOT, file), "utf8")
-    .replace(BLANK_IMPORT, blank)
-    .replace(BLANK_EXPORT_LIST, blank).replace(BLANK_EXPORT, blank);
+  const strip = (rel) =>
+    fs
+      .readFileSync(path.join(ROOT, rel), "utf8")
+      .replace(BLANK_IMPORT, blank)
+      .replace(BLANK_EXPORT_LIST, blank)
+      .replace(BLANK_EXPORT, blank);
+  let extra = "";
+  if (file.includes("experimentalResolution")) {
+    extra = strip("mods/shared/earlyConfig.js") + "\n" + strip("mods/features/experimentalResolutionEarly.js") + "\n";
+  } else if (file.includes("codecPreference")) {
+    extra = strip("mods/shared/earlyConfig.js") + "\n" + strip("mods/features/codecPreferenceEarly.js") + "\n";
+  }
+  const src = strip(file);
   const rs = fs.readFileSync(path.join(ROOT, "mods/core/runtimeState.js"), "utf8").replace(/^export\s+\{[\s\S]*?\};?\s*$/gm, "").replace(/^export\s+(?=(?:var|function)\b)/gm, "");
   const initCall = file.includes("experimentalResolution") ? "\n;initExperimentalResolution();" : file.includes("codecPreference") ? "\n;initCodecPreference();" : file.includes("userAgentSpoofing") ? "\n;initUserAgentSpoofing();" : "";
-  vm.runInContext(rs + "\n;exposeDebugHandle(window);\n" + src + initCall, ctx, { filename: file });
+  vm.runInContext(rs + "\n;exposeDebugHandle(window);\n" + extra + src + initCall, ctx, { filename: file });
 }
 
 function makeWindow(extra = {}) {

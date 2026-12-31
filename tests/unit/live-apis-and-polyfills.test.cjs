@@ -544,7 +544,12 @@ test("noTranslation/audioTrack.js detects live 2026 Leanback minified Fb auto-du
 // -----------------------------------------------------------------------------
 
 test("codecPreference.js resolution vs codec priority preserves 1080p VP9/AV1 while keeping 720p avc1", async () => {
-  const src = stripEsm(readFile("mods/features/codecPreference.js"));
+  const src =
+    stripEsm(readFile("mods/shared/earlyConfig.js")) +
+    "\n" +
+    stripEsm(readFile("mods/features/codecPreferenceEarly.js")) +
+    "\n" +
+    stripEsm(readFile("mods/features/codecPreference.js"));
 
   function runCodecHarness(preference, priority, hwCodecs) {
     const hooks = [];
@@ -755,10 +760,12 @@ test("audioTrack.js getLanguageInfo skips DOM nodes, circular refs, captionTrack
   assert.equal(mod.isAutoDubbedAudioTrack(track), true);
 });
 
-test("dist/early.js and dist/userScript.legacy.js contain no unresolved require(legacyPolyfills)", () => {
-  for (const rel of ["dist/early.js", "dist/userScript.legacy.js"]) {
-    const built = readFile(rel);
-    assert.ok(built.includes("__axotubePolyfills"), `${rel} must bundle legacyPolyfills`);
-    assert.equal(/require\(["'][^"']*legacyPolyfills/.test(built), false, `${rel} must not contain unresolved require()`);
-  }
+test("dist/early.js stays lean without legacyPolyfills, and dist/userScript.legacy.js bundles it cleanly", () => {
+  const earlyBuilt = readFile("dist/early.js");
+  assert.equal(/require\(["'][^"']*legacyPolyfills/.test(earlyBuilt), false, "dist/early.js must not contain unresolved require()");
+  assert.equal(earlyBuilt.includes("__axotubePolyfills"), false, "dist/early.js must not bundle legacyPolyfills");
+
+  const legacyBuilt = readFile("dist/userScript.legacy.js");
+  assert.ok(legacyBuilt.includes("__axotubePolyfills"), "dist/userScript.legacy.js must bundle legacyPolyfills");
+  assert.equal(/require\(["'][^"']*legacyPolyfills/.test(legacyBuilt), false, "dist/userScript.legacy.js must not contain unresolved require()");
 });

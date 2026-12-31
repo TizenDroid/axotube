@@ -3,6 +3,7 @@
 // shelf, whose tiles can also arrive later in a horizontalListContinuation.
 // Stays in the main bundle: a lazy chunk would miss the first Library response.
 import { configRead } from "../config.js";
+import { responseBrowseId } from "../shared/ytResponseHelpers.js";
 import { registerNodeVisitor, REMOVE_NODE } from "../shared/responsePipeline.js";
 import { debugLog } from "../shared/debugLog.js";
 
@@ -80,23 +81,6 @@ function libraryTabVisitor(node, ctx) {
     return;
   }
   return filterShelf(node);
-}
-
-// The page a response says it belongs to, "" when it does not say.
-function responseBrowseId(root) {
-  var services = root.responseContext && root.responseContext.serviceTrackingParams;
-  if (Array.isArray(services)) {
-    for (var i = 0; i < services.length; i++) {
-      var params = services[i] && services[i].params;
-      if (!Array.isArray(params)) continue;
-      for (var j = 0; j < params.length; j++) {
-        if (params[j] && params[j].key === "browse_id" && params[j].value) return String(params[j].value);
-      }
-    }
-  }
-  var browse = root.contents && root.contents.tvBrowseRenderer;
-  var target = browse && browse.targetId;
-  return typeof target === "string" && target.indexOf("browse-feed") === 0 ? target.slice(11) : "";
 }
 
 // The response goes first, because the address can still be the old page while it loads.

@@ -4,6 +4,7 @@
 // "Hide sidebar channels" is on.
 // Strictly ES5 / Chromium 38-47 safe.
 import { configRead, configWrite } from "../config.js";
+import { textOf, responseBrowseId } from "../shared/ytResponseHelpers.js";
 import { resolveGuideItemKey } from "../ui/customGuideAction.js";
 import { ButtonRenderer, showToast } from "../ui/ytUI.js";
 import { registerResponseHook } from "../shared/responsePipeline.js";
@@ -19,14 +20,6 @@ var unhook = null;
 function listSetting(key) {
   var value = configRead(key);
   return Array.isArray(value) ? value : [];
-}
-
-function textOf(value) {
-  if (!value) return "";
-  if (Array.isArray(value.runs)) {
-    return value.runs.map(function (run) { return (run && run.text) || ""; }).join("");
-  }
-  return value.simpleText || "";
 }
 
 function entryKey(item) {
@@ -148,16 +141,8 @@ export function moveSidebarEntry(key, targetKey) {
 }
 
 function channelIdOf(r) {
-  var services = (r.responseContext && r.responseContext.serviceTrackingParams) || [];
-  for (var i = 0; i < services.length; i++) {
-    var params = (services[i] && services[i].params) || [];
-    for (var j = 0; j < params.length; j++) {
-      if (params[j] && params[j].key === "browse_id" && CHANNEL_ID_RE.test(params[j].value)) {
-        return params[j].value;
-      }
-    }
-  }
-  return "";
+  var id = responseBrowseId(r);
+  return CHANNEL_ID_RE.test(id) ? id : "";
 }
 
 export function addSidebarChannelButton(r) {

@@ -57,8 +57,10 @@ function setup(hidden = [], { writeOk = true, uploaders = {}, hash = "#/" } = {}
     longPressData: () => ({ showMenuCommand: { menu: { menuRenderer: { items: [] } } } }),
   });
   loadLockupHelper(ctx);
-  for (const rel of ["mods/shared/responsePipeline.js", "mods/features/subscriptionFilter.js", "mods/features/homeReload.js", "mods/features/channelHider.js", "mods/features/longPressMenu.js"]) {
+  for (const rel of ["mods/shared/responsePipeline.js", "mods/shared/ytResponseHelpers.js", "mods/features/subscriptionFilter.js", "mods/features/homeReload.js", "mods/features/channelHider.js", "mods/features/longPressMenu.js"]) {
     vm.runInContext(`(function () {\n${read(rel)}\n` + {
+      "mods/shared/ytResponseHelpers.js":
+        "Object.assign(globalThis, { SHELF_TYPES, SHELF_LIST_KEYS, textOf, responseBrowseId, getShelfItems });",
       "mods/shared/responsePipeline.js":
         "globalThis.registerNodeVisitor = registerNodeVisitor; globalThis.REMOVE_NODE = REMOVE_NODE; globalThis.run = runSinglePassVisitors; globalThis.metrics = getPipelineMetrics;",
       "mods/features/subscriptionFilter.js":

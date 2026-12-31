@@ -12,6 +12,7 @@ const ROOT = path.resolve(__dirname, "..", "..");
 const read = (rel) => blankSyntax(fs.readFileSync(path.join(ROOT, rel), "utf8"));
 const SCHEMA = JSON.parse(fs.readFileSync(path.join(ROOT, "config-schema.json"), "utf8"));
 const SOURCE = [
+  "mods/shared/ytResponseHelpers.js",
   "mods/ui/customGuideAction.js",
   "mods/features/sidebarLayout.js",
   "mods/ui/settings/sidebarOrder.js",

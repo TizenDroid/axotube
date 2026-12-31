@@ -13,6 +13,8 @@
 
 var MAX_FIND_DEPTH = 12; // card -> badge
 var MAX_READ_DEPTH = 6; // badge -> its text
+import { textOf } from "./ytResponseHelpers.js";
+
 var MAX_BADGES = 12;
 
 var BADGE_KEY = /badge/i;
@@ -43,21 +45,6 @@ var CATEGORIES = [
     label: /(free|kostenlos|gratis) (with ads|mit werbung|con anuncios|con pubblicità|com anúncios|met advertenties)|gratuit avec (des )?(annonces|publicités?)|^\s*(free|free to watch|watch free|kostenlos|gratis|gratuit|gratuito)\s*$/i,
   },
 ];
-
-function textOf(value) {
-  if (!value) return "";
-  if (typeof value === "string") return value;
-  if (typeof value !== "object") return "";
-  if (typeof value.simpleText === "string") return value.simpleText;
-  if (typeof value.content === "string") return value.content;
-  var out = "";
-  if (Array.isArray(value.runs)) {
-    for (var i = 0; i < value.runs.length; i++) {
-      if (value.runs[i] && typeof value.runs[i].text === "string") out += value.runs[i].text;
-    }
-  }
-  return out;
-}
 
 function addBadge(out, style, label) {
   if ((!style && !label) || out.length >= MAX_BADGES) return;

@@ -10,6 +10,7 @@ const chrome47 = require("../support/chrome47.cjs");
 const ROOT = path.resolve(__dirname, "..", "..");
 const FILES = [
   "mods/shared/responsePipeline.js",
+  "mods/shared/ytResponseHelpers.js",
   "mods/shared/videoBadges.js",
   "mods/features/badgedVideoHider.js",
 ];

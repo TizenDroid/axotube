@@ -2,14 +2,12 @@
 // it runs before YouTube's own scripts. Only features that must already be in
 // place when the player starts belong here. Each feature installs once, from
 // whichever bundle loads first (see the owner guards in those modules).
-// Polyfills first, as in userScript.js. config.js (imported below) calls
-// `new EventTarget()`, which older Tizen engines do not allow without this.
-import "./polyfills.js";
-import { initExperimentalResolution } from "./features/experimentalResolution.js";
-import { initCodecPreference } from "./features/codecPreference.js";
+// Zero polyfills / config.js / domBus / responsePipeline imports keep early.js tiny.
+import { installEarlyExperimentalResolution } from "./features/experimentalResolutionEarly.js";
+import { installEarlyCodecProbe } from "./features/codecPreferenceEarly.js";
 import { installCorsShim } from "./features/corsShim.js";
 import { installEarlyFlags } from "./shared/earlyFlags.js";
-import { installEarlyYoutubeTurbo } from "./features/youtubeTurbo.js";
+import { installEarlyYoutubeTurbo } from "./features/youtubeTurboEarly.js";
 
 var WATCHDOG_STORAGE_KEY = "axotube:boot:watchdog";
 var REAL_VISIBILITY_EVENT = "axotube:realvisibilitychange";
@@ -426,11 +424,11 @@ if (!isSafeModeActive()) {
   // Install resolution and codec overrides BEFORE YouTube probes
   // MediaSource.isTypeSupported / h5vcc.system.
   try {
-    initExperimentalResolution();
+    installEarlyExperimentalResolution(window);
   } catch (e) {}
 
   try {
-    initCodecPreference();
+    installEarlyCodecProbe(window);
   } catch (e) {}
 
   // Install centralized early YouTube TV experiment flag hooks (ytcfg + environment).

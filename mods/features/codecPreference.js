@@ -2,29 +2,19 @@ import { configRead, configChangeEmitter } from "../config.js";
 import { getHostBridge } from "../shared/nativeHost.js";
 import { registerResponseHook } from "../shared/responsePipeline.js";
 import { scheduleTimeout } from "../shared/scheduler.js";
+import {
+  FAMILY_CODECS,
+  resolveEffectivePreference,
+  resolveBlockedPrefixes,
+  installCodecProbeOnly,
+} from "./codecPreferenceEarly.js";
+
+export { resolveBlockedPrefixes };
 
 // Preferred video codec with Resolution vs. Codec priority support.
-// - "codec" (Strict Codec Lock): refuses non-preferred video codec families via
-//   MediaSource.isTypeSupported and navigator.mediaCapabilities.decodingInfo.
-// - "resolution" (Prefer Higher Resolution, default): keeps VP9/AV1 available
-//   in isTypeSupported so 1080p/4K streams are not capped, and registers a
-//   responsePipeline hook that filters adaptiveFormats per resolution tier
-//   (keeping preferred codec at heights where it exists, while preserving
-//   higher-resolution codecs where the preferred codec is unavailable).
-// Android TV hardware-only AV1 blocking (hw.av1 === false) stays active in both modes.
+// Early probe patching lives in ./codecPreferenceEarly.js so early.js never
+// bundles responsePipeline.js, config.js, scheduler.js, or nativeHost.js.
 // Strictly ES5 / Chromium 38-56 safe.
-
-var FAMILY_CODECS = {
-  avc1: ["avc1"],
-  vp9: ["vp09", "vp9"],
-  av01: ["av01"],
-};
-
-var HW_FLAG_FOR_FAMILY = {
-  avc1: "avc",
-  vp9: "vp9",
-  av01: "av1",
-};
 
 function readHardwareCodecs() {
   if (typeof getHostBridge !== "function") return null;
@@ -52,52 +42,6 @@ function normalizePriority(priorityOverride) {
     }
   } catch (e) {}
   return "codec";
-}
-
-function resolveEffectivePreference(preference, hw) {
-  var effectivePref = preference;
-  if (hw && FAMILY_CODECS[effectivePref]) {
-    var hwKey = HW_FLAG_FOR_FAMILY[effectivePref];
-    if (hwKey && hw[hwKey] === false) {
-      // Do not force a software-only codec on Android TV hardware.
-      effectivePref = "any";
-    }
-  }
-  return effectivePref;
-}
-
-export function resolveBlockedPrefixes(preference, hwCodecs, priority) {
-  var hw = hwCodecs && typeof hwCodecs === "object" && !Array.isArray(hwCodecs) ? hwCodecs : null;
-  var effectivePref = resolveEffectivePreference(preference, hw);
-
-  var blocked = [];
-  if (priority !== "resolution" && FAMILY_CODECS[effectivePref]) {
-    var families = Object.keys(FAMILY_CODECS);
-    for (var i = 0; i < families.length; i++) {
-      var family = families[i];
-      if (family !== effectivePref) {
-        blocked = blocked.concat(FAMILY_CODECS[family]);
-      }
-    }
-  }
-
-  // On Android TV with hardware codec detection, avoid software-only AV1 decoding.
-  if (hw && hw.av1 === false && blocked.indexOf("av01") === -1) {
-    blocked.push("av01");
-  }
-
-  return blocked;
-}
-
-function isBlockedCodecString(mimeType, blocked) {
-  if (!mimeType || !blocked || !blocked.length) return false;
-  var lower = String(mimeType).toLowerCase();
-  if (lower.indexOf("codecs") !== -1) {
-    for (var i = 0; i < blocked.length; i++) {
-      if (lower.indexOf(blocked[i]) !== -1) return true;
-    }
-  }
-  return false;
 }
 
 function matchesCodecFamily(mimeType, family) {
@@ -212,7 +156,6 @@ export function installCodecPreference(preference, hwCodecsOverride, priorityOve
   var hw = hwCodecsOverride !== undefined ? hwCodecsOverride : readHardwareCodecs();
   var priority = normalizePriority(priorityOverride);
   var effectivePref = resolveEffectivePreference(preference, hw);
-  var blocked = resolveBlockedPrefixes(preference, hw, priority);
 
   var installedAny = false;
 
@@ -231,80 +174,8 @@ export function installCodecPreference(preference, hwCodecsOverride, priorityOve
     installedAny = true;
   }
 
-  if (blocked.length === 0) {
-    if (window.MediaSource && window.MediaSource.isTypeSupported && window.MediaSource.isTypeSupported.__axoNative) {
-      window.MediaSource.isTypeSupported = window.MediaSource.isTypeSupported.__axoNative;
-    }
-    var hveRestore = window.HTMLVideoElement;
-    if (hveRestore && hveRestore.prototype && hveRestore.prototype.canPlayType && hveRestore.prototype.canPlayType.__axoNative) {
-      try {
-        hveRestore.prototype.canPlayType = hveRestore.prototype.canPlayType.__axoNative;
-      } catch (e) {}
-    }
-    var navRestore = window.navigator;
-    var mcRestore = navRestore && navRestore.mediaCapabilities;
-    if (mcRestore && mcRestore.decodingInfo && mcRestore.decodingInfo.__axoNative) {
-      try {
-        mcRestore.decodingInfo = mcRestore.decodingInfo.__axoNative;
-      } catch (e) {}
-    }
-    return installedAny;
-  }
-
-  if (window.MediaSource && typeof window.MediaSource.isTypeSupported === "function") {
-    var nativeIsTypeSupported =
-      window.MediaSource.isTypeSupported.__axoNative ||
-      window.MediaSource.isTypeSupported.bind(window.MediaSource);
-    var wrappedIsTypeSupported = function (type) {
-      if (isBlockedCodecString(type, blocked)) return false;
-      return nativeIsTypeSupported(type);
-    };
-    wrappedIsTypeSupported.__axoNative = nativeIsTypeSupported;
-    window.MediaSource.isTypeSupported = wrappedIsTypeSupported;
+  if (installCodecProbeOnly(preference, hw, priority)) {
     installedAny = true;
-  }
-
-  var hve = window.HTMLVideoElement;
-  if (hve && hve.prototype && typeof hve.prototype.canPlayType === "function") {
-    var nativeCanPlayType = hve.prototype.canPlayType.__axoNative || hve.prototype.canPlayType;
-    var wrappedCanPlayType = function (type) {
-      if (isBlockedCodecString(type, blocked)) return "";
-      return nativeCanPlayType.call(this, type);
-    };
-    wrappedCanPlayType.__axoNative = nativeCanPlayType;
-    try {
-      hve.prototype.canPlayType = wrappedCanPlayType;
-      installedAny = true;
-    } catch (e) {}
-  }
-
-  var nav = window.navigator;
-  var mc = nav && nav.mediaCapabilities;
-  if (mc && typeof mc.decodingInfo === "function") {
-    var nativeDecodingInfo = mc.decodingInfo.__axoNative || mc.decodingInfo.bind(mc);
-    var wrappedDecodingInfo = function (config) {
-      try {
-        var contentType =
-          config && config.video && typeof config.video.contentType === "string"
-            ? config.video.contentType
-            : "";
-        if (isBlockedCodecString(contentType, blocked)) {
-          if (typeof Promise === "function") {
-            return Promise.resolve({
-              supported: false,
-              smooth: false,
-              powerEfficient: false,
-            });
-          }
-        }
-      } catch (e) {}
-      return nativeDecodingInfo(config);
-    };
-    wrappedDecodingInfo.__axoNative = nativeDecodingInfo;
-    try {
-      mc.decodingInfo = wrappedDecodingInfo;
-      installedAny = true;
-    } catch (e) {}
   }
 
   return installedAny;

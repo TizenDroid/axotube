@@ -200,12 +200,13 @@ test("the Java proxy uses the same euri rule as the Node proxy", () => {
   assert.ok(!java.includes('"euri:[^,]+,"'), "old unanchored pattern removed");
 });
 
-test("early.js imports the polyfills before the modules that use EventTarget", () => {
+test("early.js stays zero-dependency without polyfills or config.js", () => {
   const early = read("mods/early.js");
-  const polyfill = early.indexOf('import "./polyfills.js"');
-  const config = early.indexOf("experimentalResolution.js");
-  assert.ok(polyfill >= 0, "polyfills imported");
-  assert.ok(polyfill < config, "polyfills come before the feature modules that import config.js");
+  assert.equal(early.includes('import "./polyfills.js"'), false, "early.js should not import polyfills.js");
+  assert.equal(early.includes('from "./config.js"'), false, "early.js should not import config.js");
+  assert.ok(early.includes("experimentalResolutionEarly.js"), "early.js imports experimentalResolutionEarly.js");
+  assert.ok(early.includes("codecPreferenceEarly.js"), "early.js imports codecPreferenceEarly.js");
+  assert.ok(early.includes("youtubeTurboEarly.js"), "early.js imports youtubeTurboEarly.js");
 });
 
 test("the service is reached from the WGT page, not only from the native host", () => {

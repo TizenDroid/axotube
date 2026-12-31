@@ -10,6 +10,7 @@
 //   next-video cards:    a field named viewCountText or shortViewCountText
 // Live tiles show current viewers in the same place. Those stay.
 import { configRead } from "../config.js";
+import { textOf } from "../shared/ytResponseHelpers.js";
 import { registerNodeVisitor } from "../shared/responsePipeline.js";
 import { debugLog } from "../shared/debugLog.js";
 
@@ -26,21 +27,12 @@ var CARD_FIELDS = ["viewCountText", "shortViewCountText"];
 
 var unregister = null;
 
-function plainText(text) {
-  if (!text) return "";
-  if (typeof text.simpleText === "string") return text.simpleText;
-  var out = "";
-  var runs = Array.isArray(text.runs) ? text.runs : [];
-  for (var i = 0; i < runs.length; i++) out += (runs[i] && runs[i].text) || "";
-  return out;
-}
-
 function lineItem(items, index) {
   return (items[index] && items[index].lineItemRenderer) || {};
 }
 
 function isSeparator(item) {
-  return !!item.text && !item.icon && !item.badge && SEPARATOR.test(plainText(item.text));
+  return !!item.text && !item.icon && !item.badge && SEPARATOR.test(textOf(item.text));
 }
 
 function isCountIcon(item) {
