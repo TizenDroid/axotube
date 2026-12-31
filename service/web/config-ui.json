@@ -770,6 +770,21 @@
         "buffering"
       ]
     },
+    "hideWatchPageRows": {
+      "label": "Hide rows below player",
+      "description": "Remove all rows under a playing video, not only suggestions. Your queue stays. Takes effect from the next video.",
+      "section": "playback",
+      "group": "Video Behavior",
+      "order": 49,
+      "control": "switch",
+      "searchAliases": [
+        "suggestions",
+        "related videos",
+        "recommendations",
+        "rows",
+        "panel"
+      ]
+    },
     "enableSpeedPerChannel": {
       "label": "Speed per channel",
       "description": "Save your chosen playback speed separately for each channel.",
