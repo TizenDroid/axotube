@@ -20,7 +20,7 @@
     "@swc/core": "^1.16.30",
     "acorn": "^8.19.2",
     "express": "^4.22.2",
-    "magic-string": "^1.4.5",
+    "magic-string": "^1.5.3",
     "rollup": "^4.70.2",
     "source-map": "^0.7.4",
     "v8-to-istanbul": "^9.3.0"
