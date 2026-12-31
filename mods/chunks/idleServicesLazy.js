@@ -161,6 +161,19 @@ export function applyUpdate() {
   });
 }
 
+export function restartServiceAndExit() {
+  var args = arguments;
+  var loaded = getLoadedChunk(CHUNK_ID);
+  if (loaded && typeof loaded.restartServiceAndExit === "function") {
+    return loaded.restartServiceAndExit.apply(null, args);
+  }
+  return loadIdleServices(true).then(function (mod) {
+    if (mod && typeof mod.restartServiceAndExit === "function") {
+      return mod.restartServiceAndExit.apply(null, args);
+    }
+  });
+}
+
 export function restartCastReceiver() {
   var args = arguments;
   var loaded = getLoadedChunk(CHUNK_ID);

@@ -2,7 +2,7 @@ import { setPipPlaying, getQueuedVideos } from "./core/runtimeState.js";
 import { nativeHost } from "./shared/nativeHost.js";
 import { t } from "./translations/t.js";
 import { configWrite, configRead } from "./config.js";
-import { enablePip, cleanupPipStyles, handleOverlayCommand, restartCastReceiver, checkForUpdates, applyUpdate, showDevAccess, setDevAccess } from "./chunks/idleServicesLazy.js";
+import { enablePip, cleanupPipStyles, handleOverlayCommand, restartCastReceiver, checkForUpdates, applyUpdate, restartServiceAndExit, showDevAccess, setDevAccess } from "./chunks/idleServicesLazy.js";
 import { isPlayerBarPatched } from "./chunks/browseUiLazy.js";
 import { applyDeArrowPeek, removeContinueWatchingEntry, clearContinueWatching } from "./chunks/browseFeedsLazy.js";
 import { showVideoDetailsModal, dismissVideoDetailsModal, VIDEO_DETAILS_MODAL_ID, openShareQrModal, dismissShareQrModal } from "./chunks/modalsLazy.js";
@@ -629,6 +629,9 @@ function customAction(action, parameters) {
       break;
     case "AXO_UPDATE_APPLY":
       applyUpdate();
+      break;
+    case "AXO_SERVICE_RESTART_EXIT":
+      restartServiceAndExit();
       break;
     case "SET_PLAYER_SPEED": {
       const speed = Number(parameters);

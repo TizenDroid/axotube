@@ -528,7 +528,14 @@
     "remindLater": "Remind Me Later",
     "remindLaterSubtitle": "Check for updates later.",
     "modalBodyNew": "Version {{latest}} is available. You are on {{current}}. Update now and the page will reload.",
-    "applying": "Updating…"
+    "applying": "Updating…",
+    "restartTitle": "Restart Required",
+    "restartBody": "Service update {{version}} is ready. AxoTube will close so the new service starts next time you open it.",
+    "restartNow": "Close & Apply",
+    "restartNowSubtitle": "Restart the background service and close AxoTube now.",
+    "restartLater": "Later",
+    "restartLaterSubtitle": "Keep watching and finish the update next time you reopen AxoTube.",
+    "restarting": "Restarting service…"
   },
   "videoDetails": {
     "title": "Video Details",

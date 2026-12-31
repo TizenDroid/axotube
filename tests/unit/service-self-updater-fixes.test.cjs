@@ -456,37 +456,61 @@ test("standalone.js passes runningVersion and onStatus diagnostics hook", () => 
 
 // ---------------------------------------------------------------------------
 // 6. Frontend updater.js & en.json
-// ---------------------------------------------------------------------------
-test("en.json contains serviceUpdateReady and serviceUpdateFailed toast keys", () => {
+
+test("en.json contains serviceUpdateReady, serviceUpdateFailed, and updater restart modal keys", () => {
   const en = JSON.parse(fs.readFileSync(path.join(ROOT, "mods", "translations", "resources", "en.json"), "utf8"));
   assert.equal(
     en.toasts.serviceUpdateReady,
     "Service {{version}} is ready. Restart AxoTube or the TV to finish the update.",
   );
   assert.equal(en.toasts.serviceUpdateFailed, "Could not check for service updates.");
+  assert.equal(en.updater.restartTitle, "Restart Required");
+  assert.match(en.updater.restartBody, /\{\{version\}\}/);
+  assert.equal(en.updater.restartNow, "Close & Apply");
+  assert.equal(en.updater.restartLater, "Later");
+  assert.ok(en.updater.restarting);
 });
 
-test("mods/features/updater.js handles status.service in checkForUpdates and applyUpdate", async () => {
+function loadUpdaterModule(overrides) {
   const raw = fs.readFileSync(path.join(ROOT, "mods", "features", "updater.js"), "utf8");
-  // Strip ES module import/export statements so we can run the real functions in vm.
   const body = raw
     .replace(/^import .*$/gm, "")
-    .replace(/^export \{ applyUpdate \};$/m, "")
+    .replace(/^export \{ applyUpdate, restartServiceAndExit \};$/m, "")
     .replace(/^export default checkForUpdates;$/m, "")
     .replace(/try \{\s*if \(configRead\("enableUpdater"\)[\s\S]*?\} catch \(err\) \{[\s\S]*?\}/, "");
 
   const toasts = [];
   const modals = [];
+  const fetchCalls = [];
+  const nativeCommands = [];
   let reloads = 0;
+  let tizenExits = 0;
+  let windowCloses = 0;
   let nextResponse = null;
 
+  const opts = overrides || {};
+
   const sandbox = {
-    window: {
+    window: opts.window || {
       location: {
         origin: "http://localhost:8081",
         reload: function () {
           reloads += 1;
         },
+      },
+      tizen: {
+        application: {
+          getCurrentApplication: function () {
+            return {
+              exit: function () {
+                tizenExits += 1;
+              },
+            };
+          },
+        },
+      },
+      close: function () {
+        windowCloses += 1;
       },
     },
     document: {
@@ -494,7 +518,8 @@ test("mods/features/updater.js handles status.service in checkForUpdates and app
         return null;
       },
     },
-    fetch: function (url, opts) {
+    fetch: opts.fetch || function (url, init) {
+      fetchCalls.push({ url: url, init: init });
       return Promise.resolve({
         ok: true,
         status: 200,
@@ -509,14 +534,14 @@ test("mods/features/updater.js handles status.service in checkForUpdates and app
     t: function (key, vars) {
       return key + (vars ? ":" + JSON.stringify(vars) : "");
     },
-    buttonItem: function (a) {
-      return a;
+    buttonItem: function (meta, icon, commands) {
+      return { meta: meta, icon: icon, commands: commands };
     },
     overlayPanelItemListRenderer: function (items) {
       return items;
     },
-    showModal: function (head) {
-      modals.push(head);
+    showModal: function (head, content, id, dismissable) {
+      modals.push({ head: head, content: content, id: id, dismissable: dismissable });
     },
     showToast: function (title, msg) {
       toasts.push({ title: title, msg: msg });
@@ -524,6 +549,16 @@ test("mods/features/updater.js handles status.service in checkForUpdates and app
     configRead: function () {
       return false;
     },
+    tryDispatchNativeCommand: opts.tryDispatchNativeCommand || function (cmd) {
+      nativeCommands.push(cmd);
+      return { dispatched: true };
+    },
+    scheduleTimeout: opts.scheduleTimeout || function (fn, ms) {
+      const id = setTimeout(fn, ms);
+      return function () { clearTimeout(id); };
+    },
+    setTimeout: setTimeout,
+    clearTimeout: clearTimeout,
     console: console,
     Promise: Promise,
     Date: Date,
@@ -532,63 +567,144 @@ test("mods/features/updater.js handles status.service in checkForUpdates and app
   };
 
   vm.createContext(sandbox);
-  vm.runInContext(body.replace(/^export\s+(?=(?:function|const|let|var)\b)/gm, "") + "\nthis._exports = { checkForUpdates, applyUpdate };", sandbox);
-  const { checkForUpdates, applyUpdate } = sandbox._exports;
+  vm.runInContext(
+    body.replace(/^export\s+(?=(?:function|const|let|var)\b)/gm, "") +
+      "\nthis._exports = { checkForUpdates, applyUpdate, restartServiceAndExit };",
+    sandbox,
+  );
 
+  return {
+    exports: sandbox._exports,
+    toasts: toasts,
+    modals: modals,
+    fetchCalls: fetchCalls,
+    nativeCommands: nativeCommands,
+    getReloads: () => reloads,
+    getTizenExits: () => tizenExits,
+    getWindowCloses: () => windowCloses,
+    setNextResponse: (r) => { nextResponse = r; },
+  };
+}
+
+test("mods/features/updater.js shows Restart Required modal when status.service is ready", async () => {
+  const ctx = loadUpdaterModule();
+  const { checkForUpdates, applyUpdate } = ctx.exports;
   const flush = () => new Promise((r) => setTimeout(r, 10));
 
-  // 1) Automatic check with service ready -> shows toast once
-  nextResponse = { current: "1.52.0", latest: "1.52.0", available: false, service: { state: "ready", latest: "1.53.0" } };
+  // 1) Automatic check with service ready -> shows restart modal once
+  ctx.setNextResponse({ current: "1.52.0", latest: "1.52.0", available: false, service: { state: "ready", latest: "1.53.0" } });
   checkForUpdates(false);
   await flush();
-  assert.equal(toasts.length, 1);
-  assert.match(toasts[0].msg, /toasts\.serviceUpdateReady/);
-  assert.match(toasts[0].msg, /1\.53\.0/);
+  assert.equal(ctx.modals.length, 1);
+  assert.equal(ctx.modals[0].id, "axo-service-restart-modal");
+  assert.equal(ctx.modals[0].head.title, "updater.restartTitle");
+  assert.match(ctx.modals[0].head.subtitle, /1\.53\.0/);
+  assert.equal(ctx.modals[0].content[0].commands[0].customAction.action, "AXO_SERVICE_RESTART_EXIT");
+  assert.equal(ctx.modals[0].content[1].commands[0].signalAction.signal, "POPUP_BACK");
 
   // Second automatic check -> suppressed (at most once per session)
   checkForUpdates(false);
   await flush();
-  assert.equal(toasts.length, 1);
+  assert.equal(ctx.modals.length, 1);
 
-  // Manual check -> shows immediate checking toast then serviceUpdateReady
+  // Manual check -> shows immediate checking toast then opens restart modal again
   checkForUpdates(true);
   await flush();
-  assert.equal(toasts.length, 3);
-  assert.equal(toasts[1].msg, "toasts.checkingForUpdates");
-  assert.match(toasts[2].msg, /toasts\.serviceUpdateReady/);
+  assert.equal(ctx.toasts.length, 1);
+  assert.equal(ctx.toasts[0].msg, "toasts.checkingForUpdates");
+  assert.equal(ctx.modals.length, 2);
+  assert.equal(ctx.modals[1].id, "axo-service-restart-modal");
 
   // 2) Service error on manual check -> shows serviceUpdateFailed; automatic stays quiet
-  nextResponse = { current: "1.52.0", latest: "1.52.0", available: false, service: { state: "error", error: "timeout" } };
+  ctx.setNextResponse({ current: "1.52.0", latest: "1.52.0", available: false, service: { state: "error", error: "timeout" } });
   checkForUpdates(false);
   await flush();
-  assert.equal(toasts.length, 3);
+  assert.equal(ctx.toasts.length, 1);
 
   checkForUpdates(true);
   await flush();
-  assert.equal(toasts.length, 5);
-  assert.equal(toasts[3].msg, "toasts.checkingForUpdates");
-  assert.equal(toasts[4].msg, "toasts.serviceUpdateFailed");
+  assert.equal(ctx.toasts.length, 3);
+  assert.equal(ctx.toasts[1].msg, "toasts.checkingForUpdates");
+  assert.equal(ctx.toasts[2].msg, "toasts.serviceUpdateFailed");
 
   // 3) Up to date (service current) on manual check -> shows upToDate
-  nextResponse = { current: "1.52.0", latest: "1.52.0", available: false, service: { state: "current", latest: "1.52.0" } };
+  ctx.setNextResponse({ current: "1.52.0", latest: "1.52.0", available: false, service: { state: "current", latest: "1.52.0" } });
   checkForUpdates(true);
   await flush();
-  assert.equal(toasts.length, 7);
-  assert.equal(toasts[5].msg, "toasts.checkingForUpdates");
-  assert.match(toasts[6].msg, /toasts\.upToDate/);
+  assert.equal(ctx.toasts.length, 5);
+  assert.equal(ctx.toasts[3].msg, "toasts.checkingForUpdates");
+  assert.match(ctx.toasts[4].msg, /toasts\.upToDate/);
 
-  // 4) Bundle available -> shows modal
-  nextResponse = { current: "1.52.0", latest: "1.53.0", available: true, service: { state: "ready", latest: "1.53.0" } };
+  // 4) Bundle available -> shows bundle update modal first
+  ctx.setNextResponse({ current: "1.52.0", latest: "1.53.0", available: true, service: { state: "ready", latest: "1.53.0" } });
   checkForUpdates(true);
   await flush();
-  assert.equal(modals.length, 1);
+  assert.equal(ctx.modals.length, 3);
+  assert.equal(ctx.modals[2].id, "axo-update-modal");
 
-  // 5) applyUpdate with service ready -> shows serviceUpdateReady before reloadWhenIdle
-  nextResponse = { current: "1.53.0", latest: "1.53.0", available: false, service: { state: "ready", latest: "1.53.0" } };
+  // 5) applyUpdate with service ready -> shows Restart Required modal instead of immediate reload
+  ctx.setNextResponse({ current: "1.53.0", latest: "1.53.0", available: false, service: { state: "ready", latest: "1.53.0" } });
   applyUpdate();
   await flush();
-  assert.equal(reloads, 1);
-  assert.ok(toasts.some((item) => /toasts\.serviceUpdateReady/.test(item.msg) && /1\.53\.0/.test(item.msg)));
+  assert.equal(ctx.getReloads(), 0);
+  assert.equal(ctx.modals.length, 4);
+  assert.equal(ctx.modals[3].id, "axo-service-restart-modal");
+  assert.match(ctx.modals[3].head.subtitle, /1\.53\.0/);
+});
+
+test("mods/features/updater.js restartServiceAndExit posts restart and exits gracefully across paths", async () => {
+  const flush = () => new Promise((r) => setTimeout(r, 15));
+
+  // 1) Normal path: POST /axotube/service/restart + EXIT_APP native command, dedupes repeat clicks
+  const ctx1 = loadUpdaterModule();
+  ctx1.exports.restartServiceAndExit();
+  ctx1.exports.restartServiceAndExit(); // duplicate call ignored
+  await flush();
+  assert.equal(ctx1.fetchCalls.length, 1);
+  assert.equal(ctx1.fetchCalls[0].url, "http://localhost:8081/axotube/service/restart");
+  assert.equal(ctx1.fetchCalls[0].init.method, "POST");
+  assert.equal(ctx1.nativeCommands.length, 1);
+  assert.equal(ctx1.nativeCommands[0].signalAction.signal, "EXIT_APP");
+  assert.equal(ctx1.toasts[0].msg, "updater.restarting");
+
+  // 2) Fetch rejection + native command unavailable -> falls back to tizen.application.getCurrentApplication().exit()
+  const ctx2 = loadUpdaterModule({
+    fetch: () => Promise.reject(new Error("connection reset")),
+    tryDispatchNativeCommand: () => ({ dispatched: false }),
+  });
+  ctx2.exports.restartServiceAndExit();
+  await flush();
+  assert.equal(ctx2.getTizenExits(), 1);
+  assert.equal(ctx2.getWindowCloses(), 0);
+
+  // 3) No native command and no tizen API -> falls back to window.close()
+  let closed = 0;
+  const ctx3 = loadUpdaterModule({
+    tryDispatchNativeCommand: () => ({ dispatched: false }),
+    window: {
+      location: { origin: "http://localhost:8081", reload: () => {} },
+      close: () => { closed += 1; },
+    },
+  });
+  ctx3.exports.restartServiceAndExit();
+  await flush();
+  assert.equal(closed, 1);
+
+  // 4) Hanging fetch -> exits via fallback timer
+  let scheduledFn = null;
+  const ctx4 = loadUpdaterModule({
+    fetch: () => new Promise(() => {}),
+    scheduleTimeout: (fn) => {
+      scheduledFn = fn;
+      return () => {};
+    },
+  });
+  ctx4.exports.restartServiceAndExit();
+  assert.equal(ctx4.nativeCommands.length, 0);
+  assert.equal(typeof scheduledFn, "function");
+  scheduledFn();
+  assert.equal(ctx4.nativeCommands.length, 1);
+  assert.equal(ctx4.nativeCommands[0].signalAction.signal, "EXIT_APP");
 });
 
 test("routes/updates.js update routes handle a rejecting serviceUpdater.check cleanly without breaking bundle updates", async () => {
@@ -643,60 +759,29 @@ test("routes/updates.js update routes handle a rejecting serviceUpdater.check cl
   }
 });
 
-test("mods/features/updater.js surfaces ready service update on auto-check even if bundle check errors, and reloads on apply when service check errors", async () => {
-  const raw = fs.readFileSync(path.join(ROOT, "mods", "features", "updater.js"), "utf8");
-  const body = raw
-    .replace(/^import .*$/gm, "")
-    .replace(/^export \{ applyUpdate \};$/m, "")
-    .replace(/^export default checkForUpdates;$/m, "")
-    .replace(/try \{\s*if \(configRead\("enableUpdater"\)[\s\S]*?\} catch \(err\) \{[\s\S]*?\}/, "");
-
-  const toasts = [];
-  let reloads = 0;
-  let nextResponse = null;
-
-  const sandbox = {
-    window: { location: { origin: "http://localhost:8081", reload: function () { reloads += 1; } } },
-    document: { querySelector: function () { return null; } },
-    fetch: function () {
-      return Promise.resolve({ ok: true, status: 200, json: function () { return Promise.resolve(nextResponse); } });
-    },
-    debugLogsOn: function () { return false; },
-    t: function (key, vars) { return key + (vars ? ":" + JSON.stringify(vars) : ""); },
-    buttonItem: function (a) { return a; },
-    overlayPanelItemListRenderer: function (items) { return items; },
-    showModal: function () {},
-    showToast: function (title, msg) { toasts.push({ title: title, msg: msg }); },
-    configRead: function () { return false; },
-    console: console,
-    Promise: Promise,
-    Date: Date,
-    Math: Math,
-    Error: Error,
-  };
-  vm.createContext(sandbox);
-  vm.runInContext(body.replace(/^export\s+(?=(?:function|const|let|var)\b)/gm, "") + "\nthis._exports = { checkForUpdates, applyUpdate };", sandbox);
-  const { checkForUpdates, applyUpdate } = sandbox._exports;
+test("mods/features/updater.js surfaces ready service update modal on auto-check even if bundle check errors, and reloads on apply when service check errors", async () => {
+  const ctx = loadUpdaterModule();
+  const { checkForUpdates, applyUpdate } = ctx.exports;
   const flush = () => new Promise((r) => setTimeout(r, 10));
 
-  // Bundle error + service ready on auto check -> shows serviceUpdateReady once
-  nextResponse = { current: "1.52.0", latest: null, available: false, error: "HTTP 503", service: { state: "ready", latest: "1.54.0" } };
+  // Bundle error + service ready on auto check -> shows Restart Required modal once
+  ctx.setNextResponse({ current: "1.52.0", latest: null, available: false, error: "HTTP 503", service: { state: "ready", latest: "1.54.0" } });
   checkForUpdates(false);
   await flush();
-  assert.equal(toasts.length, 1);
-  assert.match(toasts[0].msg, /toasts\.serviceUpdateReady/);
-  assert.match(toasts[0].msg, /1\.54\.0/);
+  assert.equal(ctx.modals.length, 1);
+  assert.equal(ctx.modals[0].id, "axo-service-restart-modal");
+  assert.match(ctx.modals[0].head.subtitle, /1\.54\.0/);
 
   // Manual check with bundle error + service ready -> shows checking toast then updateCheckFailed
   checkForUpdates(true);
   await flush();
-  assert.equal(toasts.length, 3);
-  assert.equal(toasts[1].msg, "toasts.checkingForUpdates");
-  assert.equal(toasts[2].msg, "toasts.updateCheckFailed");
+  assert.equal(ctx.toasts.length, 2);
+  assert.equal(ctx.toasts[0].msg, "toasts.checkingForUpdates");
+  assert.equal(ctx.toasts[1].msg, "toasts.updateCheckFailed");
 
   // applyUpdate with bundle ok + service error -> still reloads cleanly
-  nextResponse = { current: "1.53.0", latest: "1.53.0", available: false, error: null, service: { state: "error", error: "timeout" } };
+  ctx.setNextResponse({ current: "1.53.0", latest: "1.53.0", available: false, error: null, service: { state: "error", error: "timeout" } });
   applyUpdate();
   await flush();
-  assert.equal(reloads, 1);
+  assert.equal(ctx.getReloads(), 1);
 });

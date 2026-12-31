@@ -3,17 +3,22 @@ import { debugLogsOn } from "../shared/debugLog.js";
 // Update popup. The standalone proxy (localhost:8081) compares the bundle in use
 // with the latest published one (standalone/service/bundleUpdates.js). This
 // module asks the proxy and shows the popup. Applying an update re-checks in the
-// proxy and reloads the page, which picks up the new bundles. Outside the standalone app
-// there is no proxy, the request fails, and nothing is shown.
+// proxy and reloads the page, which picks up the new bundles. When a service
+// update is staged, it prompts the user to restart the background service and
+// close AxoTube so the next launch boots the updated service. Outside the
+// standalone app there is no proxy, the request fails, and nothing is shown.
 import { t } from "../translations/t.js";
 import { buttonItem, showModal, showToast, overlayPanelItemListRenderer } from "../ui/ytUI.js";
 import { configRead } from "../config.js";
 import { isWebOS } from "../shared/webos.js";
+import { tryDispatchNativeCommand } from "../shared/nativeCommand.js";
 
 import { scheduleTimeout } from "../shared/scheduler.js";
 const REMIND_LATER_S = 86400;
 const BOOT_CHECK_DELAY_MS = 3000;
-let serviceReadyToastShown = false;
+const RESTART_EXIT_FALLBACK_MS = 400;
+let serviceRestartModalShown = false;
+let restartingAndExiting = false;
 
 function proxyUrl(path) {
   // The CDP launch path runs this page on youtube.com, so the launcher names the proxy.
@@ -21,6 +26,39 @@ function proxyUrl(path) {
   if (typeof proxyUrl === "string" && proxyUrl) return proxyUrl + path;
   const origin = window.location && window.location.origin ? window.location.origin : "http://localhost:8081";
   return origin + path;
+}
+
+function exitAppGracefully() {
+  var dispatched = false;
+  if (typeof tryDispatchNativeCommand === "function") {
+    try {
+      var res = tryDispatchNativeCommand({ signalAction: { signal: "EXIT_APP" } });
+      dispatched = !!(res && res.dispatched);
+    } catch (e) {}
+  }
+  if (dispatched) return true;
+
+  if (
+    window &&
+    window.tizen &&
+    window.tizen.application &&
+    typeof window.tizen.application.getCurrentApplication === "function"
+  ) {
+    try {
+      var app = window.tizen.application.getCurrentApplication();
+      if (app && typeof app.exit === "function") {
+        app.exit();
+        return true;
+      }
+    } catch (e) {}
+  }
+  if (window && typeof window.close === "function") {
+    try {
+      window.close();
+      return true;
+    } catch (e) {}
+  }
+  return false;
 }
 
 function showUpdatePopup(status) {
@@ -64,6 +102,78 @@ function showUpdatePopup(status) {
   );
 }
 
+function showServiceRestartModal(version) {
+  showModal(
+    {
+      title: t("updater.restartTitle"),
+      subtitle: t("updater.restartBody", { version: version || "" }),
+    },
+    overlayPanelItemListRenderer([
+      buttonItem(
+        {
+          title: t("updater.restartNow"),
+          subtitle: t("updater.restartNowSubtitle"),
+        },
+        { icon: "EXIT_APP" },
+        [
+          { customAction: { action: "AXO_SERVICE_RESTART_EXIT" } },
+          { signalAction: { signal: "POPUP_BACK" } },
+        ],
+      ),
+      buttonItem(
+        {
+          title: t("updater.restartLater"),
+          subtitle: t("updater.restartLaterSubtitle"),
+        },
+        { icon: "SEARCH_HISTORY" },
+        [
+          { signalAction: { signal: "POPUP_BACK" } },
+        ],
+      ),
+    ]),
+    "axo-service-restart-modal",
+    false,
+  );
+}
+
+function restartServiceAndExit() {
+  if (restartingAndExiting) return;
+  restartingAndExiting = true;
+  showToast(t("app.name"), t("updater.restarting"), null);
+
+  var exited = false;
+  var cancelTimer = null;
+
+  function finishExit() {
+    if (exited) return;
+    exited = true;
+    if (cancelTimer) {
+      if (typeof cancelTimer === "function") cancelTimer();
+      else clearTimeout(cancelTimer);
+      cancelTimer = null;
+    }
+    var didExit = exitAppGracefully();
+    if (!didExit) {
+      restartingAndExiting = false;
+    }
+  }
+
+  if (typeof scheduleTimeout === "function") {
+    cancelTimer = scheduleTimeout(finishExit, RESTART_EXIT_FALLBACK_MS);
+  } else {
+    cancelTimer = setTimeout(finishExit, RESTART_EXIT_FALLBACK_MS);
+  }
+
+  try {
+    fetch(proxyUrl("/axotube/service/restart"), { method: "POST", cache: "no-store" }).then(
+      finishExit,
+      finishExit,
+    );
+  } catch (e) {
+    finishExit();
+  }
+}
+
 // Asks the proxy whether a newer bundle exists. Manual checks always report a
 // result; the automatic check on load stays quiet unless an update is available.
 function checkForUpdates(showNoUpdateToast) {
@@ -77,9 +187,9 @@ function checkForUpdates(showNoUpdateToast) {
       return response.json();
     })
     .then((status) => {
-      if (status.error && !showNoUpdateToast && status.service && status.service.state === "ready" && !serviceReadyToastShown) {
-        serviceReadyToastShown = true;
-        showToast(t("app.name"), t("toasts.serviceUpdateReady", { version: status.service.latest }), null);
+      if (status.error && !showNoUpdateToast && status.service && status.service.state === "ready" && !serviceRestartModalShown) {
+        serviceRestartModalShown = true;
+        showServiceRestartModal(status.service.latest);
       }
       // A failed check must not look like "up to date".
       if (status.error) throw new Error(status.error);
@@ -88,9 +198,9 @@ function checkForUpdates(showNoUpdateToast) {
         return;
       }
       if (status.service && status.service.state === "ready") {
-        if (showNoUpdateToast || !serviceReadyToastShown) {
-          serviceReadyToastShown = true;
-          showToast(t("app.name"), t("toasts.serviceUpdateReady", { version: status.service.latest }), null);
+        if (showNoUpdateToast || !serviceRestartModalShown) {
+          serviceRestartModalShown = true;
+          showServiceRestartModal(status.service.latest);
         }
         return;
       }
@@ -129,7 +239,8 @@ function reloadWhenIdle() {
 }
 
 // Applies the newest bundle and reloads. The reload picks up the new bundles,
-// so the running page never mixes old and new code.
+// so the running page never mixes old and new code. If a service update is
+// staged, prompts to restart the service and close the app instead of reloading.
 function applyUpdate() {
   showToast(t("app.name"), t("updater.applying"), null);
   fetch(proxyUrl("/axotube/update/apply"), { method: "POST" })
@@ -140,8 +251,9 @@ function applyUpdate() {
     .then((status) => {
       if (status.error) throw new Error(status.error);
       if (status.service && status.service.state === "ready") {
-        serviceReadyToastShown = true;
-        showToast(t("app.name"), t("toasts.serviceUpdateReady", { version: status.service.latest }), null);
+        serviceRestartModalShown = true;
+        showServiceRestartModal(status.service.latest);
+        return;
       }
       reloadWhenIdle();
     })
@@ -174,5 +286,5 @@ export function destroyUpdater() {
   }
 }
 
-export { applyUpdate };
+export { applyUpdate, restartServiceAndExit };
 export default checkForUpdates;

@@ -760,6 +760,7 @@ test("E2E: Three-Dots without native speed injects Speed item, dispatches POPUP_
     }),
     checkForUpdates: () => {},
     applyUpdate: () => {},
+    restartServiceAndExit: () => {},
     dispatchNativeCommand: (cmd) => nativeInstance.resolveCommand(cmd),
     registerNativeResolverPatcher: (patcher) => patcher(nativeInstance),
   }));

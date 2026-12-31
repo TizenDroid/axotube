@@ -5,7 +5,7 @@ import { showDevAccess, setDevAccess } from "../features/devAccess.js";
 import { initStandaloneDiagnostics, destroyStandaloneDiagnostics } from "../features/standaloneDiagnostics.js";
 import { initPauseOnBlur, destroyPauseOnBlur, handleOverlayCommand, markOverlayTransition } from "../features/pauseOnBlur.js";
 import { initPictureInPicture, enablePip, cleanupPipStyles, pipToFullscreen } from "../features/pictureInPicture.js";
-import checkForUpdates, { initUpdater, applyUpdate } from "../features/updater.js";
+import checkForUpdates, { initUpdater, applyUpdate, restartServiceAndExit } from "../features/updater.js";
 import { initCastDiscovery, restartCastReceiver } from "../features/castDiscovery.js";
 
 registerChunk("idle-services", {
@@ -25,6 +25,7 @@ registerChunk("idle-services", {
   initUpdater: initUpdater,
   checkForUpdates: checkForUpdates,
   applyUpdate: applyUpdate,
+  restartServiceAndExit: restartServiceAndExit,
   initCastDiscovery: initCastDiscovery,
   restartCastReceiver: restartCastReceiver,
 });

@@ -4,6 +4,11 @@ All notable changes to AxoTube are documented in this file.
 
 Each release tag (`vX.Y.Z`) automatically pulls its matching `## vX.Y.Z` section from this file into the GitHub Release body (below `TBI_METADATA` and above GitHub's auto-generated changelog).
 
+## v1.96.2
+
+### Updater
+- **Service restart confirmation modal (`mods/features/updater.js`, `mods/resolveCommand.js`, `mods/chunks/idleServices*.js`, `mods/translations/resources/en.json`):** Replaced the passive service-update-ready toast with a **Restart Required** modal offering **Close & Apply** (posts `POST /axotube/service/restart` with a 400 ms fallback timer and exits gracefully via `EXIT_APP`, `tizen.application.getCurrentApplication().exit()`, or `window.close()`) and **Later**.
+
 ## v1.96.1
 
 ### Performance & Code Cleanup
