@@ -6,7 +6,7 @@ import { enablePip, cleanupPipStyles, handleOverlayCommand, restartCastReceiver,
 import { isPlayerBarPatched } from "./chunks/browseUiLazy.js";
 import { applyDeArrowPeek, removeContinueWatchingEntry, clearContinueWatching } from "./chunks/browseFeedsLazy.js";
 import { showVideoDetailsModal, dismissVideoDetailsModal, VIDEO_DETAILS_MODAL_ID, openShareQrModal, dismissShareQrModal } from "./chunks/modalsLazy.js";
-import { toggleAudioMode, cycleSleepTimer, getSleepTimerLabel } from "./chunks/audioModeLazy.js";
+import { toggleAudioMode, showSleepTimerPicker, getSleepTimerLabel } from "./chunks/audioModeLazy.js";
 import {
   jumpToHighlight,
   undoLastSkip,
@@ -485,7 +485,7 @@ function patchNativeResolverInstance(instance) {
             },
             { icon: "TIMER" },
             [
-              { customAction: { action: "AXO_CYCLE_SLEEP_TIMER" } },
+              { customAction: { action: "AXO_SLEEP_TIMER_SHOW" } },
               { signalAction: { signal: "POPUP_BACK" } },
             ],
           ),
@@ -753,23 +753,11 @@ function customAction(action, parameters) {
     case "AXO_SHARE_QR":
       openShareQrModal(parameters);
       break;
-    case "AXO_CYCLE_SLEEP_TIMER": {
-      const refreshSettingsPanel = () => {
-        if (parameters && parameters.panel) {
-          handleSettingsAction("SETTINGS_REFRESH", {
-            panel: parameters.panel,
-            index: parameters.index,
-          });
-        }
-      };
-      const res = cycleSleepTimer();
-      if (res && typeof res.then === "function") {
-        res.then(refreshSettingsPanel, refreshSettingsPanel);
-      } else {
-        refreshSettingsPanel();
-      }
+    case "AXO_SLEEP_TIMER_SHOW":
+      showSleepTimerPicker(() => {
+        if (parameters && parameters.panel) handleSettingsAction("SETTINGS_REFRESH", parameters);
+      });
       break;
-    }
     case "AXO_REFRESH_FEED":
       refreshFeedAction();
       break;

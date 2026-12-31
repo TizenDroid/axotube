@@ -414,6 +414,35 @@ step("the phone page asks for the sidebar and the YouTube page answers", functio
   });
 });
 
+step("the phone page sets the sleep timer and the YouTube page answers", function () {
+  var id;
+  return loopback("POST", "/api/command", {}, { action: "sleepTimer", mode: 5 }).then(function (res) {
+    expectStatus(res, 400, "sleep timer too short");
+    return loopback("POST", "/api/command", {}, { action: "sleepTimer", mode: 30 });
+  }).then(function (res) {
+    expectStatus(res, 200, "sleep timer command");
+    id = res.json.id;
+    return loopback("GET", "/api/sleep-timer");
+  }).then(function (res) {
+    expect(res.json.sleepTimer === null, "sleep timer: not null before the answer");
+    return loopback("POST", "/api/command/ack", {}, { id: id });
+  }).then(function (res) {
+    expectStatus(res, 200, "sleep timer ack");
+    return loopback("GET", "/api/command");
+  }).then(function (res) {
+    expect(res.json.wantsSleepTimer === true, "sleep timer: the YouTube page is not asked");
+    return loopback("POST", "/api/sleep-timer", {}, { mode: 30, expiresAt: Date.now() + 1800000 });
+  }).then(function (res) {
+    expectStatus(res, 200, "sleep timer post");
+    return loopback("GET", "/api/sleep-timer");
+  }).then(function (res) {
+    expect(res.json.sleepTimer.mode === 30 && res.json.sleepTimer.remainingMs > 0, "sleep timer: not stored");
+    return loopback("POST", "/api/sleep-timer", {}, { mode: "x" });
+  }).then(function (res) {
+    expectStatus(res, 400, "sleep timer invalid");
+  });
+});
+
 step("a channel list that is no list is refused", function () {
   return loopback("POST", "/api/subscription-channels", {}, { channels: "x" }).then(function (res) {
     expectStatus(res, 400, "channels no list");

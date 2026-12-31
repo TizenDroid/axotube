@@ -93,7 +93,7 @@ import {
   prefetchReturnDislike,
   prefetchSponsorBlock,
 } from "../chunks/watchLazy.js";
-import { isAudioModeActive, toggleAudioMode, cycleSleepTimer, getSleepTimerLabel } from "../chunks/audioModeLazy.js";
+import { isAudioModeActive, toggleAudioMode, cycleSleepTimer, getSleepTimerLabel, getSleepTimerState, setSleepTimer } from "../chunks/audioModeLazy.js";
 
 export function installRuntimeBridge(winOverride) {
   var win =
@@ -272,6 +272,8 @@ export function installRuntimeBridge(winOverride) {
     toggleAudioMode: toggleAudioMode,
     cycleSleepTimer: cycleSleepTimer,
     getSleepTimerLabel: getSleepTimerLabel,
+    getSleepTimerState: getSleepTimerState,
+    setSleepTimer: setSleepTimer,
   };
 
   win.__AXOTUBE_RUNTIME__ = runtime;

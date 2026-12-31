@@ -587,7 +587,7 @@
     }).catch(function (err) { failure(err, "Restart failed"); });
   }
 
-  // A list from the YouTube page, or null when the TV sends none. YouTube looks for the question
+  // An answer from the YouTube page, or null when the TV sends none. YouTube looks for the question
   // every 5 to 15 seconds, so the answer is polled for a while.
   var CHANNELS_POLL_MS = 1500;
   var CHANNELS_WAIT_MS = 45000;
@@ -596,7 +596,7 @@
     var started = Date.now();
     function ask() {
       return request(path).then(function (data) {
-        if (Array.isArray(data[field])) return data[field];
+        if (data[field]) return data[field];
         if (Date.now() - started >= CHANNELS_WAIT_MS) return null;
         return new Promise(function (resolve) { setTimeout(resolve, CHANNELS_POLL_MS); }).then(ask);
       });
@@ -622,6 +622,11 @@
         return { key: entry.slice(0, cut), title: entry.slice(cut + 1) };
       });
     });
+  }
+
+  // { mode, remainingMs } of the timer on the TV, or null without an answer.
+  function loadSleepTimer() {
+    return askTv("/api/sleep-timer", "sleepTimer");
   }
 
   function loadNowPlaying(silent) {
@@ -1341,6 +1346,110 @@
     });
   }
 
+  function durationText(minutes) {
+    var hours = Math.floor(minutes / 60);
+    var rest = minutes % 60;
+    return (hours ? hours + " h" : "") + (hours && rest ? " " : "") + (rest || !hours ? rest + " min" : "");
+  }
+
+  function clockText(time) {
+    return new Date(time).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  }
+
+  // The TV's sleep timer picker. Its buttons act on the TV at once; nothing goes into the draft.
+  function buildSleepTimer(reg, ctrl) {
+    var bounds = RANGES[reg.key];
+    var step = reg.s.step;
+    var minutes = draft[reg.key];
+    var endsAt = null; // of the running timer, on this phone's clock
+    var asked = 0;     // only the newest question may change the page
+
+    var wrap = el("div", "sleep-timer");
+    var status = el("p", "sleep-status");
+    status.setAttribute("role", "status");
+    var dial = el("div", "sleep-dial");
+    var value = el("div", "sleep-value");
+    var ends = el("div", "muted");
+    var range = el("input");
+    range.type = "range";
+    range.min = String(bounds[0]);
+    range.max = String(bounds[1]);
+    range.step = String(step);
+    range.setAttribute("aria-label", "Time until playback stops");
+    range.addEventListener("input", function () { pick(Number(range.value)); });
+    var less = button("\u2212", "btn", function () { pick(minutes - step); });
+    less.setAttribute("aria-label", step + " minutes less");
+    var more = button("+", "btn", function () { pick(minutes + step); });
+    more.setAttribute("aria-label", step + " minutes more");
+    var off = button("Turn off", "btn", function () { send("off"); });
+    off.hidden = true;
+
+    function pick(next) {
+      minutes = Math.max(bounds[0], Math.min(bounds[1], next));
+      range.value = String(minutes);
+      range.setAttribute("aria-valuetext", durationText(minutes));
+      paint();
+    }
+    function paint() {
+      value.textContent = durationText(minutes);
+      ends.textContent = "Ends at " + clockText(Date.now() + minutes * 60000);
+      if (endsAt) {
+        status.textContent = "On: " + durationText(Math.max(0, Math.ceil((endsAt - Date.now()) / 60000))) +
+          " left, ends at " + clockText(endsAt);
+      }
+    }
+    function show(timer) {
+      endsAt = null;
+      off.hidden = !timer || timer.mode === "off";
+      if (!timer) status.textContent = "The TV did not answer. Open YouTube on the TV and try again.";
+      else if (timer.mode === "off") status.textContent = "Off";
+      else if (timer.mode === "endOfVideo") status.textContent = "On: stops at the end of the current video";
+      else endsAt = Date.now() + timer.remainingMs;
+      paint();
+    }
+    function ask() {
+      var mine = ++asked;
+      return loadSleepTimer().then(function (timer) { if (mine === asked) show(timer); });
+    }
+    function send(mode) {
+      asked++;
+      endsAt = null;
+      status.textContent = "Sending to the TV\u2026 This can take up to 15 seconds.";
+      request("/api/command", "POST", { action: "sleepTimer", mode: mode }).then(ask).catch(function (err) {
+        status.textContent = "Not sent to the TV.";
+        failure(err, "Sleep timer");
+      });
+    }
+    // Keeps the clock times right while the row is on the page.
+    function tick() {
+      if (!document.body.contains(wrap)) return;
+      if (endsAt && endsAt <= Date.now()) {
+        endsAt = null;
+        status.textContent = "The time is up.";
+        off.hidden = true;
+      }
+      paint();
+      setTimeout(tick, 10000);
+    }
+
+    dial.appendChild(less);
+    var middle = el("div", "sleep-middle");
+    middle.appendChild(value);
+    middle.appendChild(ends);
+    dial.appendChild(middle);
+    dial.appendChild(more);
+    var actions = el("div", "card-actions");
+    actions.appendChild(button("Start", "btn primary", function () { send(minutes); }));
+    actions.appendChild(button("End of current video", "btn", function () { send("endOfVideo"); }));
+    actions.appendChild(off);
+    [status, dial, range, actions].forEach(function (node) { wrap.appendChild(node); });
+    ctrl.appendChild(wrap);
+    pick(minutes);
+    status.textContent = "Getting the timer from the TV\u2026";
+    ask();
+    setTimeout(tick, 10000);
+  }
+
   // The option a saved command stands for: "" when nothing is saved, and the same
   // command written with other spacing or as an older alias is still recognised.
   function choiceOf(s, value) {
@@ -1470,6 +1579,7 @@
       case "text": buildText(reg, ctrl); break;
       case "tags": buildTags(reg, ctrl); break;
       case "order": buildOrder(reg, ctrl); break;
+      case "sleepTimer": buildSleepTimer(reg, ctrl); break;
       case "choice": buildChoice(reg, ctrl); break;
       case "json": buildJson(reg, ctrl); break;
       default: ctrl.appendChild(el("span", "muted", "Edit this in the TV settings"));

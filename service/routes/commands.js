@@ -10,6 +10,16 @@ var MAX_LIST = 2000;
 // The sidebar changes with the settings, so an older list is asked for again.
 var SIDEBAR_FRESH_MS = 60000;
 
+// The phone page waits 45 seconds for the sleep timer. A command YouTube did not take by then must
+// not start a timer later.
+var SLEEP_COMMAND_MS = 40000;
+var SLEEP_STATE_FRESH_MS = 15000;
+
+function isSleepMode(mode) {
+  return mode === "off" || mode === "endOfVideo" ||
+    (typeof mode === "number" && mode % 1 === 0 && mode >= 10 && mode <= 1440);
+}
+
 function normalizeCommand(body) {
   if (!body || typeof body !== "object" || Array.isArray(body)) return null;
   var action = body.action;
@@ -29,6 +39,9 @@ function normalizeCommand(body) {
   }
   if (action === "browse" && typeof browseId === "string" && browseId.trim()) {
     return { action: "browse", browseId: browseId.trim() };
+  }
+  if (action === "sleepTimer" && isSleepMode(body.mode)) {
+    return { action: "sleepTimer", mode: body.mode };
   }
   if (action === "reload") {
     return { action: "reload" };
@@ -65,6 +78,41 @@ function createTvList(freshMs) {
   };
 }
 
+// The sleep timer of the YouTube page: { mode, expiresAt }. While a command for it waits, the page's
+// answer would be the old timer, so it is neither asked for nor taken.
+function createSleepTimerState(commandWaits) {
+  var state = null;
+  var setAt = 0;
+  var wantedAt = 0;
+  return {
+    clear: function () { state = null; },
+    wanted: function () {
+      return wantedAt > 0 && Date.now() - wantedAt < LIST_WANTED_MS && !commandWaits();
+    },
+    request: function () {
+      var now = Date.now();
+      var ended = state && state.expiresAt !== null && state.expiresAt <= now;
+      if (ended || now - setAt >= SLEEP_STATE_FRESH_MS) state = null;
+      if (!state) {
+        wantedAt = now;
+        return null;
+      }
+      // The phone's clock can differ from the TV's, so it gets the time that is left.
+      return { mode: state.mode, remainingMs: state.expiresAt === null ? null : state.expiresAt - now };
+    },
+    set: function (body) {
+      var mode = body && body.mode;
+      var timed = typeof mode === "number";
+      if (!isSleepMode(mode) || (timed && !(body.expiresAt > 0 && isFinite(body.expiresAt)))) return false;
+      if (commandWaits()) return true;
+      state = { mode: mode, expiresAt: timed ? Number(body.expiresAt) : null };
+      setAt = Date.now();
+      wantedAt = 0;
+      return true;
+    }
+  };
+}
+
 function createCommandStore(options) {
   var opts = options || {};
   var maxQueue = typeof opts.maxQueue === "number" && opts.maxQueue > 0 ? opts.maxQueue : DEFAULT_MAX_QUEUE;
@@ -73,10 +121,25 @@ function createCommandStore(options) {
   var nowPlaying = null;
   var channels = createTvList();
   var sidebar = createTvList(SIDEBAR_FRESH_MS);
+  var sleepTimer = createSleepTimerState(function () {
+    dropOldSleepCommands();
+    return queue.some(isSleepCommand);
+  });
+
+  function isSleepCommand(item) {
+    return item.command.action === "sleepTimer";
+  }
+
+  function dropOldSleepCommands() {
+    queue = queue.filter(function (item) {
+      return !isSleepCommand(item) || Date.now() - item.at < SLEEP_COMMAND_MS;
+    });
+  }
 
   function enqueue(command) {
     if (queue.length >= maxQueue) return null;
-    var item = { id: nextId++, command: command };
+    var item = { id: nextId++, command: command, at: Date.now() };
+    if (isSleepCommand(item)) sleepTimer.clear();
     queue.push(item);
     return item;
   }
@@ -86,6 +149,7 @@ function createCommandStore(options) {
   }
 
   function peek() {
+    dropOldSleepCommands();
     return queue[0] || null;
   }
 
@@ -130,6 +194,9 @@ function createCommandStore(options) {
     sidebarWanted: sidebar.wanted,
     requestSidebar: function () { return { entries: sidebar.request() }; },
     setSidebar: sidebar.set,
+    sleepTimerWanted: sleepTimer.wanted,
+    requestSleepTimer: function () { return { sleepTimer: sleepTimer.request() }; },
+    setSleepTimer: sleepTimer.set,
     getQueue: getQueue,
   };
 }

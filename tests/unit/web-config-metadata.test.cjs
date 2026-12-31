@@ -14,7 +14,7 @@ const schema = JSON.parse(fs.readFileSync(path.join(ROOT, "config-schema.json"),
 const ui = JSON.parse(fs.readFileSync(path.join(WEB, "config-ui.json"), "utf8"));
 const pages = require(path.join(ROOT, "scripts", "build-web-pages.cjs"));
 
-const CONTROLS = ["switch", "select", "range", "segmentMode", "themeColor", "url", "text", "tags", "order", "choice", "json", "derived", "hidden"];
+const CONTROLS = ["switch", "select", "range", "segmentMode", "themeColor", "url", "text", "tags", "order", "sleepTimer", "choice", "json", "derived", "hidden"];
 const SEGMENT_TYPES = ["sponsor", "intro", "outro", "interaction", "selfpromo", "preview", "filler", "music_offtopic"];
 
 test("every schema key has UI metadata, and no metadata names an unknown key", () => {
@@ -63,7 +63,7 @@ test("range controls match the schema's bounds, with a real step", () => {
       assert.ok(s.hiddenReason, key + " is hidden, so it must say why");
       continue;
     }
-    assert.equal(s.control, "range", key + " should be a range");
+    assert.equal(s.control, key === "sleepTimerMinutes" ? "sleepTimer" : "range", key + " should be a range");
     assert.ok(typeof s.step === "number" && s.step > 0, key + " needs a positive step");
     assert.ok(bounds[0] <= bounds[1], key + " schema bounds are inverted");
   }

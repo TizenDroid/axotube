@@ -132,7 +132,8 @@ channel tabs of the Subscriptions page. The phone page shows the same list: its
 `GET /api/subscription-channels` makes the next `GET /api/command` answer carry
 `wantsChannels`, and `mods/features/webConfig.js` then posts the list back. The
 service keeps it in memory only. The drag list of the sidebar order works the same
-way, with `/api/sidebar-entries` and `wantsSidebar`.
+way, with `/api/sidebar-entries` and `wantsSidebar`, and so does the state of the
+sleep timer, with `/api/sleep-timer` and `wantsSleepTimer`.
 - `mods/features/channelHider.js` removes the videos of the channels in
   `hiddenChannels` from every page, and any shelf that this empties. The long-press
   entry "Hide This Channel" fills the list. It matches names with
@@ -244,6 +245,29 @@ for OLED burn-in protection while audio playback continues:
   `173`–`175`) and Play/Pause (`179`, `415`, `19`) keys without waking, and
   consumes any other key to wake cleanly.
 
+### Sleep Timer (`mods/features/sleepTimer.js`)
+
+One timer with the modes 10 to 1440 minutes and "end of video". It lives in the
+`audio-mode` chunk, next to Audio-Only Mode:
+
+- `sleepTimer/picker.js`: the time picker (Settings row and the player's three-dot
+  menu, action `AXO_SLEEP_TIMER_SHOW`). Up/Down changes the time in 10-minute
+  steps; the last time is kept in the setting `sleepTimerMinutes`. The remote
+  shortcut `cycleSleepTimer` still steps through `SLEEP_TIMER_MODES`; only this
+  one shows the new time in a toast.
+- The phone page draws the same picker for `sleepTimerMinutes` (control
+  `sleepTimer`). Its buttons send the command `sleepTimer` with a `mode` at once,
+  without Save changes. The service drops the command when YouTube does not take it
+  within 40 seconds, so no timer starts later by surprise. Tizen and webOS only:
+  the Android control server has no such route.
+- `sleepTimer/dialog.js`: the full-screen dialog with a row of buttons, used by
+  the picker and by the end screen (Keep watching / Leave YouTube). Videos cannot
+  start while the end screen is open. `sleepTimerExitApp` skips the end screen.
+- The clock is checked every minute. A timer that ran out more than two minutes
+  ago, because the TV was asleep, is dropped.
+- A running timer survives a page reload (`sessionStorage`); then
+  `audioModeLazy.js` loads the chunk at startup. Closing the app ends it.
+
 ## Sidebar (`mods/ui/customGuideAction.js`, `mods/features/sidebarLayout.js`)
 
 - `customGuideAction.js` hides entries and channels in the guide response, and
@@ -288,7 +312,7 @@ All non-vendor `service/**/*.js` files are strictly **Node 4 ES5** (verified by
 
 ## Settings Manifest, Config Policy & Host Protocol
 
-- `settings/*.json` (assembled into `settings-manifest.json` by `scripts/assemble-settings.cjs`) is the single source of truth for all **223 settings**
+- `settings/*.json` (assembled into `settings-manifest.json` by `scripts/assemble-settings.cjs`) is the single source of truth for all **224 settings**
   (defaults, types, enums, ranges, UI sections/groups, capability gates, and
   migrations). `scripts/build-web-pages.cjs` generates `config-schema.json`
   and `service/web/config-ui.json` from it, and `scripts/build-web-pages.cjs`
@@ -324,9 +348,10 @@ The control server treats config revisions as compare-and-swap tokens:
 
 | Store | Key / File | Purpose |
 | --- | --- | --- |
-| `localStorage` | `axotube:config:v2` | Revisioned user settings envelope (223 settings, migrated by `shared/configPolicy.js`). |
+| `localStorage` | `axotube:config:v2` | Revisioned user settings envelope (224 settings, migrated by `shared/configPolicy.js`). |
 | `localStorage` / `sessionStorage` | `axotube:boot:watchdog` | Consecutive boot-failure counter used by `mods/ui/bootLoader.js` to trigger Crash-Loop Safe Mode. |
 | `localStorage` | `axotube:video-uploaders:v1` | Channel names of up to 800 videos, looked up for the Subscriptions filter (`subscriptionFilter.js`). |
+| `sessionStorage` | `axotube:sleepTimer` | Running sleep timer (mode and end time), so a page reload does not lose it (`sleepTimer.js`). |
 | `localStorage` | `yt-player-quality` | Pre-stream preferred resolution seed read by YouTube's player at boot (`preferredVideoQuality.js`). |
 | `localStorage` | `tt-problem-cdns-v1` | Persistent journal of failing `*.googlevideo.com` CDN hosts (`cdnResilience.js`). |
 | Service disk | `axotube-launch.json` | Persisted standalone launch/injection mode settings (`service/launchSettings.js`). |

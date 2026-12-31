@@ -27,6 +27,8 @@ function makeTv(initial) {
     channels: null, // the answer of /api/subscription-channels
     channelRequests: 0,
     sidebar: null, // the answer of /api/sidebar-entries
+    sleepTimer: { mode: "off", remainingMs: null }, // the answer of /api/sleep-timer
+    commands: [],
     postStatus: null, // when set, the next POST /api/config answers with this status
   };
   return tv;
@@ -79,7 +81,16 @@ function startServer(tv) {
           events: [],
         });
       }
-      if (req.method === "POST" && url === "/api/command") return send(200, { ok: true });
+      if (req.method === "GET" && url === "/api/sleep-timer") return send(200, { sleepTimer: tv.sleepTimer });
+      if (req.method === "POST" && url === "/api/command") {
+        const command = JSON.parse(body);
+        tv.commands.push(command);
+        if (command.action === "sleepTimer") {
+          const timed = typeof command.mode === "number";
+          tv.sleepTimer = { mode: command.mode, remainingMs: timed ? command.mode * 60000 : null };
+        }
+        return send(200, { ok: true });
+      }
       if (req.method === "POST" && url === "/api/pair") return send(200, { token: "test-token" });
       res.writeHead(404);
       res.end();
@@ -449,6 +460,44 @@ test("the subscribed channels of the TV are offered as buttons", { skip: SKIP, t
       await page.waitForFunction(() => document.getElementById("conn").textContent.indexOf("revision 4") !== -1);
       assert.deepEqual(tv.config.subscriptionHiddenChannels, ["gnu", "Gone", "Alpha"]);
       assert.equal(tv.channelRequests, 2, "asked once per visit");
+      assert.deepEqual(errors, []);
+      await context.close();
+    });
+  } finally {
+    await server.close();
+  }
+});
+
+test("the sleep timer is picked on the phone and set on the TV at once", { skip: SKIP, timeout: 60000 }, async () => {
+  const tv = makeTv({ revision: 3, config: Object.assign({}, DEFAULT_CONFIG, { settingsMode: "simple" }) });
+  const server = await startServer(tv);
+  try {
+    await withBrowser(async (browser) => {
+      const { page, errors, context } = await openPaired(browser, server, { viewport: { width: 390, height: 800 } });
+      await waitForSettings(page);
+      await page.evaluate(() => document.querySelector('[data-section="playback"]').click());
+      const row = page.locator('[data-key="sleepTimerMinutes"]');
+      const press = (name) => row.getByRole("button", { name, exact: true }).click();
+      const status = (text) => row.locator(".sleep-status", { hasText: text }).waitFor({ timeout: 5000 });
+      await status(/^Off$/);
+      assert.equal(await row.getByRole("button", { name: "Turn off" }).count(), 0, "nothing to turn off");
+      assert.equal(await row.locator(".sleep-value").textContent(), "30 min");
+      for (let i = 0; i < 3; i++) await press("10 minutes less");
+      assert.equal(await row.locator(".sleep-value").textContent(), "10 min", "stops at the limit");
+      await row.locator('input[type="range"]').fill("1440");
+      assert.equal(await row.locator(".sleep-value").textContent(), "24 h");
+      await row.locator('input[type="range"]').fill("80");
+      await press("10 minutes more");
+      await press("Start");
+      await status(/^On: 1 h 30 min left, ends at /);
+      if (process.env.SLEEP_SHOT) await row.screenshot({ path: process.env.SLEEP_SHOT });
+      await press("End of current video");
+      await status("stops at the end of the current video");
+      await press("Turn off");
+      await status(/^Off$/);
+      assert.deepEqual(tv.commands.map((c) => c.mode), [90, "endOfVideo", "off"]);
+      assert.equal(await page.isVisible("#savebar"), false, "there is nothing to save");
+      assert.equal(tv.posts.length, 0);
       assert.deepEqual(errors, []);
       await context.close();
     });

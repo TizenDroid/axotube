@@ -54,7 +54,7 @@ Features built into AxoTube that you won't find in any other YouTube TV client:
 - **Tidy navigation & search** — Sort Subscriptions A–Z, sort the sidebar, pin channels to it, hide sidebar sections, channels or the account entry, hide the Watch Later and Liked Videos playlists, pick a startup page, refresh Home with one press, and type faster with the optional QWERTY on-screen keyboard or a hardware keyboard.
 
 ### Remote, Comfort & OLED
-- **OLED Audio Mode & Sleep Timer** — Pure-black screen-off mode (or LG hardware OLED panel off) with a drifting clock and optional bandwidth-saving quality drop, plus a Sleep Timer that pauses playback or exits the app.
+- **OLED Audio Mode & Sleep Timer** — Pure-black screen-off mode (or LG hardware OLED panel off) with a drifting clock and optional bandwidth-saving quality drop, plus a Sleep Timer from 10 minutes to 24 hours (or until the video ends) that then asks whether to keep watching or leave YouTube, or exits the app by itself.
 - **Custom remote shortcuts** — Map Color keys, Info, and Channel Up/Down to your favorite actions, use **0–9 number keys** to jump to 0%–90% or trigger quick shortcuts, and enable One-Press remote mode to control playback without waking the OSD first.
 - **Look & comfort** — Dark-Room Mode (dimmed thumbnails), built-in color presets or custom backgrounds/text colors, shrunk side panel, idle screen dimming, and an on-screen clock (always on or only when paused).
 - **Simple & Advanced Settings** — Keep everyday toggles tidy in Simple mode, or switch to Advanced mode for full access to all **223 settings**.

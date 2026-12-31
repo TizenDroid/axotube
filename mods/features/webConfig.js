@@ -24,6 +24,7 @@ import {
 import { handleDevAccessStatus } from "./devAccess.js";
 import { listSubscriptionChannels } from "../chunks/settingsLazy.js";
 import { listSidebarEntries } from "./sidebarLayout.js";
+import { getSleepTimerState, setSleepTimer } from "../chunks/audioModeLazy.js";
 import { scheduleTimeout } from "../shared/scheduler.js";
 import { isNavBusy, getNavBusyRemainingMs } from "../shared/keyDispatcher.js";
 import { debugLog } from "../shared/debugLog.js";
@@ -451,6 +452,15 @@ function shareSidebarEntries() {
     });
 }
 
+function shareSleepTimer() {
+  const state = getSleepTimerState();
+  return fetchWithTimeout(`${serviceBaseUrl()}/api/sleep-timer`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: nativeJSONStringify({ mode: state.mode, expiresAt: state.expiresAt }),
+  }).catch((err) => debugLog("playback", "could not send the sleep timer to the phone page:", String((err && err.message) || err)));
+}
+
 function consumeCommand() {
   if (!serviceHost() || commandPolling || circuitOpen || pollFailures > 0) return;
   commandPolling = true;
@@ -463,6 +473,7 @@ function consumeCommand() {
       handleDevAccessStatus(serviceBaseUrl(), data && data.devAccess);
       if (data && data.wantsChannels) shareSubscriptionChannels();
       if (data && data.wantsSidebar) shareSidebarEntries();
+      if (data && data.wantsSleepTimer) shareSleepTimer();
       if (!data || !data.command || !data.id) return;
       noteCompanionActivity();
       const id = data.id;
@@ -485,6 +496,14 @@ function consumeCommand() {
         lastExecutedCommandId = id;
         lastExecutedCommandNeedsReload = true;
         return acknowledgeExecutedCommand(id);
+      }
+
+      if (data.command.action === "sleepTimer") {
+        lastExecutedCommandId = id;
+        lastExecutedCommandNeedsReload = false;
+        return setSleepTimer(data.command.mode)
+          .then(() => acknowledgeExecutedCommand(id))
+          .then(shareSleepTimer);
       }
 
       if (data.command.action === "fcastPlayMedia") {

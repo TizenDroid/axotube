@@ -5,7 +5,6 @@ import { configRead } from "../../config.js";
 import { writeClientSetting } from "../../shared/clientSettings.js";
 import { setLaunchMode } from "../../shared/serviceStatus.js";
 import { showToast } from "../ytUI.js";
-import { cycleSleepTimer } from "../../chunks/audioModeLazy.js";
 import {
   DIAGNOSTICS_URL,
   SEGMENT_NEXT_MODE,
@@ -66,29 +65,6 @@ export function createSettingsActionHandler(getNodes, showPanel, rebuildTree) {
         if (typeof rebuildTree === "function") rebuildTree();
         if (p.panel) showPanel(p.panel, true, p.index);
         return;
-      case "AXO_CYCLE_SLEEP_TIMER": {
-        const finish = () => {
-          if (typeof rebuildTree === "function") rebuildTree();
-          if (p.panel) showPanel(p.panel, true, p.index);
-        };
-        const audioChunk =
-          typeof window !== "undefined" && window.__AXOTUBE_CHUNKS__
-            ? window.__AXOTUBE_CHUNKS__["audio-mode"]
-            : null;
-        const runner =
-          typeof cycleSleepTimer === "function"
-            ? cycleSleepTimer
-            : audioChunk && typeof audioChunk.cycleSleepTimer === "function"
-              ? audioChunk.cycleSleepTimer
-              : null;
-        const res = runner ? runner() : null;
-        if (res && typeof res.then === "function") {
-          res.then(finish, finish);
-        } else {
-          finish();
-        }
-        return;
-      }
       case "SETTINGS_RESET_SECTION": {
         const defaults = getSchemaDefaults();
         const keys = p.section ? manifestSectionKeys(p.section) : [];

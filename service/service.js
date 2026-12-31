@@ -504,6 +504,7 @@ app.get("/api/command", function (req, res) {
   if (access.state !== "off") answer.devAccess = access;
   if (commandStore.channelsWanted()) answer.wantsChannels = true;
   if (commandStore.sidebarWanted()) answer.wantsSidebar = true;
+  if (commandStore.sleepTimerWanted()) answer.wantsSleepTimer = true;
   res.json(answer);
 });
 
@@ -537,6 +538,19 @@ app.get("/api/sidebar-entries", function (req, res) {
 app.post("/api/sidebar-entries", function (req, res) {
   if (!commandStore.setSidebar(req.body && req.body.entries)) {
     res.status(400).json({ ok: false, error: "entries must be a list" });
+    return;
+  }
+  res.json({ ok: true });
+});
+
+// The sleep timer running in the YouTube page. It is set with the command "sleepTimer".
+app.get("/api/sleep-timer", function (req, res) {
+  res.json(commandStore.requestSleepTimer());
+});
+
+app.post("/api/sleep-timer", function (req, res) {
+  if (!commandStore.setSleepTimer(req.body)) {
+    res.status(400).json({ ok: false, error: "Invalid sleep timer" });
     return;
   }
   res.json({ ok: true });

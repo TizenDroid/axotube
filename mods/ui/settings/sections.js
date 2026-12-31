@@ -184,7 +184,7 @@ function settingsModeRow(isSimple) {
 function sleepTimerRow() {
   return {
     name: t("settings.playback.sleepTimer.cycle") + " (" + (typeof getSleepTimerLabel === "function" ? getSleepTimerLabel(t) : "Off") + ")",
-    icon: "TIMER", action: "AXO_CYCLE_SLEEP_TIMER"
+    icon: "TIMER", action: "AXO_SLEEP_TIMER_SHOW"
   };
 }
 function resetSectionRow(sectionId) {
@@ -260,6 +260,7 @@ export function buildSettingsTree() {
     disabledSidebarContents: 1,
     sidebarContentsOrder: 1,
     sidebarPinnedChannels: 1,
+    sleepTimerMinutes: 1,
     hideWatchedVideosPages: 1,
     subscriptionHiddenChannels: 1,
     hiddenChannels: 1,

@@ -589,7 +589,14 @@
     "left": "left",
     "endOfVideo": "End of current video",
     "endedTitle": "Sleep Timer Ended",
-    "wakeHint": "Playback paused · Press any key to wake",
+    "hourShort": "h",
+    "now": "Now",
+    "endsAt": "Ends at",
+    "pickerHint": "Up and down change the time",
+    "start": "Start",
+    "turnOff": "Turn off",
+    "keepWatching": "Keep watching",
+    "leave": "Leave YouTube",
     "hudEndOfVideo": "Sleep: End of video"
   },
   "chapters": {

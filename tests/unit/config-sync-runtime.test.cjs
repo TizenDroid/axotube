@@ -192,6 +192,7 @@ function openTvClient(origin, initialConfig, channelLists = []) {
     emitter.dispatchEvent("configChange", { key, value });
     return true;
   }
+  let sleepTimer = { mode: "off", expiresAt: null };
   const source = fs
     .readFileSync(path.join(ROOT, "mods", "features", "webConfig.js"), "utf8")
     .replace(/import\s*\{[\s\S]*?\}\s*from\s*"[^"]+";/g, "")
@@ -211,6 +212,11 @@ function openTvClient(origin, initialConfig, channelLists = []) {
     setPairingInfo: (info) => pairings.push(info),
     handleDevAccessStatus() {},
     listSubscriptionChannels: () => channelLists.shift() || Promise.reject(new Error("no list prepared")),
+    setSleepTimer: (mode) => {
+      sleepTimer = { mode, expiresAt: mode === "off" ? null : Date.now() + mode * 60000 };
+      return Promise.resolve(true);
+    },
+    getSleepTimerState: () => sleepTimer,
     pairingInfoAge() {
       return Infinity;
     },
@@ -460,6 +466,30 @@ test("clean TV adopts newer phone settings without a redundant revision bump", a
   assert.deepEqual(tv.dirty(), []);
   await new Promise((resolve) => setTimeout(resolve, 30));
   assert.equal((await host.request("GET", "/api/config")).body.revision, 12);
+});
+
+test("the sleep timer is read and set from the phone page, without a toast on the TV", async (t) => {
+  const host = await openService();
+  t.after(() => host.close());
+  const ask = async () => (await host.request("GET", "/api/sleep-timer")).body.sleepTimer;
+  const tv = openTvClient(host.origin, DEFAULTS);
+  tv.start();
+  const answer = async () => {
+    let timer = null;
+    await waitUntil(async () => {
+      tv.poll();
+      timer = await ask();
+      return timer !== null;
+    }, "the timer did not arrive");
+    return timer;
+  };
+  assert.deepEqual(await answer(), { mode: "off", remainingMs: null });
+  await host.request("POST", "/api/command", { action: "sleepTimer", mode: 40 });
+  const timer = await answer();
+  assert.equal(timer.mode, 40);
+  assert.ok(timer.remainingMs > 39 * 60000 && timer.remainingMs <= 40 * 60000);
+  assert.equal((await host.request("GET", "/api/command")).body.command, null, "the command was acknowledged");
+  assert.ok(!tv.toasts.some((text) => /sleep|command/i.test(text)), tv.toasts.join());
 });
 
 test("the phone page's question for the channels reaches the TV, which answers once it can", async (t) => {
