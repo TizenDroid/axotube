@@ -883,6 +883,23 @@
       "buffering"
     ]
   },
+  "hideWatchPageRows": {
+    "type": "boolean",
+    "default": false,
+    "section": "playback",
+    "group": "Video Behavior",
+    "order": 49,
+    "label": "Hide rows below player",
+    "description": "Remove all rows under a playing video, not only suggestions. Your queue stays. Takes effect from the next video.",
+    "control": "switch",
+    "searchAliases": [
+      "suggestions",
+      "related videos",
+      "recommendations",
+      "rows",
+      "panel"
+    ]
+  },
   "enableSpeedPerChannel": {
     "type": "boolean",
     "default": false,

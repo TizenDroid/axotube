@@ -18,6 +18,7 @@
  *   playerNotices.js        paid promo, end screens, you-there, sign-in prompts
  *   sponsorBlockActions.js  SponsorBlock skip buttons
  *   queuedVideosShelf.js    queued videos shelf
+ *   watchPageRowsHider.js   optional removal of all rows below the player
  *   playbackContextStringify.js  JSON.stringify playback fix
  *
  * Guide filtering is registered alongside these filters in the response pipeline.
@@ -86,6 +87,7 @@ import {
 import { initCommentsPanelFix } from "./commentsPanelFix.js";
 import { applySponsorBlockActions } from "./sponsorBlockActions.js";
 import { injectQueuedVideosShelf } from "./queuedVideosShelf.js";
+import { hideWatchPageRows, fitWatchControls } from "./watchPageRowsHider.js";
 import { installPlaybackStringifyFix } from "./playbackContextStringify.js";
 import { installTelemetryHooks } from "./telemetry/hooks.js";
 
@@ -547,11 +549,13 @@ function filterYoutubeResponse(r, text) {
     r.contents.singleColumnWatchNextResults.pivot.sectionListRenderer;
   if (watchNext) {
     runGuarded("watchNext", function () {
+      hideWatchPageRows(watchNext);
       watchNext.contents = applySigninPromptFilter(watchNext.contents, "alertWithActionsRenderer", flags);
       if (flags.hideUpdateReminder) watchNext.contents = stripUpdateReminderItems(watchNext.contents, true);
       if (adsOn) watchNext.contents = removeBrowseAdSlots(watchNext.contents);
       processShelves(watchNext.contents, shelfOptions(flags, adsOn, false, skipBadgeWalk));
       injectQueuedVideosShelf(watchNext.contents);
+      fitWatchControls(watchNext);
     });
   }
 
