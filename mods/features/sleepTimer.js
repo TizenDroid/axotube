@@ -1,23 +1,33 @@
 // Sleep Timer for AxoTube.
-// Modes: "off", 15, 30, 60, 90 (minutes), "endOfVideo" ("end_of_video" / "End of current video").
+// Modes: "off", 10 to 1440 minutes, "endOfVideo" ("end_of_video" / "End of current video").
+// The picker (sleepTimer/picker.js) offers all of them; the remote button cycles SLEEP_TIMER_MODES.
 // When expired:
 //   - Pauses active video playback and blocks YouTube autoplay-next
 //   - Also fires when SponsorBlock outro auto-skip reaches the end of the video
 //   - If configRead("sleepTimerExitApp") is true -> exits the app cleanly
-//   - Otherwise -> shows a dark screen blackout overlay with a wakeable notice
-//     that dismisses cleanly on any remote/keyboard keypress via keyDispatcher.
+//   - Otherwise -> shows a black end screen that offers to keep watching or to leave YouTube
+// A running timer survives a page reload (sessionStorage), but not closing the app.
 // Strictly ES5 / Chromium 38-47 safe. Zero em-dashes.
 import { configRead } from "../config.js";
 import { getCurrentVideo } from "../shared/playerLifecycle.js";
 import { isWatchPageActive } from "../shared/ytSelectors.js";
 import { tryDispatchNativeCommand } from "../shared/nativeCommand.js";
-import { registerKeyHandler, KEY_PRIORITIES } from "../shared/keyDispatcher.js";
+import { debugLog } from "../shared/debugLog.js";
 import { showToast } from "../ui/ytUI.js";
 import { t } from "../translations/t.js";
 import { createDepResolver } from "../shared/featureDeps.js";
+import { closeSleepDialog, openSleepDialog } from "./sleepTimer/dialog.js";
 
 export var SLEEP_TIMER_MODES = ["off", 15, 30, 60, 90, "endOfVideo"];
+export var SLEEP_TIMER_MIN_MINUTES = 10;
+export var SLEEP_TIMER_MAX_MINUTES = 1440;
 export var SLEEP_TIMER_OVERLAY_ID = "axo-sleep-timer-overlay";
+// Also read by chunks/audioModeLazy.js, which loads this chunk after a reload.
+var STORAGE_KEY = "axotube:sleepTimer";
+// The clock is checked at least this often: timeouts stand still while the TV sleeps.
+var CHECK_MS = 60000;
+// Later than this means the TV was asleep when the time ran out: nothing to stop any more.
+var MISSED_MS = 2 * CHECK_MS;
 
 var initialized = false;
 var currentMode = "off";
@@ -28,8 +38,6 @@ var outroEndListener = null;
 var endedDoc = null;
 var playGuardListener = null;
 var playGuardDoc = null;
-var overlayEl = null;
-var unregisterWakeKeys = null;
 var sleeping = false;
 var initDeps = null;
 
@@ -43,7 +51,6 @@ function getDefaultDeps(d) {
     getCurrentVideo: getCurrentVideo,
     isWatchPageActive: isWatchPageActive,
     tryDispatchNativeCommand: tryDispatchNativeCommand,
-    registerKeyHandler: registerKeyHandler,
     showToast: showToast,
     t: t,
     setTimeout: typeof setTimeout === "function" ? setTimeout : null,
@@ -54,6 +61,26 @@ function getDefaultDeps(d) {
 
 var resolveDeps = createDepResolver(getDefaultDeps, function () { return initDeps; });
 
+export function getSleepTimerDeps(deps) {
+  return resolveDeps(deps);
+}
+
+function store(deps, value) {
+  try {
+    var storage = deps.window.sessionStorage;
+    if (value) storage.setItem(STORAGE_KEY, JSON.stringify(value));
+    else storage.removeItem(STORAGE_KEY);
+  } catch (e) {}
+}
+
+function readStored(deps) {
+  try {
+    return JSON.parse(deps.window.sessionStorage.getItem(STORAGE_KEY));
+  } catch (e) {
+    return null;
+  }
+}
+
 function normalizeMode(mode) {
   if (mode === "off" || mode === null || mode === undefined || mode === false || mode === 0) {
     return "off";
@@ -62,7 +89,7 @@ function normalizeMode(mode) {
     return "endOfVideo";
   }
   var num = Number(mode);
-  if (num === 15 || num === 30 || num === 60 || num === 90) return num;
+  if (num % 1 === 0 && num >= SLEEP_TIMER_MIN_MINUTES && num <= SLEEP_TIMER_MAX_MINUTES) return num;
   return null;
 }
 
@@ -143,98 +170,40 @@ function attachAutoplayNextGuard(deps, video) {
 
 export function dismissSleepOverlay() {
   detachPlayGuard();
-  if (typeof unregisterWakeKeys === "function") {
-    try {
-      unregisterWakeKeys();
-    } catch (e) {}
-    unregisterWakeKeys = null;
-  }
-  if (overlayEl && overlayEl.parentNode) {
-    try {
-      overlayEl.parentNode.removeChild(overlayEl);
-    } catch (e) {}
-  }
-  overlayEl = null;
   sleeping = false;
+  closeSleepDialog();
 }
 
-function mountSleepOverlay(deps) {
+function keepWatching(deps, resume) {
   dismissSleepOverlay();
-  var doc = deps.document;
-  if (!doc || !doc.body || typeof doc.createElement !== "function") {
-    sleeping = true;
-    return;
-  }
+  var video = resume ? deps.getCurrentVideo() : null;
+  if (!video || typeof video.play !== "function") return;
+  try {
+    var playing = video.play();
+    if (playing && typeof playing.then === "function") playing.then(null, function () {});
+  } catch (e) {}
+}
 
-  var existing = typeof doc.getElementById === "function" ? doc.getElementById(SLEEP_TIMER_OVERLAY_ID) : null;
-  if (existing && existing.parentNode) {
-    try {
-      existing.parentNode.removeChild(existing);
-    } catch (e) {}
-  }
-
-  var el = doc.createElement("div");
-  el.id = SLEEP_TIMER_OVERLAY_ID;
-  if (typeof el.setAttribute === "function") {
-    el.setAttribute("role", "dialog");
-  }
-  if (el.style) {
-    el.style.position = "fixed";
-    el.style.top = "0";
-    el.style.left = "0";
-    el.style.width = "100%";
-    el.style.height = "100%";
-    el.style.backgroundColor = "#000000";
-    el.style.zIndex = "999999";
-    el.style.display = "flex";
-    el.style.flexDirection = "column";
-    el.style.alignItems = "center";
-    el.style.justifyContent = "center";
-    el.style.color = "rgba(255, 255, 255, 0.55)";
-    el.style.fontFamily = '"YouTube Sans", Roboto, Arial, sans-serif';
-    el.style.textAlign = "center";
-  }
-
-  var titleEl = doc.createElement("div");
-  titleEl.textContent = deps.t("sleepTimer.endedTitle", "Sleep Timer Ended");
-  if (titleEl.style) {
-    titleEl.style.fontSize = "36px";
-    titleEl.style.fontWeight = "600";
-    titleEl.style.marginBottom = "12px";
-  }
-
-  var subEl = doc.createElement("div");
-  subEl.textContent = deps.t("sleepTimer.wakeHint", "Playback paused \u00b7 Press any key to wake");
-  if (subEl.style) {
-    subEl.style.fontSize = "22px";
-    subEl.style.opacity = "0.8";
-  }
-
-  if (typeof el.appendChild === "function") {
-    el.appendChild(titleEl);
-    el.appendChild(subEl);
-  }
-  if (typeof doc.body.appendChild === "function") {
-    doc.body.appendChild(el);
-  }
-
-  overlayEl = el;
-  sleeping = true;
-
-  unregisterWakeKeys = deps.registerKeyHandler({
-    id: "sleepTimerWakeOverlay",
-    priority: KEY_PRIORITIES ? KEY_PRIORITIES.MODAL : 10,
-    events: ["keydown"],
-    allowInTextInput: true,
-    allowUntrusted: false,
-    window: deps.window,
-    document: doc,
-    handler: function (event) {
-      if (!sleeping) return false;
-      if (event && event.isTrusted === false) return false;
-      dismissSleepOverlay();
-      return { handled: true, swallowKeyUp: true };
-    },
+// resume: the timer stopped a playing video, so "Keep watching" starts it again.
+function mountSleepOverlay(deps, resume) {
+  dismissSleepOverlay();
+  function keep() { keepWatching(deps, resume); }
+  sleeping = openSleepDialog(deps, {
+    id: SLEEP_TIMER_OVERLAY_ID,
+    title: deps.t("sleepTimer.endedTitle", "Sleep Timer Ended"),
+    dim: true,
+    buttons: [
+      { label: deps.t("sleepTimer.keepWatching", "Keep watching"), run: keep },
+      {
+        label: deps.t("sleepTimer.leave", "Leave YouTube"),
+        run: function () {
+          dismissSleepOverlay();
+          exitAppGracefully(deps);
+        },
+      },
+    ],
+    onBack: keep,
+    onPlay: keep,
   });
 }
 
@@ -276,8 +245,11 @@ function onSleepTimerExpire(deps, blockAutoplay) {
   clearCountdown(deps);
   detachEndedListener();
   currentMode = "off";
+  store(deps, null);
 
   var video = deps.getCurrentVideo();
+  var wasPlaying = !!video && !video.paused && !video.ended;
+  debugLog("playback", "sleep timer ended, video playing:", wasPlaying);
   if (video && typeof video.pause === "function") {
     try {
       video.pause();
@@ -293,10 +265,9 @@ function onSleepTimerExpire(deps, blockAutoplay) {
     }
     exitAppGracefully(deps);
   } else {
-    mountSleepOverlay(deps);
-    if (blockAutoplay) {
-      attachAutoplayNextGuard(deps, video);
-    }
+    mountSleepOverlay(deps, wasPlaying && !blockAutoplay);
+    // Nothing may start behind the end screen.
+    if (sleeping) attachAutoplayNextGuard(deps, blockAutoplay ? video : null);
   }
 }
 
@@ -307,6 +278,7 @@ export function cancelSleepTimer(deps) {
   detachEndedListener();
   detachPlayGuard();
   currentMode = "off";
+  store(d, null);
   if (sleeping) {
     dismissSleepOverlay();
   }
@@ -322,79 +294,104 @@ export function notifySponsorBlockOutroEnd(deps) {
   return true;
 }
 
+function listenForVideoEnd(d) {
+  var doc = d.document;
+  if (!doc || typeof doc.addEventListener !== "function") return;
+  endedDoc = doc;
+  endedListener = function (event) {
+    if (currentMode !== "endOfVideo") return;
+    var target = event && event.target;
+    var tag = target && target.tagName ? String(target.tagName).toUpperCase() : "";
+    if (tag && tag !== "VIDEO") return;
+    if (!d.isWatchPageActive(d.window, d.document)) return;
+    // Stop YouTube's autoplay-next listeners from advancing to the next video.
+    if (event && typeof event.preventDefault === "function") event.preventDefault();
+    if (event && typeof event.stopPropagation === "function") event.stopPropagation();
+    if (event && typeof event.stopImmediatePropagation === "function") {
+      event.stopImmediatePropagation();
+    }
+    onSleepTimerExpire(d, true);
+  };
+  outroEndListener = function () {
+    if (currentMode !== "endOfVideo") return;
+    if (!d.isWatchPageActive(d.window, d.document)) return;
+    onSleepTimerExpire(d, true);
+  };
+  doc.addEventListener("ended", endedListener, true);
+  doc.addEventListener("axotube:sb:outroEnd", outroEndListener, false);
+}
+
+function checkCountdown(d) {
+  timeoutId = null;
+  var left = expiresAt - d.now();
+  if (left > 0) {
+    timeoutId = d.setTimeout(function () { checkCountdown(d); }, Math.min(left, CHECK_MS));
+  } else if (left < -MISSED_MS) {
+    debugLog("playback", "sleep timer missed by ms:", -left);
+    cancelSleepTimer(d);
+  } else {
+    onSleepTimerExpire(d, false);
+  }
+}
+
+function arm(d, mode, endsAt) {
+  currentMode = mode;
+  store(d, { mode: mode, expiresAt: endsAt });
+  if (mode === "endOfVideo") {
+    listenForVideoEnd(d);
+    return;
+  }
+  expiresAt = endsAt;
+  if (typeof d.setTimeout === "function") checkCountdown(d);
+}
+
 export function setSleepTimer(mode, deps) {
   var normalized = normalizeMode(mode);
   if (normalized === null) return false;
   var d = resolveDeps(deps);
 
-  clearCountdown(d);
-  detachEndedListener();
-  detachPlayGuard();
-  if (sleeping) dismissSleepOverlay();
-
-  currentMode = normalized;
-
-  if (normalized === "off") {
-    d.showToast(
-      d.t("sleepTimer.title", "Sleep Timer"),
-      d.t("sleepTimer.off", "Off"),
-    );
-    return true;
-  }
-
-  if (normalized === "endOfVideo") {
-    var doc = d.document;
-    if (doc && typeof doc.addEventListener === "function") {
-      endedDoc = doc;
-      endedListener = function (event) {
-        if (currentMode !== "endOfVideo") return;
-        var target = event && event.target;
-        var tag = target && target.tagName ? String(target.tagName).toUpperCase() : "";
-        if (tag && tag !== "VIDEO") return;
-        if (!d.isWatchPageActive(d.window, d.document)) return;
-        // Stop YouTube's autoplay-next listeners from advancing to the next video.
-        if (event && typeof event.preventDefault === "function") event.preventDefault();
-        if (event && typeof event.stopPropagation === "function") event.stopPropagation();
-        if (event && typeof event.stopImmediatePropagation === "function") {
-          event.stopImmediatePropagation();
-        }
-        onSleepTimerExpire(d, true);
-      };
-      outroEndListener = function () {
-        if (currentMode !== "endOfVideo") return;
-        if (!d.isWatchPageActive(d.window, d.document)) return;
-        onSleepTimerExpire(d, true);
-      };
-      doc.addEventListener("ended", endedListener, true);
-      doc.addEventListener("axotube:sb:outroEnd", outroEndListener, false);
-    }
-    d.showToast(
-      d.t("sleepTimer.title", "Sleep Timer"),
-      d.t("sleepTimer.endOfVideo", "End of current video"),
-    );
-    return true;
-  }
-
-  var delayMs = normalized * 60 * 1000;
-  expiresAt = d.now() + delayMs;
-  if (typeof d.setTimeout === "function") {
-    timeoutId = d.setTimeout(function () {
-      timeoutId = null;
-      onSleepTimerExpire(d, false);
-    }, delayMs);
-  }
-  d.showToast(
-    d.t("sleepTimer.title", "Sleep Timer"),
-    normalized + " " + d.t("sleepTimer.minShort", "min"),
-  );
+  cancelSleepTimer(d);
+  if (normalized === "endOfVideo") arm(d, normalized, null);
+  else if (normalized !== "off") arm(d, normalized, d.now() + normalized * 60000);
+  debugLog("playback", "sleep timer set:", normalized);
   return true;
 }
 
-export function cycleSleepTimer(deps) {
+function nextCycleMode() {
   var idx = SLEEP_TIMER_MODES.indexOf(currentMode);
-  var nextMode = SLEEP_TIMER_MODES[(idx + 1) % SLEEP_TIMER_MODES.length];
+  if (idx !== -1) return SLEEP_TIMER_MODES[(idx + 1) % SLEEP_TIMER_MODES.length];
+  // A time from the picker: go on with the next longer preset.
+  for (var i = 0; i < SLEEP_TIMER_MODES.length; i++) {
+    if (SLEEP_TIMER_MODES[i] > currentMode) return SLEEP_TIMER_MODES[i];
+  }
+  return "endOfVideo";
+}
+
+// The remote button. Nothing on screen shows the new time, so this one tells it in a toast.
+export function cycleSleepTimer(deps) {
+  var nextMode = nextCycleMode();
   setSleepTimer(nextMode, deps);
+  var d = resolveDeps(deps);
+  var text;
+  if (nextMode === "off") text = d.t("sleepTimer.off", "Off");
+  else if (nextMode === "endOfVideo") text = d.t("sleepTimer.endOfVideo", "End of current video");
+  else text = formatSleepDuration(nextMode, d.t);
+  d.showToast(d.t("sleepTimer.title", "Sleep Timer"), text);
   return nextMode;
+}
+
+export function formatSleepDuration(minutes, translate) {
+  var hours = Math.floor(minutes / 60);
+  var rest = minutes % 60;
+  var parts = [];
+  if (hours) parts.push(hours + " " + translate("sleepTimer.hourShort", "h"));
+  if (rest || !hours) parts.push(rest + " " + translate("sleepTimer.minShort", "min"));
+  return parts.join(" ");
+}
+
+function formatRemaining(state) {
+  var hours = Math.floor(state.remainingMinutes / 60);
+  return (hours ? hours + "h " : "") + (state.remainingMinutes % 60) + "m";
 }
 
 export function getSleepTimerState(nowFn) {
@@ -424,8 +421,7 @@ export function getSleepTimerLabel(translate) {
   if (state.mode === "endOfVideo") {
     return fn("sleepTimer.endOfVideo", "End of current video");
   }
-  var mins = state.remainingMinutes > 0 ? state.remainingMinutes : state.mode;
-  return mins + "m " + fn("sleepTimer.left", "left");
+  return formatRemaining(state) + " " + fn("sleepTimer.left", "left");
 }
 
 export function getSleepTimerHudText(translate) {
@@ -436,14 +432,24 @@ export function getSleepTimerHudText(translate) {
     var hud = fn("sleepTimer.hudEndOfVideo", "Sleep: End of video");
     return hud && hud !== "sleepTimer.hudEndOfVideo" ? hud : "Sleep: End of video";
   }
-  var mins = state.remainingMinutes > 0 ? state.remainingMinutes : state.mode;
-  return "Sleep: " + mins + "m left";
+  return "Sleep: " + formatRemaining(state) + " left";
+}
+
+function restoreAfterReload() {
+  if (currentMode !== "off") return;
+  var d = resolveDeps();
+  var stored = readStored(d);
+  var mode = stored ? normalizeMode(stored.mode) : null;
+  if (mode === "endOfVideo" || (typeof mode === "number" && stored.expiresAt > 0)) {
+    arm(d, mode, stored.expiresAt);
+  }
 }
 
 export function initSleepTimer(deps) {
   if (initialized) return false;
   initialized = true;
   initDeps = deps || null;
+  restoreAfterReload();
   return true;
 }
 

@@ -491,8 +491,8 @@ test("concise <= 24 char titles across all visible manifest sections and setting
   }
 });
 
-test("Sleep Timer row in Simple Mode and Playback submenu cycles and refreshes in place", async () => {
-  const modes = ["Off", "15m left", "30m left", "60m left", "90m left", "End of current video"];
+test("Sleep Timer row in Simple Mode and Playback submenu opens the picker and refreshes in place", () => {
+  const modes = ["Off", "15m left", "30m left"];
   let idx = 0;
   const h = harness(
     { settingsMode: "simple" },
@@ -500,21 +500,21 @@ test("Sleep Timer row in Simple Mode and Playback submenu cycles and refreshes i
     { checked: true, service: { version: "2.0", launchDebugger: false, bundle: null }, proxy: null },
     {
       getSleepTimerLabel: () => modes[idx],
-      cycleSleepTimer: () => Promise.resolve().then(() => {
-        idx = (idx + 1) % modes.length;
-        return modes[idx];
-      }),
     },
   );
+  // What resolveCommand.js does once a time was chosen in the picker.
+  const choose = (parameters) => {
+    idx++;
+    h.api.handleSettingsAction("SETTINGS_REFRESH", parameters);
+  };
   h.api.modernUI();
   const simpleSleep = last(h).rows.find((r) => r.title && r.title.startsWith("settings.playback.sleepTimer.cycle"));
   assert.ok(simpleSleep, "Sleep Timer row present in Simple Mode");
   assert.equal(simpleSleep.title, "settings.playback.sleepTimer.cycle (Off)");
   const cmd = action(simpleSleep);
-  assert.equal(cmd.action, "AXO_CYCLE_SLEEP_TIMER");
+  assert.equal(cmd.action, "AXO_SLEEP_TIMER_SHOW");
   assert.equal(cmd.parameters.panel, "root");
-  h.api.handleSettingsAction(cmd.action, cmd.parameters);
-  await new Promise((r) => setTimeout(r, 10));
+  choose(cmd.parameters);
   const refreshedSimple = last(h).rows.find((r) => r.title && r.title.startsWith("settings.playback.sleepTimer.cycle"));
   assert.equal(last(h).update, true, "Simple Mode panel refreshed in place");
   assert.equal(refreshedSimple.title, "settings.playback.sleepTimer.cycle (15m left)");
@@ -527,8 +527,8 @@ test("Sleep Timer row in Simple Mode and Playback submenu cycles and refreshes i
   const advSleep = sleepRows[0];
   assert.equal(advSleep.title, "settings.playback.sleepTimer.cycle (15m left)");
   const advCmd = action(advSleep);
-  h.api.handleSettingsAction(advCmd.action, advCmd.parameters);
-  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(advCmd.action, "AXO_SLEEP_TIMER_SHOW");
+  choose(advCmd.parameters);
   assert.equal(last(h).update, true, "Sleep Timer submenu refreshed in place");
   assert.equal(last(h).rows[0].title, "settings.playback.sleepTimer.cycle (30m left)");
 });

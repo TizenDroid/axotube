@@ -579,6 +579,25 @@
       "timestamp"
     ]
   },
+  "sleepTimerMinutes": {
+    "type": "number",
+    "default": 30,
+    "section": "playback",
+    "group": "Sleep Timer",
+    "order": 49,
+    "label": "Sleep Timer",
+    "description": "Stops playback after this time or when the video ends. It is set on the TV at once, without Save changes.",
+    "control": "sleepTimer",
+    "tier": "simple",
+    "min": 10,
+    "max": 1440,
+    "step": 10,
+    "searchAliases": [
+      "sleep",
+      "timer",
+      "minutes"
+    ]
+  },
   "sleepTimerExitApp": {
     "type": "boolean",
     "default": false,
@@ -586,7 +605,7 @@
     "group": "Sleep Timer",
     "order": 50,
     "label": "Exit app on timer end",
-    "description": "Close AxoTube when the sleep timer finishes instead of pausing on a dark screen.",
+    "description": "Close AxoTube when the sleep timer finishes instead of asking whether to keep watching.",
     "control": "switch",
     "searchAliases": [
       "sleep",

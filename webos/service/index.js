@@ -395,6 +395,7 @@ function createWebOSService(options) {
     if (method === "GET" && (pathname === "/api/command" || pathname === "/api/tv/commands")) {
       var head = commands.peek();
       var payload = head ? { id: head.id, command: head.command } : { id: null, command: null };
+      if (commands.sleepTimerWanted()) payload.wantsSleepTimer = true;
       if (pathname === "/api/tv/commands") payload.commands = commands.getQueue();
       return sendJson(req, res, 200, payload);
     }
@@ -424,6 +425,16 @@ function createWebOSService(options) {
     }
     if (method === "GET" && (pathname === "/api/nowplaying" || pathname === "/api/now-playing" || pathname === "/api/tv/now-playing")) {
       return sendJson(req, res, 200, { ok: true, nowPlaying: commands.getNowPlaying() });
+    }
+    if (method === "GET" && pathname === "/api/sleep-timer") {
+      return sendJson(req, res, 200, commands.requestSleepTimer());
+    }
+    if (method === "POST" && pathname === "/api/sleep-timer") {
+      return readJsonBody(req, function (err, body) {
+        if (err) return sendJson(req, res, err.status || 400, { ok: false, error: err.message });
+        if (!commands.setSleepTimer(body)) return sendJson(req, res, 400, { ok: false, error: "Invalid sleep timer" });
+        sendJson(req, res, 200, { ok: true });
+      });
     }
     if (method === "POST" && pathname === "/api/cast/restart") {
       if (!checkLoopback(req)) return sendJson(req, res, 403, { ok: false, error: "Loopback only" });

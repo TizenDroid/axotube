@@ -21,6 +21,7 @@ import {
   getSleepTimerState,
   getSleepTimerLabel,
 } from "../features/sleepTimer.js";
+import { showSleepTimerPicker } from "../features/sleepTimer/picker.js";
 
 (function () {
   var win = typeof window !== "undefined" ? window : null;
@@ -47,5 +48,6 @@ import {
     dismissSleepOverlay: dismissSleepOverlay,
     getSleepTimerState: getSleepTimerState,
     getSleepTimerLabel: getSleepTimerLabel,
+    showSleepTimerPicker: showSleepTimerPicker,
   };
 })();

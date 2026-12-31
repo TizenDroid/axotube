@@ -168,9 +168,11 @@ test("BUG-09: routes/auth.js allows unauthenticated LAN GET /api/diagnostics/exp
   assert.equal(runMw("GET", "/api/config").status, 401);
 });
 
-test("BUG-10: mods/ui/settings/actions.js imports cycleSleepTimer from audioModeLazy.js", () => {
-  const src = read("mods/ui/settings/actions.js");
-  assert.match(src, /import\s*\{\s*cycleSleepTimer\s*\}\s*from\s*["']\.\.\/\.\.\/chunks\/audioModeLazy\.js["']/);
+test("BUG-10: the settings row's sleep timer action is handled where showSleepTimerPicker is imported", () => {
+  assert.match(read("mods/ui/settings/sections.js"), /action: "AXO_SLEEP_TIMER_SHOW"/);
+  const src = read("mods/resolveCommand.js");
+  assert.match(src, /import\s*\{[^}]*\bshowSleepTimerPicker\b[^}]*\}\s*from\s*["']\.\/chunks\/audioModeLazy\.js["']/);
+  assert.match(src, /case "AXO_SLEEP_TIMER_SHOW":\s*showSleepTimerPicker\(/);
 });
 
 test("BUG-12: playerNotices destroyYouThereActivityKeepalive invokes unsubscribe closure", () => {

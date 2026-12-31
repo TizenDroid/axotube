@@ -28,6 +28,7 @@
     "enableGoHomeOnVideoEnd": false,
     "enableStopAtPlaylistEnd": false,
     "enableExactUploadDate": false,
+    "sleepTimerMinutes": 30,
     "sleepTimerExitApp": false,
     "enableAutoUnstall": true,
     "enableChapterStrip": true,
@@ -240,6 +241,10 @@
     "speedSettingsIncrement": [
       0.01,
       1
+    ],
+    "sleepTimerMinutes": [
+      10,
+      1440
     ],
     "sponsorBlockUndoWindowMs": [
       1000,

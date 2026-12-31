@@ -380,7 +380,7 @@ function restartYouTube() {
   }).catch(function (err) { failure(err, "Restart failed"); });
 }
 
-// A list from the YouTube page, or null when the TV sends none. YouTube looks for the question
+// An answer from the YouTube page, or null when the TV sends none. YouTube looks for the question
 // every 5 to 15 seconds, so the answer is polled for a while.
 var CHANNELS_POLL_MS = 1500;
 var CHANNELS_WAIT_MS = 45000;
@@ -389,7 +389,7 @@ function askTv(path, field) {
   var started = Date.now();
   function ask() {
     return request(path).then(function (data) {
-      if (Array.isArray(data[field])) return data[field];
+      if (data[field]) return data[field];
       if (Date.now() - started >= CHANNELS_WAIT_MS) return null;
       return new Promise(function (resolve) { setTimeout(resolve, CHANNELS_POLL_MS); }).then(ask);
     });
@@ -415,6 +415,11 @@ function loadTvSidebar() {
       return { key: entry.slice(0, cut), title: entry.slice(cut + 1) };
     });
   });
+}
+
+// { mode, remainingMs } of the timer on the TV, or null without an answer.
+function loadSleepTimer() {
+  return askTv("/api/sleep-timer", "sleepTimer");
 }
 
 function loadNowPlaying(silent) {

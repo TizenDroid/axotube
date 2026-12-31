@@ -148,6 +148,13 @@ input[type="color"] { width: var(--target); height: var(--target); padding: 3px;
 .order-row { display: flex; align-items: center; gap: 12px; margin-bottom: 6px; padding-right: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg); }
 .order-row.dragging { border-color: var(--accent); background: rgba(62, 166, 255, 0.14); }
 .order-handle { min-width: 44px; min-height: 44px; border: 0; background: none; color: var(--muted); font-size: 22px; cursor: grab; touch-action: none; }
+.sleep-timer { display: grid; gap: 14px; width: min(420px, 100%); }
+.sleep-status { margin: 0; font-weight: 600; }
+.sleep-dial { display: flex; align-items: center; gap: 12px; }
+.sleep-dial .btn { min-width: 48px; min-height: 48px; font-size: 22px; }
+.sleep-middle { flex: 1; text-align: center; }
+.sleep-value { font-size: 28px; font-weight: 700; }
+.sleep-timer input[type="range"] { width: 100%; }
 .tag-entry { display: flex; gap: 8px; width: 100%; }
 .tag-entry input { flex: 1; min-width: 0; }
 
