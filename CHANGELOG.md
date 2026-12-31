@@ -4,7 +4,13 @@ All notable changes to AxoTube are documented in this file.
 
 Each release tag (`vX.Y.Z`) automatically pulls its matching `## vX.Y.Z` section from this file into the GitHub Release body (below `TBI_METADATA` and above GitHub's auto-generated changelog).
 
-## Unreleased
+## v1.96.0
+
+### Fixes & Hardening
+- **Config migration (`shared/configPolicy.js`):** Migrates legacy `enablePreviousNextButtons: false` to `hiddenPlayerButtons: ["previous", "next"]` when unset so users who turned off Prev & Next keep them hidden.
+- **Backward clock-jump safety (`service/routes/commands.js`):** Treats negative elapsed timestamps (`Date.now() - ts < 0`) as expired/invalid across `createTvList`, `createSleepTimerState`, and `dropOldSleepCommands` so NTP clock rollbacks cannot pin TV↔Phone list requests or stale sleep commands.
+- **Watch rows hider & long-press panel (`mods/features/watchPageRowsHider.js`, `mods/features/longPressMenu.js`):** Resets `panelEmpty = false` in `destroyWatchPageRowsHider()`, adds the `meta.text` `"engagementPanelSectionListRenderer"` pre-filter to `longPressPanel`'s `shouldRun`, and relaxes the Home long-press channel subtitle regex so extra text after `@handle` strips cleanly.
+- **Lexical scanner & edge cases (`service/proxy/rewrite.js`, `service/web/config.js`, `mods/features/sleepTimer.js`, `mods/features/sleepTimer/picker.js`, `mods/features/playlistEndStopper.js`, `mods/features/musicShelfHider.js`):** Fixes `advanceLexState()` off-by-one `state.pos` rewind on escaped characters at chunk boundaries (`state.pos = i`), guards missing `|` in phone sidebar entry parsing, omits `0m` on exact hours in `formatRemaining()` (`1h` instead of `1h 0m`), guards `stopClock` in `picker.js` `onClose`, adds `hasOwnProperty` check in `playlistEndStopper.js`, and adds a `sawHomeOnHash` continuation guard to `musicShelfHider.js`.
 
 ### Playback
 - **Stop at playlist end (`playlistEndStopper.js`, `settings/playback.json`):** New switch under Playback → Video Behavior, off by default. After the last video of a playlist, playback stops and YouTube's own Replay card is shown, instead of a countdown to an unrelated recommendation. Repeat, shuffle, the video queue, video loop and the sleep timer keep working. In a playlist it takes precedence over **Go Home on video end**, which skips playlists.

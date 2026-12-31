@@ -198,6 +198,13 @@ function migrateConfigData(raw) {
   ) {
     data.enableWebosNoReloadSpeed = source.enableWebosExperimentalSpeed;
   }
+  // Migrate legacy enablePreviousNextButtons=false -> hiddenPlayerButtons=["previous","next"]
+  if (
+    source.enablePreviousNextButtons === false &&
+    !hasOwn(source, "hiddenPlayerButtons")
+  ) {
+    data.hiddenPlayerButtons = ["previous", "next"];
+  }
 
   return {
     version: CONFIG_SCHEMA_VERSION,

@@ -16,6 +16,8 @@ var HOME_HASH_PARAM = /[?&]c=(?:FEwhat_to_watch|FEtopics)(?:&|$)/;
 var MAX_DEPTH = 12; // shelf -> link of a tile in it
 
 var unregister = null;
+var lastHashWithId = null;
+var sawHomeOnHash = false;
 
 function findMusicLink(node, depth) {
   if (!node || typeof node !== "object" || depth > MAX_DEPTH) return "";
@@ -52,8 +54,14 @@ function responseBrowseId(root) {
 // goes first, because the address can still be the old page while it loads.
 function isHomeResponse(root) {
   var id = responseBrowseId(root);
-  if (id) return HOME_BROWSE_ID.test(id);
   var hash = (typeof location !== "undefined" && location && location.hash) || "";
+  if (id) {
+    var home = HOME_BROWSE_ID.test(id);
+    lastHashWithId = hash;
+    sawHomeOnHash = home;
+    return home;
+  }
+  if (lastHashWithId === hash && !sawHomeOnHash) return false;
   return HOME_HASH.test(hash) || HOME_HASH_PARAM.test(hash);
 }
 
@@ -81,4 +89,6 @@ export function initMusicShelfHider() {
 export function destroyMusicShelfHider() {
   if (unregister) unregister();
   unregister = null;
+  lastHashWithId = null;
+  sawHomeOnHash = false;
 }

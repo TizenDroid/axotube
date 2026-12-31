@@ -22,6 +22,7 @@ function leavesPlaylist(set, playlistId) {
   var entry = set && set.autoplayVideoRenderer;
   if (!entry) return false;
   for (var kind in entry) {
+    if (!Object.prototype.hasOwnProperty.call(entry, kind)) continue;
     var endpoint = entry[kind] && entry[kind].endpoint;
     var watch = endpoint && endpoint.watchEndpoint;
     if (watch) return watch.playlistId !== playlistId;

@@ -391,7 +391,9 @@ export function formatSleepDuration(minutes, translate) {
 
 function formatRemaining(state) {
   var hours = Math.floor(state.remainingMinutes / 60);
-  return (hours ? hours + "h " : "") + (state.remainingMinutes % 60) + "m";
+  var rest = state.remainingMinutes % 60;
+  if (hours && !rest) return hours + "h";
+  return (hours ? hours + "h " : "") + rest + "m";
 }
 
 export function getSleepTimerState(nowFn) {

@@ -56,12 +56,15 @@ function createTvList(freshMs) {
   var setAt = 0;
   var wantedAt = 0;
   function wanted() {
-    return wantedAt > 0 && Date.now() - wantedAt < LIST_WANTED_MS;
+    var age = Date.now() - wantedAt;
+    if (wantedAt > 0 && age < 0) wantedAt = 0;
+    return wantedAt > 0 && age < LIST_WANTED_MS;
   }
   return {
     wanted: wanted,
     request: function () {
-      if (freshMs && Date.now() - setAt >= freshMs) items = null;
+      var age = Date.now() - setAt;
+      if (freshMs && (age < 0 || age >= freshMs)) items = null;
       // The channel list is renewed on every question, the sidebar only when it is gone.
       if (!wanted() && !(freshMs && items)) wantedAt = Date.now();
       return items;
@@ -87,12 +90,15 @@ function createSleepTimerState(commandWaits) {
   return {
     clear: function () { state = null; },
     wanted: function () {
-      return wantedAt > 0 && Date.now() - wantedAt < LIST_WANTED_MS && !commandWaits();
+      var age = Date.now() - wantedAt;
+      if (wantedAt > 0 && age < 0) wantedAt = 0;
+      return wantedAt > 0 && age < LIST_WANTED_MS && !commandWaits();
     },
     request: function () {
       var now = Date.now();
+      var age = now - setAt;
       var ended = state && state.expiresAt !== null && state.expiresAt <= now;
-      if (ended || now - setAt >= SLEEP_STATE_FRESH_MS) state = null;
+      if (ended || age < 0 || age >= SLEEP_STATE_FRESH_MS) state = null;
       if (!state) {
         wantedAt = now;
         return null;
@@ -131,8 +137,11 @@ function createCommandStore(options) {
   }
 
   function dropOldSleepCommands() {
+    var now = Date.now();
     queue = queue.filter(function (item) {
-      return !isSleepCommand(item) || Date.now() - item.at < SLEEP_COMMAND_MS;
+      if (!isSleepCommand(item)) return true;
+      var age = now - item.at;
+      return age >= 0 && age < SLEEP_COMMAND_MS;
     });
   }
 

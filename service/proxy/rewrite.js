@@ -599,7 +599,8 @@ function isYoutubeJsBundleUrl(urlStr) {
 function advanceLexState(src, state, targetIdx) {
   var len = src.length;
   var limit = targetIdx < len ? targetIdx : len;
-  for (var i = state.pos; i < limit; i++) {
+  var i;
+  for (i = state.pos; i < limit; i++) {
     var ch = src.charAt(i);
     var next = i + 1 < len ? src.charAt(i + 1) : "";
     if (state.inLine) {
@@ -649,7 +650,7 @@ function advanceLexState(src, state, targetIdx) {
       state.lastNonWs = ch;
     }
   }
-  state.pos = limit;
+  state.pos = i;
   return !!(state.inStr || state.inLine || state.inBlock || state.inRegex);
 }
 

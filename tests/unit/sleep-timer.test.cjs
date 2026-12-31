@@ -98,7 +98,7 @@ test("accepts 10 minutes to 24 hours and nothing outside", () => {
   const h = harness();
   for (const bad of [9, 1441, 10.5, "x", -30]) assert.equal(h.api.setSleepTimer(bad), false, String(bad));
   assert.equal(h.api.setSleepTimer(1440), true);
-  assert.equal(h.api.getSleepTimerLabel(), "24h 0m left");
+  assert.equal(h.api.getSleepTimerLabel(), "24h left");
   h.advance(1440 * MIN - 1);
   assert.equal(h.video.paused, false);
   h.advance(1);

@@ -56,5 +56,6 @@ export function destroyWatchPageRowsHider() {
   if (!configListener) return;
   configChangeEmitter.removeEventListener("configChange", configListener);
   configListener = null;
+  panelEmpty = false;
   removeStyle(STYLE_ID);
 }

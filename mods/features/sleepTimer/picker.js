@@ -104,7 +104,7 @@ export function showSleepTimerPicker(onChange, deps) {
       paint();
     },
     onBack: closeSleepDialog,
-    onClose: function () { stopClock(); },
+    onClose: function () { if (stopClock) stopClock(); },
   });
   if (opened) stopClock = scheduleInterval(1000, paint);
   return opened;

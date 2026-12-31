@@ -918,7 +918,7 @@ function menuPanelVisitor(panel) {
   }
   if (!watchEndpoint) return; // not the menu of a video
 
-  var channel = readTextNode(header.subtitle).replace(/\s+\S\s+@\S+\s*$/, "").trim();
+  var channel = readTextNode(header.subtitle).replace(/\s+\S\s+@\S+.*$/, "").trim();
   var item = {
     tileRenderer: {
       contentType: "TILE_CONTENT_TYPE_VIDEO",
@@ -950,8 +950,12 @@ export function initLongPressPanel() {
   if (unregisterMenuPanel) return;
   unregisterMenuPanel = registerNodeVisitor("engagementPanelSectionListRenderer", menuPanelVisitor, {
     name: "longPressPanel",
-    shouldRun: function () {
-      return !!configRead("enableLongPress");
+    shouldRun: function (_root, meta) {
+      if (!configRead("enableLongPress")) return false;
+      if (meta && typeof meta.text === "string" && meta.text.indexOf('"engagementPanelSectionListRenderer"') === -1) {
+        return false;
+      }
+      return true;
     },
   });
 }
