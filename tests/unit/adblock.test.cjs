@@ -202,6 +202,29 @@ test("a shelf emptied by hiding watched videos is removed, with and without the 
   }
 });
 
+test("a row of Shorts sent as plain videos is recognised by the icon in its heading", () => {
+  // Shape of the Subscriptions page on a Tizen 5.5 TV: no row type, no mark on the tiles.
+  const icon = { iconType: "YOUTUBE_SHORTS_FILL_24" };
+  const heading = (i) => ({
+    shelfHeaderRenderer: { avatarLockup: { avatarLockupRenderer: { title: { runs: [{ text: "Shorts" }] }, icon: i } } },
+  });
+  const row = (title, extra) => {
+    const s = shelf(title, [tile("a"), tile("b")]);
+    Object.assign(s.shelfRenderer, extra);
+    return s;
+  };
+  const make = () =>
+    browse([
+      row("both icons", { icon, headerRenderer: heading(icon) }),
+      row("row icon", { icon }),
+      row("heading icon", { headerRenderer: heading(icon) }),
+      row("Shorts and socks", { icon: { iconType: "SUBSCRIPTIONS" } }),
+      row("no icon", { headerRenderer: heading(undefined) }),
+    ]);
+  assert.deepEqual(titlesOf(run({ enableShorts: false }, make())), ["Shorts and socks", "no icon"]);
+  assert.equal(titlesOf(run({ enableShorts: true }, make())).length, 5);
+});
+
 test("player ad tracking (attestation, adBreakHeartbeatParams) is stripped, including nested playerResponse", () => {
   const make = () => ({
     attestation: { a: 1 },

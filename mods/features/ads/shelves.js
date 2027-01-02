@@ -1,10 +1,9 @@
 import { hqify } from "../hqThumbnails.js";
 import { addLongPress, addPreviews, hideVideo } from "../../chunks/browseFeedsLazy.js";
 import {
-  SHORTS_SHELF_TYPE,
-  SHORTS_GRID_SHELF_TYPE,
   isAdItem,
   isShortsItem,
+  isShortsShelf,
   isAdShelf,
   isBannerShelf,
   shelfTitle,
@@ -126,13 +125,7 @@ export function processShelves(shelves, opts) {
     }
     if (!container) continue;
 
-    if (
-      o.removeShorts &&
-      (sr.tvhtml5ShelfRendererType === SHORTS_SHELF_TYPE ||
-        sr.tvhtml5ShelfRendererType === (typeof SHORTS_GRID_SHELF_TYPE !== "undefined" ? SHORTS_GRID_SHELF_TYPE : "TVHTML5_SHELF_RENDERER_TYPE_SHORTS_GRID") ||
-        sr.shelfType === SHORTS_SHELF_TYPE ||
-        sr.shelfType === (typeof SHORTS_GRID_SHELF_TYPE !== "undefined" ? SHORTS_GRID_SHELF_TYPE : "TVHTML5_SHELF_RENDERER_TYPE_SHORTS_GRID"))
-    ) {
+    if (o.removeShorts && isShortsShelf(sr)) {
       bump("itemRemoved");
       debugLog("filters", "removed a Shorts shelf");
       shelves.splice(i, 1);

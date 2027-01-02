@@ -8,6 +8,7 @@ Each release tag (`vX.Y.Z`) automatically pulls its matching `## vX.Y.Z` section
 
 ### Browsing
 - **Grey rows with hidden watched videos (`mods/features/ads/shelves.js`):** A row where every video was watched and hidden stayed behind as a row of grey boxes without text. Such a row is now removed.
+- **Shorts row on Subscriptions (`mods/features/ads/rules.js`):** With **Show Shorts** off, some TVs still showed the Shorts row on Subscriptions, because YouTube sends its videos there without any Shorts mark. The row is now recognised by the Shorts icon in its heading, in every language.
 
 ## v1.96.2
 
