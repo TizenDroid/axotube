@@ -435,14 +435,13 @@ function filterYoutubeResponse(r, text) {
     });
   }
 
-  if (
-    r &&
-    r.continuationContents &&
-    r.continuationContents.sectionListContinuation &&
-    r.continuationContents.sectionListContinuation.contents
-  ) {
+  // More rows of an open page, or the first rows of a channel tab on Subscriptions.
+  // A tab may end up without rows: YouTube then loads the next ones by itself.
+  var more = r && r.continuationContents;
+  var tabSurface = more && more.tvSurfaceContentContinuation && more.tvSurfaceContentContinuation.content;
+  var slc = more && (more.sectionListContinuation || (tabSurface && tabSurface.sectionListRenderer));
+  if (slc && slc.contents) {
     runGuarded("sectionContinuation", function () {
-      var slc = r.continuationContents.sectionListContinuation;
       slc.contents = applySigninPromptFilter(slc.contents, "feedNudgeRenderer", flags);
       if (flags.hideUpdateReminder) {
         slc.contents = stripUpdateReminderItems(slc.contents, true);

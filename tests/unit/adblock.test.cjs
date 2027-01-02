@@ -225,6 +225,33 @@ test("a row of Shorts sent as plain videos is recognised by the icon in its head
   assert.equal(titlesOf(run({ enableShorts: true }, make())).length, 5);
 });
 
+test("the first rows of a channel tab on Subscriptions are cleaned like those of a page", () => {
+  const shorts = () => {
+    const s = shelf("Shorts", [tile("s1")]);
+    s.shelfRenderer.icon = { iconType: "YOUTUBE_SHORTS_FILL_24" };
+    return s;
+  };
+  const clean = (contents) => {
+    const list = { contents, continuations: [{ nextContinuationData: { continuation: "next" } }] };
+    const { filters, ctx } = loadBundle(Object.assign({}, BASE, { enableShorts: false }));
+    ctx.hideVideo = (items) => items.filter((item) => !item.tileRenderer.contentId.startsWith("watched"));
+    filters[0]({ continuationContents: { tvSurfaceContentContinuation: { content: { sectionListRenderer: list } } } });
+    assert.equal(list.continuations.length, 1, "YouTube can still load more");
+    return list.contents.map((s) => s.shelfRenderer.title.runs[0].text);
+  };
+  assert.deepEqual(
+    clean([shelf("All watched", [tile("watched1")]), shorts(), shelf("One left", [tile("watched2"), tile("new")])]),
+    ["One left"],
+  );
+  assert.deepEqual(clean([shelf("All watched", [tile("watched1")]), shorts()]), []);
+});
+
+test("a channel tab with a grid instead of rows is left alone", () => {
+  const json = { continuationContents: { tvSurfaceContentContinuation: { content: { gridRenderer: { items: [tile("a")] } } } } };
+  run({ enableShorts: false }, json);
+  assert.equal(json.continuationContents.tvSurfaceContentContinuation.content.gridRenderer.items.length, 1);
+});
+
 test("player ad tracking (attestation, adBreakHeartbeatParams) is stripped, including nested playerResponse", () => {
   const make = () => ({
     attestation: { a: 1 },
