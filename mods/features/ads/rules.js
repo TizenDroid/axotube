@@ -2,8 +2,8 @@
  * Recognition rules for ad, banner, promo, survey, QR, end-screen and optional-shelf
  * content. Pure functions: no config reads and no side effects.
  */
-export const SHORTS_SHELF_TYPE = "TVHTML5_SHELF_RENDERER_TYPE_SHORTS";
-export const SHORTS_GRID_SHELF_TYPE = "TVHTML5_SHELF_RENDERER_TYPE_SHORTS_GRID";
+const SHORTS_SHELF_TYPE = "TVHTML5_SHELF_RENDERER_TYPE_SHORTS";
+const SHORTS_GRID_SHELF_TYPE = "TVHTML5_SHELF_RENDERER_TYPE_SHORTS_GRID";
 
 // Any response that contains none of these substrings cannot contain the ad
 // structures below, so the ad pass can be skipped for it. Keep in sync with the
@@ -377,6 +377,29 @@ export function isShortsItem(item) {
     }
   }
   return false;
+}
+
+function isShortsShelfType(type) {
+  return type === SHORTS_SHELF_TYPE || type === SHORTS_GRID_SHELF_TYPE;
+}
+
+function hasShortsIcon(node) {
+  var type = node && node.icon && node.icon.iconType;
+  return typeof type === "string" && type.indexOf("YOUTUBE_SHORTS") === 0;
+}
+
+/**
+ * A row of Shorts. Older TVs get the Shorts on Subscriptions as plain video tiles in a
+ * row without a type. Only the icon in its heading tells, and it is the same in every language.
+ */
+export function isShortsShelf(shelfRenderer) {
+  if (!shelfRenderer) return false;
+  if (isShortsShelfType(shelfRenderer.tvhtml5ShelfRendererType) || isShortsShelfType(shelfRenderer.shelfType)) {
+    return true;
+  }
+  var header = shelfRenderer.headerRenderer && shelfRenderer.headerRenderer.shelfHeaderRenderer;
+  var lockup = header && header.avatarLockup && header.avatarLockup.avatarLockupRenderer;
+  return hasShortsIcon(shelfRenderer) || hasShortsIcon(lockup);
 }
 
 export function isAdShelf(shelve) {
