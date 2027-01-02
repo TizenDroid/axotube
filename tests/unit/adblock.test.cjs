@@ -182,6 +182,26 @@ test("a shelf emptied by our ad filter is removed, but an already-empty shelf is
   assert.deepEqual(titlesOf(json), ["Already empty", "Keeps content"]);
 });
 
+test("a shelf emptied by hiding watched videos is removed, with and without the ad filter", () => {
+  for (const enableAdBlock of [true, false]) {
+    const json = browse([
+      shelf("All watched", [tile("watched1"), tile("watched2")]),
+      shelf("One left", [tile("watched3"), tile("new")]),
+      shelf("Already empty", []),
+      shelf("Ad and watched", [{ adSlotRenderer: {} }, tile("watched4")]),
+    ]);
+    const { filters, ctx } = loadBundle(Object.assign({}, BASE, { enableAdBlock }));
+    ctx.hideVideo = (items) =>
+      items.filter((item) => !item.tileRenderer || !item.tileRenderer.contentId.startsWith("watched"));
+    filters[0](json);
+    assert.deepEqual(
+      titlesOf(json),
+      enableAdBlock ? ["One left", "Already empty"] : ["One left", "Already empty", "Ad and watched"],
+    );
+    assert.equal(browseContents(json)[0].shelfRenderer.content.horizontalListRenderer.items.length, 1);
+  }
+});
+
 test("player ad tracking (attestation, adBreakHeartbeatParams) is stripped, including nested playerResponse", () => {
   const make = () => ({
     attestation: { a: 1 },

@@ -140,29 +140,31 @@ export function processShelves(shelves, opts) {
     }
 
     var items = container[itemsProp];
-    var dropped = 0;
+    var before = items.length;
     if (o.removeAds || o.removeShorts) {
-      var before = items.length;
       var skipBadgeWalk = o.skipBadgeWalk === true;
       items = items.filter(function (item) {
         return !(o.removeAds && isAdItem(item, skipBadgeWalk)) && !(o.removeShorts && isShortsItem(item));
       });
-      dropped = before - items.length;
+      var dropped = before - items.length;
       if (dropped) {
-        container[itemsProp] = items;
         bump("itemRemoved", dropped);
         debugLog("filters", "removed", dropped, "of", before, "items (ads or Shorts) from a shelf");
       }
     }
 
-    if (dropped > 0 && items.length === 0) {
+    // Also hides watched videos, so the check for an emptied shelf comes after it.
+    // YouTube draws a shelf without items as a row of grey boxes.
+    items = decorateItems(items, o.addPreviews !== false);
+    if (before > 0 && items.length === 0) {
       bump("emptyShelfRemoved");
+      debugLog("filters", "removed a row with nothing left to show");
       shelves.splice(i, 1);
       continue;
     }
 
     applyShelfFocusEffects(sr, o);
-    container[itemsProp] = decorateItems(items, o.addPreviews !== false);
+    container[itemsProp] = items;
   }
   debugLog("shelves", "kept", shelves.length, "of", received, "shelves");
 }

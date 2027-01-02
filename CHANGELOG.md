@@ -4,6 +4,11 @@ All notable changes to AxoTube are documented in this file.
 
 Each release tag (`vX.Y.Z`) automatically pulls its matching `## vX.Y.Z` section from this file into the GitHub Release body (below `TBI_METADATA` and above GitHub's auto-generated changelog).
 
+## Unreleased
+
+### Browsing
+- **Grey rows with hidden watched videos (`mods/features/ads/shelves.js`):** A row where every video was watched and hidden stayed behind as a row of grey boxes without text. Such a row is now removed.
+
 ## v1.96.2
 
 ### Updater
